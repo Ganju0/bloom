@@ -89,21 +89,25 @@ export function minimum(id, key, fallback = -Infinity) {
 export function parameters(id, values, continuing = false) {
   const result = {};
   const thinking = values.chat_template_kwargs?.enable_thinking;
+  // OpenRouter maps two controls to one object. Resolve them together, once.
+  if (id === 'openrouter' && !continuing) {
+    const budget = values.reasoning_budget;
+    if (thinking === false || budget === 0) result.reasoning = { enabled: false };
+    else if (Number.isFinite(budget) && budget > 0) result.reasoning = { max_tokens: budget };
+    else if (thinking === true) result.reasoning = { enabled: true };
+  }
   for (const [key, field] of Object.entries(provider(id).fields)) {
+    if (id === 'openrouter' && field === 'reasoning') continue;
     const value = values[key];
     if (key.startsWith('reasoning_budget') && (continuing || thinking === false)) continue;
     if (key === 'chat_template_kwargs') {
       if (continuing || typeof thinking !== 'boolean') continue;
       if (id === 'ollama') result[field] = thinking ? 'medium' : 'none';
-      else if (id === 'openrouter') result[field] = { enabled: thinking };
       else result[field] = { enable_thinking: thinking };
     } else if (key === 'reasoning_budget_message') {
       if (typeof value === 'string' && value.trim()) result[field] = value;
     } else if (Number.isFinite(value) && value >= minimum(id, key)) {
-      if (key === 'reasoning_budget' && id === 'openrouter') {
-        if (value > 0) result.reasoning = { max_tokens: value };
-        if (value === 0) result.reasoning = { enabled: false };
-      } else if (key === 'max_tokens' && continuing) result.max_tokens = value;
+      if (key === 'max_tokens' && continuing) result.max_tokens = value;
       else if (key === 'top_k' && id === 'sglang' && value === 0) result.top_k = -1;
       else result[field] = value;
     }

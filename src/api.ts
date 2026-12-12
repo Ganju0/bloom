@@ -180,7 +180,7 @@ export const tuningDefaults = {
   dry_penalty_last_n: '',
   xtc_probability: '',
   xtc_threshold: '',
-  reasoning_budget: '',
+  reasoning_budget: '' as number | '',
   reasoning_budget_message: '',
   thinking: 'auto',
   system: '',
@@ -189,6 +189,14 @@ export type Tuning = typeof tuningDefaults;
 export function defaultsFor(engine: string): Tuning {
   // Let OpenAI choose sampling defaults for models that restrict these settings.
   return engine === 'openai' ? { ...tuningDefaults, temperature: '', top_p: '' } : tuningDefaults;
+}
+export function tuningFor(engine: string, saved?: Tuning): Tuning {
+  const tune = { ...defaultsFor(engine), ...saved };
+  // Older presets may pair Thinking On with a zero OpenRouter budget.
+  // Consume the zero so the next explicit On starts without a conflicting limit.
+  if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0)
+    return { ...tune, thinking: 'off', reasoning_budget: '' };
+  return tune;
 }
 export function profile(ref: string, t: Tuning) {
   const [connection, ...rest] = ref.split(':');

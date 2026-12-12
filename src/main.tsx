@@ -11,7 +11,7 @@ import {
   ids,
   lookDefaults,
   profile,
-  defaultsFor,
+  tuningFor,
   modelChoices,
   usePref,
   type AppId,
@@ -133,8 +133,8 @@ function Bloom() {
   const modelName =
     choice && data && data.connections.length > 1 ? choice.server + ' · ' + choice.name : choice?.name || '';
   const engine = choice?.provider || 'compatible';
-  const tune = { ...defaultsFor(engine), ...(choice && profiles[model]) };
-  const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: t }));
+  const tune = tuningFor(engine, choice && profiles[model]);
+  const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: tuningFor(engine, t) }));
   useEffect(() => {
     // Never silently route a draft to another API after refresh or disconnect.
     if (!model && data?.connections.length === 1 && choices.length === 1) setModel(choices[0].id);

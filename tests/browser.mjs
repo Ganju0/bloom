@@ -920,6 +920,7 @@ async function checkProviders() {
   await tap('Send');
   await tap('Connect an API');
   await p.getByLabel('API base URL').fill('https://replacement.invalid');
+  await p.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openrouter');
   catalog = ['studio/chat:latest'];
   await tap('Connect');
   await models.getByText('studio/chat:latest').waitFor();
@@ -927,6 +928,34 @@ async function checkProviders() {
   await models.getByText('studio/chat:latest').tap();
   assert.equal(await chat.inputValue(), 'Review the new destination');
   assert.equal(requests.length, 3);
+
+  // The same setting must drive the phone switch, parameter preview and wire request.
+  await menu('Samplers');
+  await tap('Model');
+  await waitForPage('Model');
+  const thinking = dialog.getByLabel('Inference thinking');
+  await thinking.selectOption('on');
+  await dialog.getByLabel('Reasoning budget value').fill('0');
+  assert.equal(await thinking.inputValue(), 'off');
+  await dialog.getByText('Preview model parameters').tap();
+  const reasoning = async () => JSON.parse(await dialog.locator('pre').textContent()).reasoning;
+  assert.deepEqual(await reasoning(), { enabled: false });
+  await tap('Dismiss');
+  await tap('Chat menu');
+  const toggle = dialog.getByRole('switch', { name: 'Thinking' });
+  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
+  await toggle.tap();
+  await tap('Samplers');
+  await tap('Model');
+  await waitForPage('Model');
+  assert.equal(await thinking.inputValue(), 'on');
+  assert.equal(await dialog.getByLabel('Reasoning budget value').inputValue(), '');
+  await dialog.getByText('Preview model parameters').tap();
+  assert.deepEqual(await reasoning(), { enabled: true });
+  await tap('Dismiss');
+  await tap('Send');
+  await p.waitForFunction(() => document.querySelector('.composer textarea')?.value === '');
+  assert.deepEqual(requests[3].reasoning, { enabled: true });
 }
 
 let code = 0;

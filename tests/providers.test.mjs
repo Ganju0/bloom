@@ -190,7 +190,13 @@ test('changing a legacy API keeps its models and key, persists the provider and 
   await assert.rejects(core.action('provider', { id: 'old', provider: 'constructor' }), /provider/);
   const reopened = createCore(file);
   assert.deepEqual(reopened.state().connections, [
-    { id: 'old', name: 'Local', url: 'https://custom.invalid/v1', models: [model], provider: 'openai' },
+    {
+      id: 'old',
+      name: 'Local',
+      url: 'https://custom.invalid/v1',
+      models: [model],
+      provider: 'openai',
+    },
   ]);
   await reopened.close();
   const check = new DatabaseSync(file);
@@ -226,4 +232,25 @@ test('a delayed refresh cannot resurrect missing models or redirect a stale send
   await assert.rejects(generate(choice), /available model/);
   assert.deepEqual(core.thread(chat), before);
   assert.deepEqual(requests, []);
+});
+
+test('OpenRouter resolves zero, explicit thinking and inherited budgets consistently', () => {
+  const settings = (thinking, reasoning_budget, continuing = false) =>
+    parameters(
+      'openrouter',
+      {
+        chat_template_kwargs: { enable_thinking: thinking },
+        reasoning_budget,
+      },
+      continuing,
+    );
+  assert.deepEqual(settings(true, 0), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(undefined, 0), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(true, undefined), { reasoning: { enabled: true } });
+  assert.deepEqual(settings(true, -1), { reasoning: { enabled: true } });
+  assert.deepEqual(settings(true, 128), { reasoning: { max_tokens: 128 } });
+  assert.deepEqual(settings(false, 128), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(undefined, undefined), {});
+  assert.deepEqual(settings(true, 0, true), {});
+  assert.deepEqual(parameters('llamacpp', { reasoning_budget: 0 }), { reasoning_budget_tokens: 0 });
 });

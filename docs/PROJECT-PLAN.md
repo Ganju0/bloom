@@ -132,7 +132,7 @@ Next • Verify live switching and model capabilities on llama.cpp, TabbyAPI, vL
 <!-- tuning | In progress | Blueprint §3.2 • Pins 19–24, 32–33 -->
 Change per-request settings without editing server configuration or reloading a model. Quick tuning starts on the essential controls. The full app needs five continuous swipe pages. Keep rows dense, labels readable and the numeric field and reset within reach.
 
-Today • Three pages cover sampling, penalties and model controls. The selected provider determines which controls appear. The preview and server share translation rules for chat parameters. Unset and unsupported fields are omitted. Neutralize leaves adaptive sampling unset and preserves hidden settings. The parameter preview covers part of the request.
+Today • Three pages cover sampling, penalties and model controls. The selected provider determines which controls appear. The preview and server share translation rules for chat parameters. On OpenRouter a zero reasoning budget means Off. Turning Thinking back on clears zero. Unset and unsupported fields are omitted. Neutralize leaves adaptive sampling unset and preserves hidden settings. The parameter preview covers part of the request.
 
 Next • Complete core sampling, penalties and sampler order, thinking and Jinja, engine extras, and the actual outgoing JSON preview. Include DRY, XTC, dynamic temperature, reasoning budgets, template files, key/value overrides, stops, KV reuse, Mirostat, grammar and routing. Check individual model restrictions and verify the full preview against live requests.
 
