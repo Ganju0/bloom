@@ -14,7 +14,7 @@ Next • Start a conversation on a laptop, edit a card with chat still visible o
 <!-- planning | Verified | Owner request • Bloom A -->
 Read the original Bloom v2 blueprint for the reasons behind each feature. The 56 UI pins record corrections to that design. Later owner decisions win where they conflict. The OpenBloom audit records reference behavior. A feature can be absent there and still belong here.
 
-Today • This document supplies the Project Plan app and the printable HTML edition. Each topic has a stable identifier. Owner comments live separately from character chats and can be resolved or reopened. Filter for open comments to see what still needs review. The printable copy omits feedback. A comment stays a review item until a decision is recorded.
+Today • This document supplies the Project Plan app and the printable HTML edition. Use the document menu to open HTML summaries or upload a report for the phone and laptop. Return to the interactive plan to comment on a topic. Each topic has a stable identifier. Owner comments live separately from character chats and can be resolved or reopened. Filter for open comments to see what still needs review. The printable copy omits feedback. A comment stays a review item until a decision is recorded.
 
 Next • Read open comments before the next pass. Update this document, the design summary and the relevant companion notes together. Keep the reason for each change. Rebuild, verify the result and link the decision back to its topic.
 
@@ -216,7 +216,7 @@ Next • Require owner authentication and network restrictions before enabling a
 <!-- storage | In progress | Blueprint §4, §7 • Owner release request -->
 Keep one lightweight Node server and a durable SQLite database. Store metadata, messages, job records, settings and revisions together. Place full-resolution media, 256 px thumbnails, app bundles, files and Live2D assets in update-safe directories.
 
-Today • Bloom A uses its own data directory and SQLite with write-ahead logging. Some binary assets still live in the database. A staged, explicit OpenBloom profile import preserves local edits. A complete history migration and rollback path remain open. For GitHub, publish this project alone as a fresh repository named bloom with independent history. Exclude local data and private assets.
+Today • Bloom A uses its own data directory and SQLite with write-ahead logging. Some binary assets still live in the database. A staged, explicit OpenBloom profile import preserves local edits. A complete history migration and rollback path remain open. Bloom now has an independent GitHub repository. Fetch pull requests for local review without changing branches or merging. Keep review files and private assets out of releases.
 
 Next • Index and page large collections at the server. Support media range requests. Test backup and restore, a previewable read-only import, repeated imports and rollback on a disposable copy. Keep private captures and cards out of releases.
 

@@ -4,7 +4,7 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
-Run a real conversation across the phone and laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test that pulling chat over Home hides the icons under it and that Recents restores a running app. Review open Project Plan comments before deciding the next implementation slice.
+Run a real conversation across the phone and laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test that pulling chat over Home hides the icons under it and that Recents restores a running app. Compare an HTML review with the plan on both devices. Review open Project Plan comments before deciding the next implementation slice.
 
 ## The five original phases
 

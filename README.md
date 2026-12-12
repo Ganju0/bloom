@@ -8,6 +8,10 @@ On a phone, tap **Home** to see the app icons. Raising chat covers them. **Recen
 
 The [source document](docs/PROJECT-PLAN.md) drives both the app and the [complete printable edition](public/project-plan.html). Run `npm run build` after plan edits. Comment drafts are local to this browser. Submitted comments are visible to every client with access to this installation, stored separately from chats and excluded from the printable edition. To read outstanding feedback on the host use `npm run plan:comments`. Restart the backend after updating server files.
 
+The document dropdown opens **Topics & comments**, the **Printable plan** or a shared HTML report. Choose **Upload HTML** to add a UTF-8 .html or .htm file up to 2 MB. It opens immediately. Uploads live in the server data directory under `plan-uploads/`. Every connected client can read and delete uploads. Duplicate filenames require a rename. Only the main plan supports topic comments.
+
+For a read-only report, place a self-contained HTML file in this checkout’s ignored `data/plan-documents/` folder. The list refreshes on focus and every 30 seconds. Reports open in a sandbox with inline styles and embedded data images. Scripts and remote assets are blocked. Restart the backend once after installing this update.
+
 ## Start in Herdr
 
 Run `./start-herdr.sh` in a Herdr shell with jq installed. It opens a sibling pane, preserves focus, and checks for the LAN startup message. Read the HTTPS address in that pane. Use Ctrl+C there to stop the server. To list panes without starting anything, use `./start-herdr.sh --list`.
@@ -74,3 +78,7 @@ For a fresh development machine run `npm install` and `npx playwright install fi
 Run `./publish-github.sh` to create the public `bloom` repository and push the initial commit. It stages only the listed source, test and documentation files, refuses any starter other than Sakura and Pi, and rejects local character names and absolute home paths. `--list` prints the file set, `--dry-run` shows the staged summary, and `bash tests/publish.sh` checks the list and both guards.
 
 See [the build plan](docs/ROADMAP.md) and [menu map](docs/MENU-PARITY.md).
+
+## Review pull requests
+
+Run `./fetch-prs.sh` from this checkout. It uses Git, GitHub CLI and jq to fetch open pull requests, including drafts, without switching branches or merging. Review `origin/pr/NUMBER` locally. The latest successful review directory is listed in `data/pr-review/latest.txt`. Its `open.json` contains descriptions and exact revisions. Each numbered diff compares a PR with its own base from their common ancestor. With Node available, a successful metadata fetch also updates **Pull requests.html** in Project Plan. The report marks shared paths for review. It does not check merge conflicts or run PR code. If metadata is unavailable, the script falls back to Git alone, which can also return closed PRs.

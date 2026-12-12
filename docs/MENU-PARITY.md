@@ -14,7 +14,7 @@ Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures]
 
 ## Bloom A additions
 
-Open Project Plan from Home on a phone or Apps on desktop. The reader, search and section comments share a window. The full HTML view is suitable for printing.
+Open Project Plan from Home on a phone or Apps on desktop. The document menu switches between the interactive plan and HTML summaries. Upload adds a shared report. The reader, search and section comments share a window. The full HTML view is suitable for printing.
 
 The reference exposes a chat list and token history. The searchable tree and permanent generation records are new requirements. Chats → Stats holds rename, export and run history. Models → Stats groups recorded usage by provider name and model even after disconnection. See [current design](design/language.md) for implementation and verification status.
 

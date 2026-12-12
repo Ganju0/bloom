@@ -1,3 +1,4 @@
+import { planDocuments } from './plan-documents.mjs';
 import { encodeCardPng } from './cards.mjs';
 import { lanServer } from './lan.mjs';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -41,18 +42,17 @@ export function app({
   directory = process.env.BLOOM_A_DATA || join(homedir(), '.bloom-a'),
   starters,
   fetcher,
+  reports,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const clients = new Set();
   let seq = 0;
-  const core = createCore(join(directory, 'bloom.db'), {
-    starters,
-    fetcher,
-    changed: (chat, event = 'change', patch) => {
-      const record = 'id: ' + ++seq + '\ndata: ' + JSON.stringify({ chat, event, patch }) + '\n\n';
-      for (const res of clients) res.write(record);
-    },
-  });
+  function changed(chat, event = 'change', patch) {
+    const record = 'id: ' + ++seq + '\ndata: ' + JSON.stringify({ chat, event, patch }) + '\n\n';
+    for (const res of clients) res.write(record);
+  }
+  const core = createCore(join(directory, 'bloom.db'), { starters, fetcher, changed });
+  const documents = planDocuments(directory, changed, reports);
   async function handle(req, res) {
     const json = (data, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -68,16 +68,28 @@ export function app({
         const chunks = [];
         let size = 0;
         for await (const chunk of req) {
-          if ((size += chunk.length) > 24 * 1024 * 1024) throw Error('Maximum upload size is 24 MB.');
+          if ((size += chunk.length) > 24 * 1024 * 1024)
+            throw Error('Maximum upload size is 24 MB.');
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
+        if (path === '/api/plan-upload')
+          return json(documents.save(url.searchParams.get('name'), body));
+        if (path === '/api/plan-remove') {
+          const { id, modified } = JSON.parse(body.toString());
+          return json(documents.remove(id, modified));
+        }
         return json(
-          await core.action(path.slice(5), path === '/api/import' ? body : JSON.parse(body.toString())),
+          await core.action(
+            path.slice(5),
+            path === '/api/import' ? body : JSON.parse(body.toString()),
+          ),
         );
       }
       if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const id = url.searchParams.get('id');
+      if (path === '/api/plan-documents') return json(documents.list());
+      if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
       if (path === '/api/state') return json(core.state());
       if (path === '/api/thread') return json(core.thread(id));
@@ -160,7 +172,10 @@ export function app({
       });
       res.end(bytes);
     } catch (e) {
-      json({ error: e.code === 'ENOENT' ? 'Not found' : e.message }, e.code === 'ENOENT' ? 404 : 400);
+      json(
+        { error: e.code === 'ENOENT' ? 'Not found' : e.message },
+        e.code === 'ENOENT' ? 404 : 400,
+      );
     }
   }
   return {

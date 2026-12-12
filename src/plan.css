@@ -3,6 +3,8 @@
   overflow: hidden;
 }
 .planLayout {
+  display: flex;
+  flex-direction: column;
   container: planner/inline-size;
   height: 100%;
   min-height: 0;
@@ -262,5 +264,57 @@ main[data-glass] .glass.window:has(.planLayout) {
 @media (max-width: 355px) {
   .phone .homegrid .shortcut {
     font-size: 11px;
+  }
+}
+.planTopics,
+.planLayout > iframe {
+  width: 100%;
+  min-height: 0;
+  flex: 1;
+  border: none;
+}
+.planFiles {
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--plan-line);
+}
+.planFiles label.planPicker {
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.planFiles select {
+  flex: 1;
+  color: #f3f5fc;
+  font-size: 14px;
+  text-overflow: ellipsis;
+}
+.planLayout > :is([role='status'], [role='alert']) {
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+.planLayout > [role='alert'] {
+  color: #ffbba6;
+}
+.phone .planFiles {
+  padding: 4px 8px;
+}
+.phone .planFiles :is(select, button) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.phone .planFiles select {
+  font-size: 16px;
+}
+@container planner (width < 560px) {
+  .planPicker span,
+  .planFiles[data-report='true'] button span {
+    display: none;
+  }
+}
+@container planner (width < 360px) {
+  .planFiles button span {
+    display: none;
   }
 }

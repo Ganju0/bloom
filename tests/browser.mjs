@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
-import { mkdtempSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { snapshot } from '../server/openbloom.mjs';
 import { app } from '../server/index.mjs';
@@ -14,7 +14,10 @@ mkdirSync(shots, { recursive: true });
 const requests = [];
 let seq = 0;
 const fixture = JSON.parse(readFileSync(new URL('../server/starters.json', import.meta.url)))[0];
+const reports = directory + '/reports';
+mkdirSync(reports);
 const service = app({
+  reports,
   starters: process.env.CHECK_OPENBLOOM
     ? JSON.parse(readFileSync(snapshot)).sort((a, b) => a.source.localeCompare(b.source))
     : [
@@ -413,7 +416,9 @@ async function checkDefault() {
     await shot('width-' + width + (height === 844 ? '' : '-' + height));
     await proseContrast();
     assert.ok(
-      await p.locator('.stream').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
+      await p
+        .locator('.stream')
+        .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
     );
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, 34);
@@ -574,7 +579,10 @@ async function checkFeatures() {
   await p.evaluate(() => (window.originalChat = document.querySelector('.chat')));
   await p.getByRole('button', { name: /Sakura waves/ }).click();
   await chat.waitFor();
-  assert.equal(await p.evaluate(() => window.originalChat === document.querySelector('.chat')), true);
+  assert.equal(
+    await p.evaluate(() => window.originalChat === document.querySelector('.chat')),
+    true,
+  );
   await app('Characters');
   await click('Edit Sakura');
   await p.getByLabel('Name', { exact: true }).fill('Spring');
@@ -614,7 +622,8 @@ async function checkFeatures() {
   const second = p.locator('.chat[data-pane=second]');
   await second.waitFor();
   await second.getByLabel('Chat menu').click();
-  const bounds = async () => await Promise.all([second.boundingBox(), p.locator('.pop').boundingBox()]);
+  const bounds = async () =>
+    await Promise.all([second.boundingBox(), p.locator('.pop').boundingBox()]);
   const [before, menu] = await bounds();
   assert.ok(menu.x + menu.width <= before.x);
   await shot('docked');
@@ -647,9 +656,10 @@ async function checkPlan() {
       await p
         .locator('.planLayout')
         .evaluate((el) =>
-          [el, ...el.querySelectorAll('.planPage,.planTop,.planSheet,.planIndex,.planStep')].every(
-            (n) => n.scrollWidth <= n.clientWidth + 1,
-          ),
+          [
+            el,
+            ...el.querySelectorAll('.planPage,.planTop,.planSheet,.planIndex,.planStep,.planFiles'),
+          ].every((n) => n.scrollWidth <= n.clientWidth + 1),
         ),
     );
   await shot('home');
@@ -694,6 +704,45 @@ async function checkPlan() {
   await p.waitForFunction(
     () => document.querySelector('.planThread textarea')?.value === 'An unsent thought',
   );
+  const picker = p.getByLabel('Plan document', { exact: true });
+  const position = await p.locator('.planSheet article').evaluate((el) => el.scrollTop);
+  await picker.selectOption('print');
+  const frame = p.frameLocator('.planLayout iframe');
+  await frame.locator('main section').first().waitFor();
+  assert.equal(await frame.locator('main section').count(), 27);
+  writeFileSync(reports + '/Review.html', '<h1>Local report</h1>');
+  await p.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await picker.selectOption('report/Review.html');
+  await frame.getByText('Local report').waitFor();
+  assert.equal(await p.getByLabel('Delete document').count(), 0);
+  const filename = 'Comparison of four proposed changes to the project.html';
+  const upload = p.getByLabel('Choose HTML file');
+  const html = Buffer.from(
+    '<h1>Proposed changes</h1><p>The review is ready.</p>' +
+      '<script>document.querySelector("h1").textContent="Script ran"</script>',
+  );
+  await upload.setInputFiles({ name: filename, mimeType: 'text/html', buffer: html });
+  await frame.getByText('Proposed changes').waitFor();
+  assert.equal(await picker.inputValue(), 'upload/' + filename);
+  assert.equal(await p.locator('.planLayout iframe').getAttribute('sandbox'), '');
+  for (const width of [320, 360, 768, 1280, 1920]) {
+    await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await p.waitForTimeout(250);
+    await noOverflow();
+    await shot('report-' + width);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(300);
+  await picker.selectOption('');
+  assert.equal(await input.inputValue(), 'An unsent thought');
+  assert.equal(await p.locator('.planSheet article').evaluate((el) => el.scrollTop), position);
+  await picker.selectOption('upload/' + filename);
+  await frame.getByText('Proposed changes').waitFor();
+  p.once('dialog', (dialog) => dialog.accept());
+  await click('Delete document');
+  await input.waitFor();
+  await p.waitForFunction(() => !document.querySelector('.planFiles option[value^="upload/"]'));
+  assert.equal(await input.inputValue(), 'An unsent thought');
   await service.core.action('plan-comment', {
     operation: 'add',
     topic: 'compare',

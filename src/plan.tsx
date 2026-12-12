@@ -1,3 +1,4 @@
+import { PlanDocuments } from './plan-documents';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { api, usePref } from './api';
 import { Btn, Icon } from './ui';
@@ -163,7 +164,7 @@ export function ProjectPlan() {
   }
   const removed = comments.filter((c) => !name(c.topic));
   return (
-    <div className="planLayout">
+    <PlanDocuments>
       <div className="planBook" data-browse={browse}>
         <aside aria-label="Project contents">
           <div className="planTools">
@@ -364,6 +365,6 @@ export function ProjectPlan() {
           </article>
         </div>
       </div>
-    </div>
+    </PlanDocuments>
   );
 }
