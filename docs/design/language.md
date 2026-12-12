@@ -35,7 +35,7 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 
 ## Evidence and changes
 
-- 2026-12-12 · Owner approved local integration of PRs #1–4 after review. Verify that an open draft preview follows context edits from another device while sent prompts stay fixed. On OpenRouter, budget zero means Thinking is off. Turning it back on must clear zero. Test the phone switch, sampler preview and actual outgoing parameters together.
+- 2026-12-12 · Owner approved local integration of PRs #1–4. Chat replay and Project Plan use one event stream. An open draft preview follows context changes from another client while saved generation inputs stay fixed. On OpenRouter, a zero budget turns Thinking off. Switching it back on clears the zero, including when loading older settings. Separate tree and chat numbering still needs clearer labels.
 - 2026-12-12 · Reconnect recovery uses a per-server history of up to 256 events or 2 MiB of encoded data, whichever fills first. Each checkpoint includes cumulative text and reasoning. The page remembers its last event only while it stays open. Server restarts invalidate old event IDs. SQLite holds the return point for a pending reply so an interrupted regeneration can restore the prior branch. For jobs from earlier builds without that record, an empty reply returns to its parent prompt.
 - 2026-12-12 · Recovered the original planner. The tree was already a Bloom design goal in §4 and pins 54–56, although the OpenBloom reference showed a list. Per-turn token and speed fields were also planned. Permanent records across API resets and a model history page extend that earlier intent.
 - 2026-12-12 · Pins 4 and 9 refine the three HTML lifetimes. Keep an accessible Canvas history, use HTML Vault for reusable apps, and let approved views update through small patches above the native composer. Omit a dedicated RPG switch. Keep the optional fast UI worker.
@@ -47,6 +47,12 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 - 2026-12-12 · Removed the general Pi agent toggle from the parity target. The original menu is documented in the audit. The single-profile requirement supersedes that placement.
 
 ## Current verification · 2026-12-12
+
+The combined build passed TypeScript, the production build, 41 automated tests, and seven Firefox suites covering the main UI, menus, features, Project Plan, prompts, providers and branches. Both new browser regressions failed on the original PR revisions and passed after correction. The prompt check edits the author’s note and character scenario through a second client, then compares the updated preview with the request. The OpenRouter check verifies the switch, translated preview and next simulated request.
+
+Two Firefox sessions passed the recovery scenarios over a temporary in-memory transport. The native HTTPS test stopped before connecting because the environment could not enumerate LAN interfaces. Herdr also denied access to its panes. Restart the updated server and verify the actual LAN, physical phone and laptop, and live providers.
+
+### Earlier feature checks
 
 The reconnect pass used disposable databases and a simulated provider. The type check, production build, 27 automated tests, simulated Herdr launcher and local packaging checks passed. The Project Plan, main app, menus and feature checks passed in Firefox. One earlier feature run timed out reaching Add lore entry. Both reruns passed. Regenerating the app and printable plan also restored the missing storage and release text. All 27 topic IDs are unchanged.
 

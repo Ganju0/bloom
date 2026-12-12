@@ -224,6 +224,6 @@ Next • Index and page large collections at the server. Support media range req
 <!-- release | Review | Blueprint §7 • Proposed sequence for Bloom A -->
 Use the five original phases as a dependency guide. Work already spans several of them. A prototype phase marked complete in the old planner provides no proof about this build.
 
-Today • The blueprint is reconciled. The backend, OS shell and studios are partial. Reconnect recovery has passed two-browser checks. The next proposed checkpoint is a phone and laptop conversation with a real API, prompt inspection, sleep recovery, Stop and a reliable model switch.
+Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The local build combines reconnect recovery, prompt inspection, provider-specific settings and branch navigation. Simulated phone and laptop checks passed. The next checkpoint is a real LAN conversation with a live model, including sleep recovery, Stop and model switching.
 
 Next • Finish durable jobs and provider translation, then the shell, five-page tuning and sequential compare. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.

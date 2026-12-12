@@ -16,9 +16,9 @@ Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures]
 
 Open Project Plan from Home on a phone or Apps on desktop. The document menu switches between the interactive plan and HTML summaries. Upload adds a shared report. The reader, search and section comments share a window. The full HTML view is suitable for printing.
 
-Open **Inspect** in the chat header or **Chat menu → Prompt inspector** for the active path and draft. Tap a reply’s avatar or token count for **Message details**. If the reply has continuations, choose a generation to see its original prompt. Expand each row for the source text. The panel stays with its chat in split view.
+Open **Inspect** in the chat header or **Chat menu → Prompt inspector** for the active path and draft. Tap a reply’s avatar or token count for **Message details**. If the reply has continuations, choose a generation to see its original prompt. Expand each row for the source text. The panel stays with its chat in split view. Note and character edits refresh the draft preview while recorded prompts retain their original inputs.
 
-Select a provider when connecting or in **Models → APIs**. Use **Chat menu → Switch model** on a phone or the model button in the laptop chat header. Matching model IDs show the connection name first. Check the flow with `CHECK_PROVIDERS=1 npm run test:browser`.
+Select a provider when connecting or in **Models → APIs**. Use **Chat menu → Switch model** on a phone or the model button in the laptop chat header. Matching model IDs show the connection name first. A zero OpenRouter budget sets the Thinking switch to Off. Turning it on clears zero. Check the flow with `CHECK_PROVIDERS=1 npm run test:browser`.
 
 The reference exposes a chat list and token history. The searchable tree and permanent generation records are new requirements. Chats → Stats holds rename, export and run history. Models → Stats groups recorded usage by provider name and model even after disconnection. See [current design](design/language.md) for implementation and verification status.
 
