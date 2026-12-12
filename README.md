@@ -72,6 +72,8 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 
 ## History and statistics
 
+Tap the counter between the arrows on a reply to compare alternatives. Search by text, number or recorded model. The checkmark identifies the current reply. Clearing search returns to it. On another page, use **Back to** followed by the current number. The same controls work in the branch tree. Browsing and switching leave generation totals unchanged.
+
 **Chats → Branches** shows the active path, alternatives and child counts. Collapse a branch to browse its siblings. Search includes collapsed descendants. **Chats → Stats** holds rename and JSON export, the active text estimate, and recorded usage across one path or all branches. Tap a token count beside a message to review that reply's model calls.
 
 Tap **Inspect** beside the chat token count or open **Chat menu → Prompt inspector** to preview the selected branch and draft. Bloom sends the draft text and an image flag to your Bloom host for this preview. The model receives nothing until you send. Expand a message to see its sources. The input estimate includes instructions, message formatting and images. Bloom reserves the reply limit before fitting older messages.

@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { snapshot } from '../server/openbloom.mjs';
 import { app } from '../server/index.mjs';
+import { branchReply, checkBranches } from './branches.mjs';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
@@ -40,6 +41,7 @@ const service = app({
           ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
           : [{ id: 'Qwen-27B' }],
       });
+    if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
     requests.push(body);
     if (body.prompt) return Response.json({ choices: [{ text: ' Another cup?' }] });
@@ -66,7 +68,7 @@ const service = app({
 const browser = await firefox.launch();
 const p = await browser.newPage({
   viewport: { width: 1366, height: 820 },
-  hasTouch: !!(process.env.CHECK_PROMPT || process.env.CHECK_PROVIDERS),
+  hasTouch: !!(process.env.CHECK_PROMPT || process.env.CHECK_PROVIDERS || process.env.CHECK_BRANCHES),
 });
 const errors = [];
 p.setDefaultTimeout(4000);
@@ -1125,6 +1127,7 @@ try {
   if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
+  else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

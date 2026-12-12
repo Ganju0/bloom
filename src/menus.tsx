@@ -128,9 +128,9 @@ export function LinkRow({
 }
 
 export function usePage<T>(items: T[], perPage = 24, first = 0) {
-  const [requested, go] = useState(Math.floor(first / perPage));
+  const [requested, go] = useState<number | null>(null);
   const pages = Math.ceil(items.length / perPage);
-  const page = Math.max(0, Math.min(pages - 1, requested));
+  const page = Math.max(0, Math.min(pages - 1, requested ?? Math.floor(first / perPage)));
   const start = page * perPage;
   const controls = pages > 1 && (
     <div className="row paginator">
@@ -150,7 +150,7 @@ export function usePage<T>(items: T[], perPage = 24, first = 0) {
       />
     </div>
   );
-  return { rows: items.slice(start, start + perPage), controls, reset: () => go(0), page };
+  return { rows: items.slice(start, start + perPage), controls, reset: () => go(null), page };
 }
 
 export function FindList<T>({
@@ -160,7 +160,7 @@ export function FindList<T>({
   row,
   continuous = false,
   onQuery,
-  first = 0,
+  current,
 }: {
   items: T[];
   search: string;
@@ -168,34 +168,73 @@ export function FindList<T>({
   row: (t: T, i: number) => ReactNode;
   continuous?: boolean;
   onQuery?: (query: string) => void;
-  first?: number;
+  current?: { index: number; number: number; reveal?: () => void };
 }) {
   const [query, set] = useState('');
+  const first = current?.index;
   const matches = items
     .map((item, i) => ({ item, i }))
     .filter(({ item, i }) => !query || extract(item, i).toLowerCase().includes(query.toLowerCase()));
   const { rows, controls, reset, page } = usePage(
     matches,
     continuous ? Math.max(1, matches.length) : 20,
-    first,
+    query ? 0 : first,
   );
+  const results = useRef<HTMLDivElement>(null);
+  const focusCurrent = useRef(false);
+  useLayoutEffect(() => {
+    if (first == null) return;
+    const list = results.current!;
+    if (query) {
+      list.scrollTop = 0;
+      return;
+    }
+    const selected = list.querySelector<HTMLElement>('button[aria-pressed=true]');
+    if (!selected) return;
+    if (focusCurrent.current) {
+      focusCurrent.current = false;
+      selected.focus({ preventScroll: true });
+    }
+    // Scroll only the results. The surrounding app may be on another horizontal page.
+    const reveal = () => {
+      const row = selected.getBoundingClientRect();
+      const box = list.getBoundingClientRect();
+      // Leave space below the current choice to compare it with the next one.
+      list.scrollTop += row.top - box.top - Math.max(0, (box.height - row.height) / 3);
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [first, page, query]);
+  const back = current && !query && !rows.some(({ i }) => i === first);
+  const showCurrent = () => {
+    focusCurrent.current = true;
+    current?.reveal?.();
+    reset();
+  };
   return (
-    <div className="findList">
+    <div className={current ? 'findList picker' : 'findList'}>
       <div className="tools">
-        <input
-          type="search"
-          aria-label={search}
-          placeholder={search}
-          value={query}
-          onChange={(e) => {
-            reset();
-            onQuery?.(e.target.value);
-            set(e.target.value);
-          }}
-        />
+        <div className="row">
+          <input
+            type="search"
+            aria-label={search}
+            placeholder={search}
+            value={query}
+            onChange={(e) => {
+              const value = e.target.value;
+              reset();
+              if (!value) current?.reveal?.();
+              onQuery?.(value);
+              set(value);
+            }}
+          />
+          {back && <button onClick={showCurrent}>Back to #{current.number}</button>}
+        </div>
         {controls}
       </div>
-      <div className="results" key={page}>
+      <div className="results" key={page} ref={results}>
         {rows.map(({ item, i }) => row(item, i))}
         {!rows.length && <p>{query ? 'No matches' : 'Nothing here yet'}</p>}
       </div>
