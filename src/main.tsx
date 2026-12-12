@@ -1,8 +1,9 @@
 import { ProjectPlan } from './plan';
 import { useChatWindows } from './desktop';
 import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
-import { useEffect, useState, useRef, type CSSProperties } from 'react';
+import { useEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
+import { provider } from '../server/providers.mjs';
 import {
   api,
   appList,
@@ -10,7 +11,8 @@ import {
   ids,
   lookDefaults,
   profile,
-  tuningDefaults,
+  defaultsFor,
+  modelChoices,
   usePref,
   type AppId,
   type Data,
@@ -125,16 +127,18 @@ function Bloom() {
     original?.palette?.accent,
   );
   const visible = mobile ? sheet !== 'peek' : chatOpen;
+  const choices = useMemo(() => modelChoices(data?.connections || []), [data?.connections]);
+  const choice = choices.find((m) => m.id === model);
+  const selectedApi = data?.connections.find((c) => model.startsWith(c.id + ':'));
   const modelName =
-    data?.connections
-      .flatMap((c) => c.models.map((name) => ({ ref: c.id + ':' + name, name })))
-      .find((m) => m.ref === model)?.name || '';
-  const tune = { ...tuningDefaults, ...profiles[model] };
-  const saveTuning = (t: Tuning) => setProfiles({ ...profiles, [model]: t });
+    choice && data && data.connections.length > 1 ? choice.server + ' · ' + choice.name : choice?.name || '';
+  const engine = choice?.provider || 'compatible';
+  const tune = { ...defaultsFor(engine), ...(choice && profiles[model]) };
+  const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: t }));
   useEffect(() => {
-    const c = data?.connections[0];
-    if (!modelName && c?.models.length && !model) setModel(c.id + ':' + c.models[0]);
-  }, [data, modelName, model]);
+    // Never silently route a draft to another API after refresh or disconnect.
+    if (!model && data?.connections.length === 1 && choices.length === 1) setModel(choices[0].id);
+  }, [data?.connections, choices, model]);
   const views = useRef({ id, other, visible });
   views.current = { id, other, visible };
   const requests = useRef(new Map<string, number>());
@@ -426,7 +430,18 @@ function Bloom() {
           />
         );
       case 'tuning':
-        return <Samplers key={model} model={model} tune={tune} save={saveTuning} />;
+        return choice ? (
+          <Samplers
+            key={model}
+            model={model}
+            engine={engine}
+            server={choice.server}
+            tune={tune}
+            save={saveTuning}
+          />
+        ) : (
+          <button onClick={() => open('models')}>Choose a model to adjust its settings</button>
+        );
       case 'chats':
         return (
           <History
@@ -528,9 +543,12 @@ function Bloom() {
         thread={t}
         chats={chats}
         job={data!.jobs.find((j) => j.chat === key)}
-        thinking={tune.thinking}
+        thinking={
+          Object.hasOwn(provider(engine).fields, 'chat_template_kwargs') ? tune.thinking : undefined
+        }
         changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
         model={modelName}
+        canSwitch={choices.length > 0}
         look={look}
         act={secondary ? secondAct : act}
         mobile={mobile}
@@ -561,7 +579,7 @@ function Bloom() {
         setDraft={(s) => setDrafts((prev) => ({ ...prev, [key]: s }))}
         send={async (mode, turn, text) => {
           if (!modelName) {
-            open('models');
+            open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
             return false;
           }
           const res = await act('generate', {
@@ -574,6 +592,7 @@ function Bloom() {
             image: mode === 'send' ? pictures[key] : undefined,
             profile: {
               ...profile(model, tune),
+              provider: engine,
               system: [prefs.instructions, tune.system].filter(Boolean).join('\n\n'),
               post: prefs.post,
             },
@@ -830,6 +849,14 @@ function Bloom() {
       )}
       {pop === 'switch' && (
         <Pop owner={owner} title="Switch model" close={() => popup('')}>
+          {model && !choice && (
+            <p role="status">
+              {selectedApi
+                ? 'The selected model is unavailable on ' + selectedApi.name + '.'
+                : 'The selected API is unavailable.'}{' '}
+              Your draft stays here until you press Send.
+            </p>
+          )}
           <ModelList
             connections={data.connections}
             model={model}

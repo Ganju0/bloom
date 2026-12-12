@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { profile, tuningDefaults, usePref, type Tuning } from './api';
+import { minimum, parameters, provider } from '../server/providers.mjs';
+import { profile, defaultsFor, usePref, type Tuning } from './api';
 import { Pages, trackFill } from './menus';
 import { Btn } from './ui';
 
@@ -31,20 +32,30 @@ const penalties: Field[] = [
 ];
 export function Samplers({
   model,
+  engine,
+  server,
   tune,
   save,
 }: {
   model: string;
+  engine: string;
+  server: string;
   tune: Tuning;
   save: (t: Tuning) => void;
 }) {
+  const api = provider(engine);
+  const supports = (key: string) => key === 'context' || Object.hasOwn(api.fields, key);
+  const tuningDefaults = defaultsFor(engine);
+  const current = profile(model, tune);
   const [presets, setPresets] = usePref<Record<string, Tuning>>('presets.' + model, {});
   const [defaults, setDefaults] = usePref<Tuning>('default.' + model, tuningDefaults);
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
   const fields = (group: Field[]) => (
     <div className="group">
-      {group.map(([key, label, min, max, step]) => {
+      {group.map(([key, label, lower, max, step]) => {
+        if (!supports(key)) return null;
+        const min = minimum(engine, key, lower);
         const value = tune[key];
         const update = (s: string) => {
           if (!s && (key === 'context' || key === 'max_tokens')) return;
@@ -90,19 +101,34 @@ export function Samplers({
     </div>
   );
   const reset = (neutral: boolean) => {
-    const next = { ...tune };
-    for (const [key] of [...sampling, ...penalties]) Object.assign(next, { [key]: '' });
-    save(
-      neutral
-        ? { ...next, temperature: 1, top_p: 1, min_p: '0', top_k: '0', dry_multiplier: '0' }
-        : { ...tuningDefaults, ...defaults },
-    );
+    if (neutral) {
+      const next = { ...tune };
+      const values: Record<string, number> = {
+        temperature: 1,
+        top_p: 1,
+        min_p: 0,
+        top_k: 0,
+        dry_multiplier: 0,
+      };
+      for (const [key] of [...sampling, ...penalties])
+        if (supports(key)) Object.assign(next, { [key]: values[key] ?? '' });
+      save(next);
+    } else {
+      const next = { ...tune };
+      for (const [key, value] of Object.entries({ ...tuningDefaults, ...defaults })) {
+        const field = key === 'thinking' ? 'chat_template_kwargs' : key;
+        if (key === 'system' || supports(field)) Object.assign(next, { [key]: value });
+      }
+      save(next);
+    }
     notify(neutral ? 'Neutral sampling applied' : 'Model defaults restored');
   };
   return (
     <Pages labels={['Sampling', 'Penalties', 'Model']}>
       <div className="stack">
-        <div className="modelNote">{profile(model, tune).model || 'No model selected'}</div>
+        <div className="modelNote">
+          {api.name} · {server} · {current.model}
+        </div>
         {fields(sampling)}
         <div className="row samplerFooter">
           <button onClick={() => reset(true)}>Neutralize</button>
@@ -112,7 +138,7 @@ export function Samplers({
             className="primary"
             onClick={() => {
               setDefaults(tune);
-              notify('Saved on this device');
+              notify('Saved on this device for ' + server + ' · ' + current.model);
             }}
           >
             Save as model default
@@ -127,24 +153,29 @@ export function Samplers({
         {fields(limits)}
       </div>
       <div className="stack">
-        <h3>Thinking</h3>
-        <label>
-          Inference thinking
-          <select value={tune.thinking} onChange={(e) => save({ ...tune, thinking: e.target.value })}>
-            <option value="auto">Model default</option>
-            <option value="on">On</option>
-            <option value="off">Off</option>
-          </select>
-        </label>
-        {fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
-        <label>
-          Reasoning budget message
-          <input
-            value={tune.reasoning_budget_message}
-            placeholder="Model default"
-            onChange={(e) => save({ ...tune, reasoning_budget_message: e.target.value })}
-          />
-        </label>
+        {supports('chat_template_kwargs') && (
+          <label>
+            Inference thinking
+            <select value={tune.thinking} onChange={(e) => save({ ...tune, thinking: e.target.value })}>
+              <option value="auto">Model default</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+        )}
+        {tune.thinking !== 'off' &&
+          supports('reasoning_budget') &&
+          fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
+        {tune.thinking !== 'off' && supports('reasoning_budget_message') && (
+          <label>
+            Reasoning budget message
+            <input
+              value={tune.reasoning_budget_message}
+              placeholder="Model default"
+              onChange={(e) => save({ ...tune, reasoning_budget_message: e.target.value })}
+            />
+          </label>
+        )}
         <label>
           System instructions
           <textarea
@@ -182,7 +213,7 @@ export function Samplers({
         </form>
         <details>
           <summary>Preview model parameters</summary>
-          <pre>{JSON.stringify(profile(model, tune).params, null, 2)}</pre>
+          <pre>{JSON.stringify(parameters(engine, current.params), null, 2)}</pre>
         </details>
       </div>
     </Pages>

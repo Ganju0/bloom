@@ -65,7 +65,22 @@ export type ModelStats = Counts &
     latest: number;
   };
 export type Thread = { runs?: Run[]; chat: Chat; turns: Turn[] };
-export type Connection = { id: string; name: string; url: string; models: string[] };
+export type Connection = { id: string; name: string; url: string; provider: string; models: string[] };
+export function modelChoices(connections: Connection[]) {
+  const counts = new Map<string, number>();
+  for (const api of connections) for (const id of api.models) counts.set(id, (counts.get(id) || 0) + 1);
+  return connections.flatMap((api) => {
+    const duplicate = connections.some((other) => other.id !== api.id && other.name === api.name);
+    const server = duplicate ? api.name + ' · ' + api.url : api.name;
+    return api.models.map((name) => ({
+      id: api.id + ':' + name,
+      name,
+      server,
+      provider: api.provider ?? 'custom',
+      shared: counts.get(name)! > 1,
+    }));
+  });
+}
 export type Note = { id: string; room: string; title: string; body: string };
 export type Job = {
   id: string;
@@ -94,7 +109,14 @@ export type SystemInfo = {
   uptime: number;
   gpu: string[][];
 };
-export type Result = { chat?: string; room?: string; connection?: string; model?: string; id?: string };
+export type Result = {
+  chat?: string;
+  room?: string;
+  connection?: string;
+  model?: string;
+  modelCount?: number;
+  id?: string;
+};
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {
   const res = await fetch(
@@ -139,8 +161,8 @@ export function branch(thread: Thread) {
   return path.reverse();
 }
 export const tuningDefaults = {
-  temperature: 0.8,
-  top_p: 0.95,
+  temperature: 0.8 as number | '',
+  top_p: 0.95 as number | '',
   max_tokens: 2048,
   context: 16384,
   top_k: '',
@@ -164,6 +186,10 @@ export const tuningDefaults = {
   system: '',
 };
 export type Tuning = typeof tuningDefaults;
+export function defaultsFor(engine: string): Tuning {
+  // Let OpenAI choose sampling defaults for models that restrict these settings.
+  return engine === 'openai' ? { ...tuningDefaults, temperature: '', top_p: '' } : tuningDefaults;
+}
 export function profile(ref: string, t: Tuning) {
   const [connection, ...rest] = ref.split(':');
   const { context, system, thinking, reasoning_budget_message, ...values } = t;

@@ -12,6 +12,8 @@ const directory = mkdtempSync(tmpdir() + '/bloom-a-');
 const shots = process.env.SHOTS || directory;
 mkdirSync(shots, { recursive: true });
 const requests = [];
+const destinations = [];
+let catalog = ['studio/chat:latest'];
 let seq = 0;
 const fixture = JSON.parse(readFileSync(new URL('../server/starters.json', import.meta.url)))[0];
 const service = app({
@@ -27,6 +29,8 @@ const service = app({
       ],
   directory,
   fetcher: async (url, options) => {
+    if (process.env.CHECK_PROVIDERS && url.endsWith('/models'))
+      return Response.json({ data: catalog.map((id) => ({ id })) });
     if (url.endsWith('/models'))
       return Response.json({
         data: process.env.CHECK_FEATURES
@@ -35,6 +39,11 @@ const service = app({
       });
     const body = JSON.parse(options.body);
     requests.push(body);
+    destinations.push(url);
+    if (body.messages?.at(-1).content === 'Keep writing')
+      return new Promise((_, reject) =>
+        options.signal.addEventListener('abort', () => reject(options.signal.reason)),
+      );
     const answer =
       body.messages.at(-1).content === 'Run a game'
         ? '```html\n<title>Counter</title><button id="play">Play</button><script>play.onclick=()=>window.bloom.save({score:8})</script>\n```'
@@ -51,7 +60,10 @@ const service = app({
   },
 });
 const browser = await firefox.launch();
-const p = await browser.newPage({ viewport: { width: 1366, height: 820 } });
+const p = await browser.newPage({
+  viewport: { width: 1366, height: 820 },
+  hasTouch: !!process.env.CHECK_PROVIDERS,
+});
 const errors = [];
 p.setDefaultTimeout(4000);
 p.on('pageerror', (e) => {
@@ -183,7 +195,11 @@ async function checkMenus() {
     rooms: [room],
   } = core.state();
   const first = core.state().chats.find((c) => c.room === room.id);
-  await core.action('connect', { name: 'Local router', url: 'http://example.invalid/v1' });
+  await core.action('connect', {
+    name: 'Local router',
+    provider: 'llamacpp',
+    url: 'http://example.invalid/v1',
+  });
   for (let i = 1; i <= 125; i++) {
     await core.action('room', { name: 'Traveler ' + i, tags: ['arc-' + i] });
     const { chat: id } = await core.action('new', { room: room.id });
@@ -512,6 +528,18 @@ async function checkDefault() {
   assert.equal(await p.getByLabel('Accent').inputValue(), '#82edcb');
   assert.equal(await p.getByRole('slider', { name: /Phone glass/ }).inputValue(), '31');
 }
+// Firefox can mark a page active while the track is still scrolling toward it.
+const waitForPage = (name) =>
+  p.waitForFunction(
+    (label) =>
+      [...document.querySelectorAll('.page:not([inert])')].some((page) => {
+        if (page.getAttribute('aria-label') !== label || !page.clientWidth) return false;
+        const track = page.parentElement;
+        return track.scrollLeft === [...track.children].indexOf(page) * track.clientWidth;
+      }),
+    name,
+  );
+
 async function checkFeatures() {
   const { core } = service;
   const initial = core.state().chats[0];
@@ -541,7 +569,7 @@ async function checkFeatures() {
   };
   const go = async (name) => {
     await click(name);
-    await p.waitForTimeout(440);
+    await waitForPage(name);
   };
   await app('Models');
   const rows = p.locator('.window:visible .results:visible button');
@@ -734,11 +762,179 @@ async function checkPlan() {
   await shot('print');
 }
 
+async function checkProviders() {
+  const { core } = service;
+  const tap = (name) => p.getByRole('button', { name, exact: true }).first().tap();
+  const dialog = p.getByRole('dialog');
+  const menu = async (name) => {
+    await tap('Chat menu');
+    await tap(name);
+  };
+  const apiPage = async () => {
+    await tap('Home');
+    await tap('Models');
+    await tap('APIs');
+    await waitForPage('APIs');
+  };
+  const changeProvider = async (name) => {
+    const saved = p.waitForResponse('**/api/provider');
+    await p.getByLabel('Provider for Studio').selectOption(name);
+    assert.ok((await saved).ok());
+    await p.waitForFunction((value) => {
+      const select = document.querySelector('select[aria-label="Provider for Studio"]');
+      return !select.disabled && select.value === value;
+    }, name);
+  };
+  const target = (name) =>
+    dialog.getByRole('button', { name: new RegExp(name) }).filter({ hasText: 'studio/chat:latest' });
+  const pick = async (name) => {
+    await menu('Switch model');
+    await target(name).tap();
+    await dialog.waitFor({ state: 'hidden' });
+  };
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.fill('Draft on the phone');
+  await tap('Send');
+  await p.getByLabel('Connection name').fill('Studio');
+  await p.getByLabel('API base URL').fill('https://studio.invalid');
+  await p.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('llamacpp');
+  await shot('provider-connect');
+  catalog = ['another-model', 'studio/chat:latest'];
+  await tap('Connect');
+  const models = p.locator('.window .page[aria-label="Models"] .results');
+  await models.getByText('another-model').waitFor();
+  assert.equal(await models.locator('button[aria-pressed=true]').count(), 0);
+  await models.getByText('studio/chat:latest').tap();
+  catalog = ['studio/chat:latest'];
+  await p.locator('.chat.full').waitFor();
+  assert.equal(await chat.inputValue(), 'Draft on the phone');
+  await menu('Samplers');
+  await p.getByLabel('Temperature value').fill('0.41');
+  await p.getByLabel('N sigma value').fill('1.5');
+  await tap('Dismiss');
+  const other = await core.action('connect', {
+    name: 'Remote',
+    provider: 'openai',
+    url: 'https://remote.invalid',
+  });
+  await menu('Switch model');
+  await dialog.getByText(/Remote/).waitFor();
+  for (const [width, height] of [
+    [320, 568],
+    [360, 390],
+    [768, 844],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await shot('switch-' + width);
+    assert.ok(await dialog.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    const remote = target('Remote');
+    await remote.scrollIntoViewIfNeeded();
+    const box = await remote.boundingBox();
+    assert.ok(box.height >= 44 && box.y + box.height <= height);
+  }
+  await dialog.getByRole('button', { name: /Remote/ }).tap();
+  assert.equal(await chat.inputValue(), 'Draft on the phone');
+  await tap('Chat menu');
+  assert.equal(await dialog.getByRole('switch', { name: 'Thinking' }).count(), 0);
+  await tap('Samplers');
+  await p.getByLabel('Temperature value').fill('0.72');
+  assert.equal(await dialog.getByLabel('N sigma value').count(), 0);
+  await shot('provider-samplers');
+  await tap('Model');
+  await waitForPage('Model');
+  await dialog.getByText('Preview model parameters').tap();
+  const preview = JSON.parse(await dialog.locator('pre').textContent());
+  assert.equal(preview.max_completion_tokens, 2048);
+  assert.equal(preview.temperature, 0.72);
+  await tap('Dismiss');
+  await tap('Send');
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  const { messages, model, stream, stream_options, ...sent } = requests[0];
+  assert.equal(destinations[0], 'https://remote.invalid/v1/chat/completions');
+  assert.equal(model, 'studio/chat:latest');
+  assert.deepEqual(sent, preview);
+  await p.reload();
+  await menu('Samplers');
+  assert.equal(await p.getByLabel('Temperature value').inputValue(), '0.72');
+  await tap('Dismiss');
+  await pick('Studio');
+  await chat.fill('Keep writing');
+  await tap('Send');
+  await p.getByLabel('Stop reply').waitFor();
+  assert.equal(destinations[1], 'https://studio.invalid/v1/chat/completions');
+  assert.equal(requests[1].temperature, 0.41);
+  assert.equal(requests[1].top_n_sigma, 1.5);
+  await pick('Remote');
+  await tap('Stop reply');
+  await p.getByLabel('Stop reply').waitFor({ state: 'hidden' });
+  await chat.fill('Keep this draft');
+  catalog = [];
+  await core.action('refresh', { id: other.connection });
+  await tap('Chat menu');
+  await dialog.getByText('Choose model').waitFor();
+  await tap('Dismiss');
+  await tap('Send');
+  await dialog.getByText(/model is unavailable/).waitFor();
+  await shot('unavailable');
+  assert.equal(requests.length, 2);
+  await target('Studio').tap();
+  assert.equal(await chat.inputValue(), 'Keep this draft');
+  await apiPage();
+  await changeProvider('vllm');
+  await shot('provider-apis');
+  await tap('Chat');
+  await tap('Send');
+  await p.getByText('My second reply.').waitFor();
+  assert.equal(requests[2].temperature, 0.41);
+  assert.equal(requests[2].top_n_sigma, undefined);
+  await menu('Samplers');
+  await tap('Neutralize');
+  await tap('Dismiss');
+  await apiPage();
+  await changeProvider('llamacpp');
+  await p.reload();
+  await tap('Chat');
+  await menu('Samplers');
+  assert.equal(await p.getByLabel('N sigma value').inputValue(), '1.5');
+  await tap('Dismiss');
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.locator('.chat .model').click();
+  await target('Studio').waitFor();
+  await shot('provider-desktop');
+  await p.keyboard.press('Escape');
+  await p.setViewportSize({ width: 1920, height: 1080 });
+  await click('Split chat');
+  const second = p.locator('[data-pane="second"]');
+  await second.locator('textarea').fill('Separate draft');
+  await second.locator('.model').click();
+  await target('Studio').click();
+  assert.equal(await second.locator('textarea').inputValue(), 'Separate draft');
+
+  // Replacing the last API still requires an explicit choice, even for a single model.
+  for (const { id } of core.state().connections) await core.action('disconnect', { id });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.reload();
+  await chat.fill('Review the new destination');
+  await tap('Send');
+  await tap('Connect an API');
+  await p.getByLabel('API base URL').fill('https://replacement.invalid');
+  catalog = ['studio/chat:latest'];
+  await tap('Connect');
+  await models.getByText('studio/chat:latest').waitFor();
+  assert.equal(await models.locator('button[aria-pressed=true]').count(), 0);
+  await models.getByText('studio/chat:latest').tap();
+  assert.equal(await chat.inputValue(), 'Review the new destination');
+  assert.equal(requests.length, 3);
+}
+
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_MENUS) await checkMenus();
+  else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
   else await checkDefault();
   assert.deepEqual(errors, []);

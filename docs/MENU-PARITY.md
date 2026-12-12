@@ -4,17 +4,19 @@ Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures]
 
 | Entry point | Implemented in Bloom A | Remaining differences |
 | --- | --- | --- |
-| Chat menu · m21–m23 | Attach or paste one image, quick model search, thinking toggle, samplers, recent chats, new chat, correction or guided generation, chat instructions and author’s note depth | Agent mode is deliberately excluded. Future agent access belongs only to the designated Pi power-user profile. Inference thinking uses the model’s chat template. |
+| Chat menu · m21–m23 | Attach or paste one image, quick model search, thinking toggle for supported providers, samplers, recent chats, new chat, correction or guided generation, chat instructions and author’s note depth | Agent mode is deliberately excluded. Future agent access belongs only to the designated Pi power-user profile. Thinking support depends on the provider and model. |
 | Composer gear · 51 | Chat and Framing & text pages, card or bubble layout, home icons, separate sheet and message controls, tint, size, position, zoom and recenter | Album selection, animated stage editor, video sound and HTML scene import |
 | Apps → Settings · m04, 30, 31 | Per-room app visibility, theme colors, app and popup opacity and blur, local fonts, reduced motion, model management, wallpaper shortcut, monitor, device-wide pre- and post-history instructions | Uploaded fonts, follow-up suggestions, ComfyUI provider setup and privileged device controls |
 | Characters · 32–34, x32–35 | Search by name or tag, favorite filter, list and grid, import, editing, version review and restore, reusable name and description personas applied per chat | Trash, persona avatars, visual asset editor and per-action access grants |
-| Models and Samplers · 40–41, m11, x23–24 | Models and APIs pages, OpenAI-compatible connections, search, numeric controls, advanced sampling, reasoning budget, neutralize, model defaults, named presets, request parameter preview | Custom model aliases, provider-specific adapters and a separate connection test |
+| Models and Samplers · 40–41, m11, x23–24 | Models and APIs pages, OpenAI-compatible connections, provider selection, search, provider-specific sampling controls, reasoning budget, neutralize, model defaults, named presets, translated chat parameter preview | Custom model aliases, automatic capability discovery, full request preview and a separate connection test |
 | Recent chats and Chats · 74, m12, chats | Recent picker, new chat, search by title, collapsible branch tree or endings, chat name, JSON export, message and token estimates, searchable alternatives | Session import, archive and restore, token graphs. JSON exports reference image turns without including their binary attachments. |
 | Phone taskbar · m03, m06 | Five persistent controls. The grid lives on Home beneath the draggable chat. Recents holds open apps and wallpaper. | Music and video volume depend on media playback. |
 
 ## Bloom A additions
 
 Open Project Plan from Home on a phone or Apps on desktop. The reader, search and section comments share a window. The full HTML view is suitable for printing.
+
+Select a provider when connecting or in **Models → APIs**. Use **Chat menu → Switch model** on a phone or the model button in the laptop chat header. Matching model IDs show the connection name first. Check the flow with `CHECK_PROVIDERS=1 npm run test:browser`.
 
 The reference exposes a chat list and token history. The searchable tree and permanent generation records are new requirements. Chats → Stats holds rename, export and run history. Models → Stats groups recorded usage by provider name and model even after disconnection. See [current design](design/language.md) for implementation and verification status.
 
