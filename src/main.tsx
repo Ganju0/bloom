@@ -519,6 +519,11 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
+    const requestProfile = {
+      ...profile(modelName ? model : '', tune),
+      pre: prefs.instructions,
+      post: prefs.post,
+    };
     return (
       <ChatPane
         key={rid + (secondary ? 'second' : 'first')}
@@ -531,6 +536,7 @@ function Bloom() {
         thinking={tune.thinking}
         changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
         model={modelName}
+        profile={requestProfile}
         look={look}
         act={secondary ? secondAct : act}
         mobile={mobile}
@@ -572,11 +578,7 @@ function Bloom() {
             text,
             instruction: text,
             image: mode === 'send' ? pictures[key] : undefined,
-            profile: {
-              ...profile(model, tune),
-              system: [prefs.instructions, tune.system].filter(Boolean).join('\n\n'),
-              post: prefs.post,
-            },
+            profile: requestProfile,
           });
           return !!res;
         }}

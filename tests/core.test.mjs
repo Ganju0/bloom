@@ -53,8 +53,156 @@ async function setup(t, generate, options = {}) {
     }
     throw Error('Job timed out');
   }
-  return { core, requests, chat, send, done };
+  return { core, requests, chat, send, done, profile };
 }
+function inspectedMessages(report) {
+  return report.messages.map(({ role, parts }) => ({
+    role,
+    content: parts.map((p) => p.text).join('\n\n'),
+  }));
+}
+test('draft inspection matches the request without sending, saving or publishing the draft', async (t) => {
+  const changes = [];
+  const { core, chat, profile, requests, send, done } = await setup(t, () => reply('Hello'), {
+    changed: (...event) => changes.push(event),
+  });
+  profile.pre = 'Global instruction.';
+  profile.system = 'Stay in character.';
+  profile.post = 'Remember {{user}}.';
+  await core.action('context', {
+    chat,
+    persona: 'Kai',
+    personaBio: 'A pilot',
+    system: 'Outside',
+    note: 'Fog',
+    depth: 1,
+  });
+  await core.action('plan-comment', { operation: 'add', topic: 'prompt', body: 'Private feedback' });
+  const before = core.thread(chat);
+  const state = core.state();
+  changes.length = 0;
+  const input = { chat, profile, leaf: before.chat.leaf, text: '  Coffee?  ' };
+  const preview = await core.action('inspect', input);
+  assert.deepEqual(core.thread(chat), before);
+  assert.deepEqual(core.state(), state);
+  assert.deepEqual(changes, []);
+  assert.deepEqual(requests, []);
+  assert.doesNotMatch(JSON.stringify(preview), /private-test-string|Private feedback|example.invalid/);
+  assert.equal(
+    preview.input,
+    preview.messages.reduce((n, m) => n + m.tokens, 0),
+  );
+  assert.equal(preview.reserve, 1024);
+  assert.deepEqual(
+    inspectedMessages(preview)
+      .slice(-3)
+      .map((m) => m.content),
+    ['Fog', 'Coffee?', 'Remember Kai.'],
+  );
+  assert.match(inspectedMessages(preview)[0].content, /About Kai: A pilot/);
+  assert.match(inspectedMessages(preview)[0].content, /^Global instruction\.\n\nStay in character\./);
+  await send(input);
+  await done();
+  assert.deepEqual(inspectedMessages(preview), requests[0].body.messages);
+  assert.equal(core.thread(chat).runs[0].input, preview.input);
+  await assert.rejects(core.action('inspect', input), /changed/);
+});
+test('the inspector reserves the reply, explains trimming and exposes an oversized draft', async (t) => {
+  const { core, chat, send, done, requests, profile } = await setup(t, () => reply('More?'));
+  await send();
+  await done();
+  const before = core.thread(chat);
+  const draft = { chat, leaf: before.chat.leaf, text: 'Another cup', profile };
+  const { messages } = await core.action('inspect', draft);
+  profile.context = profile.reserve + messages[0].tokens + messages.at(-1).tokens;
+  const fits = await core.action('inspect', draft);
+  assert.deepEqual(fits.messages, [messages[0], messages.at(-1)]);
+  assert.match(fits.omissions.join(' '), /#1–3 omitted/);
+  assert.equal(fits.input + fits.reserve, profile.context);
+  profile.context--;
+  const over = await core.action('inspect', draft);
+  assert.equal(over.input + over.reserve, profile.context + 1);
+  await assert.rejects(send(draft), /Increase context/);
+  assert.deepEqual(core.thread(chat), before);
+  assert.equal(requests.length, 1);
+  profile.context++;
+  await send(draft);
+  await done();
+  assert.deepEqual(inspectedMessages(fits), requests[1].body.messages);
+});
+test('inspection explains active lore without returning unmatched or disabled content', async (t) => {
+  const { core, chat, profile } = await setup(t, () => reply('Hello'));
+  const { room, leaf } = core.thread(chat).chat;
+  const entries = [
+    { keys: [], constant: true, content: 'Always' },
+    { keys: ['coffee'], content: 'Coffee for {{user}}' },
+    { keys: ['teapot'], content: 'Unmatched text' },
+    { keys: [], enabled: false, constant: true, content: 'Disabled text' },
+  ];
+  await core.action('saveCard', {
+    room,
+    version: 2,
+    fields: { name: 'Sakura', character_book: { entries } },
+  });
+  const report = await core.action('inspect', { chat, leaf, profile, text: 'COFFEE' });
+  const lore = report.messages[0].parts.filter((p) => p.source.startsWith('Lore'));
+  assert.equal(lore[0].text, 'Always');
+  assert.match(lore[1].source, /coffee/);
+  assert.match(lore[1].text, /^Coffee for [^{]+$/);
+  assert.match(report.omissions.join(' '), /1 lore entry/);
+  assert.doesNotMatch(JSON.stringify(report), /Unmatched text|Disabled text/);
+});
+test('recent inputs stay with the original run and follow the selected path', async (t) => {
+  const { core, chat, send, done, requests } = await setup(t, (_, n) => reply('Answer ' + n));
+  const inspect = (job, id = chat) =>
+    core.action('inspect', { chat: id, leaf: core.thread(id).chat.leaf, job });
+  const first = await send();
+  await done();
+  const answer = core.thread(chat).chat.leaf;
+  await core.action('context', { chat, persona: 'Rin', note: 'A later edit', depth: 0 });
+  const guided = await send({ mode: 'guided', turn: answer, instruction: 'Whisper' });
+  await done();
+  assert.deepEqual(inspectedMessages(await inspect(guided)), requests[1].body.messages);
+  assert.doesNotMatch(JSON.stringify(await inspect(guided)), /Answer 1/);
+  await assert.rejects(inspect(first), /selected branch/);
+  const correct = await send({ mode: 'correct', turn: answer, instruction: 'Speak up' });
+  await done();
+  assert.deepEqual(inspectedMessages(await inspect(correct)), requests[2].body.messages);
+  assert.match(JSON.stringify(await inspect(correct)), /Answer 1/);
+  assert.doesNotMatch(JSON.stringify(await inspect(correct)), /Whisper|Answer 2/);
+  await core.action('select', { chat, turn: answer });
+  const continuation = await send({ mode: 'continue', turn: answer });
+  await done();
+  const input = await inspect(continuation);
+  assert.equal(input.mode, 'continue');
+  assert.equal(
+    inspectedMessages(input)
+      .map((m) => m.role + ': ' + m.content)
+      .join('\n\n'),
+    requests[3].body.prompt,
+  );
+  assert.deepEqual(inspectedMessages(await inspect(first)), requests[0].body.messages);
+  const other = core.state().chats.find((c) => c.id !== chat);
+  await assert.rejects(inspect(first, other.id), /selected branch/);
+  assert.doesNotMatch(JSON.stringify(core.thread(chat)), /Whisper|Speak up/);
+  await core.action('remove', { chat, turn: answer });
+  await assert.rejects(inspect(first), /selected branch/);
+});
+test('older prompt text expires independently of durable generation records', async (t) => {
+  const { core, chat, send, done } = await setup(t, () => reply('…'));
+  const first = await send();
+  await done();
+  const leaf = core.thread(chat).chat.leaf;
+  const inspect = (job) => core.action('inspect', { chat, leaf, job });
+  let last;
+  for (let i = 0; i < 64; i++) {
+    last = await send({ mode: 'continue', turn: leaf });
+    await done();
+  }
+  assert.deepEqual(await inspect(first), { unavailable: true });
+  assert.equal((await inspect(last)).mode, 'continue');
+  assert.equal(core.thread(chat).runs.find((run) => run.id === first).output, 5);
+});
 test('Sakura, real persisted tree, correction vs guided generation, model settings and restart', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-a-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
@@ -91,6 +239,9 @@ test('Sakura, real persisted tree, correction vs guided generation, model settin
   assert.equal(core.thread(chat).turns.at(-1).content, 'alternative 4alternative 5');
   const reopened = createCore(file);
   assert.deepEqual(core.thread(chat), reopened.thread(chat));
+  const { leaf } = reopened.thread(chat).chat;
+  const job = reopened.thread(chat).runs[0].id;
+  assert.deepEqual(await reopened.action('inspect', { chat, leaf, job }), { unavailable: true });
   await reopened.close();
 });
 test('Stop before output keeps the prompt and removes only the placeholder', async (t) => {
@@ -100,8 +251,14 @@ test('Stop before output keeps the prompt and removes only the placeholder', asy
       new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
   );
   const job = await send();
+  const active = { chat, leaf: core.thread(chat).chat.leaf, job };
+  assert.equal((await core.action('inspect', active)).messages.at(-1).parts[0].text, 'Coffee?');
   await assert.rejects(send(), /Stop/);
   await core.action('stop', { job });
+  await assert.rejects(
+    core.action('inspect', { chat, leaf: core.thread(chat).chat.leaf, job }),
+    /selected branch/,
+  );
   assert.equal(core.state().jobs[0].status, 'stopped');
   assert.equal(core.thread(chat).turns.at(-1).content, 'Coffee?');
   assert.equal(core.thread(chat).chat.leaf, core.thread(chat).turns.at(-1).id);
@@ -130,10 +287,13 @@ test('Checkpoint SSE reasoning and partial text survive Stop', async (t) => {
       },
     },
   );
-  await send();
+  const job = await send();
   await started;
   assert.equal(core.thread(chat).turns.at(-1).thought, 'thinking');
+  const request = { chat, leaf: core.thread(chat).chat.leaf, job };
+  const original = await core.action('inspect', request);
   await core.action('stop');
+  assert.deepEqual(await core.action('inspect', request), original);
   assert.equal(core.thread(chat).turns.at(-1).content, 'partial');
   assert.equal(core.state().jobs[0].status, 'stopped');
 });
@@ -251,7 +411,7 @@ test('OpenBloom import preserves Sakura, edits and chat IDs across restarts', as
   assert.equal(db.state().rooms.length, 3);
 });
 test('Chat context and attached images follow their thread and survive a branch', async (t) => {
-  const { core, chat, send, done, requests } = await setup(t, () => reply('I see it.'));
+  const { core, chat, send, done, requests, profile } = await setup(t, () => reply('I see it.'));
   const image =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
   await core.action('context', {
@@ -261,7 +421,9 @@ test('Chat context and attached images follow their thread and survive a branch'
     depth: 1,
     system: 'In the mountains',
   });
-  await send({ image, text: 'Where am I?' });
+  const draft = { chat, leaf: core.thread(chat).chat.leaf, profile, text: 'Where am I?' };
+  const preview = await core.action('inspect', { ...draft, image: true });
+  const job = await send({ ...draft, image });
   await done();
   const messages = requests[0].body.messages;
   assert.match(messages[0].content, /In the mountains/);
@@ -269,6 +431,16 @@ test('Chat context and attached images follow their thread and survive a branch'
   assert.equal(messages.at(-1).content[1].image_url.url, image);
   const user = core.thread(chat).turns.find((m) => m.role === 'user');
   assert.equal(user.picture, 1);
+  const leaf = core.thread(chat).chat.leaf;
+  const input = await core.action('inspect', { chat, leaf, job });
+  assert.equal(input.messages.at(-1).image, user.id);
+  assert.equal(input.input, preview.input);
+  assert.doesNotMatch(JSON.stringify(input), /base64/);
+  const continuation = await send({ mode: 'continue', turn: leaf });
+  await done();
+  const raw = await core.action('inspect', { chat, leaf, job: continuation });
+  assert.match(raw.omissions.join(' '), /Image .* omitted/);
+  assert.ok(raw.messages.every((m) => !m.image));
   await core.action('branch', { chat, turn: user.id });
   assert.deepEqual(core.picture(core.thread(chat).chat.leaf), core.picture(user.id));
   await assert.rejects(send({ image: 'data:image/png;base64,QQ==' }), /valid image/);

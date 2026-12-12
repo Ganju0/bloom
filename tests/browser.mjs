@@ -35,6 +35,7 @@ const service = app({
       });
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (body.prompt) return Response.json({ choices: [{ text: ' Another cup?' }] });
     const answer =
       body.messages.at(-1).content === 'Run a game'
         ? '```html\n<title>Counter</title><button id="play">Play</button><script>play.onclick=()=>window.bloom.save({score:8})</script>\n```'
@@ -51,7 +52,10 @@ const service = app({
   },
 });
 const browser = await firefox.launch();
-const p = await browser.newPage({ viewport: { width: 1366, height: 820 } });
+const p = await browser.newPage({
+  viewport: { width: 1366, height: 820 },
+  hasTouch: !!process.env.CHECK_PROMPT,
+});
 const errors = [];
 p.setDefaultTimeout(4000);
 p.on('pageerror', (e) => {
@@ -176,6 +180,105 @@ async function proseContrast() {
 }
 const click = (name) => p.getByRole('button', { name, exact: true }).first().click();
 const chat = p.locator('.composer textarea').last();
+async function checkPrompt() {
+  const { core } = service;
+  await core.action('connect', { name: 'Local', url: 'http://example.invalid/v1' });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  const inspect = p.getByRole('button', { name: 'Prompt inspector', exact: true });
+  const dialog = p.getByRole('dialog');
+  const draft = 'A coffee, please.';
+  await chat.fill(draft);
+  await shot('draft');
+  await inspect.tap();
+  await dialog.getByText('Draft preview').waitFor();
+  await dialog.getByText('Qwen-27B').waitFor();
+  await dialog.locator('summary').last().tap();
+  await dialog.getByText(draft, { exact: true }).waitFor();
+  await shot('preview');
+  await dialog.locator('summary').first().tap();
+  await dialog.getByText('Canvas instructions').waitFor();
+  await shot('sources');
+  const preview = await dialog.locator('.promptMessage').evaluateAll((items) =>
+    items.map((item) => ({
+      role: item.dataset.role,
+      content: [...item.querySelectorAll('.promptText')].map((part) => part.textContent).join('\n\n'),
+    })),
+  );
+  assert.equal(requests.length, 0);
+  await click('Dismiss');
+  assert.equal(await chat.inputValue(), draft);
+  await click('Send');
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  assert.deepEqual(preview, requests[0].messages);
+  await p.getByRole('button', { name: 'Message details #3' }).tap();
+  await dialog.getByText('Sent prompt').waitFor();
+  await dialog.locator('.promptMessage summary').last().tap();
+  await dialog.getByText(draft, { exact: true }).waitFor();
+  await shot('sent');
+  await click('Dismiss');
+  await p.getByRole('button', { name: 'Continue', exact: true }).last().tap();
+  await p.getByText('Another cup?', { exact: false }).waitFor();
+  await p.getByRole('button', { name: 'Message details #3' }).tap();
+  await dialog.getByText(/Text continuation/).waitFor();
+  assert.equal(await dialog.locator('.promptMessage').count(), 4);
+  await dialog.getByLabel('Generation').selectOption({ index: 1 });
+  await dialog.getByText('Sent prompt').waitFor();
+  assert.equal(await dialog.locator('.promptMessage').count(), 3);
+  await click('Dismiss');
+  await p.route(
+    '**/api/inspect',
+    (route) => route.fulfill({ status: 409, json: { error: 'Chat changed' } }),
+    { times: 1 },
+  );
+  await click('Chat menu');
+  await dialog.getByRole('button', { name: 'Prompt inspector' }).tap();
+  await dialog.getByRole('alert').filter({ hasText: 'Chat changed' }).waitFor();
+  await click('Try again');
+  await dialog.getByText('Current context').waitFor();
+  await click('Dismiss');
+  const long = 'Long draft ' + 'word'.repeat(350);
+  await chat.fill(long);
+  for (const [width, height] of [
+    [320, 568],
+    [360, 390],
+    [768, 844],
+    [1280, 800],
+    [1920, 1080],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await inspect.press('Enter');
+    const last = dialog.locator('summary').last();
+    await last.waitFor();
+    await p.keyboard.press('Tab');
+    // Firefox also focuses the scrolling region when the dialog is short.
+    if (await dialog.locator('.interior:focus').count()) await p.keyboard.press('Tab');
+    assert.ok(
+      await dialog
+        .locator('summary')
+        .first()
+        .evaluate((el) => el === document.activeElement),
+    );
+    await last.press('Enter');
+    await dialog.getByText(long, { exact: true }).waitFor();
+    await shot('prompt-' + width);
+    assert.ok(await dialog.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await p.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.ok(await inspect.evaluate((el) => el === document.activeElement));
+    assert.equal(await chat.inputValue(), long);
+  }
+  await click('Split chat');
+  await p
+    .getByLabel('Second chat', { exact: true })
+    .getByRole('button', { name: 'Prompt inspector' })
+    .click();
+  await dialog.getByText('Current context').waitFor();
+  assert.ok(!(await dialog.textContent()).includes(long));
+  await shot('prompt-split');
+  assert.equal(requests.length, 2);
+}
 async function checkMenus() {
   const core = service.core;
   if (process.env.CHECK_OPENBLOOM) core.importProfiles(JSON.parse(readFileSync(snapshot, 'utf8')));
@@ -737,6 +840,7 @@ async function checkPlan() {
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

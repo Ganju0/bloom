@@ -4,6 +4,8 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
+The [prompt inspector](PROJECT-PLAN.md#what-goes-into-a-prompt) now covers drafts and recent generations. Verify the estimates against a live provider and check that the phone and laptop show the same recorded input after a branch change.
+
 Run a real conversation across the phone and laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test that pulling chat over Home hides the icons under it and that Recents restores a running app. Review open Project Plan comments before deciding the next implementation slice.
 
 ## The five original phases

@@ -1,4 +1,5 @@
-import { RunInfo, totals } from './history';
+import { totals } from './history';
+import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   art,
@@ -125,6 +126,7 @@ export type ChatProps = {
   thinking: string;
   changeThinking: (v: string) => void;
   model: string;
+  profile: PromptProfile;
   look: Look;
   act: Action;
   mobile: boolean;
@@ -210,7 +212,6 @@ function Message({
   };
   const pending = job?.status === 'running' && job.target === turn.id;
   const counts = totals(runs);
-  const stats = turn.stats ? JSON.parse(turn.stats) : {};
   const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
   const visible = turn.content
     .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
@@ -261,16 +262,21 @@ function Message({
   );
   return (
     <article className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}>
-      <div className="identity">
+      <button
+        className="identity"
+        aria-label={'Message details #' + (index + 1)}
+        title={runs.length ? 'Message details and sent prompt' : 'Message details'}
+        onClick={() => show('Message details')}
+      >
         {!user && room.art ? <img src={art(room)} alt="" /> : <b>{author[0]}</b>}
         <small>#{index + 1}</small>
-        <button title={turn.model || 'Estimated tokens'} onClick={() => show('Message details')}>
+        <small className={runs.length ? 'replyTokens' : ''}>
           {counts.output != null
             ? (counts.estimatedOutput ? '~' : '') + counts.output
             : '~' + Math.ceil(turn.content.length / 3)}
-          t
-        </button>
-      </div>
+          t{!!runs.length && <Icon name="ChevronDown" size={11} />}
+        </small>
+      </button>
       <div className="body">
         <div className="row">
           <strong>{author}</strong>
@@ -336,7 +342,12 @@ function Message({
         {!p.look.cards && !pending && actions}
       </div>
       {panel && (
-        <Pop owner={p.owner} title={panel} close={() => show('')}>
+        <Pop
+          owner={p.owner}
+          title={panel === 'Message details' ? panel + ' #' + (index + 1) : panel}
+          focusOnOpen={panel === 'Message details'}
+          close={() => show('')}
+        >
           {panel === 'Edit message' ? (
             <form
               className="stack"
@@ -385,18 +396,17 @@ function Message({
             />
           ) : (
             <>
-              {runs.map((r) => (
-                <RunInfo key={r.id} run={r} />
-              ))}
-              {!runs.length && (
+              {runs.length ? (
+                <GenerationDetails chat={chat} runs={runs} />
+              ) : (
                 <p>
                   {turn.model || author} · ~{Math.ceil(turn.content.length / 3)} tokens
                 </p>
               )}
               {turn.stats && (
                 <details>
-                  <summary>Last request settings</summary>
-                  <pre>{JSON.stringify(stats, null, 2)}</pre>
+                  <summary>Latest settings for message #{index + 1}</summary>
+                  <pre>{JSON.stringify(JSON.parse(turn.stats), null, 2)}</pre>
                 </details>
               )}
             </>
@@ -514,6 +524,17 @@ export function ChatPane(p: ChatProps) {
     records.get(r.target)!.push(r);
   }
   const tokens = '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok';
+  const tokenButton = (
+    <button
+      className="chatTokens"
+      aria-label="Prompt inspector"
+      title="Chat text estimate · Inspect prompt"
+      onClick={() => setMenu('Prompt inspector')}
+    >
+      {tokens}
+      <span>Inspect</span>
+    </button>
+  );
   const drag = (e: React.PointerEvent) => {
     if ((e.target as Element).closest('button')) return;
     const el = e.currentTarget.parentElement!;
@@ -556,10 +577,10 @@ export function ChatPane(p: ChatProps) {
       {mobile ? (
         <header className="grip" onPointerDown={drag}>
           <span className={'dot ' + (running ? 'live' : '')} />
-          {room.card.name}
+          <strong>{room.card.name}</strong>
           <b />
           <i />
-          <small>{tokens}</small>
+          {tokenButton}
         </header>
       ) : (
         <header
@@ -575,7 +596,7 @@ export function ChatPane(p: ChatProps) {
             {model || 'Connect model'}
           </button>
           <i />
-          <small>{tokens}</small>
+          {tokenButton}
           <Btn
             icon={secondary ? 'X' : 'Columns2'}
             label={secondary ? 'Close split' : 'Split chat'}
@@ -690,7 +711,13 @@ export function ChatPane(p: ChatProps) {
         <Btn label="Appearance" icon="Settings" run={() => open('appearance')} />
       </div>
       {menu && (
-        <Pop owner={p.owner} title={menu} close={closeMenu} position={menu === 'Chat' ? 'bottom' : ''}>
+        <Pop
+          owner={p.owner}
+          title={menu}
+          close={closeMenu}
+          position={menu === 'Chat' ? 'bottom' : ''}
+          focusOnOpen={menu === 'Prompt inspector'}
+        >
           {menu === 'Chat' ? (
             <div className="menuRows">
               <LinkRow
@@ -715,6 +742,12 @@ export function ChatPane(p: ChatProps) {
                 change={(v) => p.changeThinking(v ? 'on' : 'off')}
               />
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
+              <LinkRow
+                icon="ScrollText"
+                label="Prompt inspector"
+                detail="Preview context and draft"
+                run={() => setMenu('Prompt inspector')}
+              />
               <LinkRow icon="GitBranch" label="Chats & branches" run={() => setMenu('Recent chats')} />
               <LinkRow
                 icon="Plus"
@@ -736,6 +769,14 @@ export function ChatPane(p: ChatProps) {
                 run={() => setMenu('System prompt & author’s note')}
               />
             </div>
+          ) : menu === 'Prompt inspector' ? (
+            <PromptInspector
+              key={thread.chat.leaf}
+              chat={thread.chat}
+              profile={p.profile}
+              text={draft}
+              image={!!p.image}
+            />
           ) : menu === 'Recent chats' ? (
             <>
               <div className="row">

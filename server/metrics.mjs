@@ -12,17 +12,6 @@ avg(firstMs) firstMs, max(at) latest,
 nullif(sum(elapsed) FILTER (WHERE elapsed>0 AND status='done' AND output IS NOT NULL),0) AS speed
 FROM runs WHERE status!='running' GROUP BY coalesce(reported,model),provider ORDER BY latest DESC`;
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
-export function estimate(messages) {
-  return messages.reduce(
-    (sum, m) =>
-      sum +
-      6 +
-      (typeof m.content === 'string'
-        ? Math.ceil(m.content.length / 3)
-        : 1024 + Math.ceil(m.content[0].text.length / 3)),
-    0,
-  );
-}
 export function saveMetrics(
   run,
   job,

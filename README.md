@@ -61,6 +61,10 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 
 **Chats → Branches** shows the active path, alternatives and child counts. Collapse a branch to browse its siblings. Search includes collapsed descendants. **Chats → Stats** holds rename and JSON export, the active text estimate, and recorded usage across one path or all branches. Tap a token count beside a message to review that reply's model calls.
 
+Tap **Inspect** beside the chat token count or open **Chat menu → Prompt inspector** to preview the selected branch and draft. Bloom sends the draft text and an image flag to your Bloom host for this preview. The model receives nothing until you send. Expand a message to see its sources. The input estimate includes instructions, message formatting and images. Bloom reserves the reply limit before fitting older messages.
+
+Tap a reply’s avatar or token count to see the prompt sent for that generation. Choose a generation if you continued a reply. Bloom keeps up to 64 recent inputs across chats in server memory, capped at 8 MiB. Restarting the server clears those inputs. Usage statistics remain in SQLite.
+
 **Models → Stats** reports usage by API display name and model across all rooms. It remains available without a connected API. A generation keeps its requested model and any reported model ID. Counts marked ~ are estimates. Missing values show a dash and are omitted from sums. First output measures the delay to visible or reasoning content. Speed divides output tokens by total elapsed time including prompt processing. Aggregate speed uses completed calls only. Earlier databases recover available usage for unambiguous single-call replies. Lost historical data cannot be reconstructed.
 
 ## Development

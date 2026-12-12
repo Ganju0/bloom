@@ -67,6 +67,7 @@ export function Pop({
   children,
   position = '',
   expand,
+  focusOnOpen,
 }: {
   owner?: string;
   title: string;
@@ -74,9 +75,20 @@ export function Pop({
   children: ReactNode;
   position?: string;
   expand?: () => void;
+  focusOnOpen?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
   const attached = owner && innerWidth > 820;
+  useLayoutEffect(() => {
+    if (!focusOnOpen) return;
+    const opener = document.activeElement;
+    const dialog = ref.current!;
+    dialog.querySelector('button')?.focus({ preventScroll: true });
+    return () => {
+      if (opener instanceof HTMLButtonElement && dialog.contains(document.activeElement))
+        opener.focus({ preventScroll: true });
+    };
+  }, [focusOnOpen]);
   useLayoutEffect(() => {
     if (!attached) return;
     const el = ref.current!;

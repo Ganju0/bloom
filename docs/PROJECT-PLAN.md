@@ -82,7 +82,7 @@ Next • Give two views of the same chat independent branch cursors. Keep the cu
 <!-- writing | In progress | Blueprint §0.10, §2.4 • Pins 8, 17–18 -->
 Correction includes the previous reply and asks the model to fix it. Guided generation starts again from the previous user turn and excludes the unwanted answer. Both produce alternatives. Raw continuation should append to edited text without restarting thought.
 
-Today • The composer supports image attachment, model switching, thinking, samplers, chats, new chat, correction, guidance, system prompt and author’s note. Editing separates thinking from visible text. Reasoning starts collapsed. Continue uses raw completions.
+Today • The composer supports image attachment, model switching, thinking, samplers, prompt inspection, chats, new chat, correction, guidance, system prompt and author’s note. Editing separates thinking from visible text. Reasoning starts collapsed. Continue uses raw completions.
 
 Next • Check retry after deleting a reply and editing the user prompt. Verify live thought counts, copy, delete, reasoning limits, exact continuation suffix and a clear explanation for unsupported providers. Keep hard stop in reach.
 
@@ -103,12 +103,12 @@ Today • Saved personas copy into a chat. Card books have entry fields and a ra
 Next • Add persona portraits, insertion position, depth and role. Build a Lorebooks app with primary and secondary keys, selective logic, whole words, case, regex, recursion, budget, ordering, probability, groups, sticky duration, cooldown and delay. Explain every match and keep timed state branch-local.
 
 ### What goes into a prompt
-<!-- prompt | In progress | Blueprint §0.10, §5.2 -->
+<!-- prompt | In progress | Blueprint §0.10, §5.2 • Owner request for a prompt inspector -->
 Inspect exactly why a reply received a piece of context. Assemble global and character instructions, positioned lore, character details, persona, a compact app summary, examples, the selected path and post-history instructions. Insert notes and depth lore at their chosen positions.
 
-Today • Bloom A assembles a limited version of this order and estimates the budget. It selects the active ancestry and replaces generated HTML with a marker and bounded state. The full prompt inspector and provider-specific tokenizers are pending.
+Today • Tap Inspect beside the chat token count to preview the active branch and draft. Tap a reply’s tokens to see the input sent for a recent generation. Expand messages to see instructions, matched lore, notes and dialogue in request order. Bloom reserves reply space, trims older messages and explains omissions. Generated HTML becomes a marker and bounded state. Token counts are estimates. Recent inputs expire on server restart.
 
-Next • Reserve output space first, trim older messages and explain omissions. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros. A token tap should show the actual breakdown without exposing another branch.
+Next • Compare the breakdown with a real provider on the phone and laptop. Add provider-specific tokenizers and positioned lore. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros.
 
 ### Lasting chat and model statistics
 <!-- statistics | In progress | Blueprint §4 • Owner extension -->

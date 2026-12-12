@@ -1,0 +1,115 @@
+.inspection {
+  flex: none;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.promptHeading,
+.budgetLabels,
+.inspection .promptMessage summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.promptHeading {
+  padding: 8px 0;
+  font-size: 14px;
+}
+.promptHeading small {
+  text-align: right;
+}
+.budget {
+  background: var(--soft);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+}
+.budgetBar {
+  display: flex;
+  gap: 2px;
+  height: 7px;
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+.budgetBar span {
+  min-width: 3px;
+  background: var(--line);
+}
+.budgetBar span:first-child {
+  background: var(--accent);
+}
+.budgetBar span:nth-child(2) {
+  background: var(--muted);
+}
+.budgetLabels {
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+.budgetLabels strong {
+  display: block;
+  font-size: 14px;
+}
+.inspection p {
+  margin: 8px 0;
+  color: var(--muted);
+}
+.inspection [role='alert'] {
+  color: #ffb5a6;
+}
+.inspection .promptMessage {
+  color: inherit;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+  margin: 0;
+}
+.inspection .promptMessage summary {
+  width: 100%;
+  min-height: 48px;
+  margin: 0;
+  padding: 7px 4px;
+  border: none;
+  background: transparent;
+}
+.inspection .promptMessage summary::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  margin-right: 4px;
+}
+.inspection .promptMessage[open] summary::before {
+  transform: rotate(45deg);
+}
+.inspection .promptMessage summary span {
+  flex: 1;
+}
+.inspection .promptMessage summary small {
+  display: block;
+}
+.inspection .promptMessage summary:hover,
+.inspection .promptMessage[open] summary {
+  background: var(--tint);
+}
+.promptPart {
+  margin: 10px 4px 14px;
+}
+.promptPart strong {
+  font-size: 12px;
+  color: var(--accent);
+}
+.promptText {
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+.phone .pop:has(.inspection) > header {
+  height: 46px;
+}
+.phone .pop:has(.inspection) :is(header button, select) {
+  min-width: 44px;
+  min-height: 44px;
+}
