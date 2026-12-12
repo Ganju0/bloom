@@ -1,9 +1,11 @@
 import { CardEditor } from './editor';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { useState, type FormEvent } from 'react';
+import { providers, provider } from '../server/providers.mjs';
 import {
   art,
   api,
+  modelChoices,
   type Persona,
   branch,
   usePref,
@@ -304,6 +306,12 @@ export function Characters({
   );
 }
 
+const providerOptions = Object.entries(providers).map(([id, item]) => (
+  <option key={id} value={id}>
+    {item.name}
+  </option>
+));
+
 export function Models({
   stats,
   connections,
@@ -322,14 +330,15 @@ export function Models({
   if (adding)
     return (
       <form
-        className="stack"
+        className="stack apiForm"
         onSubmit={async (e) => {
           const values = form(e);
           setBusy(true);
           const r = await act('connect', values);
           setBusy(false);
           if (r) {
-            pick(r.connection + ':' + r.model);
+            if (!model && !connections.length && r.modelCount === 1)
+              pick(r.connection + ':' + r.model);
             add(false);
           }
         }}
@@ -338,12 +347,21 @@ export function Models({
           {(!!connections.length || !!stats.length) && (
             <Btn label="Back" icon="ArrowLeft" run={() => add(false)} />
           )}
-          <strong>Connect an OpenAI-compatible server</strong>
+          <strong>Add API connection</strong>
         </div>
         <label>
           Connection name
           <input required name="name" defaultValue="Local models" />
         </label>
+        <label>
+          Provider
+          <select name="provider" defaultValue="compatible" aria-describedby="provider-hint">
+            {providerOptions}
+          </select>
+        </label>
+        <small id="provider-hint">
+          Choose the software serving your models. Use OpenAI-compatible for an unlisted server.
+        </small>
         <label>
           API base URL
           <input type="url" name="url" placeholder="http://127.0.0.1:8888/v1" required />
@@ -362,21 +380,35 @@ export function Models({
     );
   return (
     <Pages labels={['Models', 'APIs', 'Stats']}>
-      {connections.length ? (
+      {connections.some((c) => c.models.length) ? (
         <ModelList connections={connections} model={model} pick={pick} />
+      ) : connections.length ? (
+        <p>No models available. Refresh the model list on the APIs page.</p>
       ) : (
         <button onClick={() => add(true)}>Connect an API</button>
       )}
-      <div className="stack">
+      <div className="stack apiForm">
         <Btn label="Add API" icon="Plus" run={() => add(true)} cls="primary">
           Add API connection
         </Btn>
+        <small>
+          Provider sets the available sampler controls. Choose the active model on the Models tab.
+        </small>
         {connections.map((c) => (
-          <div key={c.id}>
+          <div key={c.id} className="connection">
             <div className="row">
               <strong>{c.name}</strong>
               <i />
-              <Btn label="Refresh models" icon="RefreshCw" run={() => act('refresh', { id: c.id })} />
+              <Btn
+                label="Refresh models"
+                icon="RefreshCw"
+                disabled={busy}
+                run={async () => {
+                  setBusy(true);
+                  await act('refresh', { id: c.id });
+                  setBusy(false);
+                }}
+              />
               <Btn
                 label="Disconnect"
                 icon="Trash2"
@@ -388,7 +420,24 @@ export function Models({
                 }}
               />
             </div>
-            <small>{c.url}</small>
+            <small>
+              {c.url} · {c.models.length} {c.models.length === 1 ? 'model' : 'models'}
+            </small>
+            <label>
+              Provider
+              <select
+                aria-label={'Provider for ' + c.name}
+                value={c.provider}
+                disabled={busy}
+                onChange={async (e) => {
+                  setBusy(true);
+                  await act('provider', { id: c.id, provider: e.target.value });
+                  setBusy(false);
+                }}
+              >
+                {providerOptions}
+              </select>
+            </label>
           </div>
         ))}
       </div>
@@ -405,15 +454,13 @@ export function ModelList({
   model: string;
   pick: (key: string) => void;
 }) {
-  const models = connections.flatMap((c) =>
-    c.models.map((m) => ({ id: c.id + ':' + m, name: m, server: c.name })),
-  );
+  const models = modelChoices(connections);
   return (
     <FindList
       continuous
       items={models}
       search="Search models"
-      extract={(m) => m.name + ' ' + m.server}
+      extract={(m) => m.name + ' ' + m.server + ' ' + provider(m.provider).name}
       row={(m) => (
         <button
           className="settingRow"
@@ -423,8 +470,11 @@ export function ModelList({
         >
           <Icon name="Cpu" />
           <span>
-            {m.name}
-            <small>{m.server}</small>
+            {m.shared ? m.server + ' · ' + m.name : m.name}
+            <small>
+              {!m.shared && m.server + ' · '}
+              {provider(m.provider).name}
+            </small>
           </span>
           <i />
           {model === m.id && <Icon name="Check" />}

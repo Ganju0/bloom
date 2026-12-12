@@ -3,6 +3,7 @@ import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { parameters, provider } from './providers.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
 import { complete, discover, endpoint } from './inference.mjs';
 import { assemble, providerMessages, recentPrompts } from './prompt.mjs';
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,s
 CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
+CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
@@ -45,6 +47,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const one = (s, ...v) => db.prepare(s).get(...v);
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
+  // Connections saved before provider selection retain Bloom's original sampler fields.
+  const connections = 'FROM connections LEFT JOIN connection_providers USING(id)';
+  const refreshes = new Map();
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -218,8 +223,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
       chats: all('SELECT * FROM chats ORDER BY updated DESC,rowid DESC'),
-      connections: all('SELECT id,name,url,models FROM connections').map((c) => ({
+      connections: all('SELECT id,name,url,models,provider ' + connections).map((c) => ({
         ...c,
+        provider: c.provider ?? 'custom',
         models: JSON.parse(c.models),
       })),
       jobs: all(
@@ -242,16 +248,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function generate(chat, options) {
-    const { mode = 'send', profile } = options;
+    const { mode = 'send', profile: selection } = options;
     const continuing = mode === 'continue';
     ensure(
       ['send', 'regen', 'correct', 'guided', 'retry', 'continue'].includes(mode),
       'Unknown action.',
     );
     const conn = ensure(
-      one('SELECT * FROM connections WHERE id=?', profile.connection),
+      one('SELECT * ' + connections + ' WHERE id=?', selection.connection),
       'Choose a connection.',
     );
+    const engine = conn.provider ?? 'custom';
+    const legacy = selection.provider == null && (engine === 'custom' || engine === 'compatible');
+    ensure(
+      legacy || selection.provider === engine,
+      'The API provider changed. Review the model settings before sending.',
+    );
+    const profile = {
+      ...selection,
+      params: parameters(engine, { ...selection.params, max_tokens: selection.reserve }, continuing),
+    };
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
     const card = getRoom(chat.room).card;
     const before = chat.leaf;
@@ -389,13 +405,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   async function action(type, p = {}) {
     if (type === 'plan-comment') return plan.write(p);
     let result = {};
-    if (type === 'connect' || type === 'refresh') {
-      const c =
-        type === 'refresh'
-          ? ensure(one('SELECT * FROM connections WHERE id=?', p.id), 'Connection missing.')
-          : { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
+    if (type === 'connect') {
+      const engine = p.provider ?? 'compatible';
+      provider(engine);
+      const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
       const models = await discover(fetcher, c);
-      if (type === 'connect')
+      transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
           c.id,
@@ -404,10 +419,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           c.key,
           JSON.stringify(models),
         );
-      else run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
-      result = { connection: c.id, model: models[0] };
-    } else if (type === 'disconnect') run('DELETE FROM connections WHERE id=?', p.id);
-    else if (type === 'stop') {
+        run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
+      });
+      result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
+    } else if (type === 'provider') {
+      provider(p.provider);
+      ensure(one('SELECT id FROM connections WHERE id=?', p.id), 'Connection missing.');
+      run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
+    } else if (type === 'refresh') {
+      const c = ensure(one('SELECT * FROM connections WHERE id=?', p.id), 'Connection missing.');
+      // Only the newest discovery for this connection can replace its catalog.
+      const request = discover(fetcher, c, true);
+      refreshes.set(c.id, request);
+      try {
+        const models = await request;
+        if (refreshes.get(c.id) !== request) return {};
+        run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
+        const engine = one('SELECT provider FROM connection_providers WHERE id=?', c.id)?.provider;
+        result = {
+          connection: c.id,
+          model: models[0],
+          provider: engine ?? 'custom',
+          modelCount: models.length,
+        };
+      } finally {
+        if (refreshes.get(c.id) === request) refreshes.delete(c.id);
+      }
+    } else if (type === 'disconnect') {
+      refreshes.delete(p.id);
+      run('DELETE FROM connections WHERE id=?', p.id);
+    } else if (type === 'stop') {
       const tasks = [...live.values()].filter((t) => !p.job || t.job === p.job);
       tasks.forEach((t) => t.controller.abort());
       await Promise.all(tasks.map((t) => t.done));

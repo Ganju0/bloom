@@ -1,0 +1,256 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { createCore } from '../server/core.mjs';
+import { parameters } from '../server/providers.mjs';
+
+const model = 'studio/model:latest';
+const catalog = (ids) => Response.json({ data: ids.map((id) => ({ id })) });
+const params = {
+  temperature: 0,
+  top_p: 0.8,
+  max_tokens: 512,
+  seed: 0,
+  top_k: 40,
+  min_p: 0.03,
+  repeat_penalty: 1.1,
+  presence_penalty: 0,
+  frequency_penalty: 0.2,
+  dry_multiplier: 0.3,
+  nsigma: 1.5,
+  reasoning_budget: 30,
+  chat_template_kwargs: { enable_thinking: false, ignored: true },
+  unknown: 9,
+  prompt: 'not part of this request',
+};
+
+function setup(t, discover = () => catalog([model]), file = ':memory:') {
+  const requests = [];
+  const core = createCore(file, {
+    fetcher: async (url, options) => {
+      if (url.endsWith('/models')) return discover(url);
+      requests.push({ url, body: JSON.parse(options.body) });
+      return Response.json({ choices: [{ text: 'Hello' }] });
+    },
+  });
+  t.after(() => core.close());
+  const chat = core.state().chats[0].id;
+  const connect = (provider) =>
+    core.action('connect', {
+      name: provider,
+      provider,
+      url: 'https://' + provider + '.invalid/v1',
+      key: 'private-key',
+    });
+  const generate = (choice, mode = 'send') =>
+    core.action('generate', {
+      chat,
+      mode,
+      leaf: core.thread(chat).chat.leaf,
+      text: 'Coffee?',
+      profile: { ...choice, context: 16000, reserve: 512, params },
+    });
+  const send = async (choice, mode) => {
+    await generate(choice, mode);
+    // The fixture returns immediately, but the completion and checkpoint are asynchronous.
+    await new Promise((resolve) => setImmediate(resolve));
+    const turn = core.thread(chat).turns.at(-1);
+    const { body, url } = requests.at(-1);
+    const { model: requested, messages, prompt, stream, stream_options, ...sent } = body;
+    assert.equal(requested, model);
+    if (mode === 'continue') assert.ok(prompt.endsWith('Hello'));
+    else assert.equal(prompt, undefined);
+    assert.deepEqual(JSON.parse(turn.stats).params, sent);
+    assert.equal(
+      url,
+      'https://' +
+        choice.provider +
+        '.invalid/v1/' +
+        (mode === 'continue' ? 'completions' : 'chat/completions'),
+    );
+    return sent;
+  };
+  return { core, chat, connect, send, generate, requests };
+}
+
+test('the selected API filters and translates chat settings, including zero and false', async (t) => {
+  const { core, connect, send } = setup(t);
+  const standard = {
+    temperature: 0,
+    top_p: 0.8,
+    max_tokens: 512,
+    presence_penalty: 0,
+    frequency_penalty: 0.2,
+  };
+  const common = { ...standard, seed: 0 };
+  const extras = { top_k: 40, min_p: 0.03, repetition_penalty: 1.1 };
+  const template = { chat_template_kwargs: { enable_thinking: false } };
+  const { max_tokens, ...openai } = common;
+  const expected = {
+    compatible: common,
+    openai: { ...openai, max_completion_tokens: max_tokens },
+    ollama: { ...common, reasoning_effort: 'none' },
+    openrouter: { ...common, ...extras, reasoning: { enabled: false } },
+    vllm: { ...common, ...extras, ...template },
+    sglang: { ...common, ...extras, ...template },
+    tabbyapi: { ...standard, ...extras, ...template, dry_multiplier: 0.3 },
+    llamacpp: {
+      ...common,
+      ...template,
+      top_k: 40,
+      min_p: 0.03,
+      repeat_penalty: 1.1,
+      dry_multiplier: 0.3,
+      top_n_sigma: 1.5,
+    },
+    koboldcpp: {
+      ...template,
+      temperature: 0,
+      top_p: 0.8,
+      max_tokens: 512,
+      seed: 0,
+      presence_penalty: 0,
+      top_k: 40,
+      min_p: 0.03,
+      rep_pen: 1.1,
+      dry_multiplier: 0.3,
+      nsigma: 1.5,
+    },
+  };
+  for (const [provider, fields] of Object.entries(expected)) {
+    assert.deepEqual(await send(await connect(provider)), fields, provider);
+  }
+  assert.doesNotMatch(JSON.stringify(core.state()), /private-key/);
+  await assert.rejects(connect('unknown'), /provider/i);
+});
+
+test('thinking budgets use the provider field and never accompany a raw continuation', () => {
+  const values = { reasoning_budget: 512, reasoning_budget_message: 'Wrap up' };
+  const expected = {
+    tabbyapi: { reasoning_budget_tokens: 512, reasoning_budget_message: 'Wrap up' },
+    llamacpp: { reasoning_budget_tokens: 512, reasoning_budget_message: 'Wrap up' },
+    vllm: { thinking_token_budget: 512 },
+    koboldcpp: { thinking_budget_tokens: 512 },
+    openrouter: { reasoning: { max_tokens: 512 } },
+    custom: values,
+  };
+  for (const [engine, fields] of Object.entries(expected)) {
+    assert.deepEqual(parameters(engine, values), fields, engine);
+    assert.deepEqual(parameters(engine, values, true), {}, engine);
+  }
+});
+
+test('neutral sampling and old presets respect provider limits', () => {
+  const neutral = { temperature: 1, top_k: 0, top_p: 1, min_p: 0 };
+  assert.deepEqual(parameters('sglang', neutral), { ...neutral, top_k: -1 });
+  for (const engine of ['vllm', 'sglang'])
+    assert.deepEqual(parameters(engine, { top_p: 0, repeat_penalty: 0 }), {});
+  assert.deepEqual(parameters('tabbyapi', { presence_penalty: -1, frequency_penalty: -0.5 }), {});
+});
+
+test('raw continuation omits chat-only options and uses the completions reply limit', async (t) => {
+  const { connect, send } = setup(t);
+  for (const provider of ['openai', 'tabbyapi', 'llamacpp']) {
+    const choice = await connect(provider);
+    await send(choice);
+    const raw = await send(choice, 'continue');
+    assert.equal(raw.max_tokens, 512);
+    assert.equal(raw.max_completion_tokens, undefined);
+    assert.equal(raw.chat_template_kwargs, undefined);
+    assert.equal(raw.reasoning_budget_tokens, undefined);
+  }
+});
+
+test('changing a legacy API keeps its models and key, persists the provider and rejects stale sends', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-providers-'));
+  const file = join(dir, 'test.db');
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT)');
+  db.prepare('INSERT INTO connections VALUES(?,?,?,?,?)').run(
+    'old',
+    'Local',
+    'https://custom.invalid/v1',
+    'private-key',
+    JSON.stringify([model]),
+  );
+  db.close();
+  const { core, generate, requests, chat, send } = setup(t, undefined, file);
+  const previous = { connection: 'old', model, provider: 'custom' };
+  assert.equal(core.state().connections[0].provider, 'custom');
+  assert.equal((await send(previous)).nsigma, 1.5);
+  const before = core.thread(chat);
+  await core.action('provider', { id: 'old', provider: 'openai' });
+  await assert.rejects(generate(previous), /provider changed/);
+  await assert.rejects(generate({ connection: 'old', model }), /provider changed/);
+  assert.equal(requests.length, 1);
+  assert.deepEqual(core.thread(chat), before);
+  await assert.rejects(core.action('provider', { id: 'old', provider: 'constructor' }), /provider/);
+  const reopened = createCore(file);
+  assert.deepEqual(reopened.state().connections, [
+    {
+      id: 'old',
+      name: 'Local',
+      url: 'https://custom.invalid/v1',
+      models: [model],
+      provider: 'openai',
+    },
+  ]);
+  await reopened.close();
+  const check = new DatabaseSync(file);
+  assert.equal(check.prepare('SELECT key FROM connections').get().key, 'private-key');
+  await core.action('disconnect', { id: 'old' });
+  assert.equal(check.prepare('SELECT * FROM connection_providers').get(), undefined);
+  check.close();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+});
+
+test('a delayed refresh cannot resurrect missing models or redirect a stale send', async (t) => {
+  let discover = () => catalog([model]);
+  const { core, connect, generate, chat, requests } = setup(t, () => discover());
+  const choice = await connect('vllm');
+  await connect('openai');
+  const refresh = () => core.action('refresh', { id: choice.connection });
+  let finish;
+  discover = () => new Promise((resolve) => (finish = resolve));
+  const old = refresh();
+  discover = () => catalog(['replacement']);
+  await refresh();
+  finish(catalog([model]));
+  await old;
+  const available = () => core.state().connections.find((c) => c.id === choice.connection).models;
+  assert.deepEqual(available(), ['replacement']);
+  discover = () => Response.json({ message: 'Unexpected response' });
+  await assert.rejects(refresh(), /model/i);
+  assert.deepEqual(available(), ['replacement']);
+  discover = () => catalog([]);
+  await refresh();
+  assert.deepEqual(available(), []);
+  const before = core.thread(chat);
+  await assert.rejects(generate(choice), /available model/);
+  assert.deepEqual(core.thread(chat), before);
+  assert.deepEqual(requests, []);
+});
+
+test('OpenRouter resolves zero, explicit thinking and inherited budgets consistently', () => {
+  const settings = (thinking, reasoning_budget, continuing = false) =>
+    parameters(
+      'openrouter',
+      {
+        chat_template_kwargs: { enable_thinking: thinking },
+        reasoning_budget,
+      },
+      continuing,
+    );
+  assert.deepEqual(settings(true, 0), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(undefined, 0), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(true, undefined), { reasoning: { enabled: true } });
+  assert.deepEqual(settings(true, -1), { reasoning: { enabled: true } });
+  assert.deepEqual(settings(true, 128), { reasoning: { max_tokens: 128 } });
+  assert.deepEqual(settings(false, 128), { reasoning: { enabled: false } });
+  assert.deepEqual(settings(undefined, undefined), {});
+  assert.deepEqual(settings(true, 0, true), {});
+  assert.deepEqual(parameters('llamacpp', { reasoning_budget: 0 }), { reasoning_budget_tokens: 0 });
+});

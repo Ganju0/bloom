@@ -23,10 +23,18 @@ The local skill in `.agents/skills/herdr/SKILL.md` comes from `herdr --skill` in
 Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL. Open the printed HTTPS URL on your phone and laptop. LAN access is required on every launch. The client is already built, so no install is needed to run it. The host also has [local access](https://127.0.0.1:3003). Use `PORT` to choose a different port.
 
 1. In chat, press **Connect model**, or open **Models** from Home on a phone or Apps on desktop.
-2. Enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Confirm the selected model after discovery.
-3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Keep thinking on Model default unless the backend accepts `chat_template_kwargs.enable_thinking`.
+2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
+3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
 4. Use **Characters** to load a PNG or JSON card. Use **Chats** to select a branch. Change the persona name or author’s note from the composer menu.
 5. Open **Ovis** and set the address where your existing Ovis client runs. Press **Open Ovis**, then select the Herdr workspace and agent pane. This is a launcher that opens a separate tab or window. Bloom never reads terminal sessions or submits messages to them.
+
+## Switching models and providers
+
+Use **Chat menu → Switch model** on a phone or the chat header on a laptop. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
+
+Set the provider for an existing connection in **Models → APIs**. This setting is shared across devices. Existing installations start with **Custom (all controls)** to preserve earlier sampler settings. New connections default to **OpenAI-compatible** for a smaller common set. **Samplers → Model → Preview model parameters** shows the translated chat settings. Individual models, templates and server versions can impose further limits.
+
+The [provider profiles](server/providers.mjs) target OpenAI-compatible endpoints. For example, the [OpenAI chat API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) uses `max_completion_tokens`. Bloom leaves temperature and Top P unset by default for OpenAI. [Ollama](https://docs.ollama.com/api/openai-compatibility) uses reasoning effort and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) uses a reasoning object. For local model servers, select [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [TabbyAPI](https://github.com/theroyallab/tabbyAPI/blob/main/common/sampling.py), [vLLM](https://docs.vllm.ai/en/latest/features/reasoning_outputs/), [SGLang](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/sampling/sampling_params.py) or [KoboldCpp](https://github.com/LostRuins/koboldcpp/blob/concedo/koboldcpp.py) to use the matching controls.
 
 ## OpenBloom characters
 

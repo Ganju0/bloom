@@ -124,17 +124,17 @@ Next • Compare a real provider’s counters with saved runs, including interru
 <!-- models | In progress | Blueprint §0.9, §3.1 • Pins 20, 25–30, 32–33, 53 -->
 An API determines the engine. Pick or detect it when configuring the connection. Use one compact model row with Load and Edit. Selecting a model changes the active choice and the next request can load it. Keep comparison and detailed statistics out of those rows.
 
-Today • The Models app discovers OpenAI-compatible servers and scrolls continuously. Named sampler presets exist on the device. They do not yet represent complete custom models.
+Today • Choose a provider on each OpenAI-compatible connection. The continuous model list distinguishes matching IDs across APIs. On this device a switch changes the next request and restores settings for that API and model. Running replies keep their original settings. A missing model leaves the draft unsent until another choice. Named sampler presets remain separate from complete custom models.
 
-Next • Add a top-level connection action, editing, capabilities and a full-page custom model editor. Save the base model, prompt, template, thinking, decoding settings, tags and defaults as one reusable profile. Support llama.cpp, TabbyAPI, vLLM, SGLang, KoboldCpp, Ollama, OpenRouter and OpenAI through endpoint-specific translation.
+Next • Verify live switching and model capabilities on llama.cpp, TabbyAPI, vLLM, SGLang, KoboldCpp, Ollama, OpenRouter and OpenAI. Extend translation as needed. Add a top-level connection action, connection editing, automatic capability detection and a full-page custom model editor. Save the base model, prompt, template, thinking, decoding settings, tags and defaults as one reusable profile.
 
 ### Samplers and templates
 <!-- tuning | In progress | Blueprint §3.2 • Pins 19–24, 32–33 -->
 Change per-request settings without editing server configuration or reloading a model. Quick tuning starts on the essential controls. The full app needs five continuous swipe pages. Keep rows dense, labels readable and the numeric field and reset within reach.
 
-Today • Three pages cover sampling, penalties and model controls. An unset value should be omitted. A neutral preset must never silently enable adaptive sampling. A parameter preview is only part of the request.
+Today • Three pages cover sampling, penalties and model controls. The selected provider determines which controls appear. The preview and server share translation rules for chat parameters. On OpenRouter a zero reasoning budget means Off. Turning Thinking back on clears zero. Unset and unsupported fields are omitted. Neutralize leaves adaptive sampling unset and preserves hidden settings. The parameter preview covers part of the request.
 
-Next • Complete core sampling, penalties and sampler order, thinking and Jinja, engine extras, and the actual outgoing JSON preview. Include DRY, XTC, dynamic temperature, reasoning budgets, template files, key/value overrides, stops, KV reuse, Mirostat, grammar and routing. Hide unsupported fields and omit them on send. Verify preview against the actual request.
+Next • Complete core sampling, penalties and sampler order, thinking and Jinja, engine extras, and the actual outgoing JSON preview. Include DRY, XTC, dynamic temperature, reasoning budgets, template files, key/value overrides, stops, KV reuse, Mirostat, grammar and routing. Check individual model restrictions and verify the full preview against live requests.
 
 ### Sequential model comparison
 <!-- compare | Planned | Blueprint §3.3 • Pins 25, 53 -->

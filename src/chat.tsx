@@ -123,7 +123,8 @@ export type ChatProps = {
   thread: Thread;
   chats: Chat[];
   job?: Job;
-  thinking: string;
+  thinking?: string;
+  canSwitch: boolean;
   changeThinking: (v: string) => void;
   model: string;
   profile: PromptProfile;
@@ -418,6 +419,8 @@ function Message({
 }
 export function ChatPane(p: ChatProps) {
   const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
+  const modelAction = p.canSwitch ? 'switch' : 'models';
+  const modelLabel = model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
@@ -592,8 +595,8 @@ export function ChatPane(p: ChatProps) {
         >
           <Btn icon="PanelLeft" label="Recent chats" run={() => setMenu('Recent chats')} />
           <strong>{room.card.name}</strong>
-          <button className="model" onClick={() => open(model ? 'switch' : 'models')}>
-            {model || 'Connect model'}
+          <button className="model" title={modelLabel} onClick={() => open(modelAction)}>
+            {modelLabel}
           </button>
           <i />
           {tokenButton}
@@ -731,16 +734,18 @@ export function ChatPane(p: ChatProps) {
               <LinkRow
                 icon="Cpu"
                 label="Switch model"
-                detail={model || 'Connect model'}
-                run={() => go(model ? 'switch' : 'models')}
+                detail={modelLabel}
+                run={() => go(modelAction)}
               />
-              <Switch
-                icon="Brain"
-                label="Thinking"
-                checked={p.thinking === 'on'}
-                detail={p.thinking === 'auto' ? 'Model default' : undefined}
-                change={(v) => p.changeThinking(v ? 'on' : 'off')}
-              />
+              {p.thinking && (
+                <Switch
+                  icon="Brain"
+                  label="Thinking"
+                  checked={p.thinking === 'on'}
+                  detail={p.thinking === 'auto' ? 'Model default' : undefined}
+                  change={(v) => p.changeThinking(v ? 'on' : 'off')}
+                />
+              )}
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
               <LinkRow
                 icon="ScrollText"

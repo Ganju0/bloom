@@ -8,14 +8,16 @@ export function endpoint(input) {
 function auth(key) {
   return { 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) };
 }
-export async function discover(fetcher, connection) {
+export async function discover(fetcher, connection, allowEmpty = false) {
   const r = await fetcher(connection.url + '/models', {
     headers: auth(connection.key),
     signal: AbortSignal.timeout(15000),
   });
   if (!r.ok) throw Error('Model discovery failed (HTTP ' + r.status + '). Check the URL and API key.');
-  const ids = (await r.json()).data?.map((m) => m.id).filter((id) => typeof id === 'string' && id);
-  if (!ids?.length) throw Error('No model IDs returned by /models.');
+  const { data } = await r.json();
+  if (!Array.isArray(data)) throw Error('Expected a list of models from /models.');
+  const ids = data.map((m) => m?.id).filter((id) => typeof id === 'string' && id.trim());
+  if (!ids.length && (data.length || !allowEmpty)) throw Error('No model IDs returned by /models.');
   return [...new Set(ids)].sort();
 }
 

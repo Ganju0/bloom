@@ -368,6 +368,22 @@ main .top .pop:has(.pages) {
   color: var(--muted);
   font-size: 12px;
 }
+.connection {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.connection label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  align-items: center;
+  margin-top: 8px;
+}
+.phone .apiForm :is(button, select) {
+  min-height: 44px;
+  min-width: 44px;
+}
 .samplerFooter {
   flex-wrap: wrap;
 }
