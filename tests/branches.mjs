@@ -1,0 +1,194 @@
+import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+export async function branchReply(body) {
+  const chapter = body.messages?.at(-1).content;
+  if (chapter !== 'Chapter 40' && !body.prompt)
+    return Response.json({ choices: [{ text: 'Reply to ' + chapter }] });
+  await sleep(12);
+  if (body.prompt) return Response.json({ choices: [{ text: ' At sunrise.' }] });
+  return Response.json({
+    model: 'Studio/Cedar-v2',
+    choices: [{ text: '<think>draft reasoning</think>The harbor lights dim.' }],
+    usage: { prompt_tokens: 40, completion_tokens: 8 },
+  });
+}
+
+// The selected reply is near the bottom of a page in both pickers.
+async function conversation(core) {
+  const chat = core.state().chats[0].id;
+  const profile = {
+    ...(await core.action('connect', { name: 'Studio', url: 'https://example.invalid/v1' })),
+    context: 32000,
+    reserve: 1000,
+    params: {},
+  };
+  const current = () => core.thread(chat).chat.leaf;
+  async function generate(mode, text) {
+    await core.action('generate', { chat, profile, leaf: current(), mode, text });
+    for (let i = 0; i < 100 && core.state().jobs[0].status === 'running'; i++) await sleep(5);
+    assert.equal(core.state().jobs[0].status, 'done');
+    return current();
+  }
+  for (let i = 1; i <= 40; i++) await generate('send', 'Chapter ' + i);
+  const edit = (i) => {
+    const sample =
+      i === 94
+        ? ' ' + 'A long reply with several lines. '.repeat(12)
+        : i === 96
+          ? '\n```html\n<p>Canvas source</p>\n```'
+          : '';
+    return core.action('edit', { chat, turn: current(), text: 'Variation ' + i + sample });
+  };
+  for (let i = 1; i <= 94; i++) await edit(i);
+  const selected = await generate('regen');
+  await generate('regen');
+  await generate('continue');
+  for (let i = 95; i <= 218; i++) await edit(i);
+  await core.action('disconnect', { id: profile.connection });
+  const opening = core.thread(chat).turns[0];
+  await core.action('edit', { chat, turn: opening.id, text: 'A different opening' });
+  await core.action('select', { chat, turn: selected });
+  return chat;
+}
+
+async function visibleChoice(list) {
+  const current = list.locator('button[aria-pressed=true]');
+  assert.equal(await current.count(), 1);
+  assert.ok(
+    await current.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const outer = el.closest('.results').getBoundingClientRect();
+      return box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1;
+    }),
+    'The current choice should be visible inside the scrolling list',
+  );
+}
+
+export async function checkBranches(p, core, shot, waitForPage) {
+  const id = await conversation(core);
+  const thread = () => core.thread(id);
+  const { runs } = thread();
+  assert.equal(runs.length, 43);
+  const usage = core.state().modelStats;
+  const draft = p.locator('.composer textarea');
+  const tap = (name) => p.getByRole('button', { name, exact: true }).tap();
+  const counter = p.locator('.alternates').last().getByRole('button', { name: '96/221' });
+  const dialog = p.getByRole('dialog', { name: 'Alternatives' });
+  const results = dialog.locator('.results');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await draft.fill('Keep the lantern lit');
+  await counter.tap();
+  await shot('alternatives-390');
+  await visibleChoice(results);
+  const saved = results.locator('button[aria-pressed=true]');
+  assert.match(await saved.innerText(), /Studio\/Cedar-v2/);
+  assert.match(await saved.innerText(), /\d+\.\d tok\/s/);
+  assert.doesNotMatch(await saved.innerText(), /draft reasoning|~/);
+  const continued = results.getByRole('button', { name: /At sunrise/ });
+  assert.match(await continued.innerText(), /Qwen-27B/);
+  assert.match(await continued.innerText(), /~\d+\.\d tok\/s/);
+  assert.doesNotMatch(await results.getByText('95. Variation 94').innerText(), /tok\/s/);
+  assert.doesNotMatch(await results.innerText(), /Canvas source/);
+  const search = dialog.getByPlaceholder('Search alternatives');
+  await search.fill('cedar');
+  assert.equal(await results.locator('button').count(), 3);
+  await search.fill('Variation 217');
+  assert.equal(await results.locator('button').count(), 1);
+  await search.fill('');
+  await visibleChoice(results);
+  await tap('Previous page');
+  assert.equal(await results.locator('button[aria-pressed=true]').count(), 0);
+  await tap('Back to #96');
+  await visibleChoice(results);
+  for (const [width, height] of [
+    [320, 568],
+    [360, 390],
+    [768, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await shot('alternatives-' + width);
+    await visibleChoice(results);
+    assert.ok(await dialog.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    if (height === 390) {
+      const next = await continued.boundingBox();
+      const box = await results.boundingBox();
+      assert.ok(next.y + next.height <= box.y + box.height + 1, 'Room for a second reply');
+    }
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await tap('Dismiss');
+
+  await tap('Chat menu');
+  await tap('Chats & branches');
+  await tap('Open chat manager');
+  await tap('Branches');
+  const tree = p.locator('.page[aria-label="Branches"]');
+  const branches = tree.locator('.results');
+  await waitForPage('Branches');
+  await visibleChoice(branches);
+  assert.ok(
+    await branches.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    'Branch previews must fit the results column',
+  );
+  const filter = tree.getByPlaceholder('Search branches');
+  await filter.fill('Chapter 1');
+  await filter.fill('');
+  await visibleChoice(branches);
+  await tree.getByLabel('Previous page').tap();
+  await shot('browse-390');
+  await tap('Back to #176');
+  await visibleChoice(branches);
+  await tree.getByLabel('Page', { exact: true }).selectOption('0');
+  await tap('Collapse #1');
+  assert.equal(await branches.locator('.treeRow').count(), 2);
+  await tap('Back to #176');
+  await visibleChoice(branches);
+  await shot('tree-390');
+  await tree.getByRole('switch', { name: 'Endings only' }).tap();
+  await visibleChoice(branches);
+  await filter.fill('draft reasoning');
+  assert.equal(await branches.locator('button').count(), 0);
+  await filter.fill('At sunrise');
+  await branches.getByRole('button', { name: /At sunrise/ }).tap();
+  const next = p.locator('.alternates').last().getByRole('button', { name: '97/221' });
+  await next.waitFor();
+  assert.equal(await draft.inputValue(), 'Keep the lantern lit');
+  await next.tap();
+  await visibleChoice(results);
+  await search.fill('Variation 217');
+  await results.getByRole('button', { name: /Variation 217/ }).tap();
+  const last = p.locator('.stream article').last();
+  await last.getByText('Variation 217', { exact: true }).waitFor();
+  assert.equal(await draft.inputValue(), 'Keep the lantern lit');
+  await p.reload();
+  await last.getByText('Variation 217', { exact: true }).waitFor();
+  const start = p.locator('.stream article').first();
+  await start.getByRole('button', { name: '1/2' }).tap();
+  await results.getByText('2. A different opening').waitFor();
+  await results.locator('button[aria-pressed=true]').tap();
+  await dialog.waitFor({ state: 'hidden' });
+  await last.getByText('Variation 217', { exact: true }).waitFor();
+  const arrows = last.locator('.alternates button');
+  assert.ok(
+    await arrows.evaluateAll(
+      (buttons) =>
+        buttons.length === 3 && buttons.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44),
+    ),
+  );
+  for (const width of [1280, 1920]) {
+    await p.setViewportSize({ width, height: 850 });
+    await last.getByRole('button', { name: '220/221' }).click();
+    await visibleChoice(results);
+    await dialog.getByLabel('Previous page').click();
+    await dialog.getByRole('button', { name: 'Back to #220' }).press('Enter');
+    assert.ok(await saved.evaluate((el) => el === document.activeElement));
+    await search.fill('Cedar');
+    await shot('alternatives-' + width);
+    await p.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+  }
+  assert.deepEqual(thread().runs, runs);
+  assert.deepEqual(core.state().modelStats, usage);
+}

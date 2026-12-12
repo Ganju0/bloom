@@ -712,6 +712,7 @@ export function History({
         />
       </div>
       <BranchTree
+        key={c.leaf}
         thread={thread}
         select={async (turn) => {
           if (await act('select', { chat: c.id, turn })) close();

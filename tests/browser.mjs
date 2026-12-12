@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { snapshot } from '../server/openbloom.mjs';
 import { app } from '../server/index.mjs';
+import { branchReply, checkBranches } from './branches.mjs';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
@@ -33,6 +34,7 @@ const service = app({
           ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
           : [{ id: 'Qwen-27B' }],
       });
+    if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
     requests.push(body);
     const answer =
@@ -51,7 +53,10 @@ const service = app({
   },
 });
 const browser = await firefox.launch();
-const p = await browser.newPage({ viewport: { width: 1366, height: 820 } });
+const p = await browser.newPage({
+  viewport: { width: 1366, height: 820 },
+  hasTouch: !!process.env.CHECK_BRANCHES,
+});
 const errors = [];
 p.setDefaultTimeout(4000);
 p.on('pageerror', (e) => {
@@ -512,6 +517,18 @@ async function checkDefault() {
   assert.equal(await p.getByLabel('Accent').inputValue(), '#82edcb');
   assert.equal(await p.getByRole('slider', { name: /Phone glass/ }).inputValue(), '31');
 }
+// Firefox can mark a page active while the track is still scrolling toward it.
+const waitForPage = (name) =>
+  p.waitForFunction(
+    (label) =>
+      [...document.querySelectorAll('.page:not([inert])')].some((page) => {
+        if (page.getAttribute('aria-label') !== label || !page.clientWidth) return false;
+        const track = page.parentElement;
+        return track.scrollLeft === [...track.children].indexOf(page) * track.clientWidth;
+      }),
+    name,
+  );
+
 async function checkFeatures() {
   const { core } = service;
   const initial = core.state().chats[0];
@@ -541,7 +558,7 @@ async function checkFeatures() {
   };
   const go = async (name) => {
     await click(name);
-    await p.waitForTimeout(440);
+    await waitForPage(name);
   };
   await app('Models');
   const rows = p.locator('.window:visible .results:visible button');
@@ -738,6 +755,7 @@ let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
+  else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
   else await checkDefault();

@@ -59,6 +59,8 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 
 ## History and statistics
 
+Tap the counter between the arrows on a reply to compare alternatives. Search by text, number or recorded model. The checkmark identifies the current reply. Clearing search returns to it. On another page, use **Back to** followed by the current number. The same controls work in the branch tree. Browsing and switching leave generation totals unchanged.
+
 **Chats → Branches** shows the active path, alternatives and child counts. Collapse a branch to browse its siblings. Search includes collapsed descendants. **Chats → Stats** holds rename and JSON export, the active text estimate, and recorded usage across one path or all branches. Tap a token count beside a message to review that reply's model calls.
 
 **Models → Stats** reports usage by API display name and model across all rooms. It remains available without a connected API. A generation keeps its requested model and any reported model ID. Counts marked ~ are estimates. Missing values show a dash and are omitted from sums. First output measures the delay to visible or reasoning content. Speed divides output tokens by total elapsed time including prompt processing. Aggregate speed uses completed calls only. Earlier databases recover available usage for unambiguous single-call replies. Lost historical data cannot be reconstructed.

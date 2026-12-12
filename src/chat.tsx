@@ -1,4 +1,4 @@
-import { RunInfo, totals } from './history';
+import { RunInfo, alternative, totals, visibleReply } from './history';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   art,
@@ -7,6 +7,7 @@ import {
   type Chat,
   type Thread,
   type Job,
+  type Run,
   type Turn,
   type Look,
   type Room,
@@ -172,51 +173,60 @@ function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; clo
     </form>
   );
 }
+// Keep card order for greetings, then include edited openings and explicit forks.
+function openings(card: Room['card'], siblings: Turn[]) {
+  const choices = new Map<string, Turn | { content: string; greeting: number }>();
+  [card.first_mes, ...(card.alternate_greetings || [])].forEach((content, greeting) => {
+    if (content && !choices.has(content)) choices.set(content, { content, greeting });
+  });
+  const extra: Turn[] = [];
+  for (const t of siblings) {
+    const match = choices.get(t.content);
+    if (match && 'greeting' in match) choices.set(t.content, t);
+    else extra.push(t);
+  }
+  return [...choices.values(), ...extra];
+}
+
 function Message({
   turn,
   index,
   p,
-  runs,
+  records,
   siblings,
 }: {
   turn: Turn;
   index: number;
   p: ChatProps;
-  runs: import('./api').Run[];
+  records: Map<string, Run[]>;
   siblings: Turn[];
 }) {
   const { room, thread, act, job, send } = p;
   const { chat } = thread;
+  const runs = records.get(turn.id) || [];
   const user = turn.role === 'user',
     opening = !turn.parent;
   const author = user ? chat.persona : room.card.name;
 
-  const greetings = [room.card.first_mes, ...(room.card.alternate_greetings || [])].filter(Boolean);
-  const isGreeting =
-    opening &&
-    greetings.includes(turn.content) &&
-    siblings.filter((m) => m.content === turn.content).length === 1;
-  const n = isGreeting ? greetings.length : siblings.length;
-  const position = isGreeting ? greetings.indexOf(turn.content) : siblings.indexOf(turn);
+  const choices = opening ? openings(room.card, siblings) : siblings;
+  const n = choices.length;
+  const position = choices.indexOf(turn);
   const [panel, show] = useState('');
   const [inline, setInline] = useState(false);
   const [copied, copy] = useState(false);
   const change = (type: string, data = {}) => act(type, { chat: chat.id, turn: turn.id, ...data });
   const select = (i: number) => {
-    const idx = (i + n) % n;
-    if (isGreeting) void change('greeting', { index: idx });
-    else void change('select', { turn: siblings[idx].id });
+    const choice = choices[(i + n) % n];
     show('');
+    if (choice === turn) return;
+    if ('greeting' in choice) void change('greeting', { index: choice.greeting });
+    else void change('select', { turn: choice.id });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
   const counts = totals(runs);
   const stats = turn.stats ? JSON.parse(turn.stats) : {};
   const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
-  const visible = turn.content
-    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
-    .replace(/\[\]\(#[^\n]*\)/g, '')
-    .replace(/```html[\s\S]*?```/gi, '')
-    .trim();
+  const visible = visibleReply(turn.content);
   const text = user
     ? turn.content
     : visible.replace(/{{char}}/gi, () => room.card.name).replace(/{{user}}/gi, () => chat.persona);
@@ -276,14 +286,14 @@ function Message({
           <strong>{author}</strong>
           <i />
           {!user && (
-            <div className="alternates">
+            <div className="alternates" data-multiple={n > 1 || undefined}>
               <Btn
                 label="Previous alternative"
                 icon="ChevronLeft"
                 disabled={n < 2}
                 run={() => select(position - 1)}
               />
-              <button onClick={() => show('Alternatives')}>
+              <button title="Alternatives" onClick={() => show('Alternatives')}>
                 {position + 1}/{n}
               </button>
               <Btn
@@ -366,19 +376,28 @@ function Message({
             <Guide send={send} turn={turn} close={() => show('')} />
           ) : panel === 'Alternatives' ? (
             <FindList
-              items={isGreeting ? greetings : siblings.map((t) => t.content)}
+              items={choices.map((t) =>
+                alternative(t.content, 'id' in t ? records.get(t.id) : undefined),
+              )}
               search="Search alternatives"
-              first={position}
-              extract={(text, i) => i + 1 + ' ' + text}
-              row={(text, i) => (
+              current={{ index: position, number: position + 1 }}
+              extract={({ text, model }, i) => i + 1 + ' ' + text + ' ' + model}
+              row={({ text, model, rate }, i) => (
                 <button
                   key={i}
                   className="settingRow"
                   aria-pressed={position === i}
                   onClick={() => select(i)}
                 >
-                  <span>
+                  <span className="alternative">
+                    {position === i && <Icon name="Check" size={14} />}
                     {i + 1}. {text.slice(0, 180)}
+                    {model && (
+                      <small>
+                        <span title={model}>{model}</span>
+                        {rate}
+                      </small>
+                    )}
                   </span>
                 </button>
               )}
@@ -508,7 +527,7 @@ export function ChatPane(p: ChatProps) {
     }
     wait(false);
   };
-  const records = new Map<string, import('./api').Run[]>();
+  const records = new Map<string, Run[]>();
   for (const r of thread.runs || []) {
     if (!records.has(r.target)) records.set(r.target, []);
     records.get(r.target)!.push(r);
@@ -614,7 +633,7 @@ export function ChatPane(p: ChatProps) {
       >
         {path.map((turn, index) => (
           <Message
-            runs={records.get(turn.id) || []}
+            records={records}
             siblings={families.get(turn.parent)!}
             key={turn.id}
             turn={turn}

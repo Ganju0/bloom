@@ -9,6 +9,36 @@ const speed = (rate: number | null, estimated: number) =>
   rate == null ? '—' : (estimated ? '~' : '') + rate.toFixed(1) + ' tok/s';
 const time = (ms: number | null) =>
   ms == null ? '—' : ms < 100 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + 's';
+
+export function visibleReply(content: string) {
+  return content
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+    .replace(/\[\]\(#[^\n]*\)/g, '')
+    .replace(/```html[\s\S]*?(?:```|$)/gi, '')
+    .trim();
+}
+
+function preview(content: string) {
+  return (
+    visibleReply(content) ||
+    (/```html/i.test(content) ? 'Canvas' : content ? 'No visible text' : 'Writing…')
+  );
+}
+
+export function alternative(content: string, runs: Run[] = []) {
+  const completed = runs.filter((r) => r.status === 'done');
+  const counts = totals(completed);
+  // A failed continuation with no output did not contribute to this reply.
+  const models = new Set(
+    runs.filter((r) => r.status === 'done' || r.output).map((r) => r.reported || r.model),
+  );
+  return {
+    text: preview(content),
+    model: [...models].reverse().join(' + '),
+    rate: speed(counts.speed, counts.estimatedOutput),
+  };
+}
+
 function Counts({ item }: { item: Totals }) {
   return (
     <div className="counts">
@@ -135,6 +165,7 @@ export function BranchTree({ thread, select }: { thread: Thread; select: (id: st
   const [folded, fold] = useState(new Set<string>()),
     [leaves, only] = useState(false);
   const active = new Set(branch(thread).map((t) => t.id));
+  const text = (t: Turn) => (t.role === 'user' ? t.content : preview(t.content));
   const map = new Map<string | null, Turn[]>();
   const ids = new Map<string, number>();
   thread.turns.forEach((t, i) => {
@@ -172,9 +203,13 @@ export function BranchTree({ thread, select }: { thread: Thread; select: (id: st
         onQuery={(q) => search(!!q)}
         key={String(leaves)}
         items={rows}
-        first={rows.findIndex((n) => n.t.id === thread.chat.leaf)}
+        current={{
+          index: rows.findIndex((n) => n.t.id === thread.chat.leaf),
+          number: ids.get(thread.chat.leaf)!,
+          reveal: () => fold(new Set([...folded].filter((id) => !active.has(id)))),
+        }}
         search="Search branches"
-        extract={({ t }) => ids.get(t.id) + ' ' + t.content + ' ' + t.model}
+        extract={({ t }) => ids.get(t.id) + ' ' + text(t) + ' ' + t.model}
         row={({ t, depth, count }) => (
           <div
             className="treeRow"
@@ -203,11 +238,14 @@ export function BranchTree({ thread, select }: { thread: Thread; select: (id: st
             >
               <span>
                 <small>
-                  #{ids.get(t.id)} {t.parent ? '← #' + ids.get(t.parent) : 'Opening'} · {t.role}{' '}
+                  #{ids.get(t.id)}
+                  {thread.chat.leaf === t.id ? ' · Current' : ''}
+                  {t.parent
+                    ? ' · ' + (t.role === 'user' ? 'You · after #' : 'Reply to #') + ids.get(t.parent)
+                    : ' · Opening'}
                   {count > 1 ? ' · ' + count + ' paths' : ''}
-                  {thread.chat.leaf === t.id ? ' · Here' : ''}
                 </small>
-                {t.content.slice(0, 92) || 'Writing…'}
+                {text(t).slice(0, 92)}
               </span>
             </button>
           </div>

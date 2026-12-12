@@ -248,6 +248,38 @@ main .top .pop:has(.pages) {
   max-width: 160px;
   text-align: center;
 }
+.picker .paginator {
+  margin-top: 6px;
+}
+.picker .results button:focus-visible {
+  outline-offset: -2px;
+}
+.phone .picker .tools :is(input, select, button),
+.phone .alternates[data-multiple] button,
+.phone .treeRow > button:not(.settingRow) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.phone .treeRow .twig {
+  width: 44px;
+}
+.settingRow .alternative {
+  width: 100%;
+}
+.alternative svg {
+  vertical-align: middle;
+  margin-right: 4px;
+}
+.settingRow .alternative small {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  font-variant-numeric: tabular-nums;
+}
+.alternative small span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .libraryActions {
   flex: none;
 }
@@ -554,6 +586,7 @@ main[data-reduced='true'] * {
   color: var(--muted);
 }
 .treeRow .settingRow {
+  flex: 1;
   min-width: 0;
 }
 .results,
@@ -707,6 +740,9 @@ main.desktop[data-glass='room'] .panes .chat:after {
   height: min(550px, 78dvh);
 }
 @media (max-height: 620px) {
+  .phone .pop:has(.picker) {
+    height: 435px;
+  }
   .page:has(.findList),
   .page > .stack:has(.findList) {
     overflow-y: auto;

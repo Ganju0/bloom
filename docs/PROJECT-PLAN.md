@@ -74,9 +74,9 @@ Next • Test rapid switches while generating. Decide how to preserve unsaved ap
 <!-- branches | In progress | Blueprint §0.7, §4 • Pins 54–56 • Owner clarification -->
 A branch stays in its conversation. A new chat creates another history. Keep alternatives as siblings, remember the selected descendant and allow a branch to open in another tab or window. Show model, speed and a preview when the owner taps the alternative counter.
 
-Today • The original web app showed a list. The Bloom blueprint already planned a tree. Bloom A has a searchable, collapsible tree, active path, endings filter, chat export and greeting alternatives. Two different chats can be open together.
+Today • The original web app showed a list. The Bloom blueprint already planned a tree. Bloom A has a searchable, collapsible tree, active path, endings filter and chat export. Clear search or use the numbered return button to reveal the current row. The reply counter opens searchable previews with recorded models and speed. Edited openings stay alongside card greetings. Two different chats can be open together.
 
-Next • Give two views of the same chat independent branch cursors. Keep the current leaf visible across pagination and add model details to the alternatives list. Test hundreds of forks, long paths and reload without inflating usage.
+Next • Verify long paths, paging and keyboard changes on the physical phone. Check saved speeds with a live model. Remember the selected descendant on each path and give two views of the same chat independent branch cursors.
 
 ### Writing, corrections and thinking
 <!-- writing | In progress | Blueprint §0.10, §2.4 • Pins 8, 17–18 -->
