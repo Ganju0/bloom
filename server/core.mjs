@@ -1,0 +1,600 @@
+import { planStorage } from './plan.mjs';
+import { metricsSchema, modelStats, estimate, migrate, saveMetrics } from './metrics.mjs';
+import { DatabaseSync } from 'node:sqlite';
+import { randomUUID as uid } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { parseCard, character, editedCard } from './cards.mjs';
+import { complete, discover, endpoint, prompt } from './inference.mjs';
+
+const ensure = (v, message) => {
+  if (!v) throw Error(message);
+  return v;
+};
+const clean = (s, max = 200000) =>
+  ensure(typeof s === 'string' && s.trim().length && s.length <= max, 'Missing or oversized text.') &&
+  s.trim();
+const schema = `
+PRAGMA journal_mode=WAL;
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
+CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
+CREATE TABLE IF NOT EXISTS personas(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
+CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
+CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,system TEXT,depth INTEGER);
+CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
+CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
+CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
+CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
+CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
+${metricsSchema}
+CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
+CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
+CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
+CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
+`;
+
+export function createCore(file, { starters, fetcher = fetch, changed = () => {} } = {}) {
+  const db = new DatabaseSync(file);
+  db.exec(schema);
+  const plan = planStorage(db, changed);
+  const one = (s, ...v) => db.prepare(s).get(...v);
+  const all = (s, ...v) => db.prepare(s).all(...v);
+  const run = (s, ...v) => db.prepare(s).run(...v);
+  function transaction(fn) {
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = fn();
+      db.exec('COMMIT');
+      return result;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  }
+  transaction(() => migrate(all, run));
+  const live = new Map();
+  run(
+    "UPDATE jobs SET status='interrupted',error='Server restarted. Partial output preserved.' WHERE status='running'",
+  );
+  function getRoom(id) {
+    const r = ensure(
+      one(
+        `SELECT id,card,image IS NOT NULL as art,hex(substr(image,1,8))='89504E470D0A1A0A' AS png FROM rooms WHERE id=?`,
+        id,
+      ),
+      'Room not found.',
+    );
+    return { ...r, card: character(JSON.parse(r.card)) };
+  }
+  const getChat = (id) =>
+    ensure(
+      one(
+        'SELECT c.*,i.system,i.depth,d.description AS personaBio FROM chats c LEFT JOIN instructions i ON i.chat=c.id LEFT JOIN persona_details d ON d.chat=c.id WHERE c.id=?',
+        id,
+      ),
+      'Chat not found.',
+    );
+  const getTurn = (chat, id) =>
+    ensure(
+      one(
+        'SELECT t.*,g.state,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.chat=? AND t.id=?',
+        chat,
+        id,
+      ),
+      'Message not found in this chat.',
+    );
+  function pathTo(chat, id) {
+    const path = [],
+      seen = new Set();
+    while (id) {
+      ensure(!seen.has(id), 'Invalid branch.');
+      seen.add(id);
+      const turn = getTurn(chat, id);
+      path.push(turn);
+      id = turn.parent;
+    }
+    return path.reverse();
+  }
+  const select = (chat, id) => run('UPDATE chats SET leaf=?,updated=? WHERE id=?', id, Date.now(), chat);
+  function append(chat, parent, role, content, model = '') {
+    const id = uid();
+    run(
+      'INSERT INTO turns(id,chat,parent,role,content,model,at) VALUES(?,?,?,?,?,?,?)',
+      id,
+      chat,
+      parent,
+      role,
+      content,
+      model,
+      Date.now(),
+    );
+    select(chat, id);
+    return id;
+  }
+  const picture = (id) => one('SELECT mime,bytes FROM pictures WHERE turn=?', id);
+  function parseImage(data) {
+    const match = /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(data);
+    ensure(match, 'Choose a JPEG, PNG or WebP image.');
+    const bytes = Buffer.from(match[2], 'base64');
+    const valid =
+      match[1] === 'image/png'
+        ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
+        : match[1] === 'image/jpeg'
+          ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
+          : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+    ensure(valid && bytes.length <= 8 * 1024 * 1024, 'Choose a valid image up to 8 MB.');
+    return { mime: match[1], bytes };
+  }
+  function attach(id, data) {
+    const { mime, bytes } = parseImage(data);
+    run('INSERT INTO pictures VALUES (?,?,?)', id, mime, bytes);
+  }
+  function newChat(room) {
+    const card = getRoom(room).card;
+    const id = uid();
+    run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, 'New chat', Date.now());
+    append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
+    return { room, chat: id };
+  }
+  function addRoom({ card, image }) {
+    const id = uid();
+    character(card);
+    run('INSERT INTO rooms VALUES(?,?,?)', id, JSON.stringify(card), image);
+    return newChat(id);
+  }
+  if (!one('SELECT id FROM rooms LIMIT 1'))
+    importProfiles(
+      starters ?? JSON.parse(readFileSync(new URL('./starters.json', import.meta.url), 'utf8')),
+    );
+  // The source ID is stable across imports and local renames. Preserve local cards and chats.
+  function importProfiles(entries) {
+    const bytes = (value) => (value ? Buffer.from(value, 'base64') : null);
+    return transaction(() => {
+      let added = 0;
+      for (const entry of entries) {
+        if (one('SELECT room FROM openbloom WHERE source=?', entry.source)) continue;
+        const image = bytes(entry.portrait);
+        const existing =
+          image &&
+          one(
+            'SELECT id FROM rooms WHERE image=? AND NOT EXISTS(SELECT 1 FROM openbloom WHERE room=rooms.id) ORDER BY rowid LIMIT 1',
+            image,
+          );
+        const room = existing ? existing.id : addRoom({ card: entry.card, image }).room;
+        const style = {
+          ...entry.style,
+          desktop: !!entry.desktop,
+          mobile: !!entry.mobile,
+          live: !!entry.live,
+        };
+        run(
+          'INSERT INTO openbloom(room,source,style,desktop,mobile,live) VALUES(?,?,?,?,?,?)',
+          room,
+          entry.source,
+          JSON.stringify(style),
+          bytes(entry.desktop),
+          bytes(entry.mobile),
+          entry.live || null,
+        );
+        if (!existing) added++;
+      }
+      return added;
+    });
+  }
+  function state() {
+    return {
+      modelStats: all(modelStats),
+      wallpapers: all('SELECT room,view,revision FROM wallpapers'),
+      rooms: all(
+        'SELECT rooms.id,openbloom.style FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room ORDER BY rooms.rowid',
+      ).map((r) => ({
+        ...getRoom(r.id),
+        original: r.style ? JSON.parse(r.style) : undefined,
+      })),
+      chats: all('SELECT * FROM chats ORDER BY updated DESC,rowid DESC'),
+      connections: all('SELECT id,name,url,models FROM connections').map((c) => ({
+        ...c,
+        models: JSON.parse(c.models),
+      })),
+      jobs: all(
+        "SELECT * FROM jobs WHERE status='running' OR rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
+      ),
+      personas: all('SELECT * FROM personas ORDER BY name COLLATE NOCASE'),
+      notes: all('SELECT * FROM notes ORDER BY title'),
+    };
+  }
+  function thread(id) {
+    const chat = getChat(id);
+    return {
+      chat,
+      runs: all('SELECT * FROM runs WHERE chat=? ORDER BY at DESC', id),
+      turns: all(
+        'SELECT t.*,g.state,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t LEFT JOIN games g ON t.id=g.turn WHERE t.chat=? ORDER BY t.rowid',
+        id,
+      ),
+    };
+  }
+
+  async function generate(chat, options) {
+    const { mode = 'send', profile } = options;
+    const continuing = mode === 'continue';
+    ensure(
+      ['send', 'regen', 'correct', 'guided', 'retry', 'continue'].includes(mode),
+      'Unknown action.',
+    );
+    const conn = ensure(
+      one('SELECT * FROM connections WHERE id=?', profile.connection),
+      'Choose a connection.',
+    );
+    ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
+    ensure(
+      Number.isSafeInteger(profile.context) &&
+        Number.isSafeInteger(profile.reserve) &&
+        profile.reserve > 0,
+      'Invalid token budget.',
+    );
+    const card = getRoom(chat.room).card;
+    const before = chat.leaf;
+    const info = transaction(() => {
+      let id = options.turn || before;
+      if (mode === 'send') {
+        const text = clean(options.text);
+        ensure(
+          before === options.leaf,
+          'This conversation changed on another device. Review it before sending.',
+        );
+        id = append(chat.id, before, 'user', text);
+        if (options.image) attach(id, options.image);
+        if (chat.title === 'New chat')
+          run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+      }
+      const target = getTurn(chat.id, id);
+      if (mode === 'correct' || mode === 'guided') clean(options.instruction);
+      if (mode === 'send' || mode === 'retry') ensure(target.role === 'user', 'Choose a user message.');
+      else
+        ensure(
+          target.role === 'assistant' && (continuing || target.parent),
+          'Choose an assistant reply.',
+        );
+      const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
+      const path = pathTo(chat.id, mode === 'correct' ? id : base);
+      const messages = prompt(card, chat, path, profile, mode, options.instruction, picture);
+      const answer = continuing ? id : append(chat.id, base, 'assistant', '', profile.model);
+      const job = uid();
+      run(
+        "INSERT INTO jobs VALUES(?,?,?,?,?,'running',NULL,?)",
+        job,
+        chat.id,
+        answer,
+        mode,
+        profile.model,
+        Date.now(),
+      );
+      saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
+      return {
+        answer,
+        job,
+        messages,
+        prior: continuing ? target.content : '',
+        restore: mode === 'send' ? id : before,
+      };
+    });
+    const { answer, job, messages, prior, restore } = info;
+    const controller = new AbortController();
+    const task = { job, controller };
+    live.set(chat.id, task);
+    changed(chat.id);
+    task.done = (async () => {
+      const started = Date.now();
+      let text = '',
+        thought = continuing ? getTurn(chat.id, answer).thought : '',
+        usage,
+        last = 0,
+        status = 'done',
+        error = null;
+      const thoughtStart = thought.length,
+        inputEstimate = estimate(messages);
+      let firstMs = null,
+        reported = null;
+      function record() {
+        const length = text.length + thought.length - thoughtStart;
+        saveMetrics(
+          run,
+          job,
+          conn.name,
+          reported,
+          usage,
+          Date.now() - started,
+          firstMs,
+          length ? inputEstimate : null,
+          length ? Math.ceil(length / 3) : null,
+        );
+      }
+      function checkpoint() {
+        record();
+        run(
+          'UPDATE turns SET content=?,thought=?,stats=? WHERE id=?',
+          prior + text,
+          thought,
+          JSON.stringify({ usage, ms: Date.now() - started, params: profile.params }),
+          answer,
+        );
+        last = Date.now();
+      }
+      try {
+        await complete(
+          fetcher,
+          conn,
+          profile,
+          messages,
+          continuing,
+          controller.signal,
+          (fragment, thinking, tokens, model) => {
+            controller.signal.throwIfAborted();
+            if (typeof model === 'string' && model.trim()) reported = model;
+            if ((fragment || thinking) && firstMs === null) firstMs = Date.now() - started;
+            text += fragment;
+            thought += thinking;
+            if (tokens) usage = { ...usage, ...tokens };
+            if (Date.now() - last >= 100) {
+              checkpoint();
+              changed(chat.id, 'delta', { id: answer, content: prior + text, thought });
+            }
+          },
+        );
+        controller.signal.throwIfAborted();
+        ensure(text.trim(), 'No visible answer returned. Check the reasoning and output limits.');
+      } catch (e) {
+        status = controller.signal.aborted ? 'stopped' : 'failed';
+        if (status === 'failed') error = e.message;
+      } finally {
+        transaction(() => {
+          if (text.trim()) checkpoint();
+          else record();
+          if (!text.trim() && continuing) run('UPDATE turns SET content=? WHERE id=?', prior, answer);
+          else if (!text.trim()) {
+            select(chat.id, restore);
+            run('UPDATE jobs SET target=NULL WHERE id=?', job);
+            run('DELETE FROM turns WHERE id=?', answer);
+          }
+          run('UPDATE jobs SET status=?,error=? WHERE id=?', status, error, job);
+        });
+        live.delete(chat.id);
+        changed(chat.id, status);
+      }
+    })();
+    return { job, chat: chat.id };
+  }
+
+  async function action(type, p = {}) {
+    if (type === 'plan-comment') return plan.write(p);
+    let result = {};
+    if (type === 'connect' || type === 'refresh') {
+      const c =
+        type === 'refresh'
+          ? ensure(one('SELECT * FROM connections WHERE id=?', p.id), 'Connection missing.')
+          : { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
+      const models = await discover(fetcher, c);
+      if (type === 'connect')
+        run(
+          'INSERT INTO connections VALUES(?,?,?,?,?)',
+          c.id,
+          c.name,
+          c.url,
+          c.key,
+          JSON.stringify(models),
+        );
+      else run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
+      result = { connection: c.id, model: models[0] };
+    } else if (type === 'disconnect') run('DELETE FROM connections WHERE id=?', p.id);
+    else if (type === 'stop') {
+      const tasks = [...live.values()].filter((t) => !p.job || t.job === p.job);
+      tasks.forEach((t) => t.controller.abort());
+      await Promise.all(tasks.map((t) => t.done));
+    } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
+    else if (type === 'saveCard') {
+      const old = p.room
+        ? JSON.parse(ensure(one('SELECT card FROM rooms WHERE id=?', p.room), 'Unknown character.').card)
+        : undefined;
+      const card = editedCard(old, p.fields, p.version);
+      if (p.room)
+        transaction(() => {
+          run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
+          run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(card), p.room);
+        });
+      else result = transaction(() => addRoom({ card, image: null }));
+    } else if (type === 'room')
+      result = transaction(() =>
+        addRoom({
+          card: {
+            name: clean(p.name),
+            description: p.description || '',
+            tags: Array.isArray(p.tags) ? p.tags : [],
+            first_mes: p.greeting || '',
+          },
+          image: null,
+        }),
+      );
+    else if (type === 'wallpaper') {
+      getRoom(p.room);
+      ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
+      if (p.image === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', p.room, p.view);
+      else {
+        const { mime, bytes } = parseImage(p.image);
+        run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), mime, bytes);
+      }
+    } else if (type === 'persona') {
+      const id = p.id || uid();
+      run(
+        'INSERT OR REPLACE INTO personas VALUES(?,?,?)',
+        id,
+        clean(p.name, 100),
+        String(p.description || ''),
+      );
+      result = { id };
+    } else if (type === 'deletePersona') run('DELETE FROM personas WHERE id=?', p.id);
+    else if (type === 'restoreCard') {
+      const version = ensure(
+        one('SELECT card FROM versions WHERE rowid=? AND room=?', p.version, p.room),
+        'Version unavailable.',
+      );
+      transaction(() => {
+        run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
+        run('UPDATE rooms SET card=? WHERE id=?', version.card, p.room);
+      });
+    } else if (type === 'card') {
+      const old = JSON.parse(one('SELECT card FROM rooms WHERE id=?', p.room).card);
+      const fields = character(old);
+      for (const key of [
+        'name',
+        'description',
+        'personality',
+        'scenario',
+        'first_mes',
+        'system_prompt',
+        'post_history_instructions',
+        'mes_example',
+      ]) {
+        if (typeof p[key] === 'string') fields[key] = p[key];
+      }
+      if (Array.isArray(p.tags)) fields.tags = p.tags.map((t) => clean(t, 100)).slice(0, 100);
+      character(old);
+      transaction(() => {
+        run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
+        run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(old), p.room);
+      });
+    } else if (type === 'new') result = transaction(() => newChat(p.room));
+    else if (type === 'note') {
+      const id = p.id || uid();
+      run(
+        'INSERT INTO notes VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body WHERE notes.room=excluded.room',
+        id,
+        p.room,
+        clean(p.title, 160),
+        String(p.body || ''),
+      );
+      result = { id };
+    } else {
+      const chat = getChat(p.chat);
+      if (type === 'game') {
+        const t = getTurn(chat.id, p.turn);
+        ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
+        const state = JSON.stringify(p.state);
+        ensure(state.length < 100000, 'Game save too large.');
+        run('INSERT OR REPLACE INTO games VALUES(?,?)', p.turn, state);
+        return {};
+      }
+      ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      if (type === 'generate') return generate(chat, p);
+      if (type === 'renameChat')
+        run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
+      else if (type === 'context')
+        transaction(() => {
+          const depth = Number(p.depth ?? 4);
+          ensure(
+            Number.isInteger(depth) && depth >= 0 && depth <= 100,
+            'Choose a note depth from 0 to 100.',
+          );
+          run(
+            'UPDATE chats SET persona=?,note=? WHERE id=?',
+            clean(p.persona, 100),
+            String(p.note || ''),
+            chat.id,
+          );
+          run(
+            'INSERT OR REPLACE INTO persona_details VALUES(?,?)',
+            chat.id,
+            String(p.personaBio ?? (chat.persona === p.persona ? chat.personaBio || '' : '')),
+          );
+          run(
+            'INSERT OR REPLACE INTO instructions VALUES(?,?,?)',
+            chat.id,
+            String(p.system || ''),
+            depth,
+          );
+        });
+      else {
+        const turn = getTurn(chat.id, p.turn);
+        if (type === 'select') select(chat.id, turn.id);
+        else if (type === 'branch') {
+          transaction(() => {
+            const id = append(chat.id, turn.parent, turn.role, turn.content, turn.model);
+            run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
+            if (turn.picture)
+              run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
+            if (turn.state) run('INSERT INTO games VALUES(?,?)', id, turn.state);
+          });
+        } else if (type === 'greeting') {
+          const card = getRoom(chat.room).card;
+          const greeting = [card.first_mes, ...(card.alternate_greetings || [])][p.index];
+          ensure(!turn.parent && greeting, 'Greeting unavailable.');
+          const found = one(
+            'SELECT id FROM turns WHERE chat=? AND parent IS NULL AND content=?',
+            chat.id,
+            greeting,
+          );
+          if (found) select(chat.id, found.id);
+          else append(chat.id, null, 'assistant', greeting);
+        } else if (type === 'edit') {
+          // Preserve the old path as an alternative when editing history.
+          transaction(() => {
+            const id = append(chat.id, turn.parent, turn.role, clean(p.text), turn.model);
+            if (turn.picture)
+              run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
+            run('UPDATE turns SET thought=? WHERE id=?', p.thought || '', id);
+            result = { id };
+          });
+        } else if (type === 'remove') {
+          ensure(turn.parent, 'Keep the opening message.');
+          ensure(
+            !one('SELECT id FROM turns WHERE parent=?', turn.id),
+            'This message has branches. Select a leaf to delete.',
+          );
+          transaction(() => {
+            if (chat.leaf === turn.id) select(chat.id, turn.parent);
+            run('UPDATE jobs SET target=NULL WHERE target=?', turn.id);
+            run('DELETE FROM games WHERE turn=?', turn.id);
+            run('DELETE FROM turns WHERE id=?', turn.id);
+          });
+        } else throw Error('Unknown action.');
+      }
+    }
+    changed(p.chat || result.chat || '');
+    return result;
+  }
+  return {
+    action,
+    planComments: plan.list,
+    state,
+    thread,
+    canvas: (id) =>
+      one('SELECT t.content,g.state FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.id=?', id),
+    picture,
+    versions: (id) =>
+      all('SELECT rowid AS id,at,card FROM versions WHERE room=? ORDER BY rowid DESC', id).map((v) => {
+        const data = character(JSON.parse(v.card));
+        return {
+          id: v.id,
+          at: v.at,
+          name: data.name,
+          description: data.description,
+          first_mes: data.first_mes,
+        };
+      }),
+    importProfiles,
+    background: (id, view) => one('SELECT mime,bytes FROM wallpapers WHERE room=? AND view=?', id, view),
+    wallpaper: (id) => one('SELECT live FROM openbloom WHERE room=?', id)?.live,
+    art: (id, view) => {
+      if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;
+      if (view === 'desktop') return one('SELECT desktop FROM openbloom WHERE room=?', id)?.desktop;
+      return one('SELECT image FROM rooms WHERE id=?', id)?.image;
+    },
+    exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
+    close: async () => {
+      await action('stop');
+      db.close();
+    },
+  };
+}

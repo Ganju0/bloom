@@ -1,0 +1,747 @@
+import { CardEditor } from './editor';
+import { ChatHistory, ModelHistory, BranchTree } from './history';
+import { useState, type FormEvent } from 'react';
+import {
+  art,
+  api,
+  type Persona,
+  branch,
+  usePref,
+  type Action,
+  type Chat,
+  type Connection,
+  type Data,
+  type Look,
+  type Room,
+  type SystemInfo,
+  type Thread,
+} from './api';
+import { Pages, FindList, Switch, usePage, trackFill } from './menus';
+import { Badge, Btn, Icon } from './ui';
+const form = (e: FormEvent<HTMLFormElement>) => {
+  e.preventDefault();
+  return Object.fromEntries(new FormData(e.currentTarget));
+};
+type Version = { id: number; at: number; name: string; description?: string; first_mes?: string };
+function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; act: Action }) {
+  const [edit, setEdit] = useState('');
+  const persona = items.find((item) => item.id === edit);
+  if (edit)
+    return (
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          const values = form(e);
+          if (await act('persona', { ...values, id: persona?.id })) setEdit('');
+        }}
+      >
+        <div className="row">
+          <Btn label="Back to personas" icon="ArrowLeft" run={() => setEdit('')} />
+          <strong>{persona ? 'Edit persona' : 'New persona'}</strong>
+        </div>
+        <label>
+          Persona name
+          <input required name="name" maxLength={100} defaultValue={persona?.name} />
+        </label>
+        <label>
+          Description
+          <textarea name="description" rows={6} defaultValue={persona?.description} />
+        </label>
+        <div className="row">
+          {persona && (
+            <Btn
+              label="Delete persona"
+              icon="Trash2"
+              run={async () => {
+                if (
+                  confirm('Delete this saved persona? Existing chats keep their copy.') &&
+                  (await act('deletePersona', { id: edit }))
+                )
+                  setEdit('');
+              }}
+            />
+          )}
+          <i />
+          <button className="primary">Save persona</button>
+        </div>
+      </form>
+    );
+  return (
+    <div className="stack">
+      <div className="row">
+        <strong>Chatting as {chat.persona}</strong>
+        <i />
+        <Btn icon="Plus" label="New persona" run={() => setEdit('new')}>
+          New persona
+        </Btn>
+      </div>
+      {!items.length ? (
+        <p>Save a name and description to reuse across chats.</p>
+      ) : (
+        <FindList
+          items={items}
+          search="Search personas"
+          extract={(t) => t.name}
+          row={(t) => (
+            <div className="row" key={t.id}>
+              <button
+                className="settingRow"
+                aria-pressed={chat.persona === t.name && (chat.personaBio || '') === t.description}
+                onClick={() =>
+                  act('context', {
+                    chat: chat.id,
+                    persona: t.name,
+                    personaBio: t.description,
+                    note: chat.note,
+                    system: chat.system,
+                    depth: chat.depth,
+                  })
+                }
+              >
+                <Icon name="CircleUserRound" />
+                <span>
+                  {t.name}
+                  <small>{t.description}</small>
+                </span>
+                <i />
+                {chat.persona === t.name && (chat.personaBio || '') === t.description ? 'In use' : 'Use'}
+              </button>
+              <Btn label={'Edit ' + t.name} icon="Pencil" run={() => setEdit(t.id)} />
+            </div>
+          )}
+        />
+      )}
+    </div>
+  );
+}
+
+export function Characters({
+  rooms,
+  chat,
+  personas,
+  active,
+  enter,
+  act,
+}: {
+  rooms: Room[];
+  chat: Chat;
+  personas: Persona[];
+  active: string;
+  enter: (id: string) => void;
+  act: Action;
+}) {
+  const [edit, setEdit] = useState(''),
+    [query, setQuery] = useState('');
+  const [versions, history] = useState<Version[]>();
+  const [historyError, report] = useState('');
+  const [favorites, star] = usePref<string[]>('favorites', []);
+  const [onlyStars, filterStars] = useState(false);
+  const [list, toggle] = usePref('compactCharacters', rooms.length > 18);
+  const matches = rooms.filter(
+    (r) =>
+      (!onlyStars || favorites.includes(r.id)) &&
+      (r.card.name + ' ' + (Array.isArray(r.card.tags) ? r.card.tags.join(' ') : ''))
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()),
+  );
+  const { rows, controls, reset, page } = usePage(matches);
+  const room = rooms.find((r) => r.id === edit);
+  if (versions && room)
+    return (
+      <div className="stack">
+        <div className="row">
+          <Btn icon="ArrowLeft" label="Back to character" run={() => history(undefined)} />
+          <strong>History · {room.card.name}</strong>
+        </div>
+        {!versions.length ? (
+          <p>No saved versions yet.</p>
+        ) : (
+          <FindList
+            items={versions}
+            search="Search versions"
+            extract={(v) => v.name + ' ' + v.description}
+            row={(v) => (
+              <details key={v.id} className="snapshot">
+                <summary>
+                  {v.name} · {new Date(v.at).toLocaleString()}
+                </summary>
+                <p>{v.description}</p>
+                <p>{v.first_mes}</p>
+                <button
+                  onClick={async () => {
+                    if (
+                      confirm('Restore this card? Your current version will stay in history.') &&
+                      (await act('restoreCard', { room: room.id, version: v.id }))
+                    ) {
+                      history(undefined);
+                      setEdit('');
+                    }
+                  }}
+                >
+                  Restore card
+                </button>
+              </details>
+            )}
+          />
+        )}
+      </div>
+    );
+  if (edit)
+    return (
+      <CardEditor
+        key={edit}
+        room={room}
+        close={() => setEdit('')}
+        act={act}
+        error={historyError}
+        versions={async () => {
+          try {
+            history(await api<Version[]>('versions?id=' + room!.id));
+          } catch {
+            report('Could not load history.');
+          }
+        }}
+      />
+    );
+  return (
+    <Pages labels={['Characters', 'Personas']}>
+      <div className="library">
+        <div className="row">
+          <input
+            type="search"
+            placeholder="Search characters or tags"
+            value={query}
+            onChange={(e) => {
+              reset();
+              setQuery(e.target.value);
+            }}
+          />
+          <label className="button">
+            <Icon name="Upload" />
+            Import
+            <input
+              hidden
+              type="file"
+              accept=".json,.png"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void act('import', file);
+                e.target.value = '';
+              }}
+            />
+          </label>
+          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')} />
+        </div>
+        <div className="row libraryActions">
+          <button
+            aria-pressed={!onlyStars}
+            onClick={() => {
+              filterStars(false);
+              reset();
+            }}
+          >
+            All · {rooms.length}
+          </button>
+          <button
+            aria-pressed={onlyStars}
+            onClick={() => {
+              filterStars(true);
+              reset();
+            }}
+          >
+            Favorites
+          </button>
+          <i />
+          <Btn
+            icon={list ? 'Grid2X2' : 'Menu'}
+            label={list ? 'Grid view' : 'List view'}
+            run={() => toggle(!list)}
+          />
+        </div>
+        {controls}
+        <div className={'gallery' + (list ? ' list' : '')} key={page}>
+          {!matches.length && <p>{query ? 'No matches' : 'Star a character to see them here.'}</p>}
+          {rows.map((r) => (
+            <div key={r.id} className={'portrait ' + (active === r.id ? 'chosen' : '')}>
+              <button className="cover" aria-label={'Open ' + r.card.name} onClick={() => enter(r.id)}>
+                {r.art ? (
+                  <img loading="lazy" src={art(r)} alt={r.card.name} />
+                ) : (
+                  <b className="monogram">{r.card.name.slice(0, 1)}</b>
+                )}
+                <span>
+                  {r.card.name}
+                  {list && Array.isArray(r.card.tags) && <small>{r.card.tags.join(' · ')}</small>}
+                </span>
+              </button>
+              <button
+                className="star"
+                aria-label={'Favorite ' + r.card.name}
+                aria-pressed={favorites.includes(r.id)}
+                onClick={() =>
+                  star(
+                    favorites.includes(r.id)
+                      ? favorites.filter((id) => id !== r.id)
+                      : [...favorites, r.id],
+                  )
+                }
+              >
+                {favorites.includes(r.id) ? '★' : '☆'}
+              </button>
+              <Btn
+                cls="edit-character"
+                icon="Pencil"
+                label={'Edit ' + r.card.name}
+                run={() => setEdit(r.id)}
+                size={15}
+              />
+            </div>
+          ))}
+        </div>
+      </div>
+      <Personas items={personas} chat={chat} act={act} />
+    </Pages>
+  );
+}
+
+export function Models({
+  stats,
+  connections,
+  act,
+  model,
+  pick,
+}: {
+  stats: NonNullable<Data['modelStats']>;
+  connections: Connection[];
+  act: Action;
+  model: string;
+  pick: (ref: string) => void;
+}) {
+  const [adding, add] = useState(!connections.length && !stats.length),
+    [busy, setBusy] = useState(false);
+  if (adding)
+    return (
+      <form
+        className="stack"
+        onSubmit={async (e) => {
+          const values = form(e);
+          setBusy(true);
+          const r = await act('connect', values);
+          setBusy(false);
+          if (r) {
+            pick(r.connection + ':' + r.model);
+            add(false);
+          }
+        }}
+      >
+        <div className="row">
+          {(!!connections.length || !!stats.length) && (
+            <Btn label="Back" icon="ArrowLeft" run={() => add(false)} />
+          )}
+          <strong>Connect an OpenAI-compatible server</strong>
+        </div>
+        <label>
+          Connection name
+          <input required name="name" defaultValue="Local models" />
+        </label>
+        <label>
+          API base URL
+          <input type="url" name="url" placeholder="http://127.0.0.1:8888/v1" required />
+        </label>
+        <label>
+          API key (optional)
+          <input type="password" name="key" autoComplete="off" />
+        </label>
+        <div className="row">
+          <i />
+          <button disabled={busy} className="primary">
+            {busy ? 'Looking for models…' : 'Connect'}
+          </button>
+        </div>
+      </form>
+    );
+  return (
+    <Pages labels={['Models', 'APIs', 'Stats']}>
+      {connections.length ? (
+        <ModelList connections={connections} model={model} pick={pick} />
+      ) : (
+        <button onClick={() => add(true)}>Connect an API</button>
+      )}
+      <div className="stack">
+        <Btn label="Add API" icon="Plus" run={() => add(true)} cls="primary">
+          Add API connection
+        </Btn>
+        {connections.map((c) => (
+          <div key={c.id}>
+            <div className="row">
+              <strong>{c.name}</strong>
+              <i />
+              <Btn label="Refresh models" icon="RefreshCw" run={() => act('refresh', { id: c.id })} />
+              <Btn
+                label="Disconnect"
+                icon="Trash2"
+                run={() => {
+                  if (confirm('Disconnect ' + c.name + '?')) {
+                    void act('disconnect', { id: c.id });
+                    if (connections.length === 1 && !stats.length) add(true);
+                  }
+                }}
+              />
+            </div>
+            <small>{c.url}</small>
+          </div>
+        ))}
+      </div>
+      <ModelHistory items={stats} />{' '}
+    </Pages>
+  );
+}
+export function ModelList({
+  connections,
+  model,
+  pick,
+}: {
+  connections: Connection[];
+  model: string;
+  pick: (key: string) => void;
+}) {
+  const models = connections.flatMap((c) =>
+    c.models.map((m) => ({ id: c.id + ':' + m, name: m, server: c.name })),
+  );
+  return (
+    <FindList
+      continuous
+      items={models}
+      search="Search models"
+      extract={(m) => m.name + ' ' + m.server}
+      row={(m) => (
+        <button
+          className="settingRow"
+          key={m.id}
+          onClick={() => pick(m.id)}
+          aria-pressed={model === m.id}
+        >
+          <Icon name="Cpu" />
+          <span>
+            {m.name}
+            <small>{m.server}</small>
+          </span>
+          <i />
+          {model === m.id && <Icon name="Check" />}
+        </button>
+      )}
+    />
+  );
+}
+
+export function Appearance({
+  look,
+  accent,
+  original,
+  mobile,
+  switchGlass,
+  set,
+}: {
+  look: Look;
+  accent: string;
+  original?: boolean;
+  mobile: boolean;
+  switchGlass: (mode: 'openbloom' | 'room' | 'classic') => void;
+  set: (look: Look) => void;
+}) {
+  const fields = {
+    opacity: 'Desktop glass',
+    mobile: 'Phone glass',
+    blur: 'Background blur',
+    bubble: 'Bubble opacity',
+    frost: 'Bubble blur',
+    size: 'Text size',
+    x: 'Wallpaper X',
+    y: 'Wallpaper Y',
+    zoom: 'Zoom',
+  };
+  const sliders = (keys: string[]) =>
+    Object.entries(fields)
+      .filter(([key]) => keys.includes(key))
+      .map(([key, title]) => {
+        const min = key === 'size' ? 11 : key === 'zoom' ? 100 : 0;
+        const max =
+          key === 'size' ? 22 : key === 'zoom' ? 250 : ['blur', 'frost'].includes(key) ? 32 : 100;
+        const value = look[key as keyof typeof fields];
+        return (
+          <label key={key} className="range simple">
+            {title}
+            <input
+              type="range"
+              min={min}
+              max={max}
+              value={value}
+              style={trackFill(value, min, max)}
+              onChange={(e) => set({ ...look, [key]: +e.target.value })}
+            />
+            <small>{value}</small>
+          </label>
+        );
+      });
+  return (
+    <Pages labels={['Chat', 'Framing & text']}>
+      <div className="stack compact">
+        <div className="row">
+          <button aria-pressed={look.cards} onClick={() => set({ ...look, cards: true })}>
+            Cards
+          </button>
+          <button aria-pressed={!look.cards} onClick={() => set({ ...look, cards: false })}>
+            Bubbles
+          </button>
+          <i />
+          {!mobile && (
+            <button aria-pressed={look.icons} onClick={() => set({ ...look, icons: !look.icons })}>
+              Home icons
+            </button>
+          )}
+        </div>
+        <div className="row glass-options" role="group" aria-label="Glass">
+          {original !== undefined && (
+            <button aria-pressed={original} onClick={() => switchGlass('openbloom')}>
+              OpenBloom
+            </button>
+          )}
+          <button aria-pressed={!original && look.adaptive} onClick={() => switchGlass('room')}>
+            Room glass
+          </button>
+          <button aria-pressed={!original && !look.adaptive} onClick={() => switchGlass('classic')}>
+            Classic
+          </button>
+          <i />
+          <input
+            type="color"
+            aria-label="Accent"
+            value={accent}
+            onChange={(e) => set({ ...look, accent: e.target.value, autoTint: false })}
+          />
+        </div>
+        {
+          <button
+            aria-pressed={look.autoTint}
+            onClick={() =>
+              set({ ...look, autoTint: !look.autoTint, accent: look.autoTint ? accent : look.accent })
+            }
+          >
+            Auto tint
+          </button>
+        }
+        {sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
+      </div>
+      <div className="stack compact">
+        {sliders(['size', 'x', 'y', 'zoom'])}
+        <button className="quiet" onClick={() => set({ ...look, x: 50, y: 50, zoom: 100 })}>
+          Center wallpaper
+        </button>
+      </div>
+    </Pages>
+  );
+}
+export function Notes({ notes, room, act }: { notes: Data['notes']; room: string; act: Action }) {
+  const [id, select] = useState(notes[0]?.id || '');
+  const note = notes.find((n) => n.id === id);
+  return (
+    <form
+      className="stack"
+      key={id}
+      onSubmit={async (e) => {
+        const r = await act('note', { ...form(e), id, room });
+        if (r?.id) select(r.id);
+      }}
+    >
+      <div className="row">
+        <select value={id} aria-label="Notes" onChange={(e) => select(e.target.value)}>
+          <option value="">New note</option>
+          {notes.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.title}
+            </option>
+          ))}
+        </select>
+        <Btn icon="Plus" label="New note" run={() => select('')} />
+      </div>
+      <input placeholder="Title" name="title" required defaultValue={note?.title} />
+      <textarea name="body" rows={13} placeholder="Write a note…" defaultValue={note?.body} />
+      <button className="primary">Save</button>
+    </form>
+  );
+}
+export function Monitor({ info, jobs }: { info?: SystemInfo; jobs: Data['jobs'] }) {
+  if (!info) return <p>Reading system information…</p>;
+  return (
+    <div className="stack">
+      <strong>{info.cpu}</strong>
+      <span>
+        Memory · {((info.total - info.free) / 2 ** 30).toFixed(1)} / {(info.total / 2 ** 30).toFixed(1)}{' '}
+        GB
+      </span>
+      <progress max={info.total} value={info.total - info.free} />
+      {info.gpu.length ? (
+        info.gpu.map(([name, used, total, temp, busy], i) => (
+          <div key={i} className="stack">
+            <strong>{name}</strong>
+            <span>
+              {used} / {total} MiB · {busy}% · {temp}°C
+            </span>
+            <progress max={total} value={used} />
+          </div>
+        ))
+      ) : (
+        <small>GPU readings unavailable</small>
+      )}
+      <strong>Recent generations</strong>
+      {jobs.length ? (
+        jobs.map((job) => (
+          <div className="line" key={job.id}>
+            {job.model}
+            <i />
+            {job.status}
+          </div>
+        ))
+      ) : (
+        <small>No requests yet</small>
+      )}
+    </div>
+  );
+}
+export function Ovis() {
+  const [url, set] = usePref('ovis', 'http://127.0.0.1:7317/');
+  return (
+    <div className="stack">
+      <div className="row">
+        <Badge id="ovis" large />
+        <div>
+          <strong>Ovis launcher</strong>
+          <p>Opens your Herdr workspace in another tab or window.</p>
+        </div>
+      </div>
+      <form
+        className="stack"
+        onSubmit={(e) => {
+          const { url } = form(e);
+          const u = new URL(String(url));
+          if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return;
+          set(u.href);
+          window.open(u.href, '_blank', 'noopener,noreferrer,popup,width=980,height=800');
+        }}
+      >
+        <label>
+          Ovis address
+          <input required name="url" type="url" pattern="https?://.+" defaultValue={url} />
+        </label>
+        <small>
+          On your phone, use the Ovis address you normally open on that device. The loopback address
+          points to the phone itself.
+        </small>
+        <button className="primary">
+          <Icon name="ExternalLink" />
+          Open Ovis
+        </button>
+      </form>
+    </div>
+  );
+}
+export function History({
+  chats,
+  thread,
+  choose,
+  act,
+  close,
+}: {
+  chats: Chat[];
+  thread: Thread;
+  choose: (id: string) => void;
+  act: Action;
+  close: () => void;
+}) {
+  const c = thread.chat;
+  const path = branch(thread);
+  const [title, setTitle] = useState(c.title);
+  const exportChat = () => {
+    const a = document.createElement('a');
+    a.download = c.title + '.json';
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(thread, null, 2)], { type: 'application/json' }),
+    );
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  return (
+    <Pages labels={['Chats', 'Branches', 'Stats']}>
+      <div className="stack">
+        <div className="row">
+          <strong>{chats.length} conversations</strong>
+          <i />
+          <Btn
+            icon="Plus"
+            label="New chat"
+            run={async () => {
+              if (await act('new', { room: c.room })) close();
+            }}
+          >
+            New chat
+          </Btn>
+        </div>
+        <FindList
+          items={chats}
+          search="Search chats"
+          extract={(chat) => chat.title}
+          row={(chat) => (
+            <button
+              className="settingRow"
+              key={chat.id}
+              aria-pressed={chat.id === c.id}
+              onClick={() => {
+                choose(chat.id);
+                close();
+              }}
+            >
+              <Icon name="MessageCircle" />
+              <span>
+                {chat.title}
+                <small>{new Date(chat.updated).toLocaleString()}</small>
+              </span>
+              <i />
+              {chat.id === c.id && <Icon name="Check" />}
+            </button>
+          )}
+        />
+      </div>
+      <BranchTree
+        thread={thread}
+        select={async (turn) => {
+          if (await act('select', { chat: c.id, turn })) close();
+        }}
+      />
+      <div className="stack">
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void act('renameChat', { chat: c.id, title });
+          }}
+        >
+          <input
+            aria-label="Chat title"
+            value={title}
+            maxLength={160}
+            onChange={(e) => setTitle(e.target.value)}
+          />
+          <button disabled={!title.trim() || title === c.title}>Rename</button>
+        </form>
+        <div className="row">
+          {path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)} tokens
+          <i />
+          <Btn icon="Download" label="Export chat" run={exportChat}>
+            Export
+          </Btn>
+        </div>
+        <ChatHistory thread={thread} />
+      </div>
+    </Pages>
+  );
+}

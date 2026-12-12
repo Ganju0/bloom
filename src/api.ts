@@ -1,0 +1,216 @@
+import { useState, useEffect } from 'react';
+export interface Original {
+  palette: Record<'bg' | 'bg2' | 'surface' | 'text' | 'textMuted' | 'accent', string>;
+  look: Look;
+  fit: 'cover' | 'contain';
+  configured: boolean;
+  desktop: boolean;
+  mobile: boolean;
+  live: boolean;
+}
+export interface Room {
+  original?: Original;
+  id: string;
+  art: number;
+  png?: number;
+  card: { name: string; first_mes: string; alternate_greetings?: string[]; [key: string]: unknown };
+}
+export type Chat = {
+  id: string;
+  room: string;
+  title: string;
+  leaf: string;
+  note: string;
+  system?: string;
+  depth?: number;
+  updated: number;
+  persona: string;
+  personaBio?: string;
+};
+export type Turn = {
+  id: string;
+  parent: string | null;
+  picture?: number;
+  chat: string;
+  role: 'user' | 'assistant';
+  content: string;
+  thought: string;
+  model: string;
+  stats: string | null;
+  state: string | null;
+};
+export type Counts = {
+  input: number | null;
+  output: number | null;
+  estimatedInput: number;
+  estimatedOutput: number;
+  firstMs: number | null;
+};
+export type Totals = Omit<Counts, 'firstMs'> & { speed: number | null };
+export type Run = Job &
+  Counts & {
+    at: number;
+    mode: string;
+    reported: string | null;
+    provider: string | null;
+    elapsed: number | null;
+  };
+export type ModelStats = Counts &
+  Totals & {
+    provider: string | null;
+    model: string;
+    attempts: number;
+    completed: number;
+    failed: number;
+    latest: number;
+  };
+export type Thread = { runs?: Run[]; chat: Chat; turns: Turn[] };
+export type Connection = { id: string; name: string; url: string; models: string[] };
+export type Note = { id: string; room: string; title: string; body: string };
+export type Job = {
+  id: string;
+  chat: string;
+  status: string;
+  error: string | null;
+  target: string;
+  model: string;
+};
+export type Persona = { id: string; name: string; description: string };
+export type Data = {
+  wallpapers?: { room: string; view: string; revision: string }[];
+  modelStats?: ModelStats[];
+  personas?: Persona[];
+  rooms: Room[];
+  chats: Chat[];
+  connections: Connection[];
+  jobs: Job[];
+  notes: Note[];
+};
+export type SystemInfo = {
+  cpu: string;
+  load: number;
+  free: number;
+  total: number;
+  uptime: number;
+  gpu: string[][];
+};
+export type Result = { chat?: string; room?: string; connection?: string; model?: string; id?: string };
+export type Action = (type: string, input?: object) => Promise<Result | undefined>;
+export async function api<T = Result>(type: string, input?: object): Promise<T> {
+  const res = await fetch(
+    '/api/' + type,
+    input === undefined
+      ? {}
+      : {
+          method: 'POST',
+          headers: { 'X-Bloom': '1' },
+          body: input instanceof File ? input : JSON.stringify(input),
+        },
+  );
+  const data = await res.json();
+  if (!res.ok) throw Error(data.error);
+  return data;
+}
+export function usePref<T>(key: string, initial: T) {
+  const name = 'bloom-a.' + key;
+  const state = useState<T>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(name) ?? 'null') ?? initial;
+    } catch {
+      return initial;
+    }
+  });
+  useEffect(() => {
+    try {
+      localStorage.setItem(name, JSON.stringify(state[0]));
+    } catch {}
+  }, [name, state[0]]);
+  return state;
+}
+export const art = (room: Room) => (room.art ? '/api/art?id=' + room.id : '');
+export function branch(thread: Thread) {
+  const map = new Map(thread.turns.map((t) => [t.id, t]));
+  const path: Turn[] = [];
+  let node = map.get(thread.chat.leaf);
+  while (node) {
+    path.push(node);
+    node = node.parent ? map.get(node.parent) : undefined;
+  }
+  return path.reverse();
+}
+export const tuningDefaults = {
+  temperature: 0.8,
+  top_p: 0.95,
+  max_tokens: 2048,
+  context: 16384,
+  top_k: '',
+  min_p: '',
+  repeat_penalty: '',
+  seed: '',
+  presence_penalty: '',
+  frequency_penalty: '',
+  nsigma: '',
+  adaptive_target: '',
+  adaptive_decay: '',
+  dry_multiplier: '',
+  dry_base: '',
+  dry_allowed_length: '',
+  dry_penalty_last_n: '',
+  xtc_probability: '',
+  xtc_threshold: '',
+  reasoning_budget: '',
+  reasoning_budget_message: '',
+  thinking: 'auto',
+  system: '',
+};
+export type Tuning = typeof tuningDefaults;
+export function profile(ref: string, t: Tuning) {
+  const [connection, ...rest] = ref.split(':');
+  const { context, system, thinking, reasoning_budget_message, ...values } = t;
+  const params: Record<string, unknown> = Object.fromEntries(
+    Object.entries(values)
+      .filter(([, v]) => v !== '')
+      .map(([k, v]) => [k, Number(v)]),
+  );
+  if (reasoning_budget_message?.trim()) params.reasoning_budget_message = reasoning_budget_message;
+  if (thinking !== 'auto') params.chat_template_kwargs = { enable_thinking: thinking === 'on' };
+  return {
+    connection,
+    model: rest.join(':'),
+    params,
+    context: Number(context),
+    reserve: Number(t.max_tokens),
+    system,
+  };
+}
+export const appList = {
+  rooms: ['Characters', 'Users', '#ffb951'],
+  models: ['Models', 'Cpu', '#61cafa'],
+  tuning: ['Samplers', 'SlidersHorizontal', '#c2a4ff'],
+  chats: ['Chats', 'GitBranch', '#ce8dfc'],
+  canvas: ['Canvas', 'PanelsTopLeft', '#50c9ef'],
+  notes: ['Notes', 'FileText', '#5be1ad'],
+  system: ['System', 'Activity', '#73d7cb'],
+  ovis: ['Ovis', 'Terminal', '#ff9874'],
+  plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
+  settings: ['Settings', 'Settings', '#ff9aba'],
+} as const;
+export type AppId = keyof typeof appList;
+export const ids = Object.keys(appList) as AppId[];
+export const lookDefaults = {
+  adaptive: true,
+  autoTint: true,
+  opacity: 72,
+  mobile: 22,
+  blur: 16,
+  bubble: 48,
+  frost: 10,
+  size: 14,
+  x: 50,
+  y: 42,
+  zoom: 100,
+  accent: '#aab8d4',
+  icons: false,
+  cards: true,
+};
+export type Look = typeof lookDefaults;

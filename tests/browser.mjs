@@ -1,0 +1,756 @@
+import { createRequire } from 'node:module';
+import { Readable } from 'node:stream';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { snapshot } from '../server/openbloom.mjs';
+import { app } from '../server/index.mjs';
+import assert from 'node:assert/strict';
+const require = createRequire(import.meta.url);
+const { firefox } = require('playwright');
+const directory = mkdtempSync(tmpdir() + '/bloom-a-');
+const shots = process.env.SHOTS || directory;
+mkdirSync(shots, { recursive: true });
+const requests = [];
+let seq = 0;
+const fixture = JSON.parse(readFileSync(new URL('../server/starters.json', import.meta.url)))[0];
+const service = app({
+  starters: process.env.CHECK_OPENBLOOM
+    ? JSON.parse(readFileSync(snapshot)).sort((a, b) => a.source.localeCompare(b.source))
+    : [
+        {
+          ...fixture,
+          style: { configured: false },
+          live: null,
+          card: { name: 'Sakura', first_mes: 'Welcome to Bloom.' },
+        },
+      ],
+  directory,
+  fetcher: async (url, options) => {
+    if (url.endsWith('/models'))
+      return Response.json({
+        data: process.env.CHECK_FEATURES
+          ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
+          : [{ id: 'Qwen-27B' }],
+      });
+    const body = JSON.parse(options.body);
+    requests.push(body);
+    const answer =
+      body.messages.at(-1).content === 'Run a game'
+        ? '```html\n<title>Counter</title><button id="play">Play</button><script>play.onclick=()=>window.bloom.save({score:8})</script>\n```'
+        : ++seq === 1
+          ? 'Welcome back. *Sakura waves.*'
+          : 'My second reply.';
+    return new Response(
+      'data: ' +
+        JSON.stringify({
+          choices: [{ delta: { reasoning_content: 'Consider the scene.', content: answer } }],
+        }) +
+        '\n\ndata: [DONE]\n\n',
+    );
+  },
+});
+const browser = await firefox.launch();
+const p = await browser.newPage({ viewport: { width: 1366, height: 820 } });
+const errors = [];
+p.setDefaultTimeout(4000);
+p.on('pageerror', (e) => {
+  errors.push(e.message);
+  console.error(e);
+});
+p.on('console', (m) => {
+  if (m.type() === 'error') console.error(m.text().slice(0, 220));
+});
+const events = Object.assign(new EventEmitter(), {
+  setHeader() {},
+  writeHead() {},
+  end() {},
+  write(line) {
+    const value = line.split('data: ')[1]?.trim();
+    if (value) void p.evaluate((v) => window.bloomEvent?.(v), value).catch(() => {});
+  },
+});
+await service.handle({ url: '/api/events', method: 'GET' }, events);
+await p.addInitScript(() => {
+  window.EventSource = class extends EventTarget {
+    constructor(url) {
+      super();
+      const connected = () => {
+        this.onopen?.();
+        this.onmessage?.({ data: '{"event":"sync"}' });
+      };
+      window.bloomEvent = (message) => this.onmessage?.({ data: message });
+      setTimeout(connected, 40);
+    }
+    close() {}
+  };
+});
+await p.context().route('**/*', async (route) => {
+  const r = route.request(),
+    url = new URL(r.url());
+  if (url.port === '7317') return route.fulfill({ body: 'Ovis test window' });
+  if (url.pathname === '/api/events')
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'retry: 100000\ndata: {"event":"sync"}\n\n',
+    });
+  const req = Readable.from([r.postDataBuffer() || Buffer.alloc(0)]);
+  req.headers = r.headers();
+  req.url = url.pathname + url.search;
+  req.method = r.method();
+  const res = {
+    headers: {},
+    setHeader(k, v) {
+      this.headers[k] = v;
+    },
+    writeHead(status, headers) {
+      this.status = status;
+      Object.assign(this.headers, headers);
+    },
+    end(body) {
+      this.body = body;
+    },
+  };
+  await service.handle(req, res);
+  if (res.status > 399) console.log(url.pathname, res.status, res.body);
+  await route.fulfill({
+    body: typeof res.body === 'string' ? res.body : Buffer.from(res.body),
+    status: res.status,
+    headers: res.headers,
+  });
+});
+async function shot(name) {
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: shots + '/' + name + '.png', timeout: 3500 });
+  console.log(name);
+}
+// Measure rendered backgrounds under visible lines of white conversation text.
+// Keep layout unchanged and ignore the extra contrast from the text shadow.
+async function proseContrast() {
+  const hide = await p.addStyleTag({ content: '.prose { visibility: hidden }' });
+  const png = (await p.screenshot()).toString('base64');
+  await hide.evaluate((el) => el.remove());
+  const ratio = await p.evaluate(async (data) => {
+    const image = new Image();
+    image.src = 'data:image/png;base64,' + data;
+    await image.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext('2d');
+    ctx.drawImage(image, 0, 0);
+    const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+    const stream = document.querySelector('.stream').getBoundingClientRect();
+    const linear = Array.from({ length: 256 }, (_, i) =>
+      i <= 10 ? i / 3294.6 : ((i / 255 + 0.055) / 1.055) ** 2.4,
+    );
+    let max = -1;
+    for (const node of document.querySelectorAll('.body > .prose')) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const line of range.getClientRects()) {
+        for (
+          let y = Math.ceil(Math.max(line.top, stream.top));
+          y < Math.min(line.bottom, stream.bottom);
+          y++
+        ) {
+          for (let x = Math.ceil(line.left); x < line.right; x++) {
+            const i = (y * canvas.width + x) * 4;
+            max = Math.max(
+              max,
+              0.2126 * linear[pixels[i]] +
+                0.7152 * linear[pixels[i + 1]] +
+                0.0722 * linear[pixels[i + 2]],
+            );
+          }
+        }
+      }
+    }
+    const [r, g, b] = getComputedStyle(document.querySelector('.body > .prose'))
+      .color.match(/\d+/g)
+      .map(Number);
+    return (0.2126 * linear[r] + 0.7152 * linear[g] + 0.0722 * linear[b] + 0.05) / (max + 0.05);
+  }, png);
+  console.log('Prose contrast', ratio.toFixed(2));
+  assert.ok(ratio >= 4.5, 'Insufficient contrast behind chat text');
+}
+const click = (name) => p.getByRole('button', { name, exact: true }).first().click();
+const chat = p.locator('.composer textarea').last();
+async function checkMenus() {
+  const core = service.core;
+  if (process.env.CHECK_OPENBLOOM) core.importProfiles(JSON.parse(readFileSync(snapshot, 'utf8')));
+  const {
+    rooms: [room],
+  } = core.state();
+  const first = core.state().chats.find((c) => c.room === room.id);
+  await core.action('connect', { name: 'Local router', url: 'http://example.invalid/v1' });
+  for (let i = 1; i <= 125; i++) {
+    await core.action('room', { name: 'Traveler ' + i, tags: ['arc-' + i] });
+    const { chat: id } = await core.action('new', { room: room.id });
+    await core.action('renameChat', { chat: id, title: 'Journey ' + i });
+  }
+  for (let i = 1; i <= 220; i++)
+    await core.action('edit', { chat: first.id, turn: first.leaf, text: 'Alternative ' + i });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  const dismiss = () => click('Dismiss');
+  await click('Chat menu');
+  await shot('chat-menu');
+  await click('Samplers');
+  await shot('sampling');
+  await p.getByLabel('Temperature value').fill('0.67');
+  await click('Penalties');
+  await p.waitForTimeout(400);
+  await shot('penalties');
+  await p.getByLabel('DRY multiplier value').fill('0.5');
+  await click('Model');
+  await p.waitForTimeout(450);
+  await shot('model');
+  await dismiss();
+  await click('Chat menu');
+  await click('Switch model');
+  await shot('switch');
+  await dismiss();
+  await click('Chat menu');
+  await click('System prompt & author’s note');
+  await p.getByLabel('Author’s note', { exact: true }).fill('A lantern');
+  await click('Save');
+  await p.locator('.pop').waitFor({ state: 'hidden' });
+  assert.equal(core.thread(first.id).chat.note, 'A lantern');
+  await click('Chat menu');
+  await click('Chats & branches');
+  await shot('recent-chats');
+  await click('Open chat manager');
+  await click('Branches');
+  await p.waitForTimeout(450);
+  await shot('branches');
+  await p.getByPlaceholder('Search branches').fill('Alternative 75');
+  await p.getByRole('button', { name: /Alternative 75/ }).click();
+  await p.locator('.alternates button').nth(1).click();
+  await shot('alternatives');
+  await p.getByPlaceholder('Search alternatives').fill('Alternative 218');
+  assert.equal(await p.locator('.results:visible button').count(), 1);
+  await dismiss();
+  await click('Home');
+  await click('Settings');
+  await shot('apps-settings');
+  const track = p.locator('.window:visible .pageTrack');
+  await track.evaluate((el) => (el.scrollLeft = el.clientWidth));
+  await p.waitForTimeout(400);
+  await shot('theme-settings');
+  await click('System & Media');
+  await p.waitForTimeout(350);
+  await shot('system-settings');
+  await click('Close Settings');
+  await click('Home');
+  await click('Characters');
+  assert.equal(await p.locator('.gallery .cover').count(), 24);
+  await shot('many');
+  await click('Personas');
+  await click('New persona');
+  await p.getByLabel('Persona name').fill('Rin');
+  await p.getByLabel('Description', { exact: true }).fill('A travelling scholar');
+  await click('Save persona');
+  await p.getByRole('button', { name: /Rin A travelling scholar/ }).click();
+  await p.getByText('Chatting as Rin').waitFor();
+  await shot('personas');
+  await click('Characters');
+  await p.waitForFunction(
+    () => document.querySelector('.library').closest('.pageTrack').scrollLeft === 0,
+  );
+  await p.getByPlaceholder('Search characters or tags').fill('arc-125');
+  assert.equal(await p.locator('.gallery .cover').count(), 1);
+  await click('Favorite Traveler 125');
+  await click('Open Traveler 125');
+  await p.getByPlaceholder('Message Traveler 125…').waitFor();
+  await click('Recents');
+  await p.getByText('No open apps').waitFor();
+  await click('Dismiss');
+  await p.getByLabel('Image attachment').setInputFiles({
+    name: 'dot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
+  await p.getByAltText('Image preview').waitFor();
+  await click('Send');
+  await p.getByAltText('Attached image').waitFor();
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  assert.equal(requests.at(-1).messages.at(-1).content[1].type, 'image_url');
+  assert.equal(requests.at(-1).temperature, 0.67);
+  assert.equal(requests.at(-1).dry_multiplier, 0.5);
+  await p.setViewportSize({ width: 320, height: 568 });
+  await click('Chat menu');
+  await click('Samplers');
+  await shot('narrow');
+  assert.ok(
+    await p
+      .locator('.pop .page')
+      .first()
+      .evaluate((el) => el.scrollWidth <= el.clientWidth),
+  );
+  await dismiss();
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await click('Settings');
+  await shot('desktop-settings');
+}
+
+async function checkOpenBloom() {
+  const entries = JSON.parse(readFileSync(snapshot, 'utf8'));
+  service.core.importProfiles(entries);
+  const count = service.core.state().rooms.length;
+  assert.equal(service.core.importProfiles(entries), 0);
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await shot('openbloom-mobile');
+  await proseContrast();
+  await p.setViewportSize({ width: 1366, height: 820 });
+  await shot('openbloom-desktop');
+  await proseContrast();
+  await p.setViewportSize({ width: 390, height: 844 });
+  for (const entry of entries) {
+    await click('Home');
+    await click('Characters');
+    await p.locator('.gallery').waitFor();
+    assert.equal(await p.locator('.gallery .cover').count(), count);
+    if (entry === entries[0]) await shot('characters');
+    await click('Open ' + entry.card.name);
+    await p.getByPlaceholder('Message ' + entry.card.name + '…').waitFor();
+    if (entry.live)
+      await p.frameLocator('iframe.wall').locator('body > canvas, body > div').first().waitFor();
+    await shot('room-' + entry.source);
+    if (entry.style.configured) {
+      assert.equal(await p.locator('main').getAttribute('data-glass'), 'openbloom');
+      assert.equal(
+        await p.locator('main').evaluate((el) => Number(el.style.getPropertyValue('--bubble'))),
+        entry.style.look.bubble / 100,
+      );
+      await click('Appearance');
+      await click('Room glass');
+      await click('OpenBloom');
+      await shot('settings-' + entry.source);
+      await click('Dismiss');
+    }
+  }
+}
+async function checkDefault() {
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await shot('desktop');
+  await click('Apps');
+  await shot('apps');
+  await click('Dismiss');
+  await click('Ovis');
+  await shot('ovis');
+  const popup = p.context().waitForEvent('page', { timeout: 3000 });
+  await click('Open Ovis');
+  const ovis = await popup;
+  await ovis.waitForLoadState();
+  assert.equal(ovis.url(), 'http://127.0.0.1:7317/');
+  await ovis.close();
+  await click('Minimize Ovis');
+  await chat.fill('A coffee, please.');
+  await chat.press('Enter');
+  await p.getByPlaceholder('http://127.0.0.1:8888/v1').fill('http://example.invalid/v1');
+  await shot('connection');
+  await click('Connect');
+  await p.getByText('Qwen-27B').first().waitFor();
+  await click('Minimize Models');
+  assert.equal(await chat.inputValue(), 'A coffee, please.');
+  await chat.press('Enter');
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  await p.reload();
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  await shot('reply');
+  await click('Regenerate');
+  await p.getByText('My second reply.').waitFor();
+  assert.equal(requests.length, 2);
+  assert.equal(requests[1].messages.at(-1).content, 'A coffee, please.');
+  await p.getByRole('button', { name: 'Previous alternative' }).last().click();
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  await chat.fill('draft one');
+  await click('New chat');
+  await p.waitForTimeout(300);
+  assert.equal(await chat.inputValue(), '');
+  await p.getByText('A coffee, please.', { exact: true }).first().click();
+  await p.waitForTimeout(300);
+  assert.equal(await chat.inputValue(), 'draft one');
+  await chat.fill('Run a game');
+  await chat.press('Enter');
+  await click('Counter');
+  await p.frameLocator('iframe').first().getByText('Play').click();
+  await p.waitForTimeout(200);
+  const active = service.core.state().chats.find((c) => c.title === 'A coffee, please.');
+  assert.equal(service.core.thread(active.id).turns.at(-1).state, '{"score":8}');
+  await click('Expand canvas');
+  await shot('game');
+  await click('Close Canvas');
+  await click('Split chat');
+  await p.locator('.chat').nth(1).waitFor();
+  await shot('split');
+  await click('Close split');
+  // Include a short visual viewport for the phone keyboard and a landscape phone.
+  for (const [width, height] of [
+    [1920, 1080],
+    [1366, 768],
+    [1280, 800],
+    [821, 844],
+    [768, 844],
+    [320, 568],
+    [375, 667],
+    [412, 915],
+    [430, 932],
+    [740, 360],
+    [390, 390],
+    [390, 844],
+    [360, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await shot('width-' + width + (height === 844 ? '' : '-' + height));
+    await proseContrast();
+    assert.ok(
+      await p.locator('.stream').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
+    );
+    const bar = await p.locator('nav').boundingBox();
+    assert.equal(bar.height, 34);
+    assert.equal(bar.width, width);
+    assert.equal(bar.y + bar.height, height);
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
+    const box = await chat.boundingBox();
+    assert.ok(box.width > 120 && box.y + box.height <= bar.y);
+  }
+  await click('Appearance');
+  await shot('appearance');
+  const main = p.locator('main');
+  const glassVar = (name) => main.evaluate((el, key) => el.style.getPropertyValue(key), name);
+  assert.equal(await main.getAttribute('data-glass'), 'room');
+  const tint = await glassVar('--pigment');
+  await click('Classic');
+  assert.equal(await main.getAttribute('data-glass'), 'classic');
+  await click('Dismiss');
+  await shot('classic');
+  await click('Appearance');
+  await click('Room glass');
+  await p.getByLabel('Accent').fill('#090124');
+  assert.equal(await glassVar('--pigment'), '#090124');
+  assert.notEqual(await glassVar('--accent'), '#090124');
+  await click('Auto tint');
+  assert.equal(await glassVar('--pigment'), tint);
+  await p.setViewportSize({ width: 320, height: 568 });
+  assert.ok(await p.locator('.pop .interior').evaluate((el) => el.scrollWidth === el.clientWidth));
+  await click('Bubbles');
+  await click('Dismiss');
+  await shot('bubbles');
+  await proseContrast();
+  await click('Appearance');
+  await click('Cards');
+  await click('Dismiss');
+  await p.setViewportSize({ width: 360, height: 844 });
+  await click('Home');
+  await shot('home');
+  await click('Notes');
+  await p.getByPlaceholder('Title').fill('keep me');
+  await click('Chat');
+  await shot('half');
+  assert.equal((await p.locator('.chat').boundingBox()).height, 405);
+  await click('Home');
+  await click('Recents');
+  await shot('recents');
+  assert.equal(await p.locator('.pop .appgrid').count(), 0);
+  await p.locator('.recents .line').filter({ hasText: 'Notes' }).click();
+  assert.equal(await p.getByPlaceholder('Title').inputValue(), 'keep me');
+  await click('Home');
+  await p.waitForTimeout(300);
+  const strip = await p.locator('.grip').boundingBox();
+  await p.mouse.move(150, strip.y + 8);
+  await p.mouse.down();
+  await p.mouse.move(150, strip.y - 360, { steps: 4 });
+  await p.mouse.up();
+  await p.waitForTimeout(300);
+  assert.equal((await p.locator('.chat').boundingBox()).height, 405);
+  // Check both extremes on the same conversation, including a neutral wallpaper.
+  await p.locator('.grip').click();
+  await p.locator('.chat.full').waitFor();
+  let fill;
+  await p.route('**/api/art?*', (route) =>
+    route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="360" height="844"><rect width="100%" height="100%" fill="${fill}"/></svg>`,
+    }),
+  );
+  const amounts = [];
+  for (fill of ['#102058', '#ffffff']) {
+    await p.reload();
+    await chat.waitFor();
+    await p.waitForFunction(
+      () => document.querySelector('main').style.getPropertyValue('--pigment') !== '#aab8d4',
+    );
+    const dark = fill !== '#ffffff';
+    assert.equal(await glassVar('--pigment'), dark ? '#6e8eff' : '#c3c8dc');
+    amounts.push(Number(await glassVar('--bubble')));
+    await shot(dark ? 'night' : 'snow');
+    await proseContrast();
+  }
+  assert.ok(amounts[0] < 0.48 && amounts[1] > 0.48);
+  // Existing per-room choices predate adaptive glass.
+  await p.evaluate(() => {
+    const prefs = JSON.parse(localStorage.getItem('bloom-a.appearance'));
+    const look = Object.values(prefs)[0];
+    delete look.adaptive;
+    delete look.autoTint;
+    look.accent = '#82edcb';
+    look.mobile = 31;
+    localStorage.setItem('bloom-a.appearance', JSON.stringify(prefs));
+  });
+  await p.reload();
+  await chat.waitFor();
+  await click('Appearance');
+  assert.equal(await p.getByLabel('Accent').inputValue(), '#82edcb');
+  assert.equal(await p.getByRole('slider', { name: /Phone glass/ }).inputValue(), '31');
+}
+async function checkFeatures() {
+  const { core } = service;
+  const initial = core.state().chats[0];
+  const profile = {
+    ...(await core.action('connect', { name: 'Router', url: 'https://example.invalid/v1' })),
+    context: 32000,
+    reserve: 1000,
+    params: {},
+  };
+  for (const mode of ['send', 'regen']) {
+    await core.action('generate', {
+      chat: initial.id,
+      profile,
+      leaf: initial.leaf,
+      mode,
+      text: 'Hello',
+    });
+    while (core.state().jobs.some((j) => j.status === 'running'))
+      await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  const app = async (name) => {
+    await click(name === 'Wallpaper' ? 'Recents' : 'Home');
+    await click(name);
+  };
+  const go = async (name) => {
+    await click(name);
+    await p.waitForTimeout(440);
+  };
+  await app('Models');
+  const rows = p.locator('.window:visible .results:visible button');
+  assert.equal(await rows.count(), 44);
+  assert.equal(await p.locator('.window:visible .paginator').count(), 0);
+  await rows.nth(3).hover();
+  await p.mouse.wheel(390, 0);
+  await p.waitForTimeout(700);
+  await shot('models-swipe');
+  assert.equal(
+    await p.getByRole('button', { name: 'APIs', exact: true }).getAttribute('aria-pressed'),
+    'true',
+  );
+  await go('Stats');
+  await shot('model-stats');
+  await core.action('disconnect', { id: profile.connection });
+  await p.waitForTimeout(200);
+  await p.getByText('2/2 complete', { exact: false }).waitFor();
+  await click('Close Models');
+  await app('Chats');
+  await go('Branches');
+  await shot('tree');
+  await click('Collapse #2');
+  assert.equal(await p.locator('.treeRow').count(), 2);
+  await click('Expand #2');
+  await go('Stats');
+  await shot('stats');
+  await p.getByText('2 generations', { exact: false }).waitFor();
+  await go('Branches');
+  await p.evaluate(() => (window.originalChat = document.querySelector('.chat')));
+  await p.getByRole('button', { name: /Sakura waves/ }).click();
+  await chat.waitFor();
+  assert.equal(await p.evaluate(() => window.originalChat === document.querySelector('.chat')), true);
+  await app('Characters');
+  await click('Edit Sakura');
+  await p.getByLabel('Name', { exact: true }).fill('Spring');
+  await go('Chat');
+  await click('Add Alternate greeting');
+  await p.getByLabel('Alternate greeting 1', { exact: true }).fill('Afternoon!');
+  await go('Lore');
+  await click('Add lore entry');
+  await p.getByLabel('Lore content').fill('The garden is open.');
+  await shot('editor');
+  await click('Save');
+  await p.getByRole('button', { name: 'Edit Spring' }).waitFor();
+  assert.equal(core.state().rooms[0].card.alternate_greetings[0], 'Afternoon!');
+  assert.equal(core.state().rooms[0].card.character_book.entries[0].content, 'The garden is open.');
+  await click('Close Characters');
+  await app('Wallpaper');
+  await p.locator('.pop input[type=file]').setInputFiles({
+    name: 'sample.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  });
+  await p.waitForFunction(() =>
+    document.querySelector('main').style.getPropertyValue('--wallpaper').includes('background'),
+  );
+  await app('Wallpaper');
+  await click('Reset wallpaper');
+  await p.waitForFunction(() =>
+    document.querySelector('main').style.getPropertyValue('--wallpaper').includes('/api/art'),
+  );
+  await click('Chat');
+  await chat.waitFor();
+  await p.setViewportSize({ width: 1440, height: 850 });
+  await click('Split chat');
+  const second = p.locator('.chat[data-pane=second]');
+  await second.waitFor();
+  await second.getByLabel('Chat menu').click();
+  const bounds = async () => await Promise.all([second.boundingBox(), p.locator('.pop').boundingBox()]);
+  const [before, menu] = await bounds();
+  assert.ok(menu.x + menu.width <= before.x);
+  await shot('docked');
+  const bar = await second.locator('header strong').boundingBox();
+  await p.mouse.move(bar.x + 4, bar.y + 4);
+  await p.mouse.down();
+  await p.mouse.move(bar.x - 72, bar.y + 4, { steps: 4 });
+  await p.mouse.up();
+  const [after, moved] = await bounds();
+  assert.ok(after.x < before.x - 60);
+  assert.equal(after.x - moved.x, before.x - menu.x);
+  await click('Dismiss');
+  await second.locator('header strong').dblclick();
+  assert.equal((await second.boundingBox()).x, before.x);
+  await second.getByLabel('New chat', { exact: true }).click();
+  await p.waitForTimeout(500);
+  assert.equal(await second.locator('article').count(), 1);
+  assert.equal(await p.locator('[data-pane=first] article').count(), 3);
+}
+
+async function checkPlan() {
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await click('Home');
+  await p.waitForTimeout(350);
+  const home = p.locator('.homegrid');
+  const noOverflow = async () =>
+    assert.ok(
+      await p
+        .locator('.planLayout')
+        .evaluate((el) =>
+          [el, ...el.querySelectorAll('.planPage,.planTop,.planSheet,.planIndex,.planStep')].every(
+            (n) => n.scrollWidth <= n.clientWidth + 1,
+          ),
+        ),
+    );
+  await shot('home');
+  const height = (await home.boundingBox()).height;
+  await p.locator('.grip').click();
+  await p.waitForTimeout(300);
+  assert.ok((await home.boundingBox()).height < height * 0.6);
+  await shot('home-half');
+  await click('Chat');
+  await p.waitForTimeout(300);
+  assert.equal(await home.evaluate((el) => el.inert && el.clientHeight === 0), true);
+  await click('Recents');
+  assert.equal(await p.locator('.launcher .shortcut').count(), 0);
+  await p.getByText('No open apps').waitFor();
+  await click('Home');
+  await click('Project Plan');
+  await p.locator('.planPage h1').waitFor();
+  await shot('plan');
+  await noOverflow();
+  await click('Contents');
+  await shot('contents');
+  await p.getByLabel('Search plan').fill('second');
+  await p.getByLabel('Search plan').fill('sequential model comparison');
+  await p.getByRole('button', { name: /Sequential model comparison/ }).click();
+  await click('Jump to comments');
+  const input = p.getByLabel('Plan comment', { exact: true });
+  await input.fill('Compare two variants first.');
+  await click('Add comment');
+  await p.getByText('Compare two variants first.', { exact: true }).waitFor();
+  await click('Edit');
+  await input.fill('Compare three variants first.');
+  await click('Save edit');
+  await p.getByText('Compare three variants first.', { exact: true }).waitFor();
+  await shot('feedback');
+  await click('Resolve');
+  await click('Reopen');
+  await input.fill('An unsent thought');
+  await p.reload();
+  await click('Home');
+  await click('Project Plan');
+  await p.getByText('Compare three variants first.', { exact: true }).waitFor();
+  await p.waitForFunction(
+    () => document.querySelector('.planThread textarea')?.value === 'An unsent thought',
+  );
+  await service.core.action('plan-comment', {
+    operation: 'add',
+    topic: 'compare',
+    body: 'From another client',
+  });
+  await p.getByText('From another client', { exact: true }).waitFor();
+  for (const width of [320, 360, 768, 1280, 1920]) {
+    await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await p.waitForTimeout(250);
+    await noOverflow();
+    await shot('plan-' + width);
+  }
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click('Contents');
+  await p.getByLabel('Filter plan').selectOption({ label: 'Open comments' });
+  assert.equal(await p.locator('.planIndex button').count(), 1);
+  await click('Return to topic');
+  p.once('dialog', (dialog) => dialog.accept());
+  await click('Delete comment');
+  await p.getByText('From another client', { exact: true }).waitFor({ state: 'hidden' });
+  await click('Home');
+  await click('Recents');
+  await shot('recents');
+  assert.equal(await p.locator('.launcher .appgrid').count(), 0);
+  await p.locator('.recents .line').filter({ hasText: 'Project Plan' }).click();
+  await click('Jump to comments');
+  assert.equal(await input.inputValue(), 'An unsent thought');
+  await p.setViewportSize({ width: 1440, height: 900 });
+  await p.reload();
+  await chat.waitFor();
+  await click('Apps');
+  await click('Project Plan');
+  await p.locator('.planIndex').waitFor();
+  await noOverflow();
+  await shot('plan-desktop');
+  await p.goto('https://127.0.0.1:3003/project-plan.html');
+  assert.equal(await p.locator('main section').count(), 27);
+  await shot('print');
+}
+
+let code = 0;
+try {
+  if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_FEATURES) await checkFeatures();
+  else if (process.env.CHECK_MENUS) await checkMenus();
+  else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
+  else await checkDefault();
+  assert.deepEqual(errors, []);
+  console.log('Browser checks passed');
+} catch (e) {
+  console.error(e);
+  code = 1;
+  await shot('failed').catch(() => {});
+} finally {
+  events.emit('close');
+  await service.close();
+  rmSync(directory, { recursive: true, force: true });
+  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 2500))]);
+  process.exit(code);
+}

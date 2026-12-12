@@ -1,0 +1,358 @@
+import { useEffect, useState } from 'react';
+import { api, type Action, type Room } from './api';
+import { Pages, Switch } from './menus';
+import { Btn } from './ui';
+
+type Fields = Record<string, unknown>;
+function Multi({
+  label,
+  values,
+  save,
+}: {
+  label: string;
+  values: string[];
+  save: (v: string[]) => void;
+}) {
+  return (
+    <div className="stack compact">
+      {values.map((v, i) => (
+        <div key={i} className="row">
+          <label style={{ flex: 1 }}>
+            {label} {i + 1}
+            <textarea
+              rows={3}
+              value={v}
+              onChange={(e) => save(values.map((x, j) => (j === i ? e.target.value : x)))}
+            />
+          </label>
+          <Btn
+            label={'Remove ' + label + ' ' + (i + 1)}
+            icon="Trash2"
+            run={() => save(values.filter((_, j) => i !== j))}
+          />
+        </div>
+      ))}
+      <Btn label={'Add ' + label} icon="Plus" run={() => save([...values, ''])}>
+        Add {label.toLowerCase()}
+      </Btn>
+    </div>
+  );
+}
+function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: boolean }) {
+  const [index, select] = useState(0);
+  const [advanced, show] = useState(false);
+  let book: { entries: Fields[]; name?: string; description?: string } | undefined;
+  try {
+    const parsed = JSON.parse(raw || '{"entries":[],"extensions":{}}');
+    if (
+      Array.isArray(parsed.entries) &&
+      parsed.entries.every((e: unknown) => e && typeof e === 'object')
+    )
+      book = parsed;
+  } catch {}
+  const toggle = (
+    <button onClick={() => show(!advanced)}>{advanced ? 'Show fields' : 'Edit book JSON'}</button>
+  );
+  if (!book || advanced)
+    return (
+      <div className="stack">
+        {toggle}
+        <label>
+          Character book · JSON
+          <textarea
+            spellCheck={false}
+            className="json"
+            value={raw}
+            rows={18}
+            onChange={(e) => save(e.target.value)}
+          />
+        </label>
+        <small>
+          Clear the field to remove the book. Use JSON for extensions and advanced entry options.
+        </small>
+      </div>
+    );
+  const { entries } = book;
+  const current = Math.max(0, Math.min(index, entries.length - 1)),
+    entry = entries[current];
+  const update = (fields: Fields) => save(JSON.stringify({ ...book, ...fields }, null, 2));
+  const patch = (fields: Fields) =>
+    update({ entries: entries.map((e, i) => (i === current ? { ...e, ...fields } : e)) });
+  return (
+    <div className="stack">
+      <label>
+        Book name
+        <input value={book.name || ''} onChange={(e) => update({ name: e.target.value })} />
+      </label>
+      <div className="row">
+        <select
+          aria-label="Lore entries"
+          value={current}
+          disabled={!entries.length}
+          onChange={(e) => select(+e.target.value)}
+        >
+          {!entries.length && <option value={0}>No entries</option>}
+          {entries.map((e, i) => (
+            <option key={i} value={i}>
+              {i + 1} · {String(e.name || e.content || 'Untitled').slice(0, 54)}
+            </option>
+          ))}
+        </select>
+        <Btn
+          icon="Plus"
+          label="Add lore entry"
+          run={() => {
+            select(entries.length);
+            update({
+              entries: [
+                ...entries,
+                {
+                  keys: [],
+                  content: '',
+                  enabled: true,
+                  insertion_order: entries.length,
+                  extensions: {},
+                  ...(v3 && { use_regex: false }),
+                },
+              ],
+            });
+          }}
+        />
+        {entry && (
+          <Btn
+            icon="Trash2"
+            label="Remove lore entry"
+            run={() => update({ entries: entries.filter((_, i) => i !== current) })}
+          />
+        )}
+      </div>
+      {entry && (
+        <>
+          <label>
+            Entry name
+            <input value={String(entry.name || '')} onChange={(e) => patch({ name: e.target.value })} />
+          </label>
+          <label>
+            Keys · one per line
+            <textarea
+              rows={2}
+              value={Array.isArray(entry.keys) ? entry.keys.join('\n') : ''}
+              onChange={(e) => patch({ keys: e.target.value ? e.target.value.split('\n') : [] })}
+            />
+          </label>
+          <label>
+            Lore content
+            <textarea
+              rows={5}
+              value={String(entry.content || '')}
+              onChange={(e) => patch({ content: e.target.value })}
+            />
+          </label>
+          <label>
+            Insertion order
+            <input
+              type="number"
+              value={Number(entry.insertion_order || 0)}
+              onChange={(e) => patch({ insertion_order: +e.target.value })}
+            />
+          </label>
+          <div className="group">
+            <Switch
+              label="Enabled"
+              checked={entry.enabled !== false}
+              change={(enabled) => patch({ enabled })}
+            />
+            <Switch
+              label="Always include"
+              checked={!!entry.constant}
+              change={(constant) => patch({ constant })}
+            />
+          </div>
+        </>
+      )}
+      {toggle}
+      <small>
+        Advanced fields are preserved. Prompt matching currently uses plain keywords and always-on
+        entries.
+      </small>
+    </div>
+  );
+}
+
+export function CardEditor({
+  room,
+  close,
+  act,
+  versions,
+  error,
+}: {
+  room?: Room;
+  close: () => void;
+  act: Action;
+  versions: () => void;
+  error: string;
+}) {
+  const [format, setFormat] = useState(0),
+    [issue, warn] = useState(''),
+    [saving, save] = useState(false);
+  useEffect(() => {
+    let active = true;
+    if (!room) {
+      setFormat(3);
+      return;
+    }
+    api<{ spec?: string }>('card?id=' + room.id)
+      .then((c) => {
+        if (active) setFormat(c.spec === 'chara_card_v2' ? 2 : 3);
+      })
+      .catch(() => warn('Cannot load the original card.'));
+    return () => {
+      active = false;
+    };
+  }, [room?.id]);
+  const d: Fields = room?.card || {};
+  const [draft, edit] = useState<Fields>({});
+  const value = (key: string) => (Object.hasOwn(draft, key) ? draft[key] : d[key]);
+  const update = (key: string, v: unknown) => edit((prev) => ({ ...prev, [key]: v }));
+  const text = (key: string, label: string, rows = 0) => {
+    const props = {
+      name: key,
+      value: String(value(key) ?? ''),
+      onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
+        update(key, e.target.value),
+    };
+    return (
+      <label>
+        {label}
+        {rows ? <textarea rows={rows} {...props} /> : <input {...props} />}
+      </label>
+    );
+  };
+  const multi = (key: string, label: string) => (
+    <Multi
+      label={label}
+      values={Array.isArray(value(key)) ? (value(key) as string[]) : []}
+      save={(v) => update(key, v)}
+    />
+  );
+  const jsonValue = (key: string) =>
+    Object.hasOwn(draft, key) ? String(draft[key]) : (JSON.stringify(d[key], null, 2) ?? '');
+  const json = (key: string, label: string, placeholder: string, rows = 5) => (
+    <label>
+      {label} · JSON
+      <textarea
+        className="json"
+        spellCheck={false}
+        rows={rows}
+        value={jsonValue(key)}
+        placeholder={placeholder}
+        onChange={(e) => update(key, e.target.value)}
+      />
+    </label>
+  );
+  const submit = async () => {
+    warn('');
+    const fields = { ...draft };
+    for (const k of [
+      'character_book',
+      'assets',
+      'creator_notes_multilingual',
+      'extensions',
+      'source',
+      'tags',
+    ]) {
+      if (!(k in fields)) continue;
+      try {
+        fields[k] = String(fields[k]).trim() ? JSON.parse(String(fields[k])) : null;
+      } catch {
+        warn('Invalid JSON in ' + k.replaceAll('_', ' '));
+        return;
+      }
+    }
+    for (const k of ['creation_date', 'modification_date'])
+      if (k in fields) {
+        fields[k] = fields[k] ? Number(fields[k]) : null;
+        if (fields[k] !== null && !Number.isSafeInteger(fields[k])) {
+          warn('Use Unix seconds for dates.');
+          return;
+        }
+      }
+    save(true);
+    if (await act('saveCard', { room: room?.id, fields, version: format })) close();
+    save(false);
+  };
+  return (
+    <div className="cardEditor">
+      <div className="row">
+        <Btn label="Back" icon="ArrowLeft" run={close} />
+        <select aria-label="Card format" value={format} onChange={(e) => setFormat(+e.target.value)}>
+          {!format && <option value={0}>Loading…</option>}
+          <option value={2}>Card V2</option>
+          <option value={3}>Card V3</option>
+        </select>
+        {room && <Btn icon="RotateCcw" label="History" run={versions} />}
+        <button disabled={!format || saving} onClick={submit} className="primary">
+          Save
+        </button>
+      </div>
+      {(issue || error) && <p role="alert">{issue || error}</p>}
+      <Pages labels={['Profile', 'Chat', 'Lore', 'Creator', 'Data']}>
+        <div className="stack">
+          {text('name', 'Name')}
+          {format === 3 && text('nickname', 'Nickname')}
+          {text('description', 'Description', 5)}
+          {text('personality', 'Personality', 4)}
+          {text('scenario', 'Scenario', 4)}
+          {json('tags', 'Tags', '["fantasy", "adventure"]', 2)}
+        </div>
+        <div className="stack">
+          {text('first_mes', 'Opening message', 4)}
+          {multi('alternate_greetings', 'Alternate greeting')}
+          {format === 3 && multi('group_only_greetings', 'Group greeting')}
+          {text('mes_example', 'Example dialogue', 6)}
+          {text('system_prompt', 'System prompt', 5)}
+          {text('post_history_instructions', 'Post-history instructions', 4)}
+        </div>
+        <Lore
+          raw={jsonValue('character_book')}
+          save={(v) => update('character_book', v)}
+          v3={format === 3}
+        />
+        <div className="stack">
+          {text('creator', 'Creator')}
+          {text('character_version', 'Character version')}
+          {text('creator_notes', 'Creator notes', 4)}
+          {format === 3 && (
+            <>
+              {json('creator_notes_multilingual', 'Translated notes', '{"en": "Notes"}')}
+              {json('source', 'Sources', '["https://…"]', 3)}
+              {text('creation_date', 'Created · Unix seconds')}
+              {text('modification_date', 'Modified · Unix seconds')}
+            </>
+          )}
+        </div>
+        <div className="stack">
+          {format === 3 &&
+            json(
+              'assets',
+              'Assets',
+              '[{"type":"icon","uri":"ccdefault:","name":"main","ext":"png"}]',
+              7,
+            )}
+          {json('extensions', 'Extensions', '{}', 7)}
+          {room && (
+            <a href={'/api/card?id=' + room.id} download={room.card.name + '.json'}>
+              Download saved JSON
+            </a>
+          )}
+          {!!room?.png && (
+            <a href={'/api/card.png?id=' + room.id} download={room.card.name + '.png'}>
+              Download saved PNG
+            </a>
+          )}
+          <small>Saving keeps additional fields. Existing chats retain their opening message.</small>
+        </div>
+      </Pages>
+    </div>
+  );
+}

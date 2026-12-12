@@ -1,0 +1,380 @@
+import { useState, useRef, useLayoutEffect, type ReactNode } from 'react';
+import { Btn, Icon } from './ui';
+import { appList, ids, type AppId, type Chat, type Action } from './api';
+
+// Use native scrolling so the page follows a thumb, including a reversed drag.
+export function Pages({
+  labels,
+  children,
+  initial = 0,
+}: {
+  labels: string[];
+  children: ReactNode[];
+  initial?: number;
+}) {
+  const track = useRef<HTMLDivElement>(null);
+  const [active, select] = useState(initial);
+  const index = useRef(initial);
+  useLayoutEffect(() => {
+    const el = track.current!;
+    let width = 0;
+    const observer = new ResizeObserver(() => {
+      if (el.clientWidth !== width) {
+        width = el.clientWidth;
+        if (width) el.scrollLeft = index.current * width;
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div className="pages">
+      <div className="pageNames" role="group" aria-label="Sections">
+        {labels.map((name, i) => (
+          <button
+            type="button"
+            key={name}
+            aria-pressed={active === i}
+            onClick={() => {
+              const el = track.current!;
+              el.scrollTo({
+                left: el.clientWidth * i,
+                behavior:
+                  el.closest('[data-reduced=true]') ||
+                  matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'instant'
+                    : 'smooth',
+              });
+            }}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <div
+        className="pageTrack"
+        ref={track}
+        onScroll={({ currentTarget: el }) => {
+          if (!el.clientWidth) return;
+          index.current = Math.round(el.scrollLeft / el.clientWidth);
+          select(index.current);
+        }}
+      >
+        {children.map((child, i) => (
+          <section key={labels[i]} className="page" aria-label={labels[i]} inert={active !== i}>
+            {child}
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function Switch({
+  label,
+  checked,
+  change,
+  icon,
+  detail,
+}: {
+  label: string;
+  checked: boolean;
+  change: (v: boolean) => void;
+  icon?: string;
+  detail?: string;
+}) {
+  return (
+    <button
+      className="settingRow"
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      onClick={() => change(!checked)}
+    >
+      {icon && <Icon name={icon} size={18} />}
+      <span>
+        {label}
+        {detail && <small>{detail}</small>}
+      </span>
+      <i />
+      <b className="switchRail" />
+    </button>
+  );
+}
+
+export function LinkRow({
+  icon,
+  label,
+  detail,
+  run,
+}: {
+  icon: string;
+  label: string;
+  detail?: string;
+  run: () => void;
+}) {
+  return (
+    <button type="button" className="settingRow" aria-label={label} onClick={run}>
+      <Icon name={icon} size={18} />
+      <span>
+        {label}
+        {detail && <small>{detail}</small>}
+      </span>
+      <i />
+      <Icon name="ChevronRight" size={15} />
+    </button>
+  );
+}
+
+export function usePage<T>(items: T[], perPage = 24, first = 0) {
+  const [requested, go] = useState(Math.floor(first / perPage));
+  const pages = Math.ceil(items.length / perPage);
+  const page = Math.max(0, Math.min(pages - 1, requested));
+  const start = page * perPage;
+  const controls = pages > 1 && (
+    <div className="row paginator">
+      <Btn label="Previous page" disabled={!page} icon="ChevronLeft" run={() => go(page - 1)} />
+      <select aria-label="Page" value={page} onChange={(e) => go(+e.target.value)}>
+        {Array.from({ length: pages }, (_, i) => (
+          <option key={i} value={i}>
+            {1 + i * perPage}–{Math.min((i + 1) * perPage, items.length)} of {items.length}
+          </option>
+        ))}
+      </select>
+      <Btn
+        label="Next page"
+        disabled={page === pages - 1}
+        icon="ChevronRight"
+        run={() => go(page + 1)}
+      />
+    </div>
+  );
+  return { rows: items.slice(start, start + perPage), controls, reset: () => go(0), page };
+}
+
+export function FindList<T>({
+  items,
+  search,
+  extract,
+  row,
+  continuous = false,
+  onQuery,
+  first = 0,
+}: {
+  items: T[];
+  search: string;
+  extract: (t: T, i: number) => string;
+  row: (t: T, i: number) => ReactNode;
+  continuous?: boolean;
+  onQuery?: (query: string) => void;
+  first?: number;
+}) {
+  const [query, set] = useState('');
+  const matches = items
+    .map((item, i) => ({ item, i }))
+    .filter(({ item, i }) => !query || extract(item, i).toLowerCase().includes(query.toLowerCase()));
+  const { rows, controls, reset, page } = usePage(
+    matches,
+    continuous ? Math.max(1, matches.length) : 20,
+    first,
+  );
+  return (
+    <div className="findList">
+      <div className="tools">
+        <input
+          type="search"
+          aria-label={search}
+          placeholder={search}
+          value={query}
+          onChange={(e) => {
+            reset();
+            onQuery?.(e.target.value);
+            set(e.target.value);
+          }}
+        />
+        {controls}
+      </div>
+      <div className="results" key={page}>
+        {rows.map(({ item, i }) => row(item, i))}
+        {!rows.length && <p>{query ? 'No matches' : 'Nothing here yet'}</p>}
+      </div>
+    </div>
+  );
+}
+
+export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done: () => void }) {
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (
+          await act('context', { chat: chat.id, ...Object.fromEntries(new FormData(e.currentTarget)) })
+        )
+          done();
+      }}
+    >
+      <label>
+        Your name
+        <input name="persona" required defaultValue={chat.persona} />
+      </label>
+      <label>
+        Chat system prompt
+        <textarea
+          name="system"
+          rows={4}
+          defaultValue={chat.system}
+          placeholder="Instructions for this conversation"
+        />
+      </label>
+      <label>
+        Author’s note
+        <textarea
+          name="note"
+          rows={4}
+          defaultValue={chat.note}
+          placeholder="Scene, style or plot reminders"
+        />
+      </label>
+      <label>
+        Depth from last message
+        <input type="number" name="depth" min="0" max="100" defaultValue={chat.depth ?? 4} />
+      </label>
+      <button className="primary">Save</button>
+    </form>
+  );
+}
+
+export const uiDefaults = { font: 'system-ui', instructions: '', post: '', reduced: false };
+export function Settings({
+  theme,
+  room,
+  hidden,
+  setHidden,
+  prefs,
+  save,
+  open,
+}: {
+  theme: ReactNode;
+  room: string;
+  hidden: AppId[];
+  setHidden: (v: AppId[]) => void;
+  prefs: typeof uiDefaults;
+  save: (v: typeof uiDefaults) => void;
+  open: (id: string) => void;
+}) {
+  const [saved, setSaved] = useState(false);
+  const fonts = {
+    'system-ui': 'System default',
+    'sans-serif': 'Sans serif',
+    serif: 'Serif',
+    monospace: 'Monospace',
+  };
+  const [custom, setCustom] = useState(!(prefs.font in fonts));
+  return (
+    <Pages labels={['Apps', 'Theme', 'System & Media']}>
+      <div>
+        <h3>Visible apps · {room}</h3>
+        <div className="group">
+          {ids
+            .filter((k) => k !== 'settings' && k !== 'rooms')
+            .map((k) => (
+              <Switch
+                key={k}
+                label={appList[k][0]}
+                icon={appList[k][1]}
+                checked={!hidden.includes(k)}
+                change={(v) => setHidden(v ? hidden.filter((x) => x !== k) : [...hidden, k])}
+              />
+            ))}
+        </div>
+        <button className="quiet" onClick={() => setHidden([])}>
+          Show all apps
+        </button>
+      </div>
+      <div className="stack">
+        <h3>Theme · {room}</h3>
+        {theme}
+        <details>
+          <summary>Interface font</summary>
+          <label>
+            UI font
+            <select
+              value={custom ? 'custom' : prefs.font}
+              onChange={(e) => {
+                const value = e.target.value;
+                setCustom(value === 'custom');
+                if (value !== 'custom') save({ ...prefs, font: value });
+              }}
+            >
+              {Object.entries(fonts).map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+              <option value="custom">Installed font…</option>
+            </select>
+          </label>
+          {custom && (
+            <label>
+              Installed font name
+              <input
+                defaultValue={prefs.font in fonts ? '' : prefs.font}
+                onBlur={(e) => {
+                  if (e.target.value.trim()) save({ ...prefs, font: e.target.value.trim() });
+                }}
+                placeholder="Inter, Lora, Noto Sans JP…"
+              />
+            </label>
+          )}
+        </details>
+        <div className="group">
+          <Switch
+            label="Reduce motion"
+            checked={prefs.reduced}
+            change={(reduced) => save({ ...prefs, reduced })}
+          />
+          <LinkRow icon="Palette" label="Chat appearance" detail={room} run={() => open('appearance')} />
+        </div>
+      </div>
+      <div className="stack">
+        <div className="group">
+          <LinkRow icon="Cpu" label="Model manager" run={() => open('models')} />
+          <LinkRow icon="Image" label="Wallpaper" run={() => open('wallpaper')} />
+          <LinkRow icon="Activity" label="System monitor" run={() => open('system')} />
+        </div>
+        <form
+          className="stack"
+          onChange={() => setSaved(false)}
+          onSubmit={(e) => {
+            e.preventDefault();
+            const fields = new FormData(e.currentTarget);
+            save({
+              ...prefs,
+              instructions: String(fields.get('instructions')),
+              post: String(fields.get('post')),
+            });
+            setSaved(true);
+          }}
+        >
+          <h3>All characters on this device</h3>
+          <label>
+            System instructions
+            <textarea name="instructions" rows={4} defaultValue={prefs.instructions} />
+          </label>
+          <label>
+            Post-history instructions
+            <textarea name="post" rows={3} defaultValue={prefs.post} />
+          </label>
+          <button className="primary">{saved ? 'Saved' : 'Save instructions'}</button>
+        </form>
+      </div>
+    </Pages>
+  );
+}
+
+export function trackFill(value: number, min: number, max: number) {
+  const pct = Math.min(100, Math.max(0, (100 * (value - min)) / (max - min)));
+  return { backgroundSize: pct + '% 4px,100% 4px' };
+}

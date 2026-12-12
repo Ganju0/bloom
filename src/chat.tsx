@@ -1,0 +1,792 @@
+import { RunInfo, totals } from './history';
+import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
+import {
+  art,
+  branch,
+  type Action,
+  type Chat,
+  type Thread,
+  type Job,
+  type Turn,
+  type Look,
+  type Room,
+} from './api';
+import { ChatContext, FindList, LinkRow, Switch } from './menus';
+import { Btn, Icon, Pop } from './ui';
+
+export const htmlOf = (text: string) => text.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
+function prose(text: string) {
+  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g).map((s, i) => {
+    const link = s.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
+    return (
+      <Fragment key={i}>
+        {link ? (
+          <a target="_blank" rel="noreferrer" href={link[2]}>
+            {link[1]}
+          </a>
+        ) : s.startsWith('**') && s.endsWith('**') ? (
+          <strong>{s.slice(2, -2)}</strong>
+        ) : s.startsWith('*') && s.endsWith('*') ? (
+          <em>{s.slice(1, -1)}</em>
+        ) : (
+          s
+        )}
+      </Fragment>
+    );
+  });
+}
+
+function Game({ turn, act }: { turn: Turn; act: Action }) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [saveError, report] = useState(false);
+  useEffect(() => {
+    const onMessage = async (e: MessageEvent) => {
+      if (
+        e.source !== frame.current?.contentWindow ||
+        e.origin !== 'null' ||
+        e.data?.type !== 'bloom:save'
+      )
+        return;
+      try {
+        if (JSON.stringify(e.data.state).length >= 100000) throw Error();
+        const result = await act('game', { turn: turn.id, chat: turn.chat, state: e.data.state });
+        report(!result);
+      } catch {
+        report(true);
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [turn.id, turn.chat, act]);
+  return (
+    <>
+      <iframe
+        title="Game canvas"
+        sandbox="allow-scripts"
+        ref={frame}
+        key={turn.id}
+        src={'/canvas?id=' + turn.id}
+      />
+      {saveError && <small role="alert">Game save failed.</small>}
+    </>
+  );
+}
+export function Canvas({ thread, act, selected }: { thread: Thread; act: Action; selected: string }) {
+  const list = thread.turns.filter((t) => htmlOf(t.content));
+  const [id, setId] = useState(selected);
+  useEffect(() => setId(selected), [selected]);
+  const turn = list.find((t) => t.id === id) || list.at(-1);
+  const content = turn ? htmlOf(turn.content) : '';
+  const url = useMemo(
+    () => (content ? URL.createObjectURL(new Blob([content], { type: 'text/html' })) : ''),
+    [content],
+  );
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url],
+  );
+  if (!turn)
+    return (
+      <p>
+        Ask for a game or widget in a fenced HTML block. Saved canvases from this conversation will
+        appear here.
+      </p>
+    );
+  return (
+    <div className="stack fill">
+      <div className="row">
+        <select value={turn.id} aria-label="Canvas" onChange={(e) => setId(e.target.value)}>
+          {list.map((m, i) => (
+            <option key={m.id} value={m.id}>
+              {m.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'Canvas ' + (i + 1)}
+            </option>
+          ))}
+        </select>
+        <a className="button" download="canvas.html" href={url}>
+          <Icon name="Download" />
+          HTML
+        </a>
+      </div>
+      <Game turn={turn} act={act} />
+    </div>
+  );
+}
+export type Sheet = 'peek' | 'half' | 'full';
+export type ChatProps = {
+  frame: import('./desktop').ChatFrame;
+  owner: string;
+
+  room: Room;
+  thread: Thread;
+  chats: Chat[];
+  job?: Job;
+  thinking: string;
+  changeThinking: (v: string) => void;
+  model: string;
+  look: Look;
+  act: Action;
+  mobile: boolean;
+  sheet: Sheet;
+  setSheet: (s: Sheet) => void;
+  choose: (id: string) => void;
+  tabs: string[];
+  closeTab: (id: string) => void;
+  open: (id: string) => void;
+  split: boolean;
+  secondary?: boolean;
+  toggleSplit: () => void;
+  draft: string;
+  image?: string;
+  attach: (value: string) => void;
+  setDraft: (s: string) => void;
+  send: (mode: string, id?: string, text?: string) => Promise<boolean>;
+};
+function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; close: () => void }) {
+  const [mode, setMode] = useState('correct');
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        const form = new FormData(e.currentTarget);
+        if (await send(mode, turn.id, String(form.get('instruction')))) close();
+      }}
+    >
+      <div className="pageNames">
+        <button type="button" aria-pressed={mode === 'correct'} onClick={() => setMode('correct')}>
+          Correction
+        </button>
+        <button type="button" aria-pressed={mode === 'guided'} onClick={() => setMode('guided')}>
+          Guided generation
+        </button>
+      </div>
+      <small>
+        {mode === 'correct'
+          ? 'Rewrite the last reply with your changes.'
+          : 'Generate a fresh reply without showing the model its last attempt.'}
+      </small>
+      <textarea required rows={5} name="instruction" placeholder="What should change?" />
+      <button className="primary">{mode === 'correct' ? 'Apply correction' : 'Generate'}</button>
+    </form>
+  );
+}
+function Message({
+  turn,
+  index,
+  p,
+  runs,
+  siblings,
+}: {
+  turn: Turn;
+  index: number;
+  p: ChatProps;
+  runs: import('./api').Run[];
+  siblings: Turn[];
+}) {
+  const { room, thread, act, job, send } = p;
+  const { chat } = thread;
+  const user = turn.role === 'user',
+    opening = !turn.parent;
+  const author = user ? chat.persona : room.card.name;
+
+  const greetings = [room.card.first_mes, ...(room.card.alternate_greetings || [])].filter(Boolean);
+  const isGreeting =
+    opening &&
+    greetings.includes(turn.content) &&
+    siblings.filter((m) => m.content === turn.content).length === 1;
+  const n = isGreeting ? greetings.length : siblings.length;
+  const position = isGreeting ? greetings.indexOf(turn.content) : siblings.indexOf(turn);
+  const [panel, show] = useState('');
+  const [inline, setInline] = useState(false);
+  const [copied, copy] = useState(false);
+  const change = (type: string, data = {}) => act(type, { chat: chat.id, turn: turn.id, ...data });
+  const select = (i: number) => {
+    const idx = (i + n) % n;
+    if (isGreeting) void change('greeting', { index: idx });
+    else void change('select', { turn: siblings[idx].id });
+    show('');
+  };
+  const pending = job?.status === 'running' && job.target === turn.id;
+  const counts = totals(runs);
+  const stats = turn.stats ? JSON.parse(turn.stats) : {};
+  const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
+  const visible = turn.content
+    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
+    .replace(/\[\]\(#[^\n]*\)/g, '')
+    .replace(/```html[\s\S]*?```/gi, '')
+    .trim();
+  const text = user
+    ? turn.content
+    : visible.replace(/{{char}}/gi, () => room.card.name).replace(/{{user}}/gi, () => chat.persona);
+  const actions = (
+    <div className="actions">
+      <Btn label="Edit message" icon="Pencil" run={() => show('Edit message')} />
+      <Btn
+        label="Copy message"
+        icon={copied ? 'Check' : 'Copy'}
+        run={async () => {
+          try {
+            await navigator.clipboard.writeText(turn.content);
+            copy(true);
+            setTimeout(() => copy(false), 1300);
+          } catch {
+            show('Edit message');
+          }
+        }}
+      />
+      <Btn label="Branch from here" icon="GitBranch" run={() => change('branch')} />
+      {!opening && (
+        <Btn
+          label="Delete message"
+          icon="Trash2"
+          run={() => {
+            if (confirm('Delete this message?')) void change('remove');
+          }}
+        />
+      )}
+      {!user && <Btn label="Continue" icon="CornerDownRight" run={() => send('continue', turn.id)} />}
+      {!opening && (!user || turn.id === chat.leaf) && (
+        <Btn
+          label={user ? 'Retry' : 'Regenerate'}
+          icon="RotateCcw"
+          run={() => send(user ? 'retry' : 'regen', turn.id)}
+        />
+      )}
+      {!user && !opening && (
+        <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
+      )}
+    </div>
+  );
+  return (
+    <article className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}>
+      <div className="identity">
+        {!user && room.art ? <img src={art(room)} alt="" /> : <b>{author[0]}</b>}
+        <small>#{index + 1}</small>
+        <button title={turn.model || 'Estimated tokens'} onClick={() => show('Message details')}>
+          {counts.output != null
+            ? (counts.estimatedOutput ? '~' : '') + counts.output
+            : '~' + Math.ceil(turn.content.length / 3)}
+          t
+        </button>
+      </div>
+      <div className="body">
+        <div className="row">
+          <strong>{author}</strong>
+          <i />
+          {!user && (
+            <div className="alternates">
+              <Btn
+                label="Previous alternative"
+                icon="ChevronLeft"
+                disabled={n < 2}
+                run={() => select(position - 1)}
+              />
+              <button onClick={() => show('Alternatives')}>
+                {position + 1}/{n}
+              </button>
+              <Btn
+                label="Next alternative"
+                disabled={n < 2}
+                icon="ChevronRight"
+                run={() => select(position + 1)}
+              />
+            </div>
+          )}
+        </div>
+        {p.look.cards && !pending && actions}
+        {thought && (
+          <details>
+            <summary>Thinking · ~{Math.ceil(thought.length / 3)} tokens</summary>
+            <div className="prose">{thought}</div>
+          </details>
+        )}
+        {!!turn.picture && (
+          <a href={'/api/picture?id=' + turn.id} target="_blank" rel="noreferrer">
+            <img
+              className="sentPhoto"
+              alt="Attached image"
+              src={'/api/picture?id=' + turn.id}
+              loading="lazy"
+            />
+          </a>
+        )}
+        {text && <div className="prose">{prose(text)}</div>}
+        {pending && !text && !thought && <small>Waiting for the model…</small>}
+        {!user && htmlOf(turn.content) && !pending && (
+          <div className="game">
+            <div className="row">
+              <button className="line" onClick={() => setInline(!inline)}>
+                <Icon name="Gamepad2" />
+                <span>{turn.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'Play inline'}</span>
+              </button>
+              <Btn
+                icon="Maximize2"
+                label="Expand canvas"
+                run={() => {
+                  setInline(false);
+                  p.open('canvas:' + turn.id);
+                }}
+              />
+            </div>
+            {inline && <Game turn={turn} act={act} />}
+          </div>
+        )}
+        {!p.look.cards && !pending && actions}
+      </div>
+      {panel && (
+        <Pop owner={p.owner} title={panel} close={() => show('')}>
+          {panel === 'Edit message' ? (
+            <form
+              className="stack"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                const result = await change('edit', Object.fromEntries(new FormData(e.currentTarget)));
+                if (result) {
+                  show('');
+                  if (user && turn.id === chat.leaf && p.model) await send('retry', result.id);
+                }
+              }}
+            >
+              {!user && (
+                <label>
+                  Thinking
+                  <textarea name="thought" defaultValue={turn.thought} rows={3} />
+                </label>
+              )}
+              <label>
+                Message
+                <textarea rows={9} name="text" defaultValue={turn.content} required />
+              </label>
+              <small>Your edit starts a new path. The original stays in Chats.</small>
+              <button className="primary">Save</button>
+            </form>
+          ) : panel === 'Guide or correct' ? (
+            <Guide send={send} turn={turn} close={() => show('')} />
+          ) : panel === 'Alternatives' ? (
+            <FindList
+              items={isGreeting ? greetings : siblings.map((t) => t.content)}
+              search="Search alternatives"
+              first={position}
+              extract={(text, i) => i + 1 + ' ' + text}
+              row={(text, i) => (
+                <button
+                  key={i}
+                  className="settingRow"
+                  aria-pressed={position === i}
+                  onClick={() => select(i)}
+                >
+                  <span>
+                    {i + 1}. {text.slice(0, 180)}
+                  </span>
+                </button>
+              )}
+            />
+          ) : (
+            <>
+              {runs.map((r) => (
+                <RunInfo key={r.id} run={r} />
+              ))}
+              {!runs.length && (
+                <p>
+                  {turn.model || author} · ~{Math.ceil(turn.content.length / 3)} tokens
+                </p>
+              )}
+              {turn.stats && (
+                <details>
+                  <summary>Last request settings</summary>
+                  <pre>{JSON.stringify(stats, null, 2)}</pre>
+                </details>
+              )}
+            </>
+          )}
+        </Pop>
+      )}
+    </article>
+  );
+}
+export function ChatPane(p: ChatProps) {
+  const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
+  const path = useMemo(() => branch(thread), [thread]);
+  const families = useMemo(() => {
+    const groups = new Map<string | null, Turn[]>();
+    for (const t of thread.turns) {
+      const group = groups.get(t.parent);
+      if (group) group.push(t);
+      else groups.set(t.parent, [t]);
+    }
+    return groups;
+  }, [thread.turns]);
+  const recent = path.at(-1);
+  const guideable = recent?.role === 'assistant' && recent.parent;
+
+  const stream = useRef<HTMLDivElement>(null),
+    input = useRef<HTMLTextAreaElement>(null);
+  const stick = useRef(true);
+  // Clip Home at the moving sheet edge so icons never show through translucent chat.
+  useLayoutEffect(() => {
+    if (!mobile) return;
+    const panel = stream.current!.closest<HTMLElement>('.chat')!;
+    const root = panel.closest('main')!;
+    const measure = () => root.style.setProperty('--sheet-height', panel.offsetHeight + 'px');
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(panel);
+    return () => {
+      observer.disconnect();
+      root.style.removeProperty('--sheet-height');
+    };
+  }, [mobile]);
+  const [menu, setMenu] = useState('');
+  useEffect(() => setMenu(''), [thread.chat.id]);
+  const closeMenu = () => setMenu('');
+  const go = (app: string) => {
+    closeMenu();
+    open(app);
+  };
+  const [sending, wait] = useState(false);
+  const file = useRef<HTMLInputElement>(null);
+  const [imageError, reportImage] = useState('');
+  const attach = (image: File) => {
+    if (
+      !['image/png', 'image/webp', 'image/jpeg'].includes(image.type) ||
+      image.size > 8 * 1024 * 1024
+    ) {
+      reportImage('Choose a PNG, JPEG or WebP image up to 8 MB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reportImage('Could not read the image.');
+    reader.onload = () => {
+      p.attach(String(reader.result));
+      reportImage('');
+    };
+    reader.readAsDataURL(image);
+  };
+  const running = job?.status === 'running';
+  useLayoutEffect(() => {
+    stick.current = true;
+  }, [thread.chat.id, thread.chat.leaf, p.sheet]);
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [thread, p.sheet, job]);
+  useLayoutEffect(() => {
+    const el = input.current;
+    if (el) {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 2 + 'px';
+    }
+  }, [draft, p.sheet]);
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (!el) return;
+    const observe = new ResizeObserver(() => {
+      if (stick.current && el.clientHeight) el.scrollTop = el.scrollHeight;
+    });
+    observe.observe(el);
+    return () => observe.disconnect();
+  }, []);
+  useEffect(() => {
+    const resize = () => {
+      const el = stream.current;
+      if (el && el.clientHeight) {
+        el.scrollTop = el.scrollHeight;
+        stick.current = true;
+      }
+    };
+    window.addEventListener('resize', resize);
+    return () => window.removeEventListener('resize', resize);
+  }, []);
+  const submit = async () => {
+    if ((!draft.trim() && !p.image) || sending || running) return;
+    wait(true);
+    if (await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.')) {
+      setDraft('');
+      p.attach('');
+    }
+    wait(false);
+  };
+  const records = new Map<string, import('./api').Run[]>();
+  for (const r of thread.runs || []) {
+    if (!records.has(r.target)) records.set(r.target, []);
+    records.get(r.target)!.push(r);
+  }
+  const tokens = '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok';
+  const drag = (e: React.PointerEvent) => {
+    if ((e.target as Element).closest('button')) return;
+    const el = e.currentTarget.parentElement!;
+    const start = el.offsetHeight,
+      available = innerHeight - 34;
+    const from = e.clientY,
+      time = performance.now();
+    el.classList.add('moving');
+    const move = (ev: PointerEvent) =>
+      (el.style.height = Math.min(available, Math.max(24, start + from - ev.clientY)) + 'px');
+    const done = (ev: PointerEvent) => {
+      el.style.height = '';
+      el.classList.remove('moving');
+      const dist = from - ev.clientY;
+      const ratio = (start + dist) / available;
+      if (ev.type !== 'pointercancel') {
+        if (Math.abs(dist) < 5) p.setSheet(p.sheet === 'half' ? 'full' : 'half');
+        else if (performance.now() - time < 300 && Math.abs(dist) < available * 0.4)
+          p.setSheet(
+            dist > 0 ? (p.sheet === 'peek' ? 'half' : 'full') : p.sheet === 'full' ? 'half' : 'peek',
+          );
+        else p.setSheet(ratio < 0.24 ? 'peek' : ratio < 0.75 ? 'half' : 'full');
+      }
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', done);
+      window.removeEventListener('pointercancel', done);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', done);
+    window.addEventListener('pointercancel', done);
+  };
+  return (
+    <section
+      data-pane={p.owner}
+      style={mobile ? undefined : p.frame.style}
+      onPointerDownCapture={mobile ? undefined : p.frame.focus}
+      className={'chat ' + (mobile ? p.sheet : '')}
+      aria-label={secondary ? 'Second chat' : 'Chat'}
+    >
+      {mobile ? (
+        <header className="grip" onPointerDown={drag}>
+          <span className={'dot ' + (running ? 'live' : '')} />
+          {room.card.name}
+          <b />
+          <i />
+          <small>{tokens}</small>
+        </header>
+      ) : (
+        <header
+          title="Drag to move · Double-click to dock"
+          onPointerDown={(e) => p.frame.drag(e)}
+          onDoubleClick={(e) => {
+            if (!(e.target as Element).closest('button')) p.frame.reset();
+          }}
+        >
+          <Btn icon="PanelLeft" label="Recent chats" run={() => setMenu('Recent chats')} />
+          <strong>{room.card.name}</strong>
+          <button className="model" onClick={() => open(model ? 'switch' : 'models')}>
+            {model || 'Connect model'}
+          </button>
+          <i />
+          <small>{tokens}</small>
+          <Btn
+            icon={secondary ? 'X' : 'Columns2'}
+            label={secondary ? 'Close split' : 'Split chat'}
+            active={p.split}
+            run={p.toggleSplit}
+          />
+        </header>
+      )}
+      {!mobile && (
+        <>
+          <div className="chatEdge left" onPointerDown={(e) => p.frame.drag(e, 'left')} />
+          <div className="chatEdge corner" onPointerDown={(e) => p.frame.drag(e, 'corner')} />
+        </>
+      )}
+      {(!mobile || p.tabs.length > 1) && (
+        <div className="tabs">
+          {p.tabs.map((id) => (
+            <div className="tab" key={id} data-active={id === thread.chat.id}>
+              <button onClick={() => p.choose(id)}>{p.chats.find((c) => c.id === id)?.title}</button>
+              {p.tabs.length > 1 && (
+                <Btn label="Close tab" icon="X" size={11} run={() => p.closeTab(id)} />
+              )}
+            </div>
+          ))}
+          <Btn label="New chat" icon="Plus" size={13} run={() => act('new', { room: room.id })} />
+        </div>
+      )}
+      <div
+        className="stream"
+        ref={stream}
+        onScroll={(e) => {
+          const el = e.currentTarget;
+          if (el.clientHeight > 60)
+            stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
+        }}
+      >
+        {path.map((turn, index) => (
+          <Message
+            runs={records.get(turn.id) || []}
+            siblings={families.get(turn.parent)!}
+            key={turn.id}
+            turn={turn}
+            index={index}
+            p={p}
+          />
+        ))}
+      </div>
+      {running && (
+        <div className="status">
+          <span className="dot live" />
+          <small>Generating · {job.model}</small>
+          <i />
+          <Btn label="Stop reply" icon="Square" run={() => act('stop', { job: job.id })} />
+        </div>
+      )}
+      {job?.error && <div className="status error">{job.error}</div>}
+      <input
+        hidden
+        type="file"
+        aria-label="Image attachment"
+        accept="image/jpeg,image/png,image/webp"
+        ref={file}
+        onChange={(e) => {
+          const picked = e.target.files?.[0];
+          if (picked) attach(picked);
+          e.target.value = '';
+        }}
+      />
+      {imageError && (
+        <div className="status error">
+          {imageError}
+          <Btn icon="X" label="Dismiss image error" run={() => reportImage('')} />
+        </div>
+      )}
+      {p.image && (
+        <div className="status">
+          <img width={50} height={44} src={p.image} alt="Image preview" />
+          <span>Image attached</span>
+          <i />
+          <Btn icon="X" label="Remove image" run={() => p.attach('')} />
+        </div>
+      )}
+      <div className="composer">
+        <Btn label="Chat menu" icon="Menu" run={() => setMenu(menu === 'Chat' ? '' : 'Chat')} />
+        <textarea
+          ref={input}
+          onPaste={(e) => {
+            const image = e.clipboardData.files[0];
+            if (image?.type.startsWith('image/')) {
+              e.preventDefault();
+              attach(image);
+            }
+          }}
+          rows={1}
+          placeholder={'Message ' + room.card.name + '…'}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (!mobile && e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+        />
+        <button
+          className="primary"
+          disabled={running || sending || (!draft.trim() && !p.image)}
+          onClick={submit}
+        >
+          Send
+        </button>
+        <Btn label="Appearance" icon="Settings" run={() => open('appearance')} />
+      </div>
+      {menu && (
+        <Pop owner={p.owner} title={menu} close={closeMenu} position={menu === 'Chat' ? 'bottom' : ''}>
+          {menu === 'Chat' ? (
+            <div className="menuRows">
+              <LinkRow
+                icon="Image"
+                label="Attach image"
+                run={() => {
+                  file.current?.click();
+                  closeMenu();
+                }}
+              />
+              <LinkRow
+                icon="Cpu"
+                label="Switch model"
+                detail={model || 'Connect model'}
+                run={() => go(model ? 'switch' : 'models')}
+              />
+              <Switch
+                icon="Brain"
+                label="Thinking"
+                checked={p.thinking === 'on'}
+                detail={p.thinking === 'auto' ? 'Model default' : undefined}
+                change={(v) => p.changeThinking(v ? 'on' : 'off')}
+              />
+              <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
+              <LinkRow icon="GitBranch" label="Chats & branches" run={() => setMenu('Recent chats')} />
+              <LinkRow
+                icon="Plus"
+                label="New chat"
+                run={() => {
+                  closeMenu();
+                  void act('new', { room: room.id });
+                }}
+              />
+              <hr />
+              <LinkRow
+                icon="WandSparkles"
+                label="Correction / Guided generation"
+                run={() => setMenu('Message operations')}
+              />
+              <LinkRow
+                icon="ScrollText"
+                label="System prompt & author’s note"
+                run={() => setMenu('System prompt & author’s note')}
+              />
+            </div>
+          ) : menu === 'Recent chats' ? (
+            <>
+              <div className="row">
+                <Btn
+                  icon="Plus"
+                  label="New chat"
+                  run={() => {
+                    closeMenu();
+                    void act('new', { room: room.id });
+                  }}
+                >
+                  New chat
+                </Btn>
+                <i />
+                <Btn icon="GitBranch" label="Open chat manager" run={() => go('chats')}>
+                  Chat manager
+                </Btn>
+              </div>
+              <FindList
+                items={p.chats}
+                search="Search chats"
+                extract={(c) => c.title}
+                row={(c) => (
+                  <button
+                    className="settingRow"
+                    key={c.id}
+                    aria-pressed={thread.chat.id === c.id}
+                    onClick={() => {
+                      p.choose(c.id);
+                      closeMenu();
+                    }}
+                  >
+                    <span>
+                      {c.title}
+                      <small>{new Date(c.updated).toLocaleString()}</small>
+                    </span>
+                  </button>
+                )}
+              />
+            </>
+          ) : menu === 'Message operations' ? (
+            guideable ? (
+              <Guide turn={recent} send={p.send} close={closeMenu} />
+            ) : (
+              <p>Send a message and wait for a reply to guide or correct it.</p>
+            )
+          ) : (
+            <ChatContext chat={thread.chat} act={act} done={closeMenu} />
+          )}
+        </Pop>
+      )}
+    </section>
+  );
+}

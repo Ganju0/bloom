@@ -1,0 +1,16 @@
+node_modules/
+data/
+*.db*
+.agents/
+.klp/
+.codex/
+.bloom-a/
+.env
+.env.*
+*.sqlite*
+*.pem
+*.key
+*.p12
+*.pfx
+*.log
+.DS_Store

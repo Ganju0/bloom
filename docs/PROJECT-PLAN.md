@@ -1,0 +1,229 @@
+# Bloom A project plan
+
+## Direction
+
+### One workspace, many rooms
+<!-- vision | In progress | Blueprint §0.1, §1 • Owner direction -->
+Keep a conversation open while editing a card, tuning a model, running a game or checking the GPU. Bloom brings the work people split between SillyTavern, Open WebUI, ComfyUI, llama-swap and coding tools into a single self-hosted workspace. Phone workflows matter most.
+
+Today • Independent apps share one browser shell. Minimized apps retain their state in a room. The core works with a simulated provider. The target of roughly 90% parity covers important OpenBloom workflows and has no measured percentage yet.
+
+Next • Start a conversation on a laptop, edit a card with chat still visible on a phone, then return to the same draft and branch. Use that journey to judge the design.
+
+### How the plan evolves
+<!-- planning | Verified | Owner request • Bloom A -->
+Read the original Bloom v2 blueprint for the reasons behind each feature. The 56 UI pins record corrections to that design. Later owner decisions win where they conflict. The OpenBloom audit records reference behavior. A feature can be absent there and still belong here.
+
+Today • This document supplies the Project Plan app and the printable HTML edition. Each topic has a stable identifier. Owner comments live separately from character chats and can be resolved or reopened. Filter for open comments to see what still needs review. The printable copy omits feedback. A comment stays a review item until a decision is recorded.
+
+Next • Read open comments before the next pass. Update this document, the design summary and the relevant companion notes together. Keep the reason for each change. Rebuild, verify the result and link the decision back to its topic.
+
+### Scope and boundaries
+<!-- boundaries | Decision | Blueprint §1.2 • Later owner decisions -->
+Build Bloom A independently. Keep the original data untouched. Ship only Sakura and Pi. Preserve local cards without redistributing them. The user owns one installation across devices. Skip filler games and social apps, multi-tenant accounts, quota systems and media scraping.
+
+Today • Fresh databases use the two intended starters. Private import is explicit. Development uses password-free HTTPS on 0.0.0.0, normally port 3003. Every connected client on the permitted network shares the installation, including plan comments.
+
+Next • Keep ordinary character apps isolated. Reserve future privileged work for exactly one owner-designated Pi profile behind an authenticated, restricted deployment. A card name or prompt can never enable that role.
+
+## The room and the OS
+
+### Phone first
+<!-- phone | In progress | Blueprint §0.2, §0.7, §2.3 • Pins 5, 6, 15, 39 • Updated by owner -->
+Protect screen space for prose and art. Use one draggable sheet with Peek, Half and Full positions. Half resizes the app above chat. Full can reveal a running app through the glass. Keep Recents, Close, Home, Chat and Hard Stop on the full-width bottom bar. Home minimizes. Close quits.
+
+Today • The 820 px breakpoint, 34 px bar, compact grip, conditional chat tabs and horizontal pages exist. On phones, app icons live on Home. Raising chat covers them from the bottom. Recents contains open apps and the wallpaper shortcut. Desktop keeps its Apps launcher. The phone composer holds chat and model navigation. Tap arrows to change alternatives without colliding with page swipes.
+
+Next • Test upward movement from the first touch, reversed gestures, URL bar changes, keyboard, safe areas and a short landscape viewport on real devices. Keep vertical scrolling available over rows. Preserve drafts and scroll when switching apps.
+
+### Windows, tabs and notifications
+<!-- windows | In progress | Blueprint §0.6, §2.2 • Pins 34, 53, 56 • Owner direction -->
+The stage stays clear until the owner opens an app. Keep one baseline above a 34 px taskbar with pinned apps on the left and system controls, wallpaper, tiling, Stop, chat, split and clock on the right. A tappable notification at the top can bring back a hidden reply.
+
+Today • Windows minimize, maximize, resize, snap and tile. Chat starts on the right at 436 px. Two movable chat windows have tabs, distinct drafts and menus that follow their window. Desktop can switch model in its header.
+
+Next • Test overlapping windows and the left-edge fallback for menus. Support a four-window grid and predictable focus cycling. Opening a menu in one chat must preserve the other chat’s focus, branch and work.
+
+### Reading, touch and quick controls
+<!-- ergonomics | Review | Blueprint §0.2, §0.8, §2.4 • Visual guide • Pins 1–3, 7, 10–11, 14, 22–24, 27–29, 35, 38–39 -->
+The original visual guide calls for generous touch targets and edge-to-edge prose. The blueprint also calls for dense 34 px bars and portrait cards. The proposed compromise is to keep slim persistent controls, expand hit areas where space permits and use larger rows inside full apps. Offer a prose layout without a permanent avatar column.
+
+Today • Cards and bubbles coexist. Quick settings use left labels and compact sliders. Some popups still cover more of the phone than intended. The chat gear opens Appearance. Wallpaper stays in the launcher, following the later owner instruction.
+
+Next • Compare quick controls near the composer with the top appearance preview. Aim to expose the lower two thirds of chat while tuning. Verify tap-outside dismissal, safe scrolling beside sliders, smooth swipes, a visible Back action and expansion into a full app.
+
+### Themes, wallpaper and atmosphere
+<!-- atmosphere | In progress | Blueprint §2.1–2.4 • Pins 2, 12–14, 24, 35, 37, 44, 46–47 -->
+Let the room change the stage without washing out words. Sample artwork deterministically, target at least 4.5 to 1 text contrast and keep a neutral fallback. Support manual changes and optionally let a character propose a palette with a preview, contrast check and reset. No character-specific color rules.
+
+Today • Imported styles, Room glass, Classic, accent, app and popup color, opacity and blur, display-specific chat settings, wallpaper upload and reset work. Auto tint can sample a still or portrait. Browser checks covered six profiles. A separate test sampled 120 synthetic gradients.
+
+Next • Add gallery selection, image preview, independent crop and fit, more fonts and presets such as Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, One Dark and Solarized. Test optional CRT, hearth, vignette and paper treatments as whole scenes. Keep effects off by default and controls stable during preview.
+
+### Room isolation and sharing
+<!-- isolation | In progress | Blueprint §0.5, §4 • Owner direction -->
+Each character or assistant has a room with its own conversations, memory, media, stage, favorite tools and visible apps. Enter through Characters. Sharing should be an explicit choice such as Share globally or All rooms.
+
+Today • Chats, notes, wallpaper and card history use room IDs. Switching rooms clears temporary menus and recents. Drafts are per chat in browser memory. Device preferences and installation-wide model connections have different scopes. Two devices viewing one chat currently share its selected path.
+
+Next • Test rapid switches while generating. Decide how to preserve unsaved app edits without leaking them into another room. Verify a private asset cannot appear in another room’s suggestions or prompt without sharing.
+
+## Chat, characters and memory
+
+### Branches and alternatives
+<!-- branches | In progress | Blueprint §0.7, §4 • Pins 54–56 • Owner clarification -->
+A branch stays in its conversation. A new chat creates another history. Keep alternatives as siblings, remember the selected descendant and allow a branch to open in another tab or window. Show model, speed and a preview when the owner taps the alternative counter.
+
+Today • The original web app showed a list. The Bloom blueprint already planned a tree. Bloom A has a searchable, collapsible tree, active path, endings filter, chat export and greeting alternatives. Two different chats can be open together.
+
+Next • Give two views of the same chat independent branch cursors. Keep the current leaf visible across pagination and add model details to the alternatives list. Test hundreds of forks, long paths and reload without inflating usage.
+
+### Writing, corrections and thinking
+<!-- writing | In progress | Blueprint §0.10, §2.4 • Pins 8, 17–18 -->
+Correction includes the previous reply and asks the model to fix it. Guided generation starts again from the previous user turn and excludes the unwanted answer. Both produce alternatives. Raw continuation should append to edited text without restarting thought.
+
+Today • The composer supports image attachment, model switching, thinking, samplers, chats, new chat, correction, guidance, system prompt and author’s note. Editing separates thinking from visible text. Reasoning starts collapsed. Continue uses raw completions.
+
+Next • Check retry after deleting a reply and editing the user prompt. Verify live thought counts, copy, delete, reasoning limits, exact continuation suffix and a clear explanation for unsupported providers. Keep hard stop in reach.
+
+### Characters and card history
+<!-- cards | In progress | Blueprint §4, §7 • Pins 36–40, 42–48, 50 -->
+Make browsing hundreds of cards as easy as editing one. Offer compact rows, a gallery, favorites, tags and search. Give Edit and Enter room distinct targets. Keep card data separate from local room options. Show the current portrait and let the owner choose from the gallery or upload a replacement.
+
+Today • Library pages hold 24 cards. The editor covers V2 and V3 fields, opening and alternate greetings, group greetings, lore, prompts, authorship, translations, sources, asset descriptors and extensions. Saved revisions can be restored. JSON and PNG metadata round trips are tested. Advanced structures still use JSON.
+
+Next • Add visual asset editing, CHARX, trash and richer version comparison. Record every save automatically. Use a same-day minor revision and a new major revision on another day while preserving the creator’s own version string. Track imports, user edits and AI drafts separately.
+
+### Personas and lorebooks
+<!-- lore | In progress | Blueprint §4, §5.2 • Pins 41–43, 49 -->
+A persona describes the person speaking to the character. A lorebook decides what the model should know on this turn. Give personas their own editor and a default selector. Support global, room and chat books with import and export.
+
+Today • Saved personas copy into a chat. Card books have entry fields and a raw editor. Inference uses simple keyword matching and constant entries. Storing an advanced setting does not mean it runs.
+
+Next • Add persona portraits, insertion position, depth and role. Build a Lorebooks app with primary and secondary keys, selective logic, whole words, case, regex, recursion, budget, ordering, probability, groups, sticky duration, cooldown and delay. Explain every match and keep timed state branch-local.
+
+### What goes into a prompt
+<!-- prompt | In progress | Blueprint §0.10, §5.2 -->
+Inspect exactly why a reply received a piece of context. Assemble global and character instructions, positioned lore, character details, persona, a compact app summary, examples, the selected path and post-history instructions. Insert notes and depth lore at their chosen positions.
+
+Today • Bloom A assembles a limited version of this order and estimates the budget. It selects the active ancestry and replaces generated HTML with a marker and bounded state. The full prompt inspector and provider-specific tokenizers are pending.
+
+Next • Reserve output space first, trim older messages and explain omissions. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros. A token tap should show the actual breakdown without exposing another branch.
+
+### Lasting chat and model statistics
+<!-- statistics | In progress | Blueprint §4 • Owner extension -->
+Keep model and usage history after API changes. Count each generation once, including continuations. A copied branch costs nothing. Separate visible text estimates, actual prompt usage, generated tokens, first output delay and total time.
+
+Today • Chats → Stats and Models → Stats read persisted generation records. Requested and reported model IDs survive disconnect. Estimates carry a tilde. Missing counts stay unknown. Speed includes prompt time. Aggregate speed uses completed generations. Legacy records are recovered only when unambiguous.
+
+Next • Compare a real provider’s counters with saved runs, including interruption, retry and reconnect. Decide whether to add separate decode-only speed, time charts and per-preset comparisons. Keep historical numbers available without an active API.
+
+## Models and local compute
+
+### APIs, models and complete presets
+<!-- models | In progress | Blueprint §0.9, §3.1 • Pins 20, 25–30, 32–33, 53 -->
+An API determines the engine. Pick or detect it when configuring the connection. Use one compact model row with Load and Edit. Selecting a model changes the active choice and the next request can load it. Keep comparison and detailed statistics out of those rows.
+
+Today • The Models app discovers OpenAI-compatible servers and scrolls continuously. Named sampler presets exist on the device. They do not yet represent complete custom models.
+
+Next • Add a top-level connection action, editing, capabilities and a full-page custom model editor. Save the base model, prompt, template, thinking, decoding settings, tags and defaults as one reusable profile. Support llama.cpp, TabbyAPI, vLLM, SGLang, KoboldCpp, Ollama, OpenRouter and OpenAI through endpoint-specific translation.
+
+### Samplers and templates
+<!-- tuning | In progress | Blueprint §3.2 • Pins 19–24, 32–33 -->
+Change per-request settings without editing server configuration or reloading a model. Quick tuning starts on the essential controls. The full app needs five continuous swipe pages. Keep rows dense, labels readable and the numeric field and reset within reach.
+
+Today • Three pages cover sampling, penalties and model controls. An unset value should be omitted. A neutral preset must never silently enable adaptive sampling. A parameter preview is only part of the request.
+
+Next • Complete core sampling, penalties and sampler order, thinking and Jinja, engine extras, and the actual outgoing JSON preview. Include DRY, XTC, dynamic temperature, reasoning budgets, template files, key/value overrides, stops, KV reuse, Mirostat, grammar and routing. Hide unsupported fields and omit them on send. Verify preview against the actual request.
+
+### Sequential model comparison
+<!-- compare | Planned | Blueprint §3.3 • Pins 25, 53 -->
+Compare two to four models or complete variants against one frozen prompt. A local GPU often has room for only one model. Queue the candidates in order per endpoint and reuse loaded weights when the base model matches.
+
+Today • Split chat lets the owner use separate conversations. It does not run a controlled comparison.
+
+Next • Stream desktop columns and a swipeable phone deck. Show each candidate’s effective settings and cost. Keep the chosen answer on the active branch, preserve the rest as siblings and let Stop clear queued work.
+
+### llama-swap and GPU status
+<!-- router | Planned | Blueprint §2.4, §3.1 • Pins 20, 28, 31 -->
+A model swap can look like a frozen chat. Put one slim loading or error line above the composer only while needed. Include elapsed time, VRAM, logs and Stop. Give llama-swap its own app for loaded models, live logs, activity and unload.
+
+Today • System reports host readings and GPU information when available. The taskbar can show VRAM. Live router state and load diagnostics still need a real integration.
+
+Next • Use the router’s runtime API and event stream. Leave YAML untouched. Verify cold start, an already warm model, an out-of-memory error and recovery without losing the user’s message.
+
+## Living apps and creative tools
+
+### Inline work, Canvas and HTML Vault
+<!-- canvas | In progress | Blueprint §0.3, §6 • Pins 4, 9, 16 -->
+A one-off menu or game belongs in the message that created it. Expand on demand. Keep Canvas as a history library because the owner later requested a way to recover past work. Promote a reusable creation into an independent app through HTML Vault.
+
+Today • Sandboxed HTML can expand and save state per turn. Canvas lists HTML in the conversation. A fork copies a game save. Complete room history and installable bundles remain open.
+
+Next • Save all canvases with a top-left picker, load, download, delete and Save to Apps. Keep versions, branch-specific snapshots and undo. Vault should handle real single-file and multi-file apps with manifests, guides, icons, assets, JS and WASM. Install and export zip or .bloomapp packages outside the repository.
+
+### Transforming views and the fast helper
+<!-- transform | Planned | Blueprint §0.3–4, §6 • Pins 9, 12 • Later owner decisions -->
+Let the model build a map, dashboard, visual novel or game using the same general UI tools. Build a view once and patch state, named slots or styling in small updates. Keep the native composer, permissions and Stop available. Drop the dedicated Tavern RPG skin switch.
+
+Today • HTML responses can draw custom interfaces. Live structured patching and a dedicated helper model are still proposals for implementation.
+
+Next • Offer an optional fast UI model so the primary model can stay focused on dialogue. Send the helper only the relevant view and allowed changes. Validate the revision, preserve input focus and roll back a failed patch. Verify that one scene can evolve over ten turns without regenerating its HTML.
+
+### App actions and permission controls
+<!-- actions | Planned | Blueprint §6.2–3 • Owner extension -->
+Let a character read a selected object, fill an input, preview an edit, request an image, inspect a failed job and get a verified result. Each app declares its actions, effects, permissions, schemas and short guide. A visible icon grants no authority.
+
+Today • Human app operations and the small canvas save bridge exist. Ordinary characters have no general command execution. An external app or downloaded card cannot authorize itself.
+
+Next • Prove a read-only Notes lookup first. Then add scoped grants, editable drafts, diffs, approvals, revision checks, cancellation, read-back and undo. Connect ready, state, storage, send, semantic events and image requests through the host bridge. Keep app, room and chat storage separate. Record each result in Activity.
+
+### Notes and files
+<!-- files | In progress | Blueprint §1, §6.3 -->
+Give the owner a phone-friendly Markdown and text workspace. A character can help write a guide or edit a selected file only within an authorized scope. A success message should mean the owner can actually open the saved item.
+
+Today • Room notes are stored in the database. A general file browser, import and export, Markdown preview and verified model edits are pending.
+
+Next • Create a dedicated files area outside the code checkout. Support browse, search, edit and recovery. Read back the saved path, content and byte count before telling either participant a write succeeded.
+
+### Media Studio and the stage
+<!-- media | Planned | Blueprint §1, §4, §7 • Pins 44, 46, 50–52 -->
+A single gallery should serve chat, cards, wallpaper and ComfyUI. Preserve the original file, thumbnail, prompt and workflow. Let the owner inspect a reaction’s prompt, generate a prompt, preview the loop and press Save. Use natural gallery proportions and explicit sharing.
+
+Today • Image attachment and manual wallpaper selection exist. Album, durable media jobs, workflow editing and animated stage management are outstanding.
+
+Next • Inspect workflow JSON, stage node edits, validate and approve before submission. Track queue, cancel and recover jobs. Route outputs to the chosen bubble, gallery, scene or app slot. Add local audio and video, keyed reaction video and optional user-supplied Live2D assets. Respect reduced motion.
+
+## Reliability, power and release
+
+### Jobs, sync and Hard Stop
+<!-- jobs | In progress | Blueprint §0.11, §5.1 -->
+A phone lock should never end a server job. Write the user message and target before generation, checkpoint content and reasoning, and deliver sequenced events to both devices. Stop keeps partial output. With no answer it keeps the user’s message and removes the empty placeholder.
+
+Today • Chat jobs run on the server with SQLite checkpoints. Reconnecting hydrates authoritative state. A server restart marks unfinished work interrupted. Replay from the last event and shared media, comparison and operator queues remain open.
+
+Next • Add bounded event replay and fall back to a fresh snapshot after a gap. Reactivity starts off. Allow selected semantic events with a cooldown, reply limit and call budget. Hard Stop cancels active and queued work, then pauses reactions until the owner speaks again.
+
+### Pi and the operator workspace
+<!-- operator | Decision | Blueprint §0.11, §6.3 • Later owner restriction -->
+Character and Assistant rooms use approved app actions. Exactly one designated Pi power-user profile may eventually operate the selected project workspace and controlled host tools. Ordinary chat menus never include agent mode.
+
+Today • Pi is a starter with no elevation. Ovis currently opens a separate Herdr client. The goal is to read and reply from Bloom without juggling windows. An authenticated embedded client remains an open integration.
+
+Next • Require owner authentication and network restrictions before enabling any privileged runtime. Use existing model connections and a workspace selector. Keep raw output in a separate Run Log. Prefer touch dashboards over a phone terminal. Keep operator capabilities out of model-generated views and ordinary character grants.
+
+### Storage, migration and portability
+<!-- storage | In progress | Blueprint §4, §7 • Owner release request -->
+Keep one lightweight Node server and a durable SQLite database. Store metadata, messages, job records, settings and revisions together. Place full-resolution media, 256 px thumbnails, app bundles, files and Live2D assets in update-safe directories.
+
+Today • Bloom A uses its own data directory and SQLite with write-ahead logging. Some binary assets still live in the database. A staged, explicit OpenBloom profile import preserves local edits. A complete history migration and rollback path remain open. For GitHub, publish this project alone as a fresh repository named bloom with independent history. Exclude local data and private assets.
+
+Next • Index and page large collections at the server. Support media range requests. Test backup and restore, a previewable read-only import, repeated imports and rollback on a disposable copy. Keep private captures and cards out of releases.
+
+### Delivery order and release checks
+<!-- release | Review | Blueprint §7 • Proposed sequence for Bloom A -->
+Use the five original phases as a dependency guide. Work already spans several of them. A prototype phase marked complete in the old planner provides no proof about this build.
+
+Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The next proposed checkpoint is a phone and laptop conversation with a real API, prompt inspection, sleep recovery, Stop and a reliable model switch.
+
+Next • Finish durable jobs and provider translation, then the shell, five-page tuning and sequential compare. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.

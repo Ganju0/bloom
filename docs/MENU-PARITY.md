@@ -1,0 +1,30 @@
+# Menu parity with OpenBloom
+
+Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures](../../design-audit/screenshots/) alongside this map. The focus is character and game conversations, app switching and model controls. MiniMax’s bundled social and casual game apps are outside this pass.
+
+| Entry point | Implemented in Bloom A | Remaining differences |
+| --- | --- | --- |
+| Chat menu · m21–m23 | Attach or paste one image, quick model search, thinking toggle, samplers, recent chats, new chat, correction or guided generation, chat instructions and author’s note depth | Agent mode is deliberately excluded. Future agent access belongs only to the designated Pi power-user profile. Inference thinking uses the model’s chat template. |
+| Composer gear · 51 | Chat and Framing & text pages, card or bubble layout, home icons, separate sheet and message controls, tint, size, position, zoom and recenter | Album selection, animated stage editor, video sound and HTML scene import |
+| Apps → Settings · m04, 30, 31 | Per-room app visibility, theme colors, app and popup opacity and blur, local fonts, reduced motion, model management, wallpaper shortcut, monitor, device-wide pre- and post-history instructions | Uploaded fonts, follow-up suggestions, ComfyUI provider setup and privileged device controls |
+| Characters · 32–34, x32–35 | Search by name or tag, favorite filter, list and grid, import, editing, version review and restore, reusable name and description personas applied per chat | Trash, persona avatars, visual asset editor and per-action access grants |
+| Models and Samplers · 40–41, m11, x23–24 | Models and APIs pages, OpenAI-compatible connections, search, numeric controls, advanced sampling, reasoning budget, neutralize, model defaults, named presets, request parameter preview | Custom model aliases, provider-specific adapters and a separate connection test |
+| Recent chats and Chats · 74, m12, chats | Recent picker, new chat, search by title, collapsible branch tree or endings, chat name, JSON export, message and token estimates, searchable alternatives | Session import, archive and restore, token graphs. JSON exports reference image turns without including their binary attachments. |
+| Phone taskbar · m03, m06 | Five persistent controls. The grid lives on Home beneath the draggable chat. Recents holds open apps and wallpaper. | Music and video volume depend on media playback. |
+
+## Bloom A additions
+
+Open Project Plan from Home on a phone or Apps on desktop. The reader, search and section comments share a window. The full HTML view is suitable for printing.
+
+The reference exposes a chat list and token history. The searchable tree and permanent generation records are new requirements. Chats → Stats holds rename, export and run history. Models → Stats groups recorded usage by provider name and model even after disconnection. See [current design](design/language.md) for implementation and verification status.
+
+## Behavior to preserve
+
+- Horizontal pages use native scroll and snap. Buttons navigate the same pages. Content scrolls vertically inside each page. Reduced motion disables animated tab changes. Sliders keep their own horizontal gestures.
+- Characters render in groups of 24. Model lists scroll continuously. Other pickers use 20 results per page and search across the loaded collection. New large collections default to list view. Grid or list preference, favorites, model tuning and app visibility live in this browser. SQLite stores character versions, named personas, chat-specific instructions and attachments.
+- The server sends the active reply on streaming checkpoints. Opening a thread or reconnecting still loads its full text tree. Move initial history reads and search into indexed server queries before testing very large archives.
+- Imported glass uses the character palette. For highly saturated painted surfaces on bright artwork, mix the surface toward a dark neutral and keep the accent lighter. Live wallpapers retain their original room colors. Contrast samples are specific to the tested wallpaper, greeting, crop and settings.
+
+## Verification
+
+Run `npm run check`, `npm run build`, `npm test` and `npm run test:browser`, then `CHECK_FEATURES=1 npm run test:browser`. With the local character snapshot, run `CHECK_OPENBLOOM=1 npm run test:browser` and `CHECK_OPENBLOOM=1 CHECK_MENUS=1 npm run test:browser`. Add `SHOTS=/tmp/bloom-review` to keep captures. Menu fixtures use a disposable database and simulated model. Verify touch, keyboard, safe areas, model-specific parameters, image support, lock and reconnect on the actual phone and laptop separately.

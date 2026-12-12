@@ -1,0 +1,263 @@
+import { createPortal } from 'react-dom';
+import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
+import { appList, type AppId } from './api';
+export function Icon({ name, size = 16 }: { name: string; size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <use href={'/icons.svg#' + name} />
+    </svg>
+  );
+}
+export function Btn({
+  label,
+  icon,
+  run,
+  size,
+  active,
+  disabled,
+  children,
+  cls = '',
+}: {
+  label: string;
+  icon: string;
+  run?: () => void;
+  size?: number;
+  active?: boolean;
+  disabled?: boolean;
+  children?: ReactNode;
+  cls?: string;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      aria-pressed={active}
+      className={cls}
+      disabled={disabled}
+      onClick={run}
+    >
+      <Icon name={icon} size={size} />
+      {children}
+    </button>
+  );
+}
+export function Badge({ id, large = false }: { id: AppId; large?: boolean }) {
+  const [, icon, color] = appList[id];
+  return (
+    <span className={large ? 'badge' : 'glyph'} style={{ color, borderColor: color + '60' }}>
+      <Icon name={icon} size={large ? 22 : 16} />
+    </span>
+  );
+}
+export function Pop({
+  owner,
+  title,
+  close,
+  children,
+  position = '',
+  expand,
+}: {
+  owner?: string;
+  title: string;
+  close: () => void;
+  children: ReactNode;
+  position?: string;
+  expand?: () => void;
+}) {
+  const ref = useRef<HTMLElement>(null);
+  const attached = owner && innerWidth > 820;
+  useLayoutEffect(() => {
+    if (!attached) return;
+    const el = ref.current!;
+    const pane = document.querySelector<HTMLElement>('[data-pane="' + owner + '"]');
+    if (!pane) return;
+    const place = () => {
+      const box = pane.getBoundingClientRect();
+      const left = box.left - el.offsetWidth - 6;
+      const right = box.right + 6;
+      el.style.left =
+        Math.max(6, left >= 6 ? left : right + el.offsetWidth <= innerWidth - 6 ? right : 6) + 'px';
+      el.style.top =
+        Math.max(
+          6,
+          Math.min(
+            innerHeight - el.offsetHeight - 40,
+            position === 'bottom' ? box.bottom - el.offsetHeight : box.top,
+          ),
+        ) + 'px';
+    };
+    place();
+    const observer = new ResizeObserver(place);
+    observer.observe(el);
+    observer.observe(pane);
+    const outside = (e: PointerEvent) => {
+      const target = e.target as Element;
+      if (
+        !el.contains(target) &&
+        !target.closest('.chat > header,.chatEdge') &&
+        !target.closest('button[aria-label="Chat menu"],button[aria-label="Appearance"]')
+      )
+        close();
+    };
+    document.addEventListener('pointerdown', outside, true);
+    return () => {
+      observer.disconnect();
+      document.removeEventListener('pointerdown', outside, true);
+    };
+  });
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('keydown', escape);
+    return () => window.removeEventListener('keydown', escape);
+  }, [close]);
+  return createPortal(
+    <div
+      className={'shade ' + position + (attached ? ' attached' : '')}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) close();
+      }}
+    >
+      <section ref={ref} className="glass pop" role="dialog" aria-label={title}>
+        <header>
+          <strong>{title}</strong>
+          <i />
+          {expand && <Btn icon="ArrowUpRight" label="Open as app" run={expand} />}
+          <Btn icon="X" label="Dismiss" run={close} />
+        </header>
+        <div className="interior">{children}</div>
+      </section>
+    </div>,
+    document.querySelector('main')!,
+  );
+}
+export type Rect = { x: number; y: number; w: number; h: number };
+export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect };
+export function Window({
+  win,
+  children,
+  patch,
+  focus,
+  close,
+  wide,
+  mobile,
+}: {
+  win: Win;
+  children: ReactNode;
+  patch: (change: Partial<Win>) => void;
+  focus: () => void;
+  close: () => void;
+  wide: number;
+  mobile: boolean;
+}) {
+  const frame = useRef<HTMLElement>(null);
+  const [zone, setZone] = useState<Rect | null>(null);
+  const workspace = () => ({ x: 6, y: 6, w: Math.max(320, wide - 12), h: window.innerHeight - 46 });
+  function drag(e: React.PointerEvent, edge = '') {
+    if (mobile || e.button !== 0 || (e.target as Element).closest('button')) return;
+    e.preventDefault();
+    const start = frame.current!.getBoundingClientRect();
+    const a = workspace();
+    let snap: Rect | null = null;
+    const move = (ev: PointerEvent) => {
+      const dx = ev.clientX - e.clientX,
+        dy = ev.clientY - e.clientY;
+      let { x, y, width: w, height: h } = start;
+      if (!edge) {
+        x = Math.max(0, Math.min(innerWidth - w, x + dx));
+        y = Math.max(0, Math.min(innerHeight - 76, y + dy));
+        snap =
+          ev.clientY < 14
+            ? a
+            : ev.clientX < 14
+              ? { ...a, w: Math.floor(a.w / 2) - 3 }
+              : ev.clientX > innerWidth - 14
+                ? { ...a, x: a.x + Math.ceil(a.w / 2) + 3, w: Math.floor(a.w / 2) - 3 }
+                : null;
+        setZone(snap);
+      } else {
+        if (edge.includes('l')) {
+          x = Math.max(0, Math.min(x + w - 320, x + dx));
+          w = start.right - x;
+        }
+        if (edge.includes('r')) w = Math.min(innerWidth - x, Math.max(320, w + dx));
+        if (edge.includes('b')) h = Math.min(innerHeight - 34 - y, Math.max(220, h + dy));
+      }
+      patch({ rect: { x, y, w, h }, restore: undefined });
+    };
+    const end = () => {
+      if (snap) patch({ rect: snap, restore: win.rect });
+      setZone(null);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', end);
+      window.removeEventListener('pointercancel', end);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', end);
+    window.addEventListener('pointercancel', end);
+  }
+  const { x, y, w, h } = win.rect,
+    title = appList[win.id][0];
+  const maximize = () =>
+    patch(
+      win.restore ? { rect: win.restore, restore: undefined } : { rect: workspace(), restore: win.rect },
+    );
+  return (
+    <>
+      {zone && (
+        <div className="snap" style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }} />
+      )}
+      <section
+        className="glass window"
+        ref={frame}
+        aria-label={title}
+        style={{
+          display: win.hidden ? 'none' : 'flex',
+          left: Math.max(0, Math.min(x, innerWidth - w)),
+          top: Math.max(0, Math.min(y, innerHeight - h - 34)),
+          width: w,
+          height: h,
+        }}
+        onPointerDownCapture={focus}
+      >
+        <header
+          onPointerDown={(e) => drag(e)}
+          onDoubleClick={(e) => {
+            if (!mobile && !(e.target as Element).closest('button')) maximize();
+          }}
+        >
+          <Badge id={win.id} />
+          <strong>{title}</strong>
+          <i />
+          <Btn label={'Minimize ' + title} icon="Minus" run={() => patch({ hidden: true })} />
+          {!mobile && (
+            <Btn
+              label={(win.restore ? 'Restore ' : 'Maximize ') + title}
+              icon={win.restore ? 'Minimize2' : 'Maximize2'}
+              run={maximize}
+              size={13}
+            />
+          )}
+          <Btn label={'Close ' + title} icon="X" cls="danger" run={close} />
+        </header>
+        <div className="interior">{children}</div>
+        {!mobile &&
+          ['l', 'r', 'b', 'bl', 'br'].map((k) => (
+            <div key={k} className={'edge ' + k} onPointerDown={(e) => drag(e, k)} />
+          ))}
+      </section>
+    </>
+  );
+}

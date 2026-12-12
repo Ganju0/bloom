@@ -1,0 +1,89 @@
+# Bloom A design and current scope
+
+Updated 2026-12-12. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the [OpenBloom audit](../../../OPENBLOOM-DESIGN-AUDIT.md) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
+
+## Source of intent
+
+Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, the [56 owner annotations](../../../bloom/UI_COMMENTS.md) and [visual principles](../../../bloom/docs/design/language.md). These are planning references. Keep the prior implementation separate. The blueprint establishes goals and rationale, the pins refine them, and later owner decisions take priority. The OpenBloom audit describes observed behavior. It cannot define the limits of the new product.
+
+[Project Plan](../PROJECT-PLAN.md) is the detailed, commentable plan that ships in Bloom A. Maintain the goals, evidence, open decisions and next checks there alongside this summary. Keep section IDs stable so existing comments stay attached. Distinguish proposals from accepted requirements.
+
+## Owner decisions
+
+| Area | Intended behavior and acceptance check | Current state |
+| --- | --- | --- |
+| Project Plan | New owner request. Read the whole plan in Bloom on either device. Search a topic, see the rationale, implementation and next check, then comment without leaving the section. Comments belong to the owner across rooms and stay outside model prompts. | Implemented. SQLite reopen and conflict handling passed. Firefox checked search, editing, event refresh, local drafts and printable HTML. |
+| Scope | A fresh browser OS for character and game chats, with model and PC management alongside. Aim for about 90% parity across important OpenBloom workflows. Skip the MiniMax filler apps. | In progress. No verified parity percentage. |
+| Hosting and devices | HTTPS on 0.0.0.0, default 3003, no password during development. Keep the full-width taskbar. Prioritize actual phone use and check the laptop separately. | LAN launchers implemented. Live device checks outstanding. |
+| GitHub release | Owner request. Create a new standalone repository named bloom from this project with one root commit on main. Keep private data and other projects out of the upload. | Test the first push and name collision with a disposable local remote. |
+| Distribution | Ship Sakura and Pi only. Other cards, media, snapshots and private test captures remain local. Preserve existing databases. | Verified the two starters on a clean SQLite database and preservation of edits in an existing test database. |
+| Pi | Exclude agent mode from the common hamburger and settings. Reserve future agent capabilities for exactly one designated Pi power-user profile. Imported cards, names, personas and prompts confer no privileges. | General toggle deliberately excluded. Pi has no elevated access today. |
+| Isolation | Chats, notes and wallpapers belong to a room. Drafts, branches and saves belong to a chat or turn. Clear recents and temporary menus on character changes. Keep device preferences and API connections available across rooms. | Firefox confirmed empty recents after a character switch and retained chat UI after a branch jump. |
+| Phone Home | Later owner decision. Launch visible apps from the home screen. Pull chat over them. Recents lists open apps and keeps wallpaper access. Leave desktop unchanged. | Firefox verified Peek, Half and Full, minimizing and returning to apps. Physical touch testing remains open. |
+| Navigation | Swipes start on list rows as well as headings. Preserve vertical scrolling. Keep model lists continuous. Paginate large character, chat and alternative collections. Use the composer for phone chat navigation. | Firefox checked a horizontal wheel gesture over a row among 44 models and a separate 220-alternative fixture. Physical thumb test pending. |
+| Desktop | Independently movable chat windows with tabs, bounded resize and snap. Compact menus follow the owning chat on its left where space permits. Both conversations retain their own drafts and selection. | Two movable chat panes implemented. Firefox verified drag, docking and menu attachment. |
+| Appearance | Every card can use artwork-derived glass or user overrides. Avoid any character-specific fallback. Show only the current display's glass slider. Replace Fonts & UI with theme controls for accents, surfaces, menu and popup opacity and blur. | Verified six private profiles in Firefox. A separate sampler test used 120 synthetic gradients plus neutral and transparent pixels. Manual contrast review remains open. |
+| Wallpaper | The launcher offers set and reset, separate from the chat gear. Restore the original room scene on reset. OpenBloom allowed AI wallpaper changes. Bloom A will require scoped app controls for that. | Phone and desktop picker and reset implemented. Phone picker and reset passed in Firefox. AI action deferred. |
+| Cards | Create, edit, version and export V2 and V3 fields. Preserve extra fields including advanced book and asset data. | V2 and V3 field round trips and restore passed. Lore fields and raw JSON available. PNG metadata replacement passed for PNG portraits. Full lore execution, asset management and CHARX remain open. |
+| Branch tree | New Bloom A feature. Show ancestry, forks and active path, collapse and search, jump without reloading the shell. The reference chat manager shows a list. | Collapse, expand, search and selection passed. A branch jump retained the chat element. |
+| Statistics | New persistence and model analytics. Record model, usage, first output and speed per generation, including continuations. Keep history after API removal and restart. Distinguish estimates from reported and unknown values. | SQLite and Stats pages implemented. Disconnect, restore from disk and browser checks passed with simulated responses. |
+| Apps and AI | Give characters controlled app actions with visible results and reversible edits. Allow model-drawn interfaces, canvases and game state. Avoid a dedicated RPG mode. Support Ovis communication inside Bloom if possible. | Sandboxed HTML and saves work. Ovis opens a separate window. App permissions, workflow operations and embedded Ovis remain future work. |
+
+## Evidence and changes
+
+- 2026-12-12 · Recovered the original planner. The tree was already a Bloom design goal in §4 and pins 54–56, although the OpenBloom reference showed a list. Per-turn token and speed fields were also planned. Permanent records across API resets and a model history page extend that earlier intent.
+- 2026-12-12 · Pins 4 and 9 refine the three HTML lifetimes. Keep an accessible Canvas history, use HTML Vault for reusable apps, and let approved views update through small patches above the native composer. Omit a dedicated RPG switch. Keep the optional fast UI worker.
+- 2026-12-12 · Restored endpoint-specific engines, complete custom model profiles, five tuning pages, dedicated llama-swap controls, sequential comparison, global sharing by explicit action, a separate operator log and reactivity limits to the roadmap. These are targets, with status tracked in Project Plan.
+
+
+- 2026-12-12 · Corrected the scope of the reference audit. A prior 131-character run used six local profiles and 125 generated text entries. It exercised navigation and collection size. It provides no evidence about 131 different artwork palettes.
+- 2026-12-12 · Replaced the ambiguous Details destination with Stats. Keep title editing and export there. Separate the visible path's text estimate from historical prompt and output usage. Count a generation once even when its message gets copied. Mark missing historical readings unavailable.
+- 2026-12-12 · Removed the general Pi agent toggle from the parity target. The original menu is documented in the audit. The single-profile requirement supersedes that placement.
+
+## Current verification · 2026-12-12
+
+The phone [Home screen](screens/home.png) places apps behind [the draggable sheet](screens/home-half.png). [Recents](screens/recents.png) restores running apps. The [plan reader](screens/plan.png) and [topic index](screens/contents.png) use the same topic IDs as the [complete HTML edition](../../public/project-plan.html). The planner test uses disposable feedback and simulates a remote change through the event stream. A real two-device test remains open.
+
+The [branch tree](screens/tree.png), [chat history](screens/stats.png), [model history](screens/model-stats.png), [card editor](screens/editor.png) and [desktop menu](screens/docked.png) show the current build with Sakura artwork and disposable test data. The model replies are simulated. Their timings are unsuitable for benchmarking.
+
+- The type check, production build, backend tests, palette test, LAN tests and simulated Herdr launcher passed. Firefox runs covered the main app, local profiles, large menus and the features above. The browser uses the real server handler in process.
+- A 44-item model list accepted a horizontal wheel gesture starting over a row. Actual thumb input, keyboard behavior, safe areas, lock and reconnect, cross-device continuity and a live model run still require phone and laptop verification. This session could not access the Herdr socket or host interfaces to restart the live backend.
+- The next review should compare the phone's menu size and glass controls on several real wallpapers, test both chat windows with different conversations, and reconnect an API after a real generation. Keep the existing server database when restarting.
+- The audit is a partial inventory. Check a reference screen and its implementation before marking a parity item complete. Use separate rows for proposed additions and user overrides, including omissions.
+
+## Reference and rebuild
+
+| Workflow | OpenBloom evidence | Bloom A decision |
+| --- | --- | --- |
+| Chat controls | [ChatPanel](../../../OpenRoom/apps/webuiapps/src/components/ChatPanel/index.tsx) and audit m21–m23 | Keep the order of working conversation actions. Leave Pi agent mode out. Open recent chats through the composer on phones and the chat header on desktop. Canvas and Characters remain apps. |
+| Scenes | [Registry](../../../OpenRoom/apps/webuiapps/src/lib/appRegistry.ts) and [shell](../../../OpenRoom/apps/webuiapps/src/components/Shell/index.tsx) dispatch SET_WALLPAPER and restore scene state. | Manual JPEG, PNG or WebP overrides are per room and display class. Reset returns to the original scene. Scoped AI requests belong to the [future app controls](../APPLICATION-CONTROLS.md). |
+| Theme | Original room palettes, image or live backgrounds, saved chat settings | Imported rooms can retain OpenBloom styling. Room glass and Classic use sampled still artwork or portrait, then the room palette or a neutral accent. The same algorithm applies to every room. A manual color overrides the automatic accent. |
+| Chat management | Audit §5.16 describes the chat list, usage tiles and history. | Tree navigation and permanent per-generation model history are separate additions. Keep each continuation and regeneration as a distinct run. |
+| Cards | The original editor is one reference. The [V2](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) and [V3](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md) formats define the field target. | Profile, Chat, Lore, Creator and Data tabs cover the fields. Advanced structures use JSON. Importing, editing and retaining a field do not imply the inference runtime executes it. |
+
+## State boundaries
+
+SQLite stores connections, personas, rooms, notes, cards and their versions, chat trees, turn attachments, game saves, generation records and wallpaper overrides. Active paths are shared by clients viewing the same chat. A separate chat has independent ancestry. API connections and model statistics span the installation. Personas are reusable and each chat keeps its applied copy.
+
+The device remembers room appearance, visible apps, selected tabs, model tuning, pins and general UI preferences. Switching characters clears open apps and transient menus. Save edits before changing rooms. Composer drafts and pending images stay in memory per chat. Closing the browser loses unsent drafts. A new character is a workspace within one owner's installation and has no independent login.
+
+## The room comes first
+
+Bloom is a browser desktop for character conversations and games. Keep the character visible when reading and writing. Let the conversation, game and tools share the room's color. Use OpenBloom as the interaction reference.
+
+- On a phone, chat slides between a handle, a half-height sheet and a full conversation. Keep the composer and the full-width taskbar within reach.
+- On a laptop, leave the stage visible beside chat. Use the same message styles in both panes of a split.
+- Keep familiar labels such as Chat, Characters, Appearance and Stop. Reserve model and sampling terms for the controls that need them.
+
+## Room glass
+
+Sample the artwork once when the room changes. Use its color for accents, edges and a light tint in the glass. Let the wallpaper show through gaps. Soften details behind the words and add more contrast to the message surface on bright art. Use a stronger surface where a floating control covers other text.
+
+Room glass is the default for new cards. Imported characters with saved opacity choices start with OpenBloom glass. Classic keeps the previous rendering. Auto tint follows the art, and the color swatch sets a room override. Keep existing per-room choices on the device. The sheet, cards and controls share the variables in `src/glass.ts` and `src/style.css`.
+
+Check both chat layouts and the open settings panel. Run `SHOTS=/tmp/bloom-screens npm run test:browser` after building. The contrast check samples backgrounds under visible message lines with white text at default settings. It covers the fixture images and viewport sizes in the test. Check custom art, slider extremes, actual touch input and browser-specific blur on the phone separately.
+
+
+## Menu navigation
+
+Use [the menu map](../MENU-PARITY.md) when placing options. Keep quick conversation changes next to the composer. Use full app pages for browsing a library or configuring several things together. A tab and a continuous swipe should reach the same page. Use a single underline for selection, thin row separators, right-aligned values, and switches for immediate choices. Keep search and pagination visible on large character and chat collections. Models use continuous search results. App visibility and permission to operate an app are separate decisions.

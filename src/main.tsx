@@ -1,0 +1,898 @@
+import { ProjectPlan } from './plan';
+import { useChatWindows } from './desktop';
+import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
+import { useEffect, useState, useRef, type CSSProperties } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  api,
+  appList,
+  art,
+  ids,
+  lookDefaults,
+  profile,
+  tuningDefaults,
+  usePref,
+  type AppId,
+  type Data,
+  type Thread,
+  type Action,
+  type SystemInfo,
+  type Tuning,
+  type Look,
+} from './api';
+import { Appearance, Characters, History, Models, Monitor, Notes, Ovis, ModelList } from './apps';
+import { ChatPane, Canvas, type Sheet } from './chat';
+import { Badge, Btn, Pop, Window, type Win } from './ui';
+import { useGlass } from './glass';
+import { Settings, uiDefaults, LinkRow } from './menus';
+import { Samplers } from './samplers';
+import './style.css';
+import './menus.css';
+
+function Bloom() {
+  const [data, setData] = useState<Data>(),
+    [threads, setThreads] = useState<Record<string, Thread>>({});
+  const [roomId, setRoom] = usePref('room', '');
+  const [chosen, setChosen] = usePref<Record<string, string>>('active', {});
+  const [opened, setOpened] = usePref<Record<string, string[]>>('tabs', {});
+  const [model, setModel] = usePref('model', '');
+  const [profiles, setProfiles] = usePref<Record<string, Tuning>>('tuning', {});
+  const [surfaces, saveSurfaces] = usePref<Record<string, Chrome>>('surfaces', {});
+  const [looks, setLooks] = usePref<Record<string, Look>>('appearance', {});
+  const [originals, setOriginals] = usePref<Record<string, boolean>>('openbloom', {});
+  const [prefs, setPrefs] = usePref('ui', uiDefaults);
+  const [hiddenApps, hide] = usePref<Record<string, AppId[]>>('hiddenApps', {});
+  const [pins, pin] = usePref<AppId[]>('pins', [
+    'rooms',
+    'models',
+    'tuning',
+    'chats',
+    'canvas',
+    'notes',
+    'ovis',
+  ]);
+  const [width] = usePref('width', 436);
+  const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
+  const [split, setSplit] = useState('');
+  const [chatOpen, setChatOpen] = useState(true);
+  const [mobile, setMobile] = useState(innerWidth <= 820);
+  const [wins, windows] = useState<Win[]>([]);
+  const [pictures, setPictures] = useState<Record<string, string>>({});
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [pop, popup] = useState(''),
+    [error, alert] = useState(''),
+    [canvas, setCanvas] = useState('');
+  const [toast, notify] = useState<{ id: string; text: string }>();
+  const [info, system] = useState<SystemInfo>();
+  const [time, clock] = useState(new Date());
+  const [online, connected] = useState(true);
+  const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
+  const chats = data?.chats.filter((c) => c.room === room?.id) || [];
+  const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
+  const id = chat?.id,
+    other = chats.find((c) => c.id === split && c.id !== id)?.id;
+  const desktop = useChatWindows(!!other, width);
+  const [owner, attachTo] = useState('');
+  const [appOwners, assign] = useState<Record<string, string>>({});
+  const second = !mobile && appOwners.chats === 'second' && other && threads[other];
+  const canvasThread =
+    (!mobile && appOwners.canvas === 'second' && other && threads[other]) || threads[id];
+  const thread = threads[id];
+  const managed = second || thread;
+  const navigation = useRef(0);
+  useEffect(() => {
+    if (id && room && !chosen[room.id])
+      setChosen((prev) => ({ ...prev, [room.id]: prev[room.id] || id }));
+  }, [id, room?.id]);
+  const chatIds = new Set(chats.map((c) => c.id));
+  const tabs = Array.from(
+    new Set([...(opened[room?.id || ''] || []), id, ...(other ? [other] : [])]),
+  ).filter((k) => chatIds.has(k));
+  const rid = room?.id || '';
+  const hidden = hiddenApps[rid] || [];
+  const original = room?.original;
+  const fromBloom =
+    original?.palette && original.look && (originals[rid] ?? (!looks[rid] && original.configured));
+  const appearanceKey = fromBloom ? 'openbloom:' + rid : rid;
+  const saved = looks[appearanceKey];
+  const theme = { ...chromeDefaults, ...surfaces[rid] };
+  const updateLook = (l: Look) => setLooks((prev) => ({ ...prev, [appearanceKey]: l }));
+  const look = {
+    ...lookDefaults,
+    ...(fromBloom && original.look),
+    ...saved,
+    autoTint:
+      saved?.autoTint ??
+      (!fromBloom && (!saved || saved.accent === lookDefaults.accent || saved.accent === '#ff9a64')),
+  };
+  const view = mobile ? 'mobile' : 'desktop';
+  const custom = data?.wallpapers?.find((w) => w.room === rid && w.view === view);
+  const live = !custom && original?.live && !original[view];
+  const wallpaper =
+    !room || live
+      ? ''
+      : custom
+        ? '/api/background?id=' + rid + '&view=' + view + '&v=' + custom.revision
+        : original?.[view]
+          ? '/api/art?id=' + rid + '&view=' + view
+          : art(room);
+  const glass = useGlass(
+    wallpaper,
+    look,
+    mobile,
+    fromBloom ? original.palette.surface : undefined,
+    room ? art(room) : '',
+    original?.palette?.accent,
+  );
+  const visible = mobile ? sheet !== 'peek' : chatOpen;
+  const modelName =
+    data?.connections
+      .flatMap((c) => c.models.map((name) => ({ ref: c.id + ':' + name, name })))
+      .find((m) => m.ref === model)?.name || '';
+  const tune = { ...tuningDefaults, ...profiles[model] };
+  const saveTuning = (t: Tuning) => setProfiles({ ...profiles, [model]: t });
+  useEffect(() => {
+    const c = data?.connections[0];
+    if (!modelName && c?.models.length && !model) setModel(c.id + ':' + c.models[0]);
+  }, [data, modelName, model]);
+  const views = useRef({ id, other, visible });
+  views.current = { id, other, visible };
+  const requests = useRef(new Map<string, number>());
+  const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
+  const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
+  const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
+  const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+  async function load(key: string) {
+    const count = (requests.current.get(key) || 0) + 1;
+    requests.current.set(key, count);
+    const result = await api<Thread>('thread?id=' + key);
+    if (requests.current.get(key) === count) setThreads((prev) => ({ ...prev, [key]: result }));
+    return result;
+  }
+  async function refresh() {
+    const count = (requests.current.get('state') || 0) + 1;
+    requests.current.set('state', count);
+    const d = await api<Data>('state');
+    if (requests.current.get('state') === count) {
+      setData(d);
+      alert((prev) => (prev === 'Server unavailable' ? '' : prev));
+    }
+  }
+  const choose = async (key: string, rid = room?.id || '', secondary = false) => {
+    const n = ++navigation.current;
+    try {
+      if (!threads[key]) await load(key);
+    } catch (e) {
+      errorOf(e);
+      return;
+    }
+    if (n !== navigation.current) return;
+    if (secondary && key !== id) {
+      setOpened((prev) => ({
+        ...prev,
+        [rid]: Array.from(new Set([...(prev[rid] || []), ...(other ? [other] : []), key])),
+      }));
+      setSplit(key);
+      return;
+    }
+    if (secondary && other) {
+      setSplit(id);
+      key = other;
+    }
+
+    setChosen((prev) => ({ ...prev, [rid]: key }));
+    setOpened((prev) => ({
+      ...prev,
+      [rid]: Array.from(new Set([...(prev[rid] || []), ...(room?.id === rid && id ? [id] : []), key])),
+    }));
+    if (key === other) setSplit(id);
+  };
+  const enter = (rid: string) => {
+    ++navigation.current;
+    desktop.reset();
+    setRoom(rid);
+    setCanvas('');
+    attachTo('');
+    assign({});
+    setSplit('');
+    setSheet('full');
+    setChatOpen(true);
+    windows([]);
+    popup('');
+  };
+  const perform = async (type: string, input: object = {}, secondary = false) => {
+    try {
+      alert('');
+      const result = await api(type, input);
+      if (type === 'game') return result;
+      if (result.chat && type !== 'generate') await load(result.chat);
+      await refresh();
+      if (result.room && result.room !== room?.id) enter(result.room);
+      if (result.chat && type !== 'generate') await choose(result.chat, result.room, secondary);
+      if (type === 'branch')
+        notify({
+          id: (input as { chat: string }).chat,
+          text: 'Branch created. Continue from this turn.',
+        });
+      const target = (input as { chat?: string }).chat;
+      if (target) await load(target);
+      if (type === 'new' && mobile) setSheet('full');
+      return result;
+    } catch (e) {
+      errorOf(e);
+      return undefined;
+    }
+  };
+  const act: Action = perform;
+  const secondAct: Action = (type, input) => perform(type, input, true);
+  useEffect(() => {
+    const resize = () => {
+      setMobile(innerWidth <= 820);
+      clock(new Date());
+      const vp = window.visualViewport;
+      document.documentElement.style.setProperty(
+        '--phone-height',
+        (vp && vp.scale === 1 ? Math.min(vp.height, innerHeight) : innerHeight) + 'px',
+      );
+    };
+    resize();
+    window.visualViewport?.addEventListener('resize', resize);
+    const keyboard = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        popup((p) => (p === 'apps' ? '' : 'apps'));
+      }
+      if (e.altKey && e.key === '`') {
+        e.preventDefault();
+        windows((prev) =>
+          prev.length > 1
+            ? [prev.at(-1)!, ...prev.slice(0, -2), { ...prev.at(-2)!, hidden: false }]
+            : prev,
+        );
+      }
+    };
+    const sync = () => {
+      void refresh().catch(() => alert('Server unavailable'));
+      for (const key of [views.current.id, views.current.other]) if (key) void load(key).catch(errorOf);
+    };
+    const events = new EventSource('/api/events');
+    events.onerror = () => connected(false);
+    events.onopen = () => connected(true);
+    events.onmessage = (e) => {
+      const { chat, event, patch } = JSON.parse(e.data);
+      if (event === 'plan' || event === 'sync') window.dispatchEvent(new Event('bloom-plan-change'));
+      if (event === 'plan') return;
+      if (event === 'sync') {
+        sync();
+        return;
+      }
+      if (event !== 'delta') void refresh().catch(errorOf);
+      const view = views.current;
+      // Don't re-fetch every branch and swipe on each streamed checkpoint.
+      // Start, completion and reconnect still reload the authoritative thread.
+      if (event === 'delta' && patch) {
+        if (view.id === chat || view.other === chat)
+          setThreads((prev) => {
+            const thread = prev[chat];
+            if (!thread || thread.chat.leaf !== patch.id) return prev;
+            const turns = thread.turns.map((t) =>
+              t.id === patch.id ? { ...t, content: patch.content, thought: patch.thought } : t,
+            );
+            return { ...prev, [chat]: { ...thread, turns } };
+          });
+        return;
+      }
+      if (chat && (view.id === chat || view.other === chat || event === 'done'))
+        void load(chat)
+          .then((t) => {
+            if (event === 'done' && (!view.visible || ![view.id, view.other].includes(chat))) {
+              notify({
+                id: chat,
+                text: t.turns.find((m) => m.id === t.chat.leaf)?.content.slice(0, 96) || 'New reply',
+              });
+            }
+          })
+          .catch(errorOf);
+    };
+    const monitor = () => {
+      if (!document.hidden)
+        void api<SystemInfo>('system')
+          .then(system)
+          .catch(() => system(undefined));
+    };
+    sync();
+    monitor();
+    const tick = setInterval(() => clock(new Date()), 15000),
+      meter = setInterval(monitor, 10000);
+    window.addEventListener('resize', resize);
+    window.addEventListener('keydown', keyboard);
+    window.addEventListener('focus', sync);
+    return () => {
+      events.close();
+      clearInterval(tick);
+      clearInterval(meter);
+      window.removeEventListener('resize', resize);
+      window.visualViewport?.removeEventListener('resize', resize);
+      window.removeEventListener('keydown', keyboard);
+      window.removeEventListener('focus', sync);
+    };
+  }, []);
+  useEffect(() => {
+    if (id) void load(id).catch(errorOf);
+    if (other) void load(other).catch(errorOf);
+  }, [id, other]);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => notify(undefined), 8000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+  if (!data || !room || !chat || !thread)
+    return (
+      <main className="boot">
+        {error || 'Opening Bloom…'}
+        {error && <button onClick={() => location.reload()}>Retry</button>}
+      </main>
+    );
+  const patch = (key: AppId, v: Partial<Win>) =>
+    windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
+  const close = (key: AppId) => windows((prev) => prev.filter((w) => w.id !== key));
+  function open(value: string, source = '') {
+    attachTo(source);
+
+    if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'tile'].includes(value)) {
+      popup((v) => (v === value && owner === source ? '' : value));
+      return;
+    }
+    popup('');
+    const [name, selected] = value.split(':'),
+      key = name as AppId;
+    if (key === 'canvas' || key === 'chats') assign((prev) => ({ ...prev, [key]: source }));
+    if (selected) setCanvas(selected);
+    if (mobile && sheet === 'full') setSheet('peek');
+    windows((prev) => {
+      const existing = prev.find((w) => w.id === key);
+      const w = Math.min(
+          wide - 24,
+          key === 'tuning' ? 470 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
+        ),
+        h = Math.min(innerHeight - 68, key === 'plan' ? 740 : 540);
+      const offset = (prev.length % 6) * 24;
+      return [
+        ...prev.filter((w) => w.id !== key),
+        {
+          id: key,
+          rect: {
+            x: Math.min(20 + offset, wide - w - 6),
+            y: Math.min(22 + offset, innerHeight - h - 40),
+            w,
+            h,
+          },
+          ...existing,
+          hidden: false,
+        },
+      ];
+    });
+  }
+  const tile = (cols: number) => {
+    popup('');
+    const visible = wins.filter((w) => !w.hidden);
+    let i = 0;
+    const rows = Math.ceil(visible.length / cols);
+    windows(
+      wins.map((w) => {
+        if (w.hidden) return w;
+        const col = i % cols,
+          row = Math.floor(i++ / cols);
+        return {
+          ...w,
+          restore: w.restore || w.rect,
+          rect: {
+            x: 6 + (col * wide) / cols,
+            y: 6 + (row * (innerHeight - 34)) / rows,
+            w: wide / cols - 10,
+            h: (innerHeight - 34) / rows - 10,
+          },
+        };
+      }),
+    );
+  };
+  const app = (key: AppId | 'appearance') => {
+    switch (key) {
+      case 'rooms':
+        return (
+          <Characters
+            personas={data.personas || []}
+            chat={thread.chat}
+            active={room.id}
+            rooms={data.rooms}
+            enter={enter}
+            act={act}
+          />
+        );
+      case 'models':
+        return (
+          <Models
+            stats={data.modelStats || []}
+            connections={data.connections}
+            act={act}
+            model={model}
+            pick={(ref) => {
+              setModel(ref);
+              if (mobile) {
+                patch('models', { hidden: true });
+                setSheet('full');
+              }
+            }}
+          />
+        );
+      case 'tuning':
+        return <Samplers key={model} model={model} tune={tune} save={saveTuning} />;
+      case 'chats':
+        return (
+          <History
+            key={managed.chat.id}
+            close={() => {
+              patch('chats', { hidden: true });
+              setSheet('full');
+              setChatOpen(true);
+            }}
+            chats={chats}
+            thread={managed}
+            choose={(key) => choose(key, rid, !!second)}
+            act={second ? secondAct : act}
+          />
+        );
+      case 'system':
+        return <Monitor info={info} jobs={data.jobs} />;
+      case 'plan':
+        return <ProjectPlan />;
+      case 'ovis':
+        return <Ovis />;
+      case 'canvas':
+        return <Canvas selected={canvas} thread={canvasThread} act={act} />;
+      case 'notes':
+        return (
+          <Notes
+            key={room.id}
+            notes={data.notes.filter((n) => n.room === room.id)}
+            room={room.id}
+            act={act}
+          />
+        );
+      case 'settings':
+        return (
+          <Settings
+            theme={
+              <Theme
+                look={look}
+                update={updateLook}
+                theme={theme}
+                accent={glass.accent}
+                save={(value) => saveSurfaces({ ...surfaces, [rid]: value })}
+              />
+            }
+            room={room.card.name}
+            hidden={hidden}
+            setHidden={(v) => hide({ ...hiddenApps, [rid]: v })}
+            prefs={prefs}
+            save={setPrefs}
+            open={open}
+          />
+        );
+      case 'appearance':
+        return (
+          <Appearance
+            mobile={mobile}
+            look={look}
+            accent={glass.accent}
+            set={updateLook}
+            original={original?.palette && original.look ? !!fromBloom : undefined}
+            switchGlass={(mode) => {
+              setOriginals({ ...originals, [rid]: mode === 'openbloom' });
+              if (mode !== 'openbloom') {
+                const custom = { ...lookDefaults, ...looks[rid] };
+                setLooks({ ...looks, [rid]: { ...custom, adaptive: mode === 'room' } });
+              }
+            }}
+          />
+        );
+    }
+  };
+  async function toggleSplit() {
+    desktop.reset();
+    if (other) {
+      if (owner === 'second') popup('');
+      setSplit('');
+      return;
+    }
+    setChatOpen(true);
+    const next = chats.find((c) => c.id !== id);
+    if (next) setSplit(next.id);
+    else
+      try {
+        const r = await api('new', { room: room!.id });
+        await refresh();
+        setSplit(r.chat!);
+      } catch (e) {
+        errorOf(e);
+      }
+  }
+  function pane(t: Thread, secondary = false) {
+    const key = t.chat.id;
+    return (
+      <ChatPane
+        key={rid + (secondary ? 'second' : 'first')}
+        frame={desktop.frame(secondary ? 1 : 0)}
+        owner={secondary ? 'second' : 'first'}
+        room={room!}
+        thread={t}
+        chats={chats}
+        job={data!.jobs.find((j) => j.chat === key)}
+        thinking={tune.thinking}
+        changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
+        model={modelName}
+        look={look}
+        act={secondary ? secondAct : act}
+        mobile={mobile}
+        sheet={sheet}
+        setSheet={setSheet}
+        tabs={
+          secondary
+            ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
+            : tabs.filter((k) => mobile || k !== other)
+        }
+        choose={(k) => choose(k, rid, secondary)}
+        closeTab={(k) => {
+          const rest = tabs.filter((x) => x !== k);
+          if (k === other) setSplit(rest.find((x) => x !== id) || '');
+          setOpened({ ...opened, [room!.id]: rest });
+          if (k === id) {
+            const next = rest.find((x) => x !== other);
+            if (next) setChosen((prev) => ({ ...prev, [rid]: next }));
+          }
+        }}
+        split={!!other}
+        secondary={secondary}
+        toggleSplit={toggleSplit}
+        open={(value) => open(value, secondary ? 'second' : 'first')}
+        draft={drafts[key] || ''}
+        image={pictures[key]}
+        attach={(value) => setPictures((prev) => ({ ...prev, [key]: value }))}
+        setDraft={(s) => setDrafts((prev) => ({ ...prev, [key]: s }))}
+        send={async (mode, turn, text) => {
+          if (!modelName) {
+            open('models');
+            return false;
+          }
+          const res = await act('generate', {
+            chat: key,
+            leaf: t.chat.leaf,
+            mode,
+            turn,
+            text,
+            instruction: text,
+            image: mode === 'send' ? pictures[key] : undefined,
+            profile: {
+              ...profile(model, tune),
+              system: [prefs.instructions, tune.system].filter(Boolean).join('\n\n'),
+              post: prefs.post,
+            },
+          });
+          return !!res;
+        }}
+      />
+    );
+  }
+  const grid = (launcher: boolean) => (
+    <div className="appgrid">
+      {ids
+        .filter((k) => !hidden.includes(k))
+        .map((k) => (
+          <div key={k}>
+            <button className="shortcut" onClick={() => open(k)}>
+              <Badge id={k} large />
+              {appList[k][0]}
+            </button>
+            {launcher && !mobile && (
+              <Btn
+                label={(pins.includes(k) ? 'Unpin ' : 'Pin ') + appList[k][0]}
+                icon={pins.includes(k) ? 'PinOff' : 'Pin'}
+                cls="pin"
+                size={12}
+                run={() => pin(pins.includes(k) ? pins.filter((p) => p !== k) : [...pins, k])}
+              />
+            )}
+          </div>
+        ))}
+    </div>
+  );
+  const gpu = info?.gpu[0],
+    busy = data.jobs.some((j) => j.status === 'running');
+  const stop = (
+    <Btn label="Hard Stop" icon="Square" size={14} active={busy} cls="stop" run={() => act('stop')} />
+  );
+  const vars = {
+    ...glass.vars,
+    fontFamily: prefs.font + ', system-ui,sans-serif',
+    ...(fromBloom && {
+      '--bg': glass.neutralize(original.palette.bg, 72),
+      '--bg2': glass.neutralize(original.palette.bg2, 60),
+      '--surface': glass.neutralize(original.palette.surface, 78),
+      '--accent':
+        'color-mix(in srgb, ' +
+        glass.accent +
+        ' ' +
+        Math.round(100 - 38 * glass.balance) +
+        '%, #fff1ed)',
+      '--veil': glass.balance,
+      '--text': original.palette.text,
+      '--muted': original.palette.textMuted,
+      '--fit': custom ? 'cover' : original.fit,
+      '--middle': look[mobile ? 'mobile' : 'opacity'] === 100 ? 1 : 0.92,
+      '--top': look[mobile ? 'mobile' : 'opacity'] === 100 ? 1 : 0.78,
+    }),
+    '--menu-bg': theme.surface || 'var(--paper)',
+    '--pop-bg': theme.popup || 'var(--paper)',
+    '--menu-alpha': theme.menuOpacity + '%',
+    '--pop-alpha': theme.popOpacity + '%',
+    '--menu-blur': theme.menuBlur + 'px',
+    '--pop-blur': theme.popBlur + 'px',
+    '--position': look.x + '% ' + look.y + '%',
+    '--zoom': look.zoom / 100,
+    '--blur': look.blur + 'px',
+    '--frost': look.frost + 'px',
+    '--size': look.size + 'px',
+    '--width': width + 'px',
+    '--stage': mobile && sheet === 'half' ? '50%' : mobile ? 'calc(100% - 24px)' : '100%',
+  } as CSSProperties;
+  return (
+    <main
+      style={vars}
+      className={mobile ? 'phone' : 'desktop'}
+      data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
+      data-live={live || undefined}
+      data-reduced={prefs.reduced || undefined}
+    >
+      {live ? (
+        <iframe
+          className="wall"
+          key={rid}
+          title="Room wallpaper"
+          tabIndex={-1}
+          aria-hidden="true"
+          sandbox="allow-scripts"
+          src={'/api/wallpaper?id=' + rid}
+        />
+      ) : (
+        <div className="wall" />
+      )}
+      {(mobile ? !active : look.icons) && (
+        <div
+          className="homegrid"
+          aria-label="Home apps"
+          aria-hidden={mobile && (sheet === 'full' || !!pop)}
+          inert={mobile && (sheet === 'full' || !!pop)}
+        >
+          {grid(false)}
+        </div>
+      )}
+      {(mobile || chatOpen) && (
+        <div className="panes">
+          {!mobile && other && threads[other] && pane(threads[other], true)}
+          {pane(thread)}
+        </div>
+      )}
+      <div className="windows">
+        {wins.map((w) => (
+          <Window
+            key={w.id}
+            win={mobile && w !== active ? { ...w, hidden: true } : w}
+            wide={wide}
+            mobile={mobile}
+            focus={() => {
+              if (w !== wins.at(-1)) windows((prev) => [...prev.filter((v) => v.id !== w.id), w]);
+            }}
+            close={() => close(w.id)}
+            patch={(v) => patch(w.id, v)}
+          >
+            {app(w.id)}
+          </Window>
+        ))}
+      </div>
+      {mobile ? (
+        <nav className="mobile">
+          <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')} />
+          <Btn
+            label="Close app"
+            disabled={!active}
+            icon="SquareX"
+            run={() => active && close(active.id)}
+          />
+          <Btn
+            label="Home"
+            icon="House"
+            run={() => {
+              windows(wins.map((w) => ({ ...w, hidden: true })));
+              setSheet('peek');
+              popup('');
+            }}
+          />
+          <Btn
+            label="Chat"
+            icon="MessageCircle"
+            active={visible}
+            run={() =>
+              setSheet(sheet === 'full' ? 'peek' : sheet === 'peek' && active ? 'half' : 'full')
+            }
+          />
+          {stop}
+        </nav>
+      ) : (
+        <nav className="taskbar">
+          <Btn label="Apps" icon="LayoutGrid" active={pop === 'apps'} run={() => open('apps')}>
+            Apps
+          </Btn>
+          <hr />
+          <div className="pins">
+            {Array.from(
+              new Set([...pins.filter((k) => !hidden.includes(k)), ...wins.map((w) => w.id)]),
+            ).map((key) => {
+              const win = wins.find((w) => w.id === key);
+              return (
+                <button
+                  key={key}
+                  title={appList[key][0]}
+                  aria-label={appList[key][0]}
+                  className={win ? 'running' : ''}
+                  aria-pressed={!!win && !win.hidden}
+                  draggable={pins.includes(key)}
+                  onDragStart={(e) => e.dataTransfer.setData('text/plain', key)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    const k = e.dataTransfer.getData('text/plain') as AppId;
+                    if (!pins.includes(k) || k === key) return;
+                    const arr = pins.filter((a) => a !== k);
+                    arr.splice(pins.indexOf(key), 0, k);
+                    pin(arr);
+                  }}
+                  onClick={() =>
+                    win && !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
+                      ? patch(key, { hidden: true })
+                      : open(key)
+                  }
+                >
+                  <Badge id={key} />
+                </button>
+              );
+            })}
+          </div>
+          <i />
+          <Btn label="System monitor" icon="Cpu" run={() => open('system')}>
+            {gpu
+              ? (+gpu[1] / 1024).toFixed(1) + ' / ' + Math.round(+gpu[2] / 1024) + ' GB'
+              : busy
+                ? 'Generating'
+                : 'System'}
+          </Btn>
+          <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
+          <Btn label="Settings" icon="Settings" run={() => open('settings')} />
+          <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')} />
+          {stop}
+          <hr />
+          <Btn
+            label="Toggle chat"
+            icon="MessageCircle"
+            active={chatOpen}
+            run={() => setChatOpen(!chatOpen)}
+          />
+          <Btn label="Side by side" icon="Columns2" active={!!other} run={toggleSplit} />
+          <time>{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+        </nav>
+      )}
+      {pop === 'apps' && (
+        <Pop title={mobile ? 'Recents' : 'Apps'} close={() => popup('')} position="launcher">
+          {mobile && (
+            <div className="row appQuick">
+              <Btn icon="Image" label="Wallpaper" run={() => open('wallpaper')}>
+                Wallpaper
+              </Btn>
+            </div>
+          )}
+          {!mobile && grid(true)}
+          <div className="recents">
+            {!mobile && <small>Recent apps</small>}
+            {!wins.length && <small>No open apps</small>}
+            {wins
+              .slice()
+              .reverse()
+              .map((w) => (
+                <div className="row" key={w.id}>
+                  <button className="line" onClick={() => open(w.id)}>
+                    <Badge id={w.id} />
+                    {appList[w.id][0]}
+                  </button>
+                  <Btn icon="X" label={'Quit ' + appList[w.id][0]} run={() => close(w.id)} />
+                </div>
+              ))}
+          </div>
+        </Pop>
+      )}
+      {pop === 'tile' && (
+        <Pop title="Window layout" close={() => popup('')} position="tray">
+          <div className="row">
+            {[1, 2, 3].map((n) => (
+              <button key={n} disabled={!wins.some((w) => !w.hidden)} onClick={() => tile(n)}>
+                {n} {n === 1 ? 'column' : 'columns'}
+              </button>
+            ))}
+          </div>
+        </Pop>
+      )}
+      {pop === 'switch' && (
+        <Pop owner={owner} title="Switch model" close={() => popup('')}>
+          <ModelList
+            connections={data.connections}
+            model={model}
+            pick={(key) => {
+              setModel(key);
+              popup('');
+            }}
+          />
+          <LinkRow icon="Settings" label="Manage models & APIs" run={() => open('models')} />
+        </Pop>
+      )}
+      {pop === 'wallpaper' && (
+        <Pop title={room.card.name + ' · Wallpaper'} close={() => popup('')}>
+          <Wallpaper
+            room={rid}
+            view={view}
+            custom={!!custom}
+            act={act}
+            reset={(restore) =>
+              updateLook({
+                ...look,
+                x: restore ? (original?.look?.x ?? 50) : 50,
+                y: restore ? (original?.look?.y ?? 50) : 50,
+                zoom: restore ? (original?.look?.zoom ?? 100) : 100,
+              })
+            }
+            close={() => popup('')}
+          />
+        </Pop>
+      )}
+      {(pop === 'appearance' || pop === 'quick') && (
+        <Pop
+          owner={owner}
+          title={pop === 'quick' ? 'Samplers' : room.card.name + ' · Appearance'}
+          position={pop === 'quick' ? 'samplerSheet' : 'top'}
+          expand={pop === 'quick' ? () => open('tuning') : undefined}
+          close={() => popup('')}
+        >
+          {app(pop === 'quick' ? 'tuning' : 'appearance')}
+        </Pop>
+      )}
+      {toast && (
+        <button
+          className="toast"
+          onClick={() => {
+            const c = data.chats.find((c) => c.id === toast.id);
+            if (c) {
+              enter(c.room);
+              choose(c.id, c.room);
+            }
+            notify(undefined);
+          }}
+        >
+          {toast.text}
+        </button>
+      )}
+      {(error || !online) && (
+        <div role="alert" className="toast">
+          {error || 'Reconnecting…'}
+          {error && <Btn label="Dismiss error" icon="X" run={() => alert('')} />}
+        </div>
+      )}
+    </main>
+  );
+}
+createRoot(document.getElementById('root')!).render(<Bloom />);

@@ -1,0 +1,218 @@
+import { useState } from 'react';
+import { type Thread, type Turn, type Run, type Totals, type ModelStats, branch } from './api';
+import { FindList, Switch } from './menus';
+import { Btn } from './ui';
+
+const number = (n: number | null, estimated?: number) =>
+  n == null ? '—' : (estimated ? '~' : '') + n.toLocaleString();
+const speed = (rate: number | null, estimated: number) =>
+  rate == null ? '—' : (estimated ? '~' : '') + rate.toFixed(1) + ' tok/s';
+const time = (ms: number | null) =>
+  ms == null ? '—' : ms < 100 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + 's';
+function Counts({ item }: { item: Totals }) {
+  return (
+    <div className="counts">
+      <span>{number(item.input, item.estimatedInput)} in</span>
+      <span>{number(item.output, item.estimatedOutput)} out</span>
+      <span>{speed(item.speed, item.estimatedOutput)}</span>
+    </div>
+  );
+}
+export function RunInfo({ run: r }: { run: Run }) {
+  return (
+    <div className="reading">
+      <strong>{r.reported || r.model}</strong>
+      <small>
+        {[
+          r.provider,
+          r.reported && r.reported !== r.model ? 'Requested ' + r.model : '',
+          r.mode,
+          r.status,
+        ]
+          .filter(Boolean)
+          .join(' · ')}
+      </small>
+      <Counts
+        item={{ ...r, speed: r.output != null && r.elapsed ? (1000 * r.output) / r.elapsed : null }}
+      />
+      <small>
+        {new Date(r.at).toLocaleString()} · {time(r.firstMs)} first · {time(r.elapsed)} total
+      </small>
+    </div>
+  );
+}
+const legend = (
+  <small>
+    ~ estimated · — unavailable · Speed includes prompt time. First measures time to the first content or
+    reasoning.
+  </small>
+);
+export function ModelHistory({ items }: { items: ModelStats[] }) {
+  return (
+    <div className="stack">
+      <h3>Lifetime usage · all characters</h3>
+      <FindList
+        continuous
+        items={items}
+        search="Filter model history"
+        extract={(m) => m.model + ' ' + m.provider}
+        row={(m) => (
+          <div className="reading" key={JSON.stringify([m.model, m.provider])}>
+            <strong>{m.model}</strong>
+            <small>
+              {m.provider || 'Previous API'} · {m.completed}/{m.attempts} complete · {m.failed} failed
+            </small>
+            <Counts item={m} />
+            <small>
+              {time(m.firstMs)} avg first · Last used {new Date(m.latest).toLocaleDateString()}
+            </small>
+          </div>
+        )}
+      />
+      <small>Counts include partial generations. Speed uses completed runs.</small>
+      {legend}
+    </div>
+  );
+}
+export function totals(runs: Run[]) {
+  let input: number | null = null,
+    output: number | null = null,
+    estimatedInput = 0,
+    estimatedOutput = 0,
+    ms = 0,
+    tokens = 0;
+  for (const r of runs) {
+    if (r.input != null) input = (input ?? 0) + r.input;
+    if (r.output != null) output = (output ?? 0) + r.output;
+    estimatedInput ||= r.estimatedInput;
+    estimatedOutput ||= r.estimatedOutput;
+    if (r.status === 'done' && r.elapsed && r.output != null) {
+      ms += r.elapsed;
+      tokens += r.output;
+    }
+  }
+  return { input, output, estimatedInput, estimatedOutput, speed: ms ? (1000 * tokens) / ms : null };
+}
+export function ChatHistory({ thread }: { thread: Thread }) {
+  const [all, show] = useState(true);
+  const path = branch(thread);
+  const numbers = new Map(path.map((t, i) => [t.id, i + 1]));
+  const runs = (thread.runs || []).filter((r) => all || numbers.has(r.target));
+  const models = new Set(runs.map((r) => r.reported || r.model)).size;
+  return (
+    <>
+      <Switch label="Include all branches" checked={all} change={show} />
+      <div className="reading">
+        <strong>
+          {runs.length} generation{runs.length === 1 ? '' : 's'} · {models} model
+          {models === 1 ? '' : 's'}
+        </strong>
+        <Counts item={totals(runs)} />
+      </div>
+      <FindList
+        items={runs}
+        search="Search generation history"
+        extract={(r) => [r.model, r.reported, r.provider, r.status, r.mode].join(' ')}
+        row={(r) => (
+          <div key={r.id}>
+            <small>
+              {numbers.has(r.target)
+                ? 'Message #' + numbers.get(r.target)
+                : r.target
+                  ? 'Other branch'
+                  : 'No saved reply'}
+            </small>
+            <RunInfo run={r} />
+          </div>
+        )}
+      />
+      {legend}
+    </>
+  );
+}
+export function BranchTree({ thread, select }: { thread: Thread; select: (id: string) => void }) {
+  const [searching, search] = useState(false);
+  const [folded, fold] = useState(new Set<string>()),
+    [leaves, only] = useState(false);
+  const active = new Set(branch(thread).map((t) => t.id));
+  const map = new Map<string | null, Turn[]>();
+  const ids = new Map<string, number>();
+  thread.turns.forEach((t, i) => {
+    ids.set(t.id, i + 1);
+    if (!map.has(t.parent)) map.set(t.parent, []);
+    map.get(t.parent)!.push(t);
+  });
+  const rows = [];
+  const stack = (map.get(null) || []).map((t) => ({ t, depth: 0 })).reverse();
+  while (stack.length) {
+    const node = stack.pop()!;
+    const { t, depth } = node,
+      children = map.get(t.id) || [];
+    if (!leaves || !children.length || t.id === thread.chat.leaf)
+      rows.push({ ...node, count: children.length });
+    if (searching || leaves || !folded.has(t.id)) {
+      for (let i = children.length - 1; i >= 0; i--)
+        stack.push({ t: children[i], depth: depth + Number(children.length > 1) });
+    }
+  }
+  return (
+    <div className="stack">
+      <div className="row">
+        <Switch
+          label="Endings only"
+          checked={leaves}
+          change={(v) => {
+            only(v);
+            search(false);
+          }}
+        />
+        {!!folded.size && <button onClick={() => fold(new Set())}>Expand all</button>}
+      </div>
+      <FindList
+        onQuery={(q) => search(!!q)}
+        key={String(leaves)}
+        items={rows}
+        first={rows.findIndex((n) => n.t.id === thread.chat.leaf)}
+        search="Search branches"
+        extract={({ t }) => ids.get(t.id) + ' ' + t.content + ' ' + t.model}
+        row={({ t, depth, count }) => (
+          <div
+            className="treeRow"
+            data-path={active.has(t.id)}
+            key={t.id}
+            style={{ marginLeft: leaves ? 0 : Math.min(depth, 6) * 10 }}
+          >
+            {!leaves &&
+              (count ? (
+                <Btn
+                  icon={folded.has(t.id) ? 'ChevronRight' : 'ChevronDown'}
+                  label={(folded.has(t.id) ? 'Expand' : 'Collapse') + ' #' + ids.get(t.id)}
+                  run={() => {
+                    const next = new Set(folded);
+                    if (!next.delete(t.id)) next.add(t.id);
+                    fold(next);
+                  }}
+                />
+              ) : (
+                <span className="twig">└</span>
+              ))}
+            <button
+              className="settingRow"
+              aria-pressed={thread.chat.leaf === t.id}
+              onClick={() => select(t.id)}
+            >
+              <span>
+                <small>
+                  #{ids.get(t.id)} {t.parent ? '← #' + ids.get(t.parent) : 'Opening'} · {t.role}{' '}
+                  {count > 1 ? ' · ' + count + ' paths' : ''}
+                  {thread.chat.leaf === t.id ? ' · Here' : ''}
+                </small>
+                {t.content.slice(0, 92) || 'Writing…'}
+              </span>
+            </button>
+          </div>
+        )}
+      />
+    </div>
+  );
+}
