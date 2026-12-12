@@ -200,6 +200,17 @@ async function checkPrompt() {
   await dialog.locator('summary').first().tap();
   await dialog.getByText('Canvas instructions').waitFor();
   await shot('sources');
+  // A laptop can edit context without moving the phone's selected message.
+  const selected = core.state().chats[0];
+  const note = 'A note added from the laptop';
+  const updateNote = (note) =>
+    core.action('context', { chat: selected.id, persona: 'You', note });
+  await updateNote(note);
+  await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
+  const scenario = 'A new setting from the laptop';
+  await core.action('card', { room: selected.room, scenario });
+  await dialog.getByText(scenario, { exact: true }).waitFor({ state: 'attached' });
+  assert.equal(core.thread(selected.id).chat.leaf, selected.leaf);
   const preview = await dialog.locator('.promptMessage').evaluateAll((items) =>
     items.map((item) => ({
       role: item.dataset.role,
@@ -212,10 +223,12 @@ async function checkPrompt() {
   await click('Send');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.deepEqual(preview, requests[0].messages);
+  await updateNote('');
   await p.getByRole('button', { name: 'Message details #3' }).tap();
   await dialog.getByText('Sent prompt').waitFor();
   await dialog.locator('.promptMessage summary').last().tap();
   await dialog.getByText(draft, { exact: true }).waitFor();
+  await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
   await shot('sent');
   await click('Dismiss');
   await p.getByRole('button', { name: 'Continue', exact: true }).last().tap();
@@ -225,7 +238,7 @@ async function checkPrompt() {
   assert.equal(await dialog.locator('.promptMessage').count(), 4);
   await dialog.getByLabel('Generation').selectOption({ index: 1 });
   await dialog.getByText('Sent prompt').waitFor();
-  assert.equal(await dialog.locator('.promptMessage').count(), 3);
+  assert.equal(await dialog.locator('.promptMessage').count(), 4);
   await click('Dismiss');
   await p.route(
     '**/api/inspect',

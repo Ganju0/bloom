@@ -773,6 +773,7 @@ export function ChatPane(p: ChatProps) {
             <PromptInspector
               key={thread.chat.leaf}
               chat={thread.chat}
+              card={room.card}
               profile={p.profile}
               text={draft}
               image={!!p.image}

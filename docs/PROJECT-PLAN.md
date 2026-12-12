@@ -106,7 +106,7 @@ Next • Add persona portraits, insertion position, depth and role. Build a Lore
 <!-- prompt | In progress | Blueprint §0.10, §5.2 • Owner request for a prompt inspector -->
 Inspect exactly why a reply received a piece of context. Assemble global and character instructions, positioned lore, character details, persona, a compact app summary, examples, the selected path and post-history instructions. Insert notes and depth lore at their chosen positions.
 
-Today • Tap Inspect beside the chat token count to preview the active branch and draft. Tap a reply’s tokens to see the input sent for a recent generation. Expand messages to see instructions, matched lore, notes and dialogue in request order. Bloom reserves reply space, trims older messages and explains omissions. Generated HTML becomes a marker and bounded state. Token counts are estimates. Recent inputs expire on server restart.
+Today • Tap Inspect beside the chat token count to preview the active branch and draft. The draft preview follows edits to the author’s note, persona and character even when the selected message stays the same. Tap a reply’s tokens to see the original input sent for a recent generation. Expand messages to see instructions, matched lore, notes and dialogue in request order. Bloom reserves reply space, trims older messages and explains omissions. Generated HTML becomes a marker and bounded state. Token counts are estimates. Recent inputs expire on server restart.
 
 Next • Compare the breakdown with a real provider on the phone and laptop. Add provider-specific tokenizers and positioned lore. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros.
 

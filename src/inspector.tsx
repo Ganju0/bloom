@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { api, type Chat, type Run } from './api';
+import { useEffect, useMemo, useState } from 'react';
+import { api, type Chat, type Room, type Run } from './api';
 import { RunInfo } from './history';
 import './inspector.css';
 
@@ -53,12 +53,14 @@ export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
 export function PromptInspector({
   chat,
   job,
+  card,
   profile,
   text,
   image,
 }: {
   chat: Chat;
   job?: string;
+  card?: Room['card'];
   profile?: PromptProfile;
   text?: string;
   image?: boolean;
@@ -66,6 +68,11 @@ export function PromptInspector({
   const [result, setResult] = useState<Inspection>();
   const [attempt, retry] = useState(0);
   const { id, leaf } = chat;
+  // Full thread reads replace chat, including context edits and completed continuations.
+  // Streaming checkpoints retain it. Historical inputs belong to the original job.
+  const previewChat = job ? undefined : chat;
+  // A state refresh can replace the card object without changing any of its fields.
+  const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const { model, context, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
@@ -80,7 +87,22 @@ export function PromptInspector({
     return () => {
       active = false;
     };
-  }, [id, leaf, job, text, image, model, context, reserve, pre, system, post, attempt]);
+  }, [
+    id,
+    leaf,
+    job,
+    previewChat,
+    cardContent,
+    text,
+    image,
+    model,
+    context,
+    reserve,
+    pre,
+    system,
+    post,
+    attempt,
+  ]);
 
   if (!result) return <p role="status">Loading prompt…</p>;
   if ('error' in result)
@@ -122,7 +144,9 @@ export function PromptInspector({
         </div>
         <small>Estimates include 6 tokens per message for formatting.</small>
       </div>
-      {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
+      {left < 0 && (
+        <p role="alert">Increase the context or lower the reply limit before sending.</p>
+      )}
       {omissions.map((reason) => (
         <p key={reason}>{reason}</p>
       ))}
