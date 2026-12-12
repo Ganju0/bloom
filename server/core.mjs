@@ -28,6 +28,7 @@ CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
+CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
 CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
@@ -53,11 +54,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       throw e;
     }
   }
-  transaction(() => migrate(all, run));
   const live = new Map();
-  run(
-    "UPDATE jobs SET status='interrupted',error='Server restarted. Partial output preserved.' WHERE status='running'",
-  );
   function getRoom(id) {
     const r = ensure(
       one(
@@ -98,6 +95,31 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return path.reverse();
   }
   const select = (chat, id) => run('UPDATE chats SET leaf=?,updated=? WHERE id=?', id, Date.now(), chat);
+  function finishJob(job, status, error) {
+    if (status !== 'done') {
+      // Continue edits an existing turn. Only newly created placeholders can be removed.
+      const reply = one(
+        `SELECT j.chat,j.target,t.parent,t.content,p.restore FROM jobs j
+         JOIN turns t ON t.id=j.target LEFT JOIN pending_replies p ON p.job=j.id
+         WHERE j.id=? AND j.mode!='continue' AND t.role='assistant' AND t.parent IS NOT NULL`,
+        job,
+      );
+      if (reply && !reply.content.trim()) {
+        // Older installations have no restore record. The prompt is still available.
+        select(reply.chat, reply.restore ?? reply.parent);
+        run('UPDATE jobs SET target=NULL WHERE id=?', job);
+        run('DELETE FROM turns WHERE id=?', reply.target);
+        if (status === 'interrupted') error = 'Server restarted before a reply was saved.';
+      }
+    }
+    run('DELETE FROM pending_replies WHERE job=?', job);
+    run('UPDATE jobs SET status=?,error=? WHERE id=?', status, error, job);
+  }
+  transaction(() => {
+    migrate(all, run);
+    for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
+      finishJob(id, 'interrupted', 'Server restarted. Partial output preserved.');
+  });
   function append(chat, parent, role, content, model = '') {
     const id = uid();
     run(
@@ -272,16 +294,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      if (!continuing)
+        run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
       return {
         answer,
         job,
         messages,
         prior: continuing ? target.content : '',
-        restore: mode === 'send' ? id : before,
       };
     });
-    const { answer, job, messages, prior, restore } = info;
+    const { answer, job, messages, prior } = info;
     const controller = new AbortController();
     const task = { job, controller };
     live.set(chat.id, task);
@@ -339,8 +362,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             thought += thinking;
             if (tokens) usage = { ...usage, ...tokens };
             if (Date.now() - last >= 100) {
-              checkpoint();
-              changed(chat.id, 'delta', { id: answer, content: prior + text, thought });
+              transaction(checkpoint);
+              changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
             }
           },
         );
@@ -354,12 +377,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (text.trim()) checkpoint();
           else record();
           if (!text.trim() && continuing) run('UPDATE turns SET content=? WHERE id=?', prior, answer);
-          else if (!text.trim()) {
-            select(chat.id, restore);
-            run('UPDATE jobs SET target=NULL WHERE id=?', job);
-            run('DELETE FROM turns WHERE id=?', answer);
-          }
-          run('UPDATE jobs SET status=?,error=? WHERE id=?', status, error, job);
+          finishJob(job, status, error);
         });
         live.delete(chat.id);
         changed(chat.id, status);

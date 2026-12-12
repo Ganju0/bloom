@@ -22,9 +22,11 @@ The reference exposes a chat list and token history. The searchable tree and per
 
 - Horizontal pages use native scroll and snap. Buttons navigate the same pages. Content scrolls vertically inside each page. Reduced motion disables animated tab changes. Sliders keep their own horizontal gestures.
 - Characters render in groups of 24. Model lists scroll continuously. Other pickers use 20 results per page and search across the loaded collection. New large collections default to list view. Grid or list preference, favorites, model tuning and app visibility live in this browser. SQLite stores character versions, named personas, chat-specific instructions and attachments.
-- The server sends the active reply on streaming checkpoints. Opening a thread or reconnecting still loads its full text tree. Move initial history reads and search into indexed server queries before testing very large archives.
+- Streaming checkpoints carry the active reply. Brief disconnects can replay checkpoints without fetching the tree. Opening a thread, changing its structure, finishing a job or recovering from a gap still loads the full text tree. Move initial history reads and search into indexed server queries before testing very large archives.
 - Imported glass uses the character palette. For highly saturated painted surfaces on bright artwork, mix the surface toward a dark neutral and keep the accent lighter. Live wallpapers retain their original room colors. Contrast samples are specific to the tested wallpaper, greeting, crop and settings.
 
 ## Verification
 
 Run `npm run check`, `npm run build`, `npm test` and `npm run test:browser`, then `CHECK_FEATURES=1 npm run test:browser`. With the local character snapshot, run `CHECK_OPENBLOOM=1 npm run test:browser` and `CHECK_OPENBLOOM=1 CHECK_MENUS=1 npm run test:browser`. Add `SHOTS=/tmp/bloom-review` to keep captures. Menu fixtures use a disposable database and simulated model. Verify touch, keyboard, safe areas, model-specific parameters, image support, lock and reconnect on the actual phone and laptop separately.
+
+Run `npm run test:reconnect` on the LAN to exercise phone and laptop viewports together over HTTPS. Check the draft and reading position after a long answer, a Notes edit during restart, both Stop controls and the second chat in split view.
