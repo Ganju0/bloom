@@ -1,4 +1,4 @@
-# Bloom A
+# Bloom
 
 A fresh, single-owner browser desktop for character and game conversations. New databases start with Sakura and Pi. See the [living design](docs/design/language.md) for scope and current status. The build runs independently of OpenBloom and other project directories.
 
@@ -10,7 +10,7 @@ The [source document](docs/PROJECT-PLAN.md) drives both the app and the [complet
 
 ## Start in Herdr
 
-Run `./start-herdr.sh` in a Herdr shell with jq installed. It opens a sibling pane named **Bloom A**, preserves focus, and checks for the LAN startup message. Read the HTTPS address in that pane. Use Ctrl+C there to stop the server. To list panes without starting anything, use `./start-herdr.sh --list`.
+Run `./start-herdr.sh` in a Herdr shell with jq installed. It opens a sibling pane, preserves focus, and checks for the LAN startup message. Read the HTTPS address in that pane. Use Ctrl+C there to stop the server. To list panes without starting anything, use `./start-herdr.sh --list`.
 
 The local skill in `.agents/skills/herdr/SKILL.md` comes from `herdr --skill` in Herdr 0.9.5. The launcher needs access to the active session's control socket. Run `bash tests/herdr.sh` to check routing against a simulated CLI without modifying a live session.
 
@@ -28,7 +28,7 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 
 Existing databases keep their rooms. Only Sakura and Pi ship in `server/starters.json`. Private snapshots and captures stay in the ignored data directory. Startup ignores the private snapshot by default.
 
-The **OpenBloom** appearance option uses saved palette colors, chat and bubble settings, and text size. It starts selected for rooms with saved transparency settings unless the browser already has an appearance preference. Switch to **Room glass** for adaptive tint or **Classic** for the early Bloom A treatment. Wallpapers follow the phone or desktop layout. The two local HTML backgrounds run in sandboxed frames. Video, Live2D, app permissions, conversation history and model configuration are outside this import.
+The **OpenBloom** appearance option uses saved palette colors, chat and bubble settings, and text size. It starts selected for rooms with saved transparency settings unless the browser already has an appearance preference. Switch to **Room glass** for adaptive tint or **Classic** for the original flat look. Wallpapers follow the phone or desktop layout. The two local HTML backgrounds run in sandboxed frames. Video, Live2D, app permissions, conversation history and model configuration are outside this import.
 
 For an explicit private local migration run `BLOOM_A_IMPORT_LOCAL=1 node server/openbloom.mjs`, then `BLOOM_A_IMPORT_LOCAL=1 ./start.sh`. Staging replaces the local snapshot. Without that flag the staging command selects only Sakura and Pi. It reads the character list in `~/.openroom` and copies the referenced local media into the ignored snapshot. Previously imported IDs are skipped. Use `CHECK_OPENBLOOM=1 npm run test:browser` to check this snapshot against a temporary database.
 
@@ -67,7 +67,7 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 
 The browser client uses React and TypeScript. The backend uses Node HTTP and node:sqlite. Production startup requires only Node and the supplied public files. Lucide icon licensing is in public/icons-license.txt.
 
-For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-a-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and Ovis test page. It uses a disposable database.
+For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and Ovis test page. It uses a disposable database.
 
 ## Publishing
 
