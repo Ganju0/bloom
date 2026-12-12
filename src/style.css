@@ -489,8 +489,18 @@ nav time {
   overflow: hidden;
   flex: 0 1 auto;
 }
-.chat header small {
-  white-space: nowrap;
+.chatTokens {
+  font-size: 11px;
+  color: var(--muted);
+  padding: 0 4px;
+  gap: 6px;
+}
+.chatTokens span {
+  color: white;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 0 5px;
+  background: var(--soft);
 }
 .tabs {
   flex: none;
@@ -556,6 +566,11 @@ article.card.user,
 }
 .identity {
   align-items: center;
+  justify-content: flex-start;
+  align-self: flex-start;
+  padding: 0;
+  min-width: 44px;
+  min-height: 44px;
   gap: 2px;
   flex: none;
   color: var(--muted);
@@ -572,13 +587,16 @@ article.card.user,
   border: 1px solid var(--line);
   margin-bottom: 2px;
 }
-.identity small,
-.identity button {
+.identity small {
   font-size: 10px;
   padding: 0;
   min-height: 12px;
   line-height: 1.15;
   color: inherit;
+}
+.identity .replyTokens {
+  display: flex;
+  align-items: center;
 }
 .body {
   flex: 1;
@@ -589,7 +607,7 @@ article.card.user,
   width: 28px;
   height: 28px;
 }
-.bubble .identity :is(small, button) {
+.bubble .identity small:not(.replyTokens) {
   display: none;
 }
 .bubble.user {
@@ -944,6 +962,11 @@ article.card.user,
     height: 3px;
     border-radius: 8px;
     width: 40px;
+  }
+  .grip strong {
+    max-width: calc(50% - 42px);
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .launcher {
     place-items: center;

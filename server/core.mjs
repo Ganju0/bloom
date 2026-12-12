@@ -1,10 +1,11 @@
 import { planStorage } from './plan.mjs';
-import { metricsSchema, modelStats, estimate, migrate, saveMetrics } from './metrics.mjs';
+import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parseCard, character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint, prompt } from './inference.mjs';
+import { complete, discover, endpoint } from './inference.mjs';
+import { assemble, providerMessages, recentPrompts } from './prompt.mjs';
 
 const ensure = (v, message) => {
   if (!v) throw Error(message);
@@ -40,6 +41,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const db = new DatabaseSync(file);
   db.exec(schema);
   const plan = planStorage(db, changed);
+  const prompts = recentPrompts();
   const one = (s, ...v) => db.prepare(s).get(...v);
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
@@ -251,12 +253,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Choose a connection.',
     );
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
-    ensure(
-      Number.isSafeInteger(profile.context) &&
-        Number.isSafeInteger(profile.reserve) &&
-        profile.reserve > 0,
-      'Invalid token budget.',
-    );
     const card = getRoom(chat.room).card;
     const before = chat.leaf;
     const info = transaction(() => {
@@ -282,7 +278,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
       const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
       const path = pathTo(chat.id, mode === 'correct' ? id : base);
-      const messages = prompt(card, chat, path, profile, mode, options.instruction, picture);
+      const report = assemble(card, chat, path, profile, mode, options.instruction);
+      ensure(report.input + report.reserve <= report.context, 'Increase context or reduce the reply limit.');
+      const messages = providerMessages(report, picture);
       const answer = continuing ? id : append(chat.id, base, 'assistant', '', profile.model);
       const job = uid();
       run(
@@ -301,6 +299,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         answer,
         job,
         messages,
+        report,
         prior: continuing ? target.content : '',
       };
     });
@@ -308,6 +307,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const controller = new AbortController();
     const task = { job, controller };
     live.set(chat.id, task);
+    prompts.remember(job, answer, info.report);
     changed(chat.id);
     task.done = (async () => {
       const started = Date.now();
@@ -317,8 +317,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         last = 0,
         status = 'done',
         error = null;
-      const thoughtStart = thought.length,
-        inputEstimate = estimate(messages);
+      const thoughtStart = thought.length;
       let firstMs = null,
         reported = null;
       function record() {
@@ -331,7 +330,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           usage,
           Date.now() - started,
           firstMs,
-          length ? inputEstimate : null,
+          length ? info.report.input : null,
           length ? Math.ceil(length / 3) : null,
         );
       }
@@ -379,6 +378,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (!text.trim() && continuing) run('UPDATE turns SET content=? WHERE id=?', prior, answer);
           finishJob(job, status, error);
         });
+        if (!text.trim() && !continuing) prompts.forget(answer);
         live.delete(chat.id);
         changed(chat.id, status);
       }
@@ -496,6 +496,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = { id };
     } else {
       const chat = getChat(p.chat);
+      if (type === 'inspect') {
+        ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
+        const path = pathTo(chat.id, chat.leaf);
+        if (p.job) {
+          const job = one('SELECT target FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
+          ensure(path.some((turn) => turn.id === job?.target), 'Choose a reply on the selected branch.');
+          return prompts.get(p.job);
+        }
+        const text = p.text?.trim() || (p.image ? 'Describe this image.' : '');
+        if (text) path.push({ id: 'draft', role: 'user', content: clean(text), picture: !!p.image });
+        return assemble(getRoom(chat.room).card, chat, path, p.profile, text ? 'send' : 'context');
+      }
       if (type === 'game') {
         const t = getTurn(chat.id, p.turn);
         ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
@@ -576,6 +588,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             run('DELETE FROM games WHERE turn=?', turn.id);
             run('DELETE FROM turns WHERE id=?', turn.id);
           });
+          prompts.forget(turn.id);
         } else throw Error('Unknown action.');
       }
     }

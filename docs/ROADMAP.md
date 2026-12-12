@@ -6,7 +6,9 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 Run a real conversation across the phone and laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test that pulling chat over Home hides the icons under it and that Recents restores a running app. Compare an HTML review with the plan on both devices. Review open Project Plan comments before deciding the next implementation slice.
 
-[Reconnect recovery](PROJECT-PLAN.md#jobs-sync-and-hard-stop) now covers chat jobs in two browser sessions. The next proposed implementation step is to inspect the exact prompt and settings sent through one real provider, switch models and check the saved usage. Repeat the sleep and Stop checks on the physical devices.
+[Reconnect recovery](PROJECT-PLAN.md#jobs-sync-and-hard-stop) now covers chat jobs in two browser sessions. Switch providers and verify the saved usage. Repeat the sleep and Stop checks on the physical devices.
+
+The [prompt inspector](PROJECT-PLAN.md#what-goes-into-a-prompt) now covers drafts and recent generations. Verify the estimates against a live provider and check that the phone and laptop show the same recorded input after a branch change.
 
 ## The five original phases
 

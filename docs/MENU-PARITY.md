@@ -16,6 +16,8 @@ Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures]
 
 Open Project Plan from Home on a phone or Apps on desktop. The document menu switches between the interactive plan and HTML summaries. Upload adds a shared report. The reader, search and section comments share a window. The full HTML view is suitable for printing.
 
+Open **Inspect** in the chat header or **Chat menu → Prompt inspector** for the active path and draft. Tap a reply’s avatar or token count for **Message details**. If the reply has continuations, choose a generation to see its original prompt. Expand each row for the source text. The panel stays with its chat in split view.
+
 The reference exposes a chat list and token history. The searchable tree and permanent generation records are new requirements. Chats → Stats holds rename, export and run history. Models → Stats groups recorded usage by provider name and model even after disconnection. See [current design](design/language.md) for implementation and verification status.
 
 ## Behavior to preserve
@@ -26,6 +28,8 @@ The reference exposes a chat list and token history. The searchable tree and per
 - Imported glass uses the character palette. For highly saturated painted surfaces on bright artwork, mix the surface toward a dark neutral and keep the accent lighter. Live wallpapers retain their original room colors. Contrast samples are specific to the tested wallpaper, greeting, crop and settings.
 
 ## Verification
+
+Use `CHECK_PROMPT=1 npm run test:browser` to compare the phone preview with a simulated provider request and check generation selection, keyboard navigation and split chat.
 
 Run `npm run check`, `npm run build`, `npm test` and `npm run test:browser`, then `CHECK_FEATURES=1 npm run test:browser`. With the local character snapshot, run `CHECK_OPENBLOOM=1 npm run test:browser` and `CHECK_OPENBLOOM=1 CHECK_MENUS=1 npm run test:browser`. Add `SHOTS=/tmp/bloom-review` to keep captures. Menu fixtures use a disposable database and simulated model. Verify touch, keyboard, safe areas, model-specific parameters, image support, lock and reconnect on the actual phone and laptop separately.
 

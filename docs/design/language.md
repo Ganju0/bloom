@@ -29,6 +29,7 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 | Cards | Create, edit, version and export V2 and V3 fields. Preserve extra fields including advanced book and asset data. | V2 and V3 field round trips and restore passed. Lore fields and raw JSON available. PNG metadata replacement passed for PNG portraits. Full lore execution, asset management and CHARX remain open. |
 | Branch tree | New Bloom A feature. Show ancestry, forks and active path, collapse and search, jump without reloading the shell. The reference chat manager shows a list. | Collapse, expand, search and selection passed. A branch jump retained the chat element. |
 | Statistics | New persistence and model analytics. Record model, usage, first output and speed per generation, including continuations. Keep history after API removal and restart. Distinguish estimates from reported and unknown values. | SQLite and Stats pages implemented. Disconnect, restore from disk and browser checks passed with simulated responses. |
+| Prompt inspector | Owner request, based on blueprint §0.10 and §5.2. Tap the chat token estimate for a read-only preview of the selected path and draft. Tap a reply’s tokens for the input to a specific generation. Explain sources, order, estimated budget, reply reserve and omissions. | Implemented for chat and raw continuations. Simulated requests matched previews and recorded inputs. Provider tokenizers, positioned lore and real device checks remain open. |
 | Apps and AI | Give characters controlled app actions with visible results and reversible edits. Allow model-drawn interfaces, canvases and game state. Avoid a dedicated RPG mode. Support Ovis communication inside Bloom if possible. | Sandboxed HTML and saves work. Ovis opens a separate window. App permissions, workflow operations and embedded Ovis remain future work. |
 
 ## Evidence and changes
@@ -54,6 +55,8 @@ Physical phone and laptop checks remain due. Use a real model and verify thumb g
 
 The phone [Home screen](screens/home.png) places apps behind [the draggable sheet](screens/home-half.png). [Recents](screens/recents.png) restores running apps. The [plan reader](screens/plan.png) and [topic index](screens/contents.png) use the same topic IDs as the [complete HTML edition](../../public/project-plan.html). The planner test uses disposable feedback and simulates a remote change through the event stream. A real two-device test remains open.
 
+Prompt inspector checks passed with `npm run check`, `npm run build`, `npm test` and the default, `CHECK_PROMPT`, `CHECK_PLAN`, `CHECK_MENUS` and `CHECK_FEATURES` Firefox suites. Tests compared previews and saved inputs with simulated requests, including corrections and raw continuations. They covered trimming, image handling, branch changes, Stop, expiry and restart. Firefox checked taps, keyboard focus, long text, retry and split chat at viewport widths from 320 to 1920 px. On the physical phone and laptop, check a live model, touch scrolling, keyboard changes, safe areas, switching apps, locking mid-reply, reconnecting, Stop and shared branch selection.
+
 The [branch tree](screens/tree.png), [chat history](screens/stats.png), [model history](screens/model-stats.png), [card editor](screens/editor.png) and [desktop menu](screens/docked.png) show the current build with Sakura artwork and disposable test data. The model replies are simulated. Their timings are unsuitable for benchmarking.
 
 - The type check, production build, backend tests, palette test, LAN tests and simulated Herdr launcher passed. Firefox runs covered the main app, local profiles, large menus and the features above. The browser uses the real server handler in process.
@@ -72,6 +75,10 @@ The [branch tree](screens/tree.png), [chat history](screens/stats.png), [model h
 | Cards | The original editor is one reference. The [V2](https://github.com/malfoyslastname/character-card-spec-v2/blob/main/spec_v2.md) and [V3](https://github.com/kwaroran/character-card-spec-v3/blob/main/SPEC_V3.md) formats define the field target. | Profile, Chat, Lore, Creator and Data tabs cover the fields. Advanced structures use JSON. Importing, editing and retaining a field do not imply the inference runtime executes it. |
 
 ## State boundaries
+
+Opening the inspector sends draft text and an image flag to the Bloom host for a read-only preview. It does not create a turn, call a model or broadcast the draft. Only a reply on the selected path can expose its original input. Corrections include the reply being rewritten. Guided generation omits that reply.
+
+The server keeps up to 64 generation inputs in memory across chats, limited to 8 MiB of serialized data. Edits do not rewrite them. Deleting a reply drops its inputs and restarting clears the cache. Keep connection secrets, image bytes and project feedback out of the inspector. Durable generation statistics remain separate.
 
 SQLite stores connections, personas, rooms, notes, cards and their versions, chat trees, turn attachments, game saves, generation records and wallpaper overrides. Active paths are shared by clients viewing the same chat. A separate chat has independent ancestry. API connections and model statistics span the installation. Personas are reusable and each chat keeps its applied copy.
 
