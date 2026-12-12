@@ -1,4 +1,5 @@
 import { ProjectPlan } from './plan';
+import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
 import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
 import { useEffect, useState, useRef, type CSSProperties } from 'react';
@@ -137,23 +138,29 @@ function Bloom() {
   }, [data, modelName, model]);
   const views = useRef({ id, other, visible });
   views.current = { id, other, visible };
-  const requests = useRef(new Map<string, number>());
+  const reads = useRef(new Map<string, { patch?: Checkpoint }>());
+  const stateRequest = useRef(0);
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
   const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
   async function load(key: string) {
-    const count = (requests.current.get(key) || 0) + 1;
-    requests.current.set(key, count);
-    const result = await api<Thread>('thread?id=' + key);
-    if (requests.current.get(key) === count) setThreads((prev) => ({ ...prev, [key]: result }));
-    return result;
+    // A full read may finish after a newer checkpoint, including one replayed on wake.
+    const read: { patch?: Checkpoint } = {};
+    reads.current.set(key, read);
+    try {
+      const result = await api<Thread>('thread?id=' + key);
+      const thread = withCheckpoint(result, read.patch);
+      if (reads.current.get(key) === read) setThreads((prev) => ({ ...prev, [key]: thread }));
+      return thread;
+    } finally {
+      if (reads.current.get(key) === read) reads.current.delete(key);
+    }
   }
   async function refresh() {
-    const count = (requests.current.get('state') || 0) + 1;
-    requests.current.set('state', count);
+    const count = ++stateRequest.current;
     const d = await api<Data>('state');
-    if (requests.current.get('state') === count) {
+    if (stateRequest.current === count) {
       setData(d);
       alert((prev) => (prev === 'Server unavailable' ? '' : prev));
     }
@@ -251,70 +258,58 @@ function Bloom() {
         );
       }
     };
-    const sync = () => {
-      void refresh().catch(() => alert('Server unavailable'));
-      for (const key of [views.current.id, views.current.other]) if (key) void load(key).catch(errorOf);
-    };
-    const events = new EventSource('/api/events');
-    events.onerror = () => connected(false);
-    events.onopen = () => connected(true);
-    events.onmessage = (e) => {
-      const { chat, event, patch } = JSON.parse(e.data);
-      if (event === 'plan' || event === 'sync') window.dispatchEvent(new Event('bloom-plan-change'));
-      if (event === 'plan') return;
-      if (event === 'sync') {
-        sync();
-        return;
-      }
-      if (event !== 'delta') void refresh().catch(errorOf);
-      const view = views.current;
-      // Don't re-fetch every branch and swipe on each streamed checkpoint.
-      // Start, completion and reconnect still reload the authoritative thread.
-      if (event === 'delta' && patch) {
-        if (view.id === chat || view.other === chat)
-          setThreads((prev) => {
-            const thread = prev[chat];
-            if (!thread || thread.chat.leaf !== patch.id) return prev;
-            const turns = thread.turns.map((t) =>
-              t.id === patch.id ? { ...t, content: patch.content, thought: patch.thought } : t,
-            );
-            return { ...prev, [chat]: { ...thread, turns } };
-          });
-        return;
-      }
-      if (chat && (view.id === chat || view.other === chat || event === 'done'))
-        void load(chat)
-          .then((t) => {
-            if (event === 'done' && (!view.visible || ![view.id, view.other].includes(chat))) {
-              notify({
-                id: chat,
-                text: t.turns.find((m) => m.id === t.chat.leaf)?.content.slice(0, 96) || 'New reply',
-              });
-            }
-          })
-          .catch(errorOf);
-    };
+    const unsubscribe = listen({
+      connected,
+      checkpoint(chat, patch) {
+        const read = reads.current.get(chat);
+        if (read) read.patch = patch;
+        if (views.current.id !== chat && views.current.other !== chat) return;
+        setThreads((prev) => {
+          const thread = prev[chat];
+          if (!thread) return prev;
+          const next = withCheckpoint(thread, patch);
+          return next === thread ? prev : { ...prev, [chat]: next };
+        });
+      },
+      async update(changes) {
+        const { id, other, visible } = views.current;
+        const requests = [refresh()];
+        for (const [chat, event] of changes ?? [[id, 'sync'], [other, 'sync']]) {
+          const open = chat === id || chat === other;
+          if (!chat || (!open && event !== 'done')) continue;
+          requests.push(
+            load(chat).then((t) => {
+              if (event === 'done' && (!visible || !open)) {
+                notify({
+                  id: chat,
+                  text: t.turns.find((m) => m.id === t.chat.leaf)?.content.slice(0, 96) || 'New reply',
+                });
+              }
+            }),
+          );
+        }
+        await Promise.all(requests);
+      },
+    });
     const monitor = () => {
       if (!document.hidden)
         void api<SystemInfo>('system')
           .then(system)
           .catch(() => system(undefined));
     };
-    sync();
+    void refresh().catch(() => alert('Server unavailable'));
     monitor();
     const tick = setInterval(() => clock(new Date()), 15000),
       meter = setInterval(monitor, 10000);
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', keyboard);
-    window.addEventListener('focus', sync);
     return () => {
-      events.close();
+      unsubscribe();
       clearInterval(tick);
       clearInterval(meter);
       window.removeEventListener('resize', resize);
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', keyboard);
-      window.removeEventListener('focus', sync);
     };
   }, []);
   useEffect(() => {

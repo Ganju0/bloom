@@ -53,7 +53,8 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 - Default database: `~/.bloom-a/bloom.db`. Override the directory with `BLOOM_A_DATA`. Stop the server before copying the entire directory for backup.
 - SQLite stores card originals and edits, chat trees, job checkpoints, notes, game saves and API connections. API keys are stored in plaintext in the local database and excluded from client state. Only connect models you trust with character and chat text.
 - Look, pins, tabs, preset selection and Ovis address are local browser preferences. Unsent drafts stay in memory per chat. Minimized applications stay mounted within the room.
-- A running generation belongs to the server. Closing the browser leaves it running. The client refreshes from SQLite on reconnect. Stop retains partial text, or removes the empty reply and retains the user message. A server restart marks unfinished jobs interrupted.
+- A running generation belongs to the server. Closing the browser leaves it running. A page that reconnects can replay missed updates. The server keeps up to 256 events or 2 MiB in memory. Opening a fresh page, missing more than that or reconnecting after a restart loads current state from SQLite.
+- Stop keeps partial text. If no visible answer arrived, Bloom removes the empty reply and returns to the prompt or prior branch. After a crash, Bloom marks unfinished jobs interrupted and restores the latest saved checkpoint. It never resubmits the prompt automatically.
 - Retry and regeneration use the selected ancestry. Guided generation excludes the old reply. Correction includes it. Continue uses raw `/completions`, which some providers do not offer.
 - Context estimates use character counts. Embedded card lore uses simple keyword matching. GPU values appear when the host can run nvidia-smi.
 
@@ -68,6 +69,8 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 The browser client uses React and TypeScript. The backend uses Node HTTP and node:sqlite. Production startup requires only Node and the supplied public files. Lucide icon licensing is in public/icons-license.txt.
 
 For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and Ovis test page. It uses a disposable database.
+
+`npm run test:reconnect` uses two Firefox sessions, a temporary LAN HTTPS port, a disposable database and a simulated model. It exercises native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Test screen lock and wake on the physical phone separately.
 
 ## Publishing
 

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { createCore } from '../server/core.mjs';
 import { app } from '../server/index.mjs';
 import { EventEmitter } from 'node:events';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 const reply = (s) =>
@@ -105,6 +106,78 @@ test('Stop before output keeps the prompt and removes only the placeholder', asy
   assert.equal(core.state().jobs[0].status, 'stopped');
   assert.equal(core.thread(chat).turns.at(-1).content, 'Coffee?');
   assert.equal(core.thread(chat).chat.leaf, core.thread(chat).turns.at(-1).id);
+});
+test('reopening a checkpoint keeps a partial reply or restores the prompt or branch', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-interrupted-'));
+  const file = join(dir, 'live.db');
+  let stream, checkpoint;
+  const saved = new Promise((resolve) => (checkpoint = resolve));
+  const { chat, send, core } = await setup(
+    t,
+    ({ signal }) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            stream = c;
+            signal.addEventListener('abort', () => c.error(signal.reason));
+          },
+        }),
+      ),
+    {
+      file,
+      changed: (_, event) => {
+        if (event === 'delta') checkpoint();
+      },
+    },
+  );
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  // Capture an active database without calling Stop as a graceful shutdown would.
+  let copy = 0;
+  async function restart() {
+    const snapshot = join(dir, ++copy + '.db');
+    const db = new DatabaseSync(file, { readOnly: true });
+    db.prepare('VACUUM INTO ?').run(snapshot);
+    db.close();
+    const recovered = createCore(snapshot);
+    const job = recovered.state().jobs[0];
+    const thread = recovered.thread(chat);
+    await recovered.close();
+    assert.equal(job.status, 'interrupted');
+    assert.equal(thread.runs.length, core.thread(chat).runs.length);
+    return thread;
+  }
+
+  await send();
+  const empty = await restart();
+  assert.deepEqual(
+    empty.turns.map((t) => t.role),
+    ['assistant', 'user'],
+  );
+  assert.equal(empty.chat.leaf, empty.turns.at(-1).id);
+  assert.equal(empty.runs[0].target, null);
+
+  stream.enqueue(
+    new TextEncoder().encode(
+      'data: {"choices":[{"delta":{"content":"In progress","reasoning_content":"Consider"}}]}\n\n',
+    ),
+  );
+  await saved;
+  const partial = await restart();
+  assert.equal(partial.turns.at(-1).content, 'In progress');
+  assert.equal(partial.turns.at(-1).thought, 'Consider');
+  assert.equal(partial.chat.leaf, partial.turns.at(-1).id);
+
+  await core.action('stop');
+  await send({ mode: 'regen', turn: partial.chat.leaf });
+  const reroll = await restart();
+  assert.equal(reroll.chat.leaf, partial.chat.leaf);
+  assert.equal(reroll.turns.length, partial.turns.length);
+  await core.action('stop');
+  await send({ mode: 'continue', turn: partial.chat.leaf });
+  const continued = await restart();
+  assert.equal(continued.chat.leaf, partial.chat.leaf);
+  assert.equal(continued.turns.at(-1).content, 'In progress');
 });
 test('Checkpoint SSE reasoning and partial text survive Stop', async (t) => {
   let first;
@@ -438,7 +511,6 @@ test('PNG export replaces older embedded character metadata', async () => {
 });
 
 test('Legacy usage is recovered only when one generation owns the saved stats', async (t) => {
-  const { DatabaseSync } = await import('node:sqlite');
   const dir = mkdtempSync(join(tmpdir(), 'bloom-legacy-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const file = join(dir, 'test.db');

@@ -197,12 +197,12 @@ Next • Inspect workflow JSON, stage node edits, validate and approve before su
 ## Reliability, power and release
 
 ### Jobs, sync and Hard Stop
-<!-- jobs | In progress | Blueprint §0.11, §5.1 -->
+<!-- jobs | In progress | Blueprint §0.11, §5.1 • Owner request for reconnect recovery -->
 A phone lock should never end a server job. Write the user message and target before generation, checkpoint content and reasoning, and deliver sequenced events to both devices. Stop keeps partial output. With no answer it keeps the user’s message and removes the empty placeholder.
 
-Today • Chat jobs run on the server with SQLite checkpoints. Reconnecting hydrates authoritative state. A server restart marks unfinished work interrupted. Replay from the last event and shared media, comparison and operator queues remain open.
+Today • Chat jobs run on the server with SQLite checkpoints. A reconnecting page replays missed events from a bounded history. A gap or server restart triggers a fresh snapshot. After a crash, unfinished jobs are marked interrupted. Bloom keeps saved text and reasoning, or removes a blank reply and returns to the prompt or previous branch. Two Firefox sessions verified recovery with a simulated model.
 
-Next • Add bounded event replay and fall back to a fresh snapshot after a gap. Reactivity starts off. Allow selected semantic events with a cooldown, reply limit and call budget. Hard Stop cancels active and queued work, then pauses reactions until the owner speaks again.
+Next • Lock the physical phone mid-reply with a real provider. Verify the laptop keeps streaming, then resume and check the draft, scroll position and Stop before and after output. Add shared media, comparison and operator queues. Reactivity starts off. Allow selected semantic events with a cooldown, reply limit and call budget. Hard Stop cancels active and queued work, then pauses reactions until the owner speaks again.
 
 ### Pi and the operator workspace
 <!-- operator | Decision | Blueprint §0.11, §6.3 • Later owner restriction -->
@@ -224,6 +224,6 @@ Next • Index and page large collections at the server. Support media range req
 <!-- release | Review | Blueprint §7 • Proposed sequence for Bloom A -->
 Use the five original phases as a dependency guide. Work already spans several of them. A prototype phase marked complete in the old planner provides no proof about this build.
 
-Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The next proposed checkpoint is a phone and laptop conversation with a real API, prompt inspection, sleep recovery, Stop and a reliable model switch.
+Today • The blueprint is reconciled. The backend, OS shell and studios are partial. Reconnect recovery has passed two-browser checks. The next proposed checkpoint is a phone and laptop conversation with a real API, prompt inspection, sleep recovery, Stop and a reliable model switch.
 
 Next • Finish durable jobs and provider translation, then the shell, five-page tuning and sequential compare. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.

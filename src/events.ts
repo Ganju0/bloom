@@ -1,0 +1,95 @@
+import type { Thread } from './api';
+
+export type Checkpoint = { id: string; job: string; content: string; thought: string };
+
+export function withCheckpoint(thread: Thread, patch?: Checkpoint): Thread {
+  if (!patch || thread.chat.leaf !== patch.id) return thread;
+  // A continuation reuses a turn. Only update the running generation that sent this patch.
+  if (!thread.runs?.some((run) => run.id === patch.job && run.status === 'running')) return thread;
+  const turns = thread.turns.map((turn) =>
+    turn.id === patch.id &&
+    turn.content.length <= patch.content.length &&
+    turn.thought.length <= patch.thought.length
+      ? { ...turn, content: patch.content, thought: patch.thought }
+      : turn,
+  );
+  return { ...thread, turns };
+}
+
+type Handlers = {
+  connected: (online: boolean) => void;
+  checkpoint: (chat: string, patch: Checkpoint) => void;
+  update: (changes?: ReadonlyMap<string, string>) => Promise<void>;
+};
+
+// EventSource sends Last-Event-ID on automatic retries. After phone sleep a socket can
+// look open but stop delivering data. Start a new one at the last event this page saw.
+export function listen({ connected, checkpoint, update }: Handlers) {
+  let stream: EventSource;
+  let lastId = '';
+  let batch: number | undefined;
+  let retry: number | undefined;
+  let disposed = false;
+  let sync = false;
+  let plan = false;
+  let changes = new Map<string, string>();
+
+  // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
+  function recover() {
+    if (disposed || retry !== undefined) return;
+    connected(false);
+    stream.close();
+    lastId = '';
+    retry = window.setTimeout(open, 1500);
+  }
+
+  // Combine consecutive invalidations. A replay can include many edits to one chat.
+  function flush() {
+    batch = undefined;
+    if (plan || sync) window.dispatchEvent(new Event('bloom-plan-change'));
+    if (sync || changes.size) void update(sync ? undefined : changes).catch(recover);
+    changes = new Map();
+    sync = plan = false;
+  }
+
+  function open() {
+    clearTimeout(retry);
+    retry = undefined;
+    stream?.close();
+    stream = new EventSource('/api/events' + (lastId ? '?since=' + encodeURIComponent(lastId) : ''));
+    stream.onerror = () => {
+      if (stream.readyState === EventSource.CLOSED) recover();
+      else connected(false);
+    };
+    stream.onopen = () => connected(true);
+    stream.onmessage = (e) => {
+      lastId = e.lastEventId;
+      const { chat, event, patch } = JSON.parse(e.data);
+      if (event === 'delta') return checkpoint(chat, patch);
+      if (event === 'sync') sync = true;
+      else if (event === 'plan') plan = true;
+      else changes.set(chat, event);
+      batch ??= window.setTimeout(flush, 24);
+    };
+  }
+  const wake = () => {
+    if (!document.hidden) open();
+  };
+  // A laptop window may regain focus without ever becoming hidden.
+  const focus = () => {
+    if (stream.readyState !== EventSource.CONNECTING) wake();
+  };
+  open();
+  document.addEventListener('visibilitychange', wake);
+  window.addEventListener('online', wake);
+  window.addEventListener('focus', focus);
+  return () => {
+    disposed = true;
+    stream.close();
+    clearTimeout(batch);
+    clearTimeout(retry);
+    document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('online', wake);
+    window.removeEventListener('focus', focus);
+  };
+}

@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
+import { eventStream } from './events.mjs';
 
 export function systemInfo() {
   return new Promise((resolve) => {
@@ -43,15 +44,11 @@ export function app({
   fetcher,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const clients = new Set();
-  let seq = 0;
+  const events = eventStream();
   const core = createCore(join(directory, 'bloom.db'), {
     starters,
     fetcher,
-    changed: (chat, event = 'change', patch) => {
-      const record = 'id: ' + ++seq + '\ndata: ' + JSON.stringify({ chat, event, patch }) + '\n\n';
-      for (const res of clients) res.write(record);
-    },
+    changed: events.changed,
   });
   async function handle(req, res) {
     const json = (data, status = 200) => {
@@ -82,17 +79,8 @@ export function app({
       if (path === '/api/state') return json(core.state());
       if (path === '/api/thread') return json(core.thread(id));
       if (path === '/api/system') return json(await systemInfo());
-      if (path === '/api/events') {
-        res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
-        res.write('retry: 1500\ndata: {"event":"sync"}\n\n');
-        clients.add(res);
-        const heartbeat = setInterval(() => res.write(': heartbeat\n\n'), 20000);
-        res.on('close', () => {
-          clients.delete(res);
-          clearInterval(heartbeat);
-        });
-        return;
-      }
+      if (path === '/api/events')
+        return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res);
       if (path === '/canvas') {
         const t = core.canvas(id);
         const html = t?.content.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
@@ -167,7 +155,7 @@ export function app({
     handle,
     core,
     close: async () => {
-      for (const res of clients) res.end();
+      events.close();
       await core.close();
     },
   };
