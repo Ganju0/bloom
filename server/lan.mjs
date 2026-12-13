@@ -9,7 +9,12 @@ import { createServer } from 'node:https';
 function privateAddress(address) {
   if (!isIPv4(address)) return false;
   const [a, b] = address.split('.').map(Number);
-  return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+  return (
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
 }
 
 export function lanAddress(override, interfaces = networkInterfaces()) {
@@ -99,7 +104,7 @@ export function lanServer(directory, handle, ip = lanAddress(process.env.BLOOM_L
     const peer = req.socket.remoteAddress;
     if (!privateAddress(peer) && peer !== '127.0.0.1') {
       res.writeHead(403);
-      res.end('Bloom A is available on the private LAN only.');
+      res.end('Bloom A is available on the private LAN or tailnet only.');
       return;
     }
     return handle(req, res);

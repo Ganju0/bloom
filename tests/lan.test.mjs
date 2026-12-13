@@ -26,6 +26,9 @@ test('LAN and local clients reach Bloom directly without an HTTP login', (t) => 
   for (const [remoteAddress, expected] of [
     ['192.168.1.20', 200],
     ['127.0.0.1', 200],
+    ['100.64.0.7', 200],
+    ['100.127.255.254', 200],
+    ['100.128.0.1', 403],
     ['203.0.113.4', 403],
   ]) {
     const res = {

@@ -60,7 +60,9 @@ For an explicit private local migration run `BLOOM_A_IMPORT_LOCAL=1 node server/
 
 Bloom listens on `0.0.0.0:3003` over HTTPS. Open the printed phone URL on the same private network. The wildcard address is for the server only. The browser uses the host's LAN address.
 
-There is **no password** during development. Clients on private IPv4 networks and localhost have full access to chats and model controls. Use a trusted network and keep the port off the public internet. The self-signed certificate may cause a browser warning. Compare the fingerprint to the terminal.
+There is **no password** during development. Clients on private IPv4 networks, Tailscale's `100.64.0.0/10` range and localhost have full access to chats and model controls. Use a trusted network and keep the port off the public internet. The self-signed certificate may cause a browser warning. Compare the fingerprint to the terminal.
+
+For a device outside the LAN, open `https://<tailscale-ip>:3003`. To print the tailnet address and put it on the certificate instead, start with `BLOOM_LAN_IP=<tailscale-ip> ./start.sh`.
 
 If the host has several interfaces, select the address printed in the URL and used on the certificate with `BLOOM_LAN_IP=192.168.1.194 ./start.sh`. The bind address stays `0.0.0.0`.
 

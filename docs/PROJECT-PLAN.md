@@ -22,7 +22,7 @@ Next • Read open comments before the next pass. Update this document, the desi
 <!-- boundaries | Decision | Blueprint §1.2 • Later owner decisions -->
 Build Bloom A independently. Keep the original data untouched. Ship only Sakura and Pi. Preserve local cards without redistributing them. The user owns one installation across devices. Skip filler games and social apps, multi-tenant accounts, quota systems and media scraping.
 
-Today • Fresh databases use the two intended starters. Private import is explicit. Development uses password-free HTTPS on 0.0.0.0, normally port 3003. Every connected client on the permitted network shares the installation, including plan comments.
+Today • Fresh databases use the two intended starters. Private import is explicit. Development uses password-free HTTPS on 0.0.0.0, normally port 3003. Every connected client on the permitted LAN or tailnet shares the installation, including plan comments.
 
 Next • Keep ordinary character apps isolated. Reserve future privileged work for exactly one owner-designated Pi profile behind an authenticated, restricted deployment. A card name or prompt can never enable that role.
 
