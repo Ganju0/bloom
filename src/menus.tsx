@@ -243,13 +243,22 @@ export function FindList<T>({
 }
 
 export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done: () => void }) {
+  const [opened] = useState(chat);
+  const stale =
+    opened.id !== chat.id || opened.leaf !== chat.leaf || opened.contextId !== chat.contextId;
   return (
     <form
       className="stack"
       onSubmit={async (e) => {
         e.preventDefault();
         if (
-          await act('context', { chat: chat.id, ...Object.fromEntries(new FormData(e.currentTarget)) })
+          !stale &&
+          (await act('context', {
+            chat: opened.id,
+            leaf: opened.leaf,
+            contextId: opened.contextId,
+            ...Object.fromEntries(new FormData(e.currentTarget)),
+          }))
         )
           done();
       }}
@@ -280,7 +289,16 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
         Depth from last message
         <input type="number" name="depth" min="0" max="100" defaultValue={chat.depth ?? 4} />
       </label>
-      <button className="primary">Save</button>
+      {stale ? (
+        <small role="alert">
+          This branch changed. Reopen its settings to review the latest version.
+        </small>
+      ) : (
+        <small>Changes apply to this path and new branches from it.</small>
+      )}
+      <button className="primary" disabled={stale}>
+        Save
+      </button>
     </form>
   );
 }
@@ -374,7 +392,12 @@ export function Settings({
             checked={prefs.reduced}
             change={(reduced) => save({ ...prefs, reduced })}
           />
-          <LinkRow icon="Palette" label="Chat appearance" detail={room} run={() => open('appearance')} />
+          <LinkRow
+            icon="Palette"
+            label="Chat appearance"
+            detail={room}
+            run={() => open('appearance')}
+          />
         </div>
       </div>
       <div className="stack">

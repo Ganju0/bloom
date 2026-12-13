@@ -426,23 +426,44 @@ test('Event stream and stateful canvas are served by the standalone HTTP handler
   assert.match(res.body, /"hp":5/);
   assert.match(res.body, /<button>play/);
 });
-test('Forking a game inside a chat preserves independent saves and prompt context', async (t) => {
-  const { core, chat, send, done, requests } = await setup(t, () => reply('```html\n<p>Ready</p>\n```'));
+test('canvas saves stay on their branch and out of thread data, Inspect and provider input', async (t) => {
+  const { core, chat, send, done, requests, profile } = await setup(t, (_, n) =>
+    n === 1 ? reply('```html\n<p>Ready</p>\n```') : reply('OK'),
+  );
   await send();
   await done();
   const turn = core.thread(chat).chat.leaf;
-  await core.action('game', { turn, chat, state: { score: 7 } });
+  const original = { score: 7, note: 'private-original' };
+  const updated = { score: 9, note: 'private-fork' };
+  await core.action('game', { turn, chat, state: original });
   await core.action('branch', { turn, chat });
   const alternate = core.thread(chat).chat.leaf;
   assert.notEqual(alternate, turn);
-  assert.equal(core.canvas(alternate).state, '{"score":7}');
-  await core.action('game', { turn: alternate, chat, state: { score: 9 } });
-  assert.equal(core.canvas(turn).state, '{"score":7}');
-  await send({ text: 'How did I do?' });
+  assert.deepEqual(JSON.parse(core.canvas(alternate).state), original);
+  await core.action('game', { turn: alternate, chat, state: updated });
+  assert.deepEqual(JSON.parse(core.canvas(turn).state), original);
+  assert.deepEqual(JSON.parse(core.canvas(alternate).state), updated);
+
+  const inspect = (args) =>
+    core.action('inspect', { chat, leaf: core.thread(chat).chat.leaf, profile, ...args });
+  const assertPrivate = (value) =>
+    assert.doesNotMatch(JSON.stringify(value), /private-original|private-fork|Game state:|<p>Ready/);
+  const text = 'How did I do?';
+  const preview = await inspect({ text });
+  assertPrivate(preview);
+  const job = await send({ text });
   await done();
-  const content = requests.at(-1).body.messages.at(-2).content;
-  assert.match(content, /"score":9/);
-  assert.doesNotMatch(content, /<p>Ready/);
+  const request = requests.at(-1).body;
+  assertPrivate(request);
+  assert.equal(request.messages.at(-2).content, '[Interactive HTML canvas]');
+  assert.deepEqual(inspectedMessages(preview), request.messages);
+  assertPrivate(await inspect({ job }));
+
+  await send({ mode: 'continue', turn: alternate });
+  await done();
+  assert.match(requests.at(-1).body.prompt, /Interactive HTML canvas/);
+  assertPrivate(requests.at(-1).body);
+  assert.ok(core.thread(chat).turns.every((message) => !('state' in message)));
 });
 
 test('OpenBloom import preserves Sakura, edits and chat IDs across restarts', async (t) => {
@@ -717,4 +738,450 @@ test('Servers rejecting usage options fall back to one accepted generation', asy
   const { runs } = core.thread(chat);
   assert.equal(runs.length, 1);
   assert.equal(runs[0].estimatedOutput, 1);
+});
+
+test('a fork inherits context once, including when editing an earlier user turn', async (t) => {
+  const { core, chat, send, done, profile, requests } = await setup(t, () => reply('Answer'));
+  const current = () => core.thread(chat).chat;
+  const action = (name, input) => core.action(name, { chat, ...input });
+  await send({ text: 'Tell me about baseball.' });
+  await done();
+  const answer = current().leaf;
+  const user = core.thread(chat).turns.find((turn) => turn.role === 'user');
+  const first = {
+    persona: 'Alex',
+    personaBio: 'Fan',
+    system: 'Original setting',
+    note: 'At home',
+    depth: 1,
+  };
+  await action('context', first);
+  const version = current().contextId;
+  await action('branch', { turn: answer });
+  const alternate = current().leaf;
+  assert.equal(current().contextId, version);
+  await action('context', { ...first, note: 'At court', system: 'Second setting', contextId: version });
+  await assert.rejects(action('context', { ...first, contextId: version }), /settings changed/);
+  await assert.rejects(action('edit', { leaf: answer, turn: user.id, text: 'Stale' }), /changed/);
+  const count = core.thread(chat).turns.length;
+  const edit = await action('edit', { turn: user.id, text: 'Tell me about basketball.' });
+  assert.equal(current().system, 'Second setting');
+  assert.equal(edit.id, user.id);
+  assert.equal(current().leaf, alternate);
+  assert.equal(core.thread(chat).turns.length, count);
+  assert.equal(requests.length, 1);
+  await send({ mode: 'regen', turn: alternate });
+  await done();
+  assert.match(JSON.stringify(requests.at(-1).body), /basketball/);
+  assert.doesNotMatch(JSON.stringify(requests.at(-1).body), /baseball|Original setting/);
+  await action('select', { turn: answer });
+  assert.equal(current().contextId, version);
+  const preview = await action('inspect', { profile, leaf: answer });
+  assert.match(JSON.stringify(preview), /baseball/);
+  assert.doesNotMatch(JSON.stringify(preview), /basketball|At court|Second setting/);
+  await action('select', { turn: alternate });
+  assert.equal(current().note, 'At court');
+  assert.equal(current().personaBio, 'Fan');
+});
+
+test('continuing a shared reply preserves its descendants and rolls back empty continuations', async (t) => {
+  const { core, chat, send, done } = await setup(t, (_, n) => reply(n === 3 ? '' : 'Part ' + n));
+  const current = () => core.thread(chat);
+  await send();
+  await done();
+  const source = current().chat.leaf;
+  await send();
+  await done();
+  const before = current();
+  await send({ mode: 'continue', turn: source });
+  assert.equal((await done()).status, 'failed');
+  assert.deepEqual(current().turns, before.turns);
+  assert.equal(current().chat.leaf, before.chat.leaf);
+  await send({ mode: 'continue', turn: source });
+  await done();
+  const final = current();
+  assert.deepEqual(final.turns.slice(0, -1), before.turns);
+  assert.equal(final.turns.at(-1).content, 'Part 1Part 4');
+  assert.equal(final.turns.at(-1).parent, before.turns.find((t) => t.id === source).parent);
+  assert.equal(final.chat.leaf, final.turns.at(-1).id);
+});
+
+test('generation settings are translated per request, bounded to sampler fields and survive disconnect', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-settings-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  const { core, chat, profile, requests, send, done } = await setup(t, () => reply('A'), { file });
+  await core.action('provider', { id: profile.connection, provider: 'openrouter' });
+  profile.provider = 'openrouter';
+  profile.params = { temperature: 0.17, reasoning_budget: 800, api_key: 'omit-this', top_k: 12 };
+  profile.pre = 'private instructions';
+  const first = await send();
+  await done();
+  profile.params.temperature = 0.94;
+  profile.reserve = 500;
+  profile.context = 12000;
+  const second = await send({ mode: 'continue', turn: core.thread(chat).chat.leaf });
+  await done();
+  await core.action('disconnect', { id: profile.connection });
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  const { runs } = reopened.thread(chat);
+  for (const [index, id] of [first, second].entries()) {
+    const settings = runs.find((r) => r.id === id).settings;
+    const { model, stream, stream_options, prompt, messages, ...params } = requests[index].body;
+    assert.deepEqual(settings.params, params);
+    assert.equal(settings.context, index ? 12000 : 32000);
+    assert.equal(settings.reserve, index ? 500 : 1024);
+    assert.equal(settings.provider, 'openrouter');
+    assert.doesNotMatch(JSON.stringify(settings), /private-test-string|omit-this|private instructions/);
+  }
+});
+
+test('restore makes an independent tree including context, attachments and historical runs without billing twice', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-tree-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  const { core, chat, send, done } = await setup(t, () => reply('```html\n<p>Play</p>\n```'), { file });
+  await core.action('context', { chat, persona: 'Player', note: 'Original' });
+  await send({ image: 'data:image/png;base64,iVBORw0KGgo=' });
+  await done();
+  const leaf = core.thread(chat).chat.leaf;
+  await core.action('game', { chat, turn: leaf, state: { score: 5 } });
+  await core.action('branch', { chat, turn: leaf });
+  await core.action('context', { chat, persona: 'Player', note: 'Fork' });
+  const fork = core.thread(chat).chat.leaf;
+  await core.action('game', { chat, turn: fork, state: { score: 7 } });
+  const original = core.thread(chat);
+  const stats = core.state().modelStats;
+  const { id } = await core.action('backupTree', { chat });
+  await core.action('remove', { chat, turn: leaf });
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  const other = reopened.state().chats.find((c) => c.id !== chat);
+  await assert.rejects(reopened.action('restoreTree', { chat: other.id, id }), /not found/);
+  const { chat: copy } = await reopened.action('restoreTree', { chat, id });
+  const restored = reopened.thread(copy);
+  assert.notEqual(copy, chat);
+  assert.equal(restored.chat.note, 'Fork');
+  assert.equal(restored.turns.length, original.turns.length);
+  assert.equal(restored.runs[0].archived, true);
+  assert.deepEqual(restored.runs[0].settings, original.runs[0].settings);
+  assert.deepEqual(reopened.state().modelStats, stats);
+  assert.deepEqual(reopened.picture(restored.turns[1].id), core.picture(original.turns[1].id));
+  assert.equal(reopened.canvas(restored.chat.leaf).state, '{"score":7}');
+  await reopened.action('select', { chat: copy, turn: restored.runs[0].target });
+  assert.equal(reopened.thread(copy).chat.note, 'Original');
+  assert.equal(reopened.canvas(restored.runs[0].target).state, '{"score":5}');
+  await reopened.action('removeBackup', { chat, id });
+  assert.equal(reopened.thread(chat).backups.length, 0);
+  assert.equal(reopened.thread(chat).turns.length, original.turns.length - 1);
+  assert.equal(reopened.thread(copy).turns.length, original.turns.length);
+});
+
+test('legacy chat settings remain the baseline when a single branch is changed and restored', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-legacy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  const original = createCore(file);
+  const { id: chat, leaf } = original.state().chats[0];
+  await original.close();
+  const db = new DatabaseSync(file);
+  db.prepare('UPDATE chats SET persona=?,note=? WHERE id=?').run('Rin', 'Home', chat);
+  db.prepare('INSERT INTO instructions VALUES(?,?,?)').run(chat, 'Legacy instruction', 2);
+  db.prepare('INSERT INTO persona_details VALUES(?,?)').run(chat, 'Legacy persona');
+  db.close();
+
+  const core = createCore(file);
+  t.after(() => core.close());
+  await core.action('branch', { chat, turn: leaf });
+  await core.action('context', { chat, persona: 'Rin', note: 'Elsewhere', system: 'New instruction' });
+  const backup = await core.action('backupTree', { chat });
+  const restored = await core.action('restoreTree', { chat, id: backup.id });
+  const { turns, chat: active } = core.thread(restored.chat);
+  assert.equal(active.note, 'Elsewhere');
+  assert.equal(active.personaBio, 'Legacy persona');
+  await core.action('select', { chat: restored.chat, turn: turns[0].id });
+  const previous = core.thread(restored.chat).chat;
+  assert.equal(previous.system, 'Legacy instruction');
+  assert.equal(previous.note, 'Home');
+  assert.equal(previous.depth, 2);
+  assert.equal(previous.personaBio, 'Legacy persona');
+});
+
+test('context edits change the exact provider input and lore, not the transcript, sibling or past input', async (t) => {
+  const updates = [];
+  const { core, chat, profile, requests, send, done } = await setup(t, () => reply('Original answer'), {
+    changed: (...args) => updates.push(args),
+  });
+  const current = () => core.thread(chat);
+  const { room } = current().chat;
+  await core.action('saveCard', {
+    room,
+    version: 2,
+    fields: {
+      name: 'Sakura',
+      character_book: {
+        entries: [
+          { keys: ['baseball'], content: 'Use a bat.' },
+          { keys: ['basketball'], content: 'Use a hoop.' },
+        ],
+      },
+    },
+  });
+  const job = await send({ text: 'Tell me about baseball.' });
+  await done();
+  const original = current().chat.leaf;
+  const past = await core.action('inspect', { chat, leaf: original, job });
+  const shared = current().turns[1].id;
+  await core.action('branch', { chat, turn: original });
+  const before = current();
+  const { leaf, contextId } = before.chat;
+  const edits = {
+    [shared]: {
+      text: 'Tell me about basketball.',
+      insert: { role: 'system', position: 'before', text: 'For a beginner.' },
+    },
+    [leaf]: { excluded: true },
+  };
+  const command = { chat, leaf, contextId, edits };
+  updates.length = 0;
+  const preview = await core.action('inspect', { ...command, profile, text: 'Continue.' });
+  assert.deepEqual(before, current());
+  assert.equal(updates.length, 0);
+  assert.equal(requests.length, 1);
+  assert.match(JSON.stringify(preview), /Use a hoop/);
+  assert.doesNotMatch(JSON.stringify(preview), /baseball|Use a bat|Original answer/);
+  assert.deepEqual(inspectedMessages(preview).slice(-3), [
+    { role: 'system', content: 'For a beginner.' },
+    { role: 'user', content: 'Tell me about basketball.' },
+    { role: 'user', content: 'Continue.' },
+  ]);
+  await core.action('contextEdits', command);
+  await assert.rejects(core.action('contextEdits', command), /branch changed/);
+  await assert.rejects(core.action('inspect', { ...command, profile }), /branch changed/);
+  await assert.rejects(send({ mode: 'continue', turn: leaf }), /Include/);
+  assert.deepEqual(current().turns, before.turns);
+  await send({ text: 'Continue.' });
+  await done();
+  assert.deepEqual(requests[1].body.messages, inspectedMessages(preview));
+  await core.action('context', { chat, persona: 'Alice', note: 'After edits' });
+  assert.deepEqual(current().chat.edits, edits);
+  await core.action('select', { chat, turn: original });
+  assert.deepEqual(await core.action('inspect', { chat, leaf: original, job }), past);
+  assert.match(JSON.stringify(past), /Use a bat/);
+  const sibling = await core.action('inspect', { chat, leaf: original, profile });
+  assert.match(JSON.stringify(sibling), /baseball/);
+  assert.doesNotMatch(JSON.stringify(sibling), /basketball|beginner/);
+  await assert.rejects(
+    core.action('contextEdits', { ...command, leaf: original, contextId: current().chat.contextId }),
+    /on this branch/,
+  );
+});
+
+test('context follows copied turns and backup restore, drops obsolete references and survives a restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-overrides-'));
+  t.after(() => rmSync(dir, { force: true, recursive: true }));
+  const file = join(dir, 'database');
+  const { core, chat, send, done, profile, requests } = await setup(t, () => reply('Initial'), {
+    file,
+  });
+  await send();
+  await done();
+  const {
+    turns,
+    chat: { leaf, contextId },
+  } = core.thread(chat);
+  const edits = {
+    [turns[1].id]: { text: 'Replacement request' },
+    [leaf]: { insert: { role: 'assistant', text: 'One more detail.', position: 'after' } },
+  };
+  await core.action('contextEdits', { chat, leaf, contextId, edits });
+  await core.action('branch', { chat, turn: leaf });
+  const fork = core.thread(chat).chat;
+  assert.deepEqual(fork.edits[fork.leaf], edits[leaf]);
+  assert.ok(!(leaf in fork.edits));
+  const backup = await core.action('backupTree', { chat });
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  const { chat: copy } = await reopened.action('restoreTree', { chat, id: backup.id });
+  const restored = reopened.thread(copy);
+  const data = await reopened.action('inspect', { chat: copy, leaf: restored.chat.leaf, profile });
+  assert.equal(data.messages.at(-1).parts[0].text, 'One more detail.');
+  assert.equal(restored.chat.edits[restored.turns[1].id].text, 'Replacement request');
+  assert.deepEqual(restored.chat.edits[restored.chat.leaf], edits[leaf]);
+  await send({ mode: 'regen', turn: fork.leaf });
+  await done();
+  assert.doesNotMatch(JSON.stringify(requests.at(-1)), /One more detail|Initial/);
+  assert.match(JSON.stringify(requests.at(-1)), /Replacement request/);
+  assert.deepEqual(Object.keys(core.thread(chat).chat.edits), [turns[1].id]);
+  await core.action('edit', { chat, turn: turns[1].id, text: 'Edited transcript' });
+  assert.deepEqual(core.thread(chat).chat.edits, {});
+});
+
+test('exclusions remove images, keyword triggers and token costs and reject invalid edits', async (t) => {
+  const { core, chat, profile, requests, send, done } = await setup(t, () => reply('An answer'));
+  await send({ text: 'Secret token', image: 'data:image/png;base64,iVBORw0KGgo=' });
+  await done();
+  const {
+    turns,
+    chat: { leaf, contextId },
+  } = core.thread(chat);
+  const turn = turns[1].id;
+  const revision = { chat, leaf, contextId };
+  const inspect = (edits) => core.action('inspect', { ...revision, edits, profile, text: 'Follow-up' });
+  const before = await inspect({});
+  const after = await inspect({ [turn]: { excluded: true }, [leaf]: { excluded: true } });
+  assert.ok(before.input - after.input > 1024);
+  assert.doesNotMatch(JSON.stringify(after), /Secret token|An answer/);
+  assert.match(after.omissions.join(), /#2–3 excluded/);
+  for (const edits of [
+    null,
+    [],
+    { draft: { excluded: true } },
+    { [turn]: { text: '' } },
+    { [turn]: { role: 'system' } },
+    { [turn]: { excluded: 1 } },
+    { [turn]: { insert: { role: 'tool', position: 'after', text: 'Bad' } } },
+  ]) {
+    await assert.rejects(inspect(edits));
+    await assert.rejects(core.action('contextEdits', { ...revision, edits }));
+  }
+  await assert.rejects(core.action('contextEdits', { chat, leaf, edits: {} }), /branch changed/);
+  await core.action('contextEdits', { ...revision, edits: { [turn]: { excluded: true } } });
+  await send({ mode: 'continue', turn: leaf });
+  await done();
+  assert.doesNotMatch(requests.at(-1).body.prompt, /Secret token|base64/);
+});
+
+test('a continuation invalidates a context proposal even when the leaf stays the same', async (t) => {
+  const { core, chat, send, done, profile } = await setup(t, () => reply('A reply.'));
+  await send();
+  await done();
+  const { leaf, contextId } = core.thread(chat).chat;
+  const proposal = { chat, leaf, contextId, edits: { [leaf]: { text: 'Proposed change' } } };
+  await core.action('inspect', { ...proposal, profile });
+  await send({ mode: 'continue', turn: leaf });
+  await done();
+  assert.equal(core.thread(chat).chat.leaf, leaf);
+  await assert.rejects(core.action('contextEdits', proposal), /branch changed/);
+  assert.equal(core.thread(chat).chat.edits, undefined);
+});
+
+test('message versions restore in place after reopening and copying a tree, with the original run intact', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-edit-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  const { core, chat, send, done, requests, profile } = await setup(t, () => reply('Old reply'), {
+    file,
+  });
+  const job = await send({ text: 'Original question' });
+  await done();
+  const {
+    chat: { leaf, contextId },
+    turns,
+    runs,
+  } = core.thread(chat);
+  const turn = turns[1].id;
+  const action = (type, args = {}) => core.action(type, { chat, leaf, turn, ...args });
+  await action('edit', { text: 'Changed question', contextId });
+  await assert.rejects(action('edit', { text: 'Stale', contextId }), /changed/);
+  assert.match(JSON.stringify(await action('inspect', { job, profile })), /Original question/);
+  assert.doesNotMatch(JSON.stringify(await action('inspect', { job, profile })), /Changed question/);
+  const history = await action('messageHistory');
+  assert.deepEqual(
+    history.map((h) => h.content),
+    ['Changed question', 'Original question'],
+  );
+  await action('edit', { turn: leaf, text: 'New reply', thought: 'A thought' });
+  await assert.rejects(
+    action('restoreMessage', { turn: leaf, revision: history[1].id }),
+    /version of this message/,
+  );
+  assert.deepEqual(core.thread(chat).runs, runs);
+  assert.equal(requests.length, 1);
+  const backup = await action('backupTree');
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  assert.deepEqual(reopened.thread(chat).turns, core.thread(chat).turns);
+  const { chat: copy } = await reopened.action('restoreTree', { chat, id: backup.id });
+  const restored = reopened.thread(copy);
+  assert.equal(restored.turns[1].content, 'Changed question');
+  assert.equal(restored.turns[2].thought, 'A thought');
+  const target = { chat: copy, turn: restored.turns[1].id };
+  const versions = () => reopened.action('messageHistory', target);
+  const original = (await versions())[1];
+  assert.notEqual(original.id, history[1].id);
+  await reopened.action('restoreMessage', { ...target, revision: original.id });
+  assert.deepEqual(
+    (await versions()).map((h) => h.content),
+    ['Original question', 'Changed question', 'Original question'],
+  );
+  assert.equal(reopened.thread(copy).chat.leaf, restored.chat.leaf);
+  assert.equal(reopened.thread(chat).turns[1].content, 'Changed question');
+});
+
+test('edited reply continuation preserves version history, sibling paths and prior thinking', async (t) => {
+  const { core, chat, send, done, requests } = await setup(t, (_, n) =>
+    reply(n === 3 ? '' : 'Part ' + n),
+  );
+  await send();
+  await done();
+  const thread = () => core.thread(chat);
+  const turn = thread().chat.leaf;
+  await core.action('edit', { chat, turn, text: 'New start', thought: 'Kept thought' });
+  await send();
+  await done();
+  const path = thread();
+  await send({ mode: 'continue', turn });
+  assert.equal((await done()).status, 'failed');
+  assert.deepEqual(thread().turns, path.turns);
+  await send({ mode: 'continue', turn });
+  assert.equal((await done()).status, 'done');
+  assert.match(JSON.stringify(requests.at(-1).body), /New start/);
+  const fork = thread().chat.leaf;
+  const history = () => core.action('messageHistory', { chat, turn: fork });
+  assert.deepEqual(
+    (await history()).map((h) => h.content),
+    ['New startPart 4', 'New start', 'Part 1'],
+  );
+  assert.equal(thread().turns.at(-1).thought, 'Kept thought');
+  await send({ mode: 'continue', turn: fork });
+  await done();
+  assert.equal(thread().turns.at(-1).content, 'New startPart 4Part 5');
+  assert.equal((await history())[1].content, 'New startPart 4');
+  await core.action('select', { chat, turn: path.chat.leaf });
+  assert.deepEqual(thread().turns.slice(0, -1), path.turns);
+  await assert.rejects(history(), /selected branch/);
+});
+
+test('a normal edit reconciles overrides, keeps insertions and survives deleting the last answer before Retry', async (t) => {
+  const { core, chat, profile, send, done, requests } = await setup(t, () => reply('Reply'));
+  await send();
+  await done();
+  const {
+    chat: { leaf, contextId },
+    turns,
+  } = core.thread(chat);
+  const turn = turns[1].id;
+  const insert = { role: 'system', position: 'before', text: 'Extra detail' };
+  await core.action('contextEdits', {
+    chat,
+    leaf,
+    contextId,
+    edits: { [turn]: { text: 'Hidden', insert }, [leaf]: { excluded: true } },
+  });
+  await core.action('edit', { chat, turn, text: 'My prompt' });
+  await core.action('edit', { chat, turn: leaf, text: 'My reply' });
+  assert.deepEqual(core.thread(chat).chat.edits, { [turn]: { insert } });
+  const inspection = JSON.stringify(await core.action('inspect', { chat, leaf, profile }));
+  assert.match(inspection, /My reply/);
+  assert.doesNotMatch(inspection, /Hidden/);
+  await core.action('remove', { chat, turn: leaf });
+  assert.equal(core.thread(chat).turns.at(-1).content, 'My prompt');
+  await core.action('edit', { chat, turn, text: 'Another prompt' });
+  assert.equal(requests.length, 1);
+  await send({ mode: 'retry', turn });
+  await done();
+  assert.match(JSON.stringify(requests[1].body), /Another prompt/);
+  assert.match(JSON.stringify(requests[1].body), /Extra detail/);
 });

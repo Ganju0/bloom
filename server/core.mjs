@@ -1,3 +1,5 @@
+import { validateEdits } from './context.mjs';
+import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -33,6 +35,9 @@ CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,t
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
+${treeSchema}
+CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
+CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
 CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
@@ -47,6 +52,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const one = (s, ...v) => db.prepare(s).get(...v);
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
+  const tree = trees({ one, all, run });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections = 'FROM connections LEFT JOIN connection_providers USING(id)';
   const refreshes = new Map();
@@ -72,7 +78,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     );
     return { ...r, card: character(JSON.parse(r.card)) };
   }
-  const getChat = (id) =>
+  const baseline = (id) =>
     ensure(
       one(
         'SELECT c.*,i.system,i.depth,d.description AS personaBio FROM chats c LEFT JOIN instructions i ON i.chat=c.id LEFT JOIN persona_details d ON d.chat=c.id WHERE c.id=?',
@@ -80,29 +86,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Chat not found.',
     );
+  const getChat = (id) => tree.context(baseline(id));
   const getTurn = (chat, id) =>
     ensure(
       one(
-        'SELECT t.*,g.state,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.chat=? AND t.id=?',
+        'SELECT t.*,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t WHERE t.chat=? AND t.id=?',
         chat,
         id,
       ),
       'Message not found in this chat.',
     );
-  function pathTo(chat, id) {
+  function pathTo(chat, id, scope) {
     const path = [],
       seen = new Set();
     while (id) {
       ensure(!seen.has(id), 'Invalid branch.');
       seen.add(id);
       const turn = getTurn(chat, id);
-      path.push(turn);
+      path.push(scope ? tree.resolve(scope, turn) : turn);
       id = turn.parent;
     }
     return path.reverse();
   }
-  const select = (chat, id) => run('UPDATE chats SET leaf=?,updated=? WHERE id=?', id, Date.now(), chat);
+  const select = (chat, id) =>
+    run('UPDATE chats SET leaf=?,updated=? WHERE id=?', id, Date.now(), chat);
+  // Forking earlier in the active path inherits its current settings. A target
+  // outside that path belongs to a different revision.
+  function onPath(chat, target) {
+    if (target === chat.leaf) return true;
+    return !!one(
+      `WITH RECURSIVE path(id) AS (
+      SELECT ? UNION SELECT t.parent FROM turns t JOIN path p ON p.id=t.id WHERE t.chat=?
+    ) SELECT 1 FROM path WHERE id=?`,
+      chat.leaf,
+      chat.id,
+      target,
+    );
+  }
+  function scopeFor(chat, target) {
+    if (onPath(chat, target)) return chat;
+    return tree.context({ ...baseline(chat.id), leaf: target });
+  }
   function finishJob(job, status, error) {
+    const fork = one(
+      `SELECT j.chat,j.target,f.restore,t.content=s.content AS empty
+      FROM continuation_forks f JOIN jobs j ON j.id=f.job
+      JOIN turns t ON t.id=j.target JOIN turns s ON s.id=f.source WHERE f.job=?`,
+      job,
+    );
+    if (fork) {
+      run('DELETE FROM continuation_forks WHERE job=?', job);
+      if (status !== 'done' && fork.empty) {
+        select(fork.chat, fork.restore);
+        run('UPDATE jobs SET target=NULL WHERE id=?', job);
+        run('DELETE FROM games WHERE turn=?', fork.target);
+        run('DELETE FROM turns WHERE id=?', fork.target);
+      }
+    }
     if (status !== 'done') {
       // Continue edits an existing turn. Only newly created placeholders can be removed.
       const reply = one(
@@ -127,7 +167,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
       finishJob(id, 'interrupted', 'Server restarted. Partial output preserved.');
   });
-  function append(chat, parent, role, content, model = '') {
+  function append(chat, parent, role, content, model = '', source = parent, copyFrom) {
     const id = uid();
     run(
       'INSERT INTO turns(id,chat,parent,role,content,model,at) VALUES(?,?,?,?,?,?,?)',
@@ -139,7 +179,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       model,
       Date.now(),
     );
+    if (source) tree.inherit(id, source, parent, copyFrom);
     select(chat, id);
+    return id;
+  }
+  function copyTurn(chat, turn) {
+    const id = append(chat.id, turn.parent, turn.role, turn.content, turn.model, chat.leaf, turn.id);
+    run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
+    run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
+    run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     return id;
   }
   const picture = (id) => one('SELECT mime,bytes FROM pictures WHERE turn=?', id);
@@ -222,7 +270,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ...getRoom(r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
-      chats: all('SELECT * FROM chats ORDER BY updated DESC,rowid DESC'),
+      chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,
+        coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
+        coalesce(json_extract(v.data,'$.note'),c.note) AS note
+        FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
+        ORDER BY c.updated DESC,c.rowid DESC`),
       connections: all('SELECT id,name,url,models,provider ' + connections).map((c) => ({
         ...c,
         provider: c.provider ?? 'custom',
@@ -239,11 +291,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const chat = getChat(id);
     return {
       chat,
-      runs: all('SELECT * FROM runs WHERE chat=? ORDER BY at DESC', id),
-      turns: all(
-        'SELECT t.*,g.state,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t LEFT JOIN games g ON t.id=g.turn WHERE t.chat=? ORDER BY t.rowid',
-        id,
-      ),
+      runs: tree.runs(id),
+      backups: tree.list(id),
+      turns: tree.transcript(chat),
     };
   }
 
@@ -293,11 +343,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'Choose an assistant reply.',
         );
       const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
-      const path = pathTo(chat.id, mode === 'correct' ? id : base);
-      const report = assemble(card, chat, path, profile, mode, options.instruction);
-      ensure(report.input + report.reserve <= report.context, 'Increase context or reduce the reply limit.');
+      const scope = mode === 'send' ? chat : scopeFor(chat, id);
+      const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
+      const report = assemble(card, scope, path, profile, mode, options.instruction);
+      ensure(
+        report.input + report.reserve <= report.context,
+        'Increase context or reduce the reply limit.',
+      );
       const messages = providerMessages(report, picture);
-      const answer = continuing ? id : append(chat.id, base, 'assistant', '', profile.model);
+      const fork = continuing && one('SELECT 1 FROM turns WHERE parent=? LIMIT 1', id);
+      const answer = continuing
+        ? fork
+          ? copyTurn(scope, target)
+          : id
+        : append(chat.id, base, 'assistant', '', profile.model, mode === 'send' ? base : scope.leaf);
+      if (continuing && !fork) {
+        // The ID survives an in-place continuation. Invalidate any edit preview
+        // built against the old text even when the branch cursor does not move.
+        tree.setContext({ ...scope, leaf: id }, {});
+        if (id !== before) select(chat.id, id);
+      }
       const job = uid();
       run(
         "INSERT INTO jobs VALUES(?,?,?,?,?,'running',NULL,?)",
@@ -308,6 +373,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      // Save only translated request settings, never the connection, credentials or prompt.
+      const { context, reserve, params } = profile;
+      run(
+        'INSERT INTO generation_settings VALUES(?,?)',
+        job,
+        JSON.stringify({ provider: engine, context, reserve, params }),
+      );
+      if (fork) run('INSERT INTO continuation_forks VALUES(?,?,?)', job, id, before);
       if (!continuing)
         run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
@@ -316,7 +389,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         job,
         messages,
         report,
-        prior: continuing ? target.content : '',
+        fork: !!fork,
+        prior: continuing ? path.at(-1).content : '',
+        priorThought: continuing ? path.at(-1).thought : '',
+        revised: continuing && !!scope.revisions?.[id],
       };
     });
     const { answer, job, messages, prior } = info;
@@ -328,7 +404,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     task.done = (async () => {
       const started = Date.now();
       let text = '',
-        thought = continuing ? getTurn(chat.id, answer).thought : '',
+        thought = info.priorThought,
         usage,
         last = 0,
         status = 'done',
@@ -350,16 +426,39 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           length ? Math.ceil(length / 3) : null,
         );
       }
+      let continuedVersion;
       function checkpoint() {
         record();
-        run(
-          'UPDATE turns SET content=?,thought=?,stats=? WHERE id=?',
-          prior + text,
-          thought,
-          JSON.stringify({ usage, ms: Date.now() - started, params: profile.params }),
-          answer,
-        );
         last = Date.now();
+        if (continuing && !text.trim()) return;
+        const stats = JSON.stringify({ usage, ms: last - started, params: profile.params });
+        if (info.revised) {
+          // Stream into a new version. The previous version may be shared by another path.
+          if (!continuedVersion)
+            continuedVersion = tree.revise(
+              getChat(chat.id),
+              getTurn(chat.id, answer),
+              prior + text,
+              thought,
+              true,
+            );
+          else
+            run(
+              'UPDATE message_revisions SET content=?,thought=? WHERE id=?',
+              prior + text,
+              thought,
+              continuedVersion,
+            );
+          run('UPDATE turns SET stats=? WHERE id=?', stats, answer);
+          if (info.fork) run('DELETE FROM continuation_forks WHERE job=?', job);
+        } else
+          run(
+            'UPDATE turns SET content=?,thought=?,stats=? WHERE id=?',
+            prior + text,
+            thought,
+            stats,
+            answer,
+          );
       }
       try {
         await complete(
@@ -391,10 +490,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         transaction(() => {
           if (text.trim()) checkpoint();
           else record();
-          if (!text.trim() && continuing) run('UPDATE turns SET content=? WHERE id=?', prior, answer);
           finishJob(job, status, error);
         });
-        if (!text.trim() && !continuing) prompts.forget(answer);
+        if (!text.trim() && (!continuing || info.fork)) prompts.forget(answer);
         live.delete(chat.id);
         changed(chat.id, status);
       }
@@ -455,7 +553,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
     else if (type === 'saveCard') {
       const old = p.room
-        ? JSON.parse(ensure(one('SELECT card FROM rooms WHERE id=?', p.room), 'Unknown character.').card)
+        ? JSON.parse(
+            ensure(one('SELECT card FROM rooms WHERE id=?', p.room), 'Unknown character.').card,
+          )
         : undefined;
       const card = editedCard(old, p.fields, p.version);
       if (p.room)
@@ -539,18 +639,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const chat = getChat(p.chat);
       if (type === 'inspect') {
         ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
-        const path = pathTo(chat.id, chat.leaf);
+        const path = pathTo(chat.id, chat.leaf, chat);
         if (p.job) {
           const job = one('SELECT target FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
-          ensure(path.some((turn) => turn.id === job?.target), 'Choose a reply on the selected branch.');
+          ensure(
+            path.some((turn) => turn.id === job?.target),
+            'Choose a reply on the selected branch.',
+          );
           return prompts.get(p.job);
         }
+        if (p.edits !== undefined) chat.edits = validateEdits(chat, path, p);
         const text = p.text?.trim() || (p.image ? 'Describe this image.' : '');
         if (text) path.push({ id: 'draft', role: 'user', content: clean(text), picture: !!p.image });
         return assemble(getRoom(chat.room).card, chat, path, p.profile, text ? 'send' : 'context');
       }
       if (type === 'game') {
-        const t = getTurn(chat.id, p.turn);
+        const t = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
         ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
         const state = JSON.stringify(p.state);
         ensure(state.length < 100000, 'Game save too large.');
@@ -558,8 +662,39 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return {};
       }
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      if (
+        [
+          'context',
+          'edit',
+          'messageHistory',
+          'restoreMessage',
+          'branch',
+          'generate',
+          'remove',
+          'backupTree',
+        ].includes(type)
+      ) {
+        ensure(
+          p.leaf === undefined || p.leaf === chat.leaf,
+          'This conversation changed on another device. Review it before sending.',
+        );
+        ensure(
+          p.contextId === undefined || p.contextId === chat.contextId,
+          'Branch settings changed on another device. Reopen the branch and review them.',
+        );
+      }
       if (type === 'generate') return generate(chat, p);
-      if (type === 'renameChat')
+      if (type === 'contextEdits') {
+        const edits = validateEdits(chat, pathTo(chat.id, chat.leaf), p);
+        transaction(() => tree.setContext(chat, { edits }));
+      } else if (type === 'backupTree') result = transaction(() => tree.backup(chat));
+      else if (type === 'restoreTree') result = transaction(() => tree.restore(chat, p.id));
+      else if (type === 'removeBackup') {
+        ensure(
+          run('DELETE FROM tree_backups WHERE chat=? AND id=?', chat.id, p.id).changes,
+          'Backup not found in this conversation.',
+        );
+      } else if (type === 'renameChat')
         run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
       else if (type === 'context')
         transaction(() => {
@@ -568,35 +703,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             Number.isInteger(depth) && depth >= 0 && depth <= 100,
             'Choose a note depth from 0 to 100.',
           );
-          run(
-            'UPDATE chats SET persona=?,note=? WHERE id=?',
-            clean(p.persona, 100),
-            String(p.note || ''),
-            chat.id,
-          );
-          run(
-            'INSERT OR REPLACE INTO persona_details VALUES(?,?)',
-            chat.id,
-            String(p.personaBio ?? (chat.persona === p.persona ? chat.personaBio || '' : '')),
-          );
-          run(
-            'INSERT OR REPLACE INTO instructions VALUES(?,?,?)',
-            chat.id,
-            String(p.system || ''),
+          const persona = clean(p.persona, 100);
+          tree.setContext(chat, {
+            persona,
+            personaBio: String(p.personaBio ?? (chat.persona === persona ? chat.personaBio || '' : '')),
+            note: String(p.note || ''),
+            system: String(p.system || ''),
             depth,
-          );
+          });
         });
       else {
         const turn = getTurn(chat.id, p.turn);
         if (type === 'select') select(chat.id, turn.id);
         else if (type === 'branch') {
-          transaction(() => {
-            const id = append(chat.id, turn.parent, turn.role, turn.content, turn.model);
-            run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
-            if (turn.picture)
-              run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
-            if (turn.state) run('INSERT INTO games VALUES(?,?)', id, turn.state);
-          });
+          transaction(() => copyTurn(scopeFor(chat, turn.id), turn));
         } else if (type === 'greeting') {
           const card = getRoom(chat.room).card;
           const greeting = [card.first_mes, ...(card.alternate_greetings || [])][p.index];
@@ -607,16 +727,39 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             greeting,
           );
           if (found) select(chat.id, found.id);
-          else append(chat.id, null, 'assistant', greeting);
-        } else if (type === 'edit') {
-          // Preserve the old path as an alternative when editing history.
-          transaction(() => {
-            const id = append(chat.id, turn.parent, turn.role, clean(p.text), turn.model);
-            if (turn.picture)
-              run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
-            run('UPDATE turns SET thought=? WHERE id=?', p.thought || '', id);
-            result = { id };
-          });
+          else append(chat.id, null, 'assistant', greeting, '', chat.leaf);
+        } else if (['edit', 'messageHistory', 'restoreMessage'].includes(type)) {
+          ensure(onPath(chat, turn.id), 'Choose a message on the selected branch.');
+          if (type === 'messageHistory') return tree.history(chat, turn);
+          const current = tree.resolve(chat, turn);
+          const version =
+            type === 'restoreMessage' &&
+            ensure(
+              tree.history(chat, turn).find((v) => v.id === p.revision),
+              'Choose a version of this message.',
+            );
+          const content = version ? version.content : clean(p.text);
+          const thought = version
+            ? version.thought
+            : turn.role === 'assistant'
+              ? (p.thought ?? current.thought)
+              : '';
+          ensure(
+            typeof thought === 'string' && (version || thought.length <= 200000),
+            'Invalid thinking text.',
+          );
+          const override = chat.edits?.[turn.id];
+          if (
+            content !== current.content ||
+            thought !== current.thought ||
+            override?.text ||
+            override?.excluded
+          )
+            transaction(() => {
+              tree.revise(chat, turn, content, thought);
+              select(chat.id, chat.leaf);
+            });
+          result = { id: turn.id };
         } else if (type === 'remove') {
           ensure(turn.parent, 'Keep the opening message.');
           ensure(
@@ -624,10 +767,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'This message has branches. Select a leaf to delete.',
           );
           transaction(() => {
-            if (chat.leaf === turn.id) select(chat.id, turn.parent);
+            if (chat.leaf === turn.id) {
+              // If the path now ends at the parent, retain edits to surviving messages.
+              if (
+                chat.revisions &&
+                !one('SELECT 1 FROM turns WHERE parent=? AND id<>?', turn.parent, turn.id)
+              ) {
+                const revisions = { ...chat.revisions },
+                  edits = { ...chat.edits };
+                delete revisions[turn.id];
+                delete edits[turn.id];
+                tree.setContext({ ...chat, leaf: turn.parent }, { revisions, edits });
+              }
+              select(chat.id, turn.parent);
+            }
             run('UPDATE jobs SET target=NULL WHERE target=?', turn.id);
             run('DELETE FROM games WHERE turn=?', turn.id);
             run('DELETE FROM turns WHERE id=?', turn.id);
+            tree.prune(chat.id);
+            tree.collect(chat.id);
           });
           prompts.forget(turn.id);
         } else throw Error('Unknown action.');
@@ -641,8 +799,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     planComments: plan.list,
     state,
     thread,
-    canvas: (id) =>
-      one('SELECT t.content,g.state FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.id=?', id),
+    canvas: (id) => {
+      const row = one(
+        'SELECT t.id,t.chat,t.content,g.state FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.id=?',
+        id,
+      );
+      if (!row) return;
+      return { content: tree.resolve(scopeFor(getChat(row.chat), id), row).content, state: row.state };
+    },
     picture,
     versions: (id) =>
       all('SELECT rowid AS id,at,card FROM versions WHERE room=? ORDER BY rowid DESC', id).map((v) => {
@@ -656,7 +820,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         };
       }),
     importProfiles,
-    background: (id, view) => one('SELECT mime,bytes FROM wallpapers WHERE room=? AND view=?', id, view),
+    background: (id, view) =>
+      one('SELECT mime,bytes FROM wallpapers WHERE room=? AND view=?', id, view),
     wallpaper: (id) => one('SELECT live FROM openbloom WHERE room=?', id)?.live,
     art: (id, view) => {
       if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;

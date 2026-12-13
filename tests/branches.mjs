@@ -31,7 +31,8 @@ async function conversation(core) {
     return current();
   }
   for (let i = 1; i <= 40; i++) await generate('send', 'Chapter ' + i);
-  const edit = (i) => {
+  const edit = async (i) => {
+    await core.action('branch', { chat, turn: current() });
     const sample =
       i === 94
         ? ' ' + 'A long reply with several lines. '.repeat(12)
@@ -47,7 +48,8 @@ async function conversation(core) {
   for (let i = 95; i <= 218; i++) await edit(i);
   await core.action('disconnect', { id: profile.connection });
   const opening = core.thread(chat).turns[0];
-  await core.action('edit', { chat, turn: opening.id, text: 'A different opening' });
+  await core.action('branch', { chat, turn: opening.id });
+  await core.action('edit', { chat, turn: current(), text: 'A different opening' });
   await core.action('select', { chat, turn: selected });
   return chat;
 }

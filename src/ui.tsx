@@ -118,7 +118,11 @@ export function Pop({
       if (
         !el.contains(target) &&
         !target.closest('.chat > header,.chatEdge') &&
-        !target.closest('button[aria-label="Chat menu"],button[aria-label="Appearance"]')
+        !(
+          position === 'bottom' &&
+          pane.contains(target) &&
+          target.closest('button[aria-label="Chat menu"]')
+        )
       )
         close();
     };

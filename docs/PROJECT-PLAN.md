@@ -32,7 +32,7 @@ Next • Keep ordinary character apps isolated. Reserve future privileged work f
 <!-- phone | In progress | Blueprint §0.2, §0.7, §2.3 • Pins 5, 6, 15, 39 • Updated by owner -->
 Protect screen space for prose and art. Use one draggable sheet with Peek, Half and Full positions. Half resizes the app above chat. Full can reveal a running app through the glass. Keep Recents, Close, Home, Chat and Hard Stop on the full-width bottom bar. Home minimizes. Close quits.
 
-Today • The 820 px breakpoint, 34 px bar, compact grip, conditional chat tabs and horizontal pages exist. On phones, app icons live on Home. Raising chat covers them from the bottom. Recents contains open apps and the wallpaper shortcut. Desktop keeps its Apps launcher. The phone composer holds chat and model navigation. Tap arrows to change alternatives without colliding with page swipes.
+Today • The 820 px breakpoint, 34 px bar, compact grip, conditional chat tabs and horizontal pages exist. On phones, app icons sit in the bottom third of Home, above the chat grip and taskbar. Swipe vertically through the icons to reach extra rows. Raising chat covers them from the bottom. Recents contains open apps and the wallpaper shortcut. Desktop keeps its Apps launcher. The phone composer holds chat and model navigation. Tap arrows to change alternatives without colliding with page swipes.
 
 Next • Test upward movement from the first touch, reversed gestures, URL bar changes, keyboard, safe areas and a short landscape viewport on real devices. Keep vertical scrolling available over rows. Preserve drafts and scroll when switching apps.
 
@@ -48,7 +48,7 @@ Next • Test overlapping windows and the left-edge fallback for menus. Support 
 <!-- ergonomics | Review | Blueprint §0.2, §0.8, §2.4 • Visual guide • Pins 1–3, 7, 10–11, 14, 22–24, 27–29, 35, 38–39 -->
 The original visual guide calls for generous touch targets and edge-to-edge prose. The blueprint also calls for dense 34 px bars and portrait cards. The proposed compromise is to keep slim persistent controls, expand hit areas where space permits and use larger rows inside full apps. Offer a prose layout without a permanent avatar column.
 
-Today • Cards and bubbles coexist. Quick settings use left labels and compact sliders. Some popups still cover more of the phone than intended. The chat gear opens Appearance. Wallpaper stays in the launcher, following the later owner instruction.
+Today • Cards and bubbles coexist. Quick settings use left labels and compact sliders. Some popups still cover more of the phone than intended. Use the palette in Chat menu → Appearance. Wallpaper stays in the launcher, following the later owner instruction.
 
 Next • Compare quick controls near the composer with the top appearance preview. Aim to expose the lower two thirds of chat while tuning. Verify tap-outside dismissal, safe scrolling beside sliders, smooth swipes, a visible Back action and expansion into a full app.
 
@@ -70,21 +70,29 @@ Next • Test rapid switches while generating. Decide how to preserve unsaved ap
 
 ## Chat, characters and memory
 
+### Who remembers what
+<!-- memory-scope | Planned | Owner decision • Character and Assistant permission presets -->
+Built-in memory is either off or available across all conversations with the same character or assistant. The Character or Assistant toggle sets permission defaults. Assistants start with memory on and quietly save lasting preferences. Edit the Memory prompt to guide what the model saves and when it searches. Only a permitted search adds saved information to a prompt. See the results in Inspect. Review, correct or delete entries and optionally show save notifications. Deleting a conversation leaves saved memories intact. Memory access never opens another transcript.
+
+Today • Bloom can assemble a selected conversation path. Saved game state and per-chat instructions already exist. The role toggle, memory prompt and saved memory tools are planned. Switching to Assistant never grants operator access.
+
+Next • Compare “Only save what I ask you to remember” with “Remember durable preferences.” Verify recall across two chats after deleting the first, isolation from another character, and no recall without a search. Test corrections, explicit deletion, notices and turning memory off. Keep branch edits local. A journal for just one story is an optional app experiment.
+
 ### Branches and alternatives
 <!-- branches | In progress | Blueprint §0.7, §4 • Pins 54–56 • Owner clarification -->
-A branch stays in its conversation. A new chat creates another history. Keep alternatives as siblings, remember the selected descendant and allow a branch to open in another tab or window. Show model, speed and a preview when the owner taps the alternative counter.
+A branch stays in its conversation. A new branch inherits the context settings that apply at the fork. Later changes belong only to the edited branch, even for messages shared with another path. A new chat creates another history. Keep alternatives as siblings, remember the selected descendant and allow a branch to open in another tab or window. Show model, speed and a preview when the owner taps the alternative counter.
 
-Today • The original web app showed a list. The Bloom blueprint already planned a tree. Bloom A has a searchable, collapsible tree, active path, endings filter and chat export. Clear search or use the numbered return button to reveal the current row. The reply counter opens searchable previews with recorded models and speed. Edited openings stay alongside card greetings. Two different chats can be open together.
+Today • The original web app showed a list. The Bloom blueprint already planned a tree. Bloom A has a searchable, collapsible tree, active path, endings filter and chat export. Clear search or use the numbered return button to reveal the current row. The reply counter opens searchable previews with recorded models and speed. Editing an opening keeps its place in the greeting list. Use Branch from here to create another opening. Two different chats can be open together. A fork inherits the current persona, note, note depth and system prompt. Later changes belong to that path. Continue creates an alternative when an existing reply already has children.
 
 Next • Verify long paths, paging and keyboard changes on the physical phone. Check saved speeds with a live model. Remember the selected descendant on each path and give two views of the same chat independent branch cursors.
 
 ### Writing, corrections and thinking
 <!-- writing | In progress | Blueprint §0.10, §2.4 • Pins 8, 17–18 -->
-Correction includes the previous reply and asks the model to fix it. Guided generation starts again from the previous user turn and excludes the unwanted answer. Both produce alternatives. Raw continuation should append to edited text without restarting thought.
+The pencil edits a message on the current path. Keep the later conversation and save earlier versions separately from swipes. Mark messages with model-only changes. Correction includes the previous reply and asks the model to fix it. Guided generation starts again from the previous user turn and excludes the unwanted answer. Both produce alternatives. Raw continuation should append to edited text without restarting thought.
 
-Today • The composer supports image attachment, model switching, thinking, samplers, prompt inspection, chats, new chat, correction, guidance, system prompt and author’s note. Editing separates thinking from visible text. Reasoning starts collapsed. Continue uses raw completions.
+Today • Tap + to the left of the message field to attach an image, or paste one. The compact hamburger menu holds model switching, thinking, samplers, Prompt inspector, chats, new chat, correction, guidance, system prompt, author’s note and Appearance. The header keeps the token estimate. Edit a user or assistant message with the pencil. Save updates the current branch and its future prompts without calling the model. Later messages stay in place. To get a different reply, tap Regenerate on that reply. Reopen the pencil and choose Version history to preview or restore earlier wording. Thinking has its own field and starts collapsed in chat. Continue appends to the edited reply.
 
-Next • Check retry after deleting a reply and editing the user prompt. Verify live thought counts, copy, delete, reasoning limits, exact continuation suffix and a clear explanation for unsupported providers. Keep hard stop in reach.
+Next • Check editing on the phone while the laptop has the same message open. Test Retry with a real model after deleting a reply and editing the user prompt. Verify live thought counts, copy, delete, reasoning limits, exact continuation suffix and a clear explanation for unsupported providers. Keep hard stop in reach.
 
 ### Characters and card history
 <!-- cards | In progress | Blueprint §4, §7 • Pins 36–40, 42–48, 50 -->
@@ -98,23 +106,31 @@ Next • Add visual asset editing, CHARX, trash and richer version comparison. R
 <!-- lore | In progress | Blueprint §4, §5.2 • Pins 41–43, 49 -->
 A persona describes the person speaking to the character. A lorebook decides what the model should know on this turn. Give personas their own editor and a default selector. Support global, room and chat books with import and export.
 
-Today • Saved personas copy into a chat. Card books have entry fields and a raw editor. Inference uses simple keyword matching and constant entries. Storing an advanced setting does not mean it runs.
+Today • Saved personas copy into a chat. Card books have entry fields and a raw editor. Bloom checks the last five messages on the selected path for case-insensitive substrings and includes constant entries. Inspect shows which keys matched. Advanced options and app-created rules are still planned.
 
 Next • Add persona portraits, insertion position, depth and role. Build a Lorebooks app with primary and secondary keys, selective logic, whole words, case, regex, recursion, budget, ordering, probability, groups, sticky duration, cooldown and delay. Explain every match and keep timed state branch-local.
 
 ### What goes into a prompt
-<!-- prompt | In progress | Blueprint §0.10, §5.2 • Owner request for a prompt inspector -->
-Inspect exactly why a reply received a piece of context. Assemble global and character instructions, positioned lore, character details, persona, a compact app summary, examples, the selected path and post-history instructions. Insert notes and depth lore at their chosen positions.
+<!-- prompt | In progress | Blueprint §0.10, §5.2 • Owner decisions on inspection and programmable context -->
+Keep the visible conversation and the context sent to the model independently editable. Use SillyTavern as the minimum workflow reference and allow Bloom to go further. Keep ordinary chat simple. Advanced controls should let the owner exclude messages or ranges, substitute text only for the model, insert hidden messages, reorder or pin content, change roles and apply conditional rules. Inspect exactly why a reply received a piece of context. Assemble global and character instructions, positioned lore, character details, persona, a compact app summary, examples, the selected path and post-history instructions. Insert notes and depth lore at their chosen positions.
 
-Today • Tap Inspect beside the chat token count to preview the active branch and draft. The draft preview follows edits to the author’s note, persona and character even when the selected message stays the same. Tap a reply’s tokens to see the original input sent for a recent generation. Expand messages to see instructions, matched lore, notes and dialogue in request order. Bloom reserves reply space, trims older messages and explains omissions. Generated HTML becomes a marker and bounded state. Token counts are estimates. Recent inputs expire on server restart.
+Today • Labels in the chat identify excluded messages, replacement text and inserted context. Chat menu → Prompt inspector → Edit context searches the selected path. Exclude or re-include a range, replace text or insert one message before or after a turn. Choose its role. Preview the result before saving to this branch. Reset a message from the edited list. The transcript, existing sibling branches and past generations stay unchanged. Lore matching and token estimates use the edited input. The draft preview follows edits to the author’s note, persona and character even when the selected message stays the same. Tap a reply’s tokens to see the original input sent for a recent generation. Expand messages to see instructions, matched lore, notes and dialogue in request order. Bloom reserves reply space, trims older messages and explains omissions. Generated HTML becomes a marker. Saved canvas data stays out of the prompt. Token counts are estimates. Recent inputs expire on server restart.
 
-Next • Compare the breakdown with a real provider on the phone and laptop. Add provider-specific tokenizers and positioned lore. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros.
+Next • Add pinning, reordering, role changes for existing messages and conditional rules. Keep edits branch-specific. Compare the breakdown with a real provider on the phone and laptop. Add provider-specific tokenizers and positioned lore. Cap app summaries near 120 tokens. Support time, date and recorded dice rolls alongside character and user macros.
+
+### Long chats and context limits
+<!-- context-limits | Planned | Owner decision • Configurable context management -->
+Start with Auto checked. Show the effective context limit for the selected model and API. Uncheck Auto to reveal the manual slider. Reserve space for the reply and warn the user before the next request would lose context. Keep the original conversation intact and respect branch-specific edits. Offer “Summarize first half” as the primary action. Show a single divider for the summarized range. Summarize only the oldest half of eligible dialogue on this branch. Leave character card content, system prompts and other injected instructions alone. If the user does nothing, continue with the sliding window. Never start a summary just because the warning was ignored.
+
+Today • The context slider defaults to 16,384 tokens. Discovery keeps model IDs. The prompt builder estimates usage, reserves the reply and omits older messages when needed. Inspect explains omissions. Auto, warnings, summaries and the popup assistant are planned. Repeatedly shifting a long prompt can make local users wait for history to be processed again.
+
+Next • Prefer the active server’s reported capacity. Decide what to show when it is unknown. Test model changes, an oversized paste and a long chat on both devices. Verify that ignoring the warning keeps chat moving without an extra model call. Inspect the exact message range before summarizing and check that excluded messages, card text and instructions stay out of the summary input. Compare time to first token and cache reuse where reported. Keep per-message updates, larger summaries, a living story document and memory retrieval available as future options.
 
 ### Lasting chat and model statistics
 <!-- statistics | In progress | Blueprint §4 • Owner extension -->
-Keep model and usage history after API changes. Count each generation once, including continuations. A copied branch costs nothing. Separate visible text estimates, actual prompt usage, generated tokens, first output delay and total time.
+Keep model and usage history after API changes. The owner also wants model and sampler settings saved. Count each generation once, including continuations. A copied branch costs nothing. Separate visible text estimates, actual prompt usage, generated tokens, first output delay and total time.
 
-Today • Chats → Stats and Models → Stats read persisted generation records. Requested and reported model IDs survive disconnect. Estimates carry a tilde. Missing counts stay unknown. Speed includes prompt time. Aggregate speed uses completed generations. Legacy records are recovered only when unambiguous.
+Today • Chats → Stats and Models → Stats read persisted generation records. Requested and reported model IDs survive disconnect. Estimates carry a tilde. Missing counts stay unknown. Speed includes prompt time. Aggregate speed uses completed generations. Legacy records are recovered only when unambiguous. Every new generation stores its API type, context size, reply limit and translated sampler settings. Choose Generation settings on a run, even after a continuation, disconnect or restart. Older runs may lack settings.
 
 Next • Compare a real provider’s counters with saved runs, including interruption, retry and reconnect. Decide whether to add separate decode-only speed, time charts and per-preset comparisons. Keep historical numbers available without an active API.
 
@@ -124,7 +140,7 @@ Next • Compare a real provider’s counters with saved runs, including interru
 <!-- models | In progress | Blueprint §0.9, §3.1 • Pins 20, 25–30, 32–33, 53 -->
 An API determines the engine. Pick or detect it when configuring the connection. Use one compact model row with Load and Edit. Selecting a model changes the active choice and the next request can load it. Keep comparison and detailed statistics out of those rows.
 
-Today • Choose a provider on each OpenAI-compatible connection. The continuous model list distinguishes matching IDs across APIs. On this device a switch changes the next request and restores settings for that API and model. Running replies keep their original settings. A missing model leaves the draft unsent until another choice. Named sampler presets remain separate from complete custom models.
+Today • Choose a provider on each OpenAI-compatible connection. Switch model uses compact rows. Star favorites to move them to the top in both the switcher and Models, including search results. Stars stay in this browser and apply to one connection and exact model ID. Starring keeps the active model and draft unchanged. The continuous model list distinguishes matching IDs across APIs. On this device a switch changes the next request and restores settings for that API and model. Running replies keep their original settings. A missing model leaves the draft unsent until another choice. Tuning, defaults and named sampler presets currently live in this browser. The owner wants reusable model and sampler settings saved durably. How they should sync across devices remains open.
 
 Next • Verify live switching and model capabilities on llama.cpp, TabbyAPI, vLLM, SGLang, KoboldCpp, Ollama, OpenRouter and OpenAI. Extend translation as needed. Add a top-level connection action, connection editing, automatic capability detection and a full-page custom model editor. Save the base model, prompt, template, thinking, decoding settings, tags and defaults as one reusable profile.
 
@@ -156,11 +172,11 @@ Next • Use the router’s runtime API and event stream. Leave YAML untouched. 
 
 ### Inline work, Canvas and HTML Vault
 <!-- canvas | In progress | Blueprint §0.3, §6 • Pins 4, 9, 16 -->
-A one-off menu or game belongs in the message that created it. Expand on demand. Keep Canvas as a history library because the owner later requested a way to recover past work. Promote a reusable creation into an independent app through HTML Vault.
+Let the assistant build small interactive tools on demand without requiring a new menu entry or extension for each task. A one-off menu or game belongs in the message that created it. Expand on demand. Keep Canvas as a history library because the owner later requested a way to recover past work. Promote a reusable creation into an independent app through HTML Vault.
 
 Today • Sandboxed HTML can expand and save state per turn. Canvas lists HTML in the conversation. A fork copies a game save. Complete room history and installable bundles remain open.
 
-Next • Save all canvases with a top-left picker, load, download, delete and Save to Apps. Keep versions, branch-specific snapshots and undo. Vault should handle real single-file and multi-file apps with manifests, guides, icons, assets, JS and WASM. Install and export zip or .bloomapp packages outside the repository.
+Next • Try a generated dice roller. Let code determine the roll, show the result and pass it back to the character once. Test replay and reload without rolling again. Save all canvases with a top-left picker, load, download, delete and Save to Apps. Keep versions, branch-specific snapshots and undo. Vault should handle real single-file and multi-file apps with manifests, guides, icons, assets, JS and WASM. Install and export zip or .bloomapp packages outside the repository.
 
 ### Transforming views and the fast helper
 <!-- transform | Planned | Blueprint §0.3–4, §6 • Pins 9, 12 • Later owner decisions -->
@@ -170,13 +186,37 @@ Today • HTML responses can draw custom interfaces. Live structured patching an
 
 Next • Offer an optional fast UI model so the primary model can stay focused on dialogue. Send the helper only the relevant view and allowed changes. Validate the revision, preserve input focus and roll back a failed patch. Verify that one scene can evolve over ten turns without regenerating its HTML.
 
+### Ask an assistant from any app
+<!-- popup-assistant | Planned | Owner decision • Help and actions throughout Bloom -->
+Start with a fresh, anonymous assistant that answers directly. Let the user customize its instructions and personality. On first launch, Sakura should use interactive HTML examples to explain how Bloom works and offer to become the side assistant. Only switch after the user accepts. Keep help separate from the story. Load an app’s skill and relevant information as needed. The active character can use the same tools under its own permissions.
+
+Today • Bloom stores individual messages and generation records. Inspect shows the assembled prompt. The pencil saves earlier wording in the message’s version history on this branch. The popup, recent action history and tools for reading and editing selected ranges are planned. Choosing an assistant grants no operator privileges.
+
+Next • Test a settings question without loading the conversation. Ask for recent actions or recent chat context and fetch just the relevant records. From the context warning, open settings or request a branch-specific summary. Preview, apply and undo a change. Reject stale edits. Compare independent per-message summaries with short groups of messages for accuracy, time and cache reuse.
+
 ### App actions and permission controls
 <!-- actions | Planned | Blueprint §6.2–3 • Owner extension -->
-Let a character read a selected object, fill an input, preview an edit, request an image, inspect a failed job and get a verified result. Each app declares its actions, effects, permissions, schemas and short guide. A visible icon grants no authority.
+An app can tell the AI what happened. The AI can send an action back and get the result. Let the model invent new interactions within the access the owner gives it. For example, after the user reports a crash, a character could add an error reporter to its game. The next failure could bring back the exact error. Opening a terminal, reading it and typing in it all stay outside ordinary character access.
 
-Today • Human app operations and the small canvas save bridge exist. Ordinary characters have no general command execution. An external app or downloaded card cannot authorize itself.
+Today • OpenRoom used this loop for built-in apps. OpenBloom let characters write HTML apps that could report their own events. Bloom A can restore a canvas save when the user reopens it. Sharing a result with a model is a separate planned action. Live app events, source editing and background rules are planned.
 
-Next • Prove a read-only Notes lookup first. Then add scoped grants, editable drafts, diffs, approvals, revision checks, cancellation, read-back and undo. Connect ready, state, storage, send, semantic events and image requests through the host bridge. Keep app, room and chat storage separate. Record each result in Activity.
+Next • Prove a Notes lookup and a two-way canvas interaction. Show what the AI can see and send, and which events can start a turn. Track changes and results in Activity. Test a repeated error, Stop, undo and a branch switch.
+
+### Apps with or without a window
+<!-- custom-apps | Planned | Owner exploration • Proposed design -->
+Ask a character to build a tool, decide what events matter and define actions the tool understands. A game might report a crash. A journal might check each new message for promises and bring one up on its due date. Either can have a screen, a background routine or both. Bloom controls access to outside data and actions.
+
+Today • OpenRoom’s development tools built apps with predefined actions. In OpenBloom the character itself could write the event logic inside a running HTML app. Bloom A has a sandboxed canvas. The proposed app builder and background routines are still to come.
+
+Next • In Settings → Apps, list every installation, including background and paused tools. Open a tool to see its rules, version, author, access and last run. Pause or remove it there. Try one memory tool across characters with separate data, an override and memory off. Test live updates, a request for more access and rollback.
+
+### What can trigger an app?
+<!-- app-boundaries | Planned | Owner question • Proposed access rules -->
+Let users and characters invent rules. Choose an event, an optional condition and an effect. A game can report when the party runs out of food. A timer can expire while the app is closed. A phrase in chat can add a note before the next reply. Bloom can often check the condition itself without sending private data to app code. A basic HTML app starts with its own interface, interactions and saved data.
+
+Today • The canvas can reload its own save. The server keeps saves out of chat history responses, Inspect and new model requests. The model sees a canvas marker. Existing saves work without migration. Earlier requests may already have included saved data. Installed rules and sharing results are still planned.
+
+Next • Let a user share a specific result without disclosing the rest of a save. Let the owner see who created a rule, what starts it, what information leaves Bloom and what it can change. Test an app-defined event, a timed reminder and a phrase match with no extra model call. Test edits, branches, two devices, pause and revocation.
 
 ### Notes and files
 <!-- files | In progress | Blueprint §1, §6.3 -->
@@ -192,7 +232,7 @@ A single gallery should serve chat, cards, wallpaper and ComfyUI. Preserve the o
 
 Today • Image attachment and manual wallpaper selection exist. Album, durable media jobs, workflow editing and animated stage management are outstanding.
 
-Next • Inspect workflow JSON, stage node edits, validate and approve before submission. Track queue, cancel and recover jobs. Route outputs to the chosen bubble, gallery, scene or app slot. Add local audio and video, keyed reaction video and optional user-supplied Live2D assets. Respect reduced motion.
+Next • Let the owner preview a short diagnostic for one failed job before sharing it with a selected model. Keep access off by default. Leave raw logs, credentials, private prompts and unrelated jobs out. Inspect workflow JSON, stage node edits, validate and approve before submission. Track queue, cancel and recover jobs. Route outputs to the chosen bubble, gallery, scene or app slot. Add local audio and video, keyed reaction video and optional user-supplied Live2D assets. Respect reduced motion.
 
 ## Reliability, power and release
 
@@ -200,13 +240,13 @@ Next • Inspect workflow JSON, stage node edits, validate and approve before su
 <!-- jobs | In progress | Blueprint §0.11, §5.1 • Owner request for reconnect recovery -->
 A phone lock should never end a server job. Write the user message and target before generation, checkpoint content and reasoning, and deliver sequenced events to both devices. Stop keeps partial output. With no answer it keeps the user’s message and removes the empty placeholder.
 
-Today • Chat jobs run on the server with SQLite checkpoints. A reconnecting page replays missed events from a bounded history. A gap or server restart triggers a fresh snapshot. After a crash, unfinished jobs are marked interrupted. Bloom keeps saved text and reasoning, or removes a blank reply and returns to the prompt or previous branch. Two Firefox sessions verified recovery with a simulated model.
+Today • Chat jobs run on the server with SQLite checkpoints. A reconnecting page replays missed events from a bounded history. A gap or server restart triggers a fresh snapshot. After a crash, unfinished jobs are marked interrupted. Bloom keeps saved text and reasoning, or removes a blank reply and returns to the prompt or previous branch. Two Firefox sessions verified recovery with a simulated model. The owner saw replies stream in sync on the phone and laptop when prompting from either device.
 
-Next • Lock the physical phone mid-reply with a real provider. Verify the laptop keeps streaming, then resume and check the draft, scroll position and Stop before and after output. Add shared media, comparison and operator queues. Reactivity starts off. Allow selected semantic events with a cooldown, reply limit and call budget. Hard Stop cancels active and queued work, then pauses reactions until the owner speaks again.
+Next • Scroll up on the phone during a long reply and open the keyboard. Check that the phone keeps its place while the laptop follows new text. Lock the phone mid-reply with a real provider. Verify the laptop keeps streaming, then resume and check the draft, scroll position and Stop before and after output. Add shared media, comparison and operator queues. Reactivity starts off. Allow selected semantic events with a cooldown, reply limit and call budget. Hard Stop cancels active and queued work, then pauses reactions until the owner speaks again.
 
 ### Pi and the operator workspace
 <!-- operator | Decision | Blueprint §0.11, §6.3 • Later owner restriction -->
-Character and Assistant rooms use approved app actions. Exactly one designated Pi power-user profile may eventually operate the selected project workspace and controlled host tools. Ordinary chat menus never include agent mode.
+Character and Assistant rooms use approved app actions. Exactly one designated Pi power-user profile may eventually operate the selected project workspace and controlled host tools. Ordinary chat menus never include agent mode. The owner may eventually authorize the privileged assistant to edit text across multiple branches. Require a restorable backup of the entire conversation tree before making those changes.
 
 Today • Pi is a starter with no elevation. Ovis currently opens a separate Herdr client. The goal is to read and reply from Bloom without juggling windows. An authenticated embedded client remains an open integration.
 
@@ -216,14 +256,14 @@ Next • Require owner authentication and network restrictions before enabling a
 <!-- storage | In progress | Blueprint §4, §7 • Owner release request -->
 Keep one lightweight Node server and a durable SQLite database. Store metadata, messages, job records, settings and revisions together. Place full-resolution media, 256 px thumbnails, app bundles, files and Live2D assets in update-safe directories.
 
-Today • Bloom A uses its own data directory and SQLite with write-ahead logging. Some binary assets still live in the database. A staged, explicit OpenBloom profile import preserves local edits. A complete history migration and rollback path remain open. Bloom now has an independent GitHub repository. Fetch pull requests for local review without changing branches or merging. Keep review files and private assets out of releases.
+Today • Bloom A uses its own data directory and SQLite with write-ahead logging. Some binary assets still live in the database. A staged, explicit OpenBloom profile import preserves local edits. Chats → Stats → Local backups saves a whole tree in the same database, including images, canvas saves, branch settings and generation history. Restore opens a new chat without adding to model usage. A separate copy of the data directory is still needed for disk recovery. Complete history migration remains open. Bloom now has an independent GitHub repository. Fetch pull requests for local review without changing branches or merging. Keep review files and private assets out of releases.
 
-Next • Index and page large collections at the server. Support media range requests. Test backup and restore, a previewable read-only import, repeated imports and rollback on a disposable copy. Keep private captures and cards out of releases.
+Next • Index and page large collections at the server. Support media range requests. Test backup and restore, a previewable read-only import, repeated imports and rollback on a disposable copy. Restore a complete tree after a bulk edit and compare every branch, alternative, attachment, context override and generation record. Keep private captures and cards out of releases.
 
 ### Delivery order and release checks
 <!-- release | Review | Blueprint §7 • Proposed sequence for Bloom A -->
 Use the five original phases as a dependency guide. Work already spans several of them. A prototype phase marked complete in the old planner provides no proof about this build.
 
-Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The local build combines reconnect recovery, prompt inspection, provider-specific settings and branch navigation. Simulated phone and laptop checks passed. The next checkpoint is a real LAN conversation with a live model, including sleep recovery, Stop and model switching.
+Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The local build combines reconnect recovery, prompt inspection, provider-specific settings and branch navigation. The owner confirmed live streaming from either device. Branch settings, local recovery and generation snapshots are in place. Check reading position and drafts through keyboard changes, sleep, Stop and model switching.
 
-Next • Finish durable jobs and provider translation, then the shell, five-page tuning and sequential compare. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.
+Next • Test prompt edits on physical devices and implement automatic context limits and warnings. Finish durable jobs and provider translation, then the shell, five-page tuning and sequential compare. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.

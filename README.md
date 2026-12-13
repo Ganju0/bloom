@@ -4,7 +4,7 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Project Plan
 
-On a phone, tap **Home** to see the app icons. Raising chat covers them. **Recents** lists open and minimized apps and offers Wallpaper. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
+On a phone, tap **Home** and swipe vertically through the app icons in the bottom third of the screen. Raising chat covers them. **Recents** lists open and minimized apps and offers Wallpaper. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
 
 The [source document](docs/PROJECT-PLAN.md) drives both the app and the [complete printable edition](public/project-plan.html). Run `npm run build` after plan edits. Comment drafts are local to this browser. Submitted comments are visible to every client with access to this installation, stored separately from chats and excluded from the printable edition. To read outstanding feedback on the host use `npm run plan:comments`. Restart the backend after updating server files.
 
@@ -30,7 +30,7 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 
 ## Switching models and providers
 
-Use **Chat menu → Switch model** on a phone or the chat header on a laptop. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
+Use **Chat menu → Switch model** on a phone or the chat header on a laptop. Tap a star to keep a model at the top of the switcher and the Models app in this browser. Favorites are separate for each connection. Tap the model name to switch. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
 
 Set the provider for an existing connection in **Models → APIs**. This setting is shared across devices. Existing installations start with **Custom (all controls)** to preserve earlier sampler settings. New connections default to **OpenAI-compatible** for a smaller common set. **Samplers → Model → Preview model parameters** shows the translated chat settings. For OpenRouter, zero reasoning budget switches Thinking off. Turning it on again clears that zero. Individual models, templates and server versions can impose further limits.
 
@@ -58,7 +58,7 @@ Ovis has a separate address and login. Bloom does not expose Herdr to the networ
 
 Try asking a connected model to make a small interactive game as a single fenced HTML block with inline CSS and JavaScript. Have it read its initial state from `window.bloom.state` and call `window.bloom.save({ ... })` on each move. A game needs to use that interface for saves to persist. No external libraries or network resources are available in the sandbox.
 
-Select the game title in the reply for inline play, or expand it into Canvas. The Canvas picker covers HTML replies in the current conversation. A fork of the game message copies its save. Subsequent updates to those two copies are independent. Later turns receive a summary marker and up to 3,000 characters of state in place of the full HTML. This first version does not take an automatic snapshot of every ancestor's game at every dialogue turn.
+Select the game title in the reply for inline play, or expand it into Canvas. The Canvas picker covers HTML replies in the current conversation. A fork of the game message copies its save. Subsequent updates to those two copies are independent. Later model requests include a canvas marker and omit the saved state. The canvas can still load its save. Anyone with access to this password-free development server can open the canvas. Earlier requests may already have included saved data. This first version does not take an automatic snapshot of every ancestor's game at every dialogue turn.
 
 ## Storage and behavior
 
@@ -70,13 +70,23 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 - Retry and regeneration use the selected ancestry. Guided generation excludes the old reply. Correction includes it. Continue uses raw `/completions`, which some providers do not offer.
 - Context estimates use character counts. Embedded card lore uses simple keyword matching. GPU values appear when the host can run nvidia-smi.
 
+Use **+** beside the message box to attach an image. Paste also works. The palette in **Chat menu → Appearance** opens chat and framing controls.
+
 ## History and statistics
+
+The persona, author’s note, depth and system prompt follow the selected path. New branches inherit those settings. Use the pencil to edit a user or assistant message in place on this branch. Save keeps later messages and makes no model request. Choose Regenerate on the reply to answer the revised prompt. Open the pencil again for **Version history**. Restoring earlier text saves another version. Use **Branch from here** to create a separate path. Continuing an earlier reply with descendants also creates an alternative so later messages keep their original parent.
+
+Use **Chats → Stats → Local backups** to save every path, message version, attachment, canvas save, branch setting and generation record in one conversation. **Restore as new chat** creates a separate copy in the same room. The copy references the current room card. Its historical runs do not increase model-wide totals. These backups live in the same database and cannot recover a lost database file. JSON export is separate and does not include binary images or private canvas saves.
+
+**Generation settings** shows each new call’s API type, context size, reply limit and translated sampler fields. This survives a server restart, even when a reply was continued or the API disconnected. Older calls may have no settings. The model has no debug-log access.
 
 Tap the counter between the arrows on a reply to compare alternatives. Search by text, number or recorded model. The checkmark identifies the current reply. Clearing search returns to it. On another page, use **Back to** followed by the current number. The same controls work in the branch tree. Browsing and switching leave generation totals unchanged.
 
 **Chats → Branches** shows the active path, alternatives and child counts. Collapse a branch to browse its siblings. Search includes collapsed descendants. **Chats → Stats** holds rename and JSON export, the active text estimate, and recorded usage across one path or all branches. Tap a token count beside a message to review that reply's model calls.
 
-Tap **Inspect** beside the chat token count or open **Chat menu → Prompt inspector** to preview the selected branch and draft. Bloom sends the draft text and an image flag to your Bloom host for this preview. The model receives nothing until you send. An open preview refreshes after note or character edits, including changes from another device. Expand a message to see its sources. The input estimate includes instructions, message formatting and images. Bloom reserves the reply limit before fitting older messages.
+Use **Chat menu → Prompt inspector** beside the composer to preview the selected branch and draft. Bloom sends the draft text and an image flag to your Bloom host for this preview. The model receives nothing until you send. An open preview refreshes after note or character edits, including changes from another device. Expand a message to see its sources. The input estimate includes instructions, message formatting and images. Bloom reserves the reply limit before fitting older messages.
+
+In **Prompt inspector → Edit context**, search by message number or text, or use **Edit for model** inside an expanded message. Exclude a message or range, replace its text, or insert a system, user or assistant message before or after it. **Preview** checks the proposed input on the host without contacting the provider. **Save to branch** applies it to future requests on this path. The visible chat stays unchanged. Use the Edited filter to re-include a range or reset one message. Excluding a message also hides its image and insertion. Replacing text keeps its image. To continue an assistant reply, keep the original end of that reply in context.
 
 Tap a reply’s avatar or token count to see the prompt sent for that generation. Choose a generation if you continued a reply. Bloom keeps up to 64 recent inputs across chats in server memory, capped at 8 MiB. Restarting the server clears those inputs. Usage statistics remain in SQLite.
 

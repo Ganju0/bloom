@@ -1,3 +1,4 @@
+import { effectivePath } from './context.mjs';
 import { expand } from './cards.mjs';
 
 // Retain original inputs only for this server session, separate from durable run statistics.
@@ -41,6 +42,7 @@ export function assemble(card, chat, path, profile, mode, instruction) {
   const user = chat.persona || 'You';
   const render = (s) => expand(s, card.name, user);
   const omissions = [];
+  path = effectivePath(path, chat.edits, mode, omissions);
   const parts = [];
   function add(source, text) {
     if (text) parts.push({ source, text: render(text) });
@@ -105,28 +107,39 @@ export function assemble(card, chat, path, profile, mode, instruction) {
   const note = chat.note && message('system', [{ source: 'Author’s note', text: render(chat.note) }]);
   let input = system.tokens + (note?.tokens ?? 0) + after.reduce((n, m) => n + m.tokens, 0);
   const history = [];
-  // Keep a contiguous suffix. Correction needs both the prior prompt and the reply to rewrite.
+  // Keep the complete tail of an exchange even if an inserted message
+  // follows the target. A correction also needs the preceding dialogue.
   const required = mode === 'correct' ? 2 : 1;
+  let kept = 0;
   for (let i = path.length - 1; i >= 0; i--) {
     const turn = path[i];
     const text =
-      turn.role === 'assistant'
-        ? render(turn.content).replace(/```html\s*\n[\s\S]*?```/gi, '[Interactive HTML canvas]') +
-          (turn.state ? '\nGame state: ' + turn.state.slice(0, 3000) : '')
+      turn.role === 'assistant' && !turn.replaced && !turn.position
+        ? render(turn.content).replace(/```html\s*\n[\s\S]*?```/gi, '[Interactive HTML canvas]')
         : turn.content;
     const name = turn.role === 'assistant' ? card.name : user;
-    const source =
-      mode === 'correct' && i === path.length - 1 ? 'Reply to rewrite' : name + ' · #' + (i + 1);
+    const source = turn.position
+      ? 'Inserted ' + turn.position + ' #' + turn.number
+      : (mode === 'correct' && !kept ? 'Reply to rewrite' : name + ' · #' + turn.number) +
+        (turn.replaced ? ' · replaced' : '');
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
     const item = message(turn.role, [{ source, text }], image);
-    if (input + item.tokens + reserve > context && history.length >= required) {
-      omissions.push((i ? 'Messages #1–' + (i + 1) : 'Message #1') + ' omitted to fit the context.');
+    if (input + item.tokens + reserve > context && kept >= required) {
+      omissions.push(
+        (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +
+          ' omitted to fit the context.',
+      );
       break;
     }
     if (turn.picture && mode === 'continue')
-      omissions.push('Image in message #' + (i + 1) + ' omitted for text continuation.');
+      omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
     input += item.tokens;
-    history.push(item);
+    if (!turn.position) kept++;
+    history.push({
+      ...item,
+      changed: turn.position || turn.replaced ? true : undefined,
+      turn: turn.id === 'draft' ? undefined : turn.id,
+    });
   }
   history.reverse();
   if (note) history.splice(Math.max(0, history.length - (chat.depth ?? 4)), 0, note);

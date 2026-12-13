@@ -92,6 +92,8 @@ function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; act: Act
                 onClick={() =>
                   act('context', {
                     chat: chat.id,
+                    leaf: chat.leaf,
+                    contextId: chat.contextId,
                     persona: t.name,
                     personaBio: t.description,
                     note: chat.note,
@@ -106,7 +108,9 @@ function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; act: Act
                   <small>{t.description}</small>
                 </span>
                 <i />
-                {chat.persona === t.name && (chat.personaBio || '') === t.description ? 'In use' : 'Use'}
+                {chat.persona === t.name && (chat.personaBio || '') === t.description
+                  ? 'In use'
+                  : 'Use'}
               </button>
               <Btn label={'Edit ' + t.name} icon="Pencil" run={() => setEdit(t.id)} />
             </div>
@@ -312,13 +316,16 @@ const providerOptions = Object.entries(providers).map(([id, item]) => (
   </option>
 ));
 
+type ModelStars = { ids: ReadonlySet<string>; toggle: (id: string) => void };
 export function Models({
+  stars,
   stats,
   connections,
   act,
   model,
   pick,
 }: {
+  stars: ModelStars;
   stats: NonNullable<Data['modelStats']>;
   connections: Connection[];
   act: Action;
@@ -337,8 +344,7 @@ export function Models({
           const r = await act('connect', values);
           setBusy(false);
           if (r) {
-            if (!model && !connections.length && r.modelCount === 1)
-              pick(r.connection + ':' + r.model);
+            if (!model && !connections.length && r.modelCount === 1) pick(r.connection + ':' + r.model);
             add(false);
           }
         }}
@@ -381,7 +387,7 @@ export function Models({
   return (
     <Pages labels={['Models', 'APIs', 'Stats']}>
       {connections.some((c) => c.models.length) ? (
-        <ModelList connections={connections} model={model} pick={pick} />
+        <ModelList stars={stars} connections={connections} model={model} pick={pick} />
       ) : connections.length ? (
         <p>No models available. Refresh the model list on the APIs page.</p>
       ) : (
@@ -449,37 +455,74 @@ export function ModelList({
   connections,
   model,
   pick,
+  stars,
 }: {
   connections: Connection[];
   model: string;
   pick: (key: string) => void;
+  stars: ModelStars;
 }) {
   const models = modelChoices(connections);
+  // Stable sort keeps the API's order within each group, including after unstar.
+  models.sort((a, b) => Number(stars.ids.has(b.id)) - Number(stars.ids.has(a.id)));
   return (
     <FindList
       continuous
       items={models}
       search="Search models"
       extract={(m) => m.name + ' ' + m.server + ' ' + provider(m.provider).name}
-      row={(m) => (
-        <button
-          className="settingRow"
-          key={m.id}
-          onClick={() => pick(m.id)}
-          aria-pressed={model === m.id}
-        >
-          <Icon name="Cpu" />
-          <span>
-            {m.shared ? m.server + ' · ' + m.name : m.name}
-            <small>
-              {!m.shared && m.server + ' · '}
-              {provider(m.provider).name}
-            </small>
-          </span>
-          <i />
-          {model === m.id && <Icon name="Check" />}
-        </button>
-      )}
+      row={(m) => {
+        const favorite = stars.ids.has(m.id);
+        const name = m.server + ' · ' + m.name;
+        const engine = provider(m.provider).name;
+        return (
+          <div className="modelEntry" key={m.id}>
+            <button
+              className="settingRow modelPick"
+              type="button"
+              title={name + ' · ' + engine}
+              onClick={() => pick(m.id)}
+              aria-pressed={model === m.id}
+            >
+              <span>
+                {m.shared ? name : m.name}
+                <small>
+                  {m.shared ? (
+                    engine
+                  ) : (
+                    <>
+                      {m.server}
+                      <span className="modelEngine"> · {engine}</span>
+                    </>
+                  )}
+                </small>
+              </span>
+              {model === m.id && <Icon name="Check" size={14} />}
+            </button>
+            <button
+              type="button"
+              className="modelStar"
+              aria-label={'Favorite ' + name}
+              aria-pressed={favorite}
+              title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+              onClick={() => stars.toggle(m.id)}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="16"
+                height="16"
+                fill={favorite ? 'currentColor' : 'none'}
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinejoin="round"
+              >
+                <path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z" />
+              </svg>
+            </button>
+          </div>
+        );
+      }}
     />
   );
 }
@@ -695,6 +738,82 @@ export function Ovis() {
     </div>
   );
 }
+function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; close: () => void }) {
+  const { chat, backups = [] } = thread;
+  const [busy, setBusy] = useState(false);
+  const [selected, select] = useState('');
+  const [deleting, confirmDelete] = useState('');
+  const item = backups.find((b) => b.id === selected) || backups[0];
+  const submit = async (type: 'backupTree' | 'restoreTree' | 'removeBackup') => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await act(type, {
+        chat: chat.id,
+        leaf: chat.leaf,
+        contextId: chat.contextId,
+        id: item?.id,
+      });
+      if (!result) return;
+      select(result.id || '');
+      confirmDelete('');
+      if (type === 'restoreTree') close();
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <details className="treeBackups">
+      <summary>Local backups{backups.length ? ' · ' + backups.length : ''}</summary>
+      <div className="stack">
+        <small>Save all branches, settings, images and game saves in Bloom’s database.</small>
+        <button disabled={busy} onClick={() => submit('backupTree')}>
+          Back up conversation
+        </button>
+        {item && (
+          <>
+            <select
+              aria-label="Saved backup"
+              value={item.id}
+              disabled={busy}
+              onChange={(e) => {
+                select(e.target.value);
+                confirmDelete('');
+              }}
+            >
+              {backups.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {new Date(b.at).toLocaleString()} · {b.size} {b.size === 1 ? 'message' : 'messages'}
+                </option>
+              ))}
+            </select>
+            {deleting === item.id ? (
+              <>
+                <small>Delete this backup permanently? Existing chats will stay intact.</small>
+                <div className="row">
+                  <button disabled={busy} onClick={() => confirmDelete('')}>
+                    Keep backup
+                  </button>
+                  <button disabled={busy} onClick={() => submit('removeBackup')}>
+                    Delete backup
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="row">
+                <button disabled={busy} onClick={() => submit('restoreTree')}>
+                  Restore as new chat
+                </button>
+                <Btn label="Delete backup" icon="Trash2" run={() => confirmDelete(item.id)} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
 export function History({
   chats,
   thread,
@@ -785,12 +904,14 @@ export function History({
           <button disabled={!title.trim() || title === c.title}>Rename</button>
         </form>
         <div className="row">
-          {path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)} tokens
+          {path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)}{' '}
+          tokens
           <i />
           <Btn icon="Download" label="Export chat" run={exportChat}>
             Export
           </Btn>
         </div>
+        <TreeBackups thread={thread} act={act} close={close} />
         <ChatHistory thread={thread} />
       </div>
     </Pages>

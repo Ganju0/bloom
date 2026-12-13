@@ -15,11 +15,19 @@ export interface Room {
   png?: number;
   card: { name: string; first_mes: string; alternate_greetings?: string[]; [key: string]: unknown };
 }
+export type ContextEdit = {
+  excluded?: boolean;
+  text?: string;
+  insert?: { role: 'user' | 'assistant' | 'system'; position: 'before' | 'after'; text: string };
+};
+export type ContextEdits = Record<string, ContextEdit>;
 export type Chat = {
+  edits?: ContextEdits;
   id: string;
   room: string;
   title: string;
   leaf: string;
+  contextId?: string | null;
   note: string;
   system?: string;
   depth?: number;
@@ -28,6 +36,8 @@ export type Chat = {
   personaBio?: string;
 };
 export type Turn = {
+  revision?: string;
+  greetingSource?: string;
   id: string;
   parent: string | null;
   picture?: number;
@@ -37,7 +47,6 @@ export type Turn = {
   thought: string;
   model: string;
   stats: string | null;
-  state: string | null;
 };
 export type Counts = {
   input: number | null;
@@ -54,6 +63,13 @@ export type Run = Job &
     reported: string | null;
     provider: string | null;
     elapsed: number | null;
+    archived?: boolean;
+    settings?: {
+      provider: string;
+      context: number;
+      reserve: number;
+      params: Record<string, unknown>;
+    } | null;
   };
 export type ModelStats = Counts &
   Totals & {
@@ -64,7 +80,12 @@ export type ModelStats = Counts &
     failed: number;
     latest: number;
   };
-export type Thread = { runs?: Run[]; chat: Chat; turns: Turn[] };
+export type Thread = {
+  backups?: { id: string; at: number; size: number }[];
+  runs?: Run[];
+  chat: Chat;
+  turns: Turn[];
+};
 export type Connection = { id: string; name: string; url: string; provider: string; models: string[] };
 export function modelChoices(connections: Connection[]) {
   const counts = new Map<string, number>();

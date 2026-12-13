@@ -1,0 +1,334 @@
+import { randomUUID as uid } from 'node:crypto';
+
+// Existing chats retain their original settings as the baseline for unedited paths.
+// Descendants share an immutable revision until the user changes the selected path.
+export const treeSchema = `
+CREATE TABLE IF NOT EXISTS message_revisions(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,previous TEXT,content TEXT NOT NULL,thought TEXT NOT NULL,at INTEGER);
+CREATE INDEX IF NOT EXISTS revisions_by_chat ON message_revisions(chat);
+CREATE TABLE IF NOT EXISTS context_versions(id TEXT PRIMARY KEY, chat TEXT REFERENCES chats, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS turn_context(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, revision TEXT NOT NULL REFERENCES context_versions);
+CREATE INDEX IF NOT EXISTS context_by_chat ON context_versions(chat);
+CREATE INDEX IF NOT EXISTS context_by_revision ON turn_context(revision);
+CREATE TABLE IF NOT EXISTS generation_settings(job TEXT PRIMARY KEY REFERENCES jobs, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tree_backups(id TEXT PRIMARY KEY, chat TEXT REFERENCES chats, at INTEGER, size INTEGER, data TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS backups_by_chat ON tree_backups(chat,at);
+CREATE TABLE IF NOT EXISTS backup_images(backup TEXT REFERENCES tree_backups ON DELETE CASCADE, turn TEXT, mime TEXT, bytes BLOB, PRIMARY KEY(backup,turn));
+CREATE TABLE IF NOT EXISTS restored_runs(chat TEXT REFERENCES chats, id TEXT, target TEXT REFERENCES turns ON DELETE SET NULL, data TEXT NOT NULL, PRIMARY KEY(chat,id));
+`;
+
+export function trees({ one, all, run }) {
+  function context(chat) {
+    const row = one(
+      'SELECT v.id,v.data FROM turn_context t JOIN context_versions v ON v.id=t.revision WHERE turn=? AND v.chat=?',
+      chat.leaf,
+      chat.id,
+    );
+    return { ...chat, ...JSON.parse(row?.data || '{}'), contextId: row?.id ?? null };
+  }
+
+  function setContext(chat, values) {
+    const { persona, personaBio, system, note, depth, edits, revisions } = chat;
+    values = { persona, personaBio, system, note, depth, edits, revisions, ...values };
+    const revision = uid();
+    run('INSERT INTO context_versions VALUES(?,?,?)', revision, chat.id, JSON.stringify(values));
+    run('INSERT OR REPLACE INTO turn_context VALUES(?,?)', chat.leaf, revision);
+    prune(chat.id);
+  }
+
+  function prune(chat) {
+    run(
+      `DELETE FROM context_versions WHERE chat=? AND NOT EXISTS
+      (SELECT 1 FROM turn_context WHERE revision=context_versions.id)`,
+      chat,
+    );
+  }
+
+  // Version chains belong to a branch through its context. Shared transcripts
+  // keep their original turn IDs, parent links, pictures and generation records.
+  function resolve(chat, turn, head = chat.revisions?.[turn.id]) {
+    if (!head) return turn;
+    const value = one(
+      'SELECT content,thought FROM message_revisions WHERE chat=? AND id=?',
+      chat.id,
+      head,
+    );
+    if (!value) throw Error('Message version unavailable.');
+    return {
+      ...turn,
+      ...value,
+      revision: head,
+      ...(!turn.parent && { greetingSource: turn.content }),
+    };
+  }
+
+  function transcript(chat) {
+    const turns = all(
+      `SELECT t.*, EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
+      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead
+      FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
+      LEFT JOIN context_versions v ON v.id=tc.revision WHERE t.chat=? ORDER BY t.rowid`,
+      chat.id,
+    );
+    const parents = new Map(turns.map((t) => [t.id, t.parent]));
+    const path = new Set();
+    for (let id = chat.leaf; id && !path.has(id); id = parents.get(id)) path.add(id);
+    return turns.map(({ ownHead, ...turn }) =>
+      resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead),
+    );
+  }
+
+  function history(chat, turn) {
+    return all(
+      `WITH RECURSIVE history AS (
+      SELECT *,0 AS step FROM message_revisions WHERE chat=? AND id=?
+      UNION ALL SELECT r.*,h.step+1 FROM history h JOIN message_revisions r ON r.id=h.previous WHERE r.chat=?
+    ) SELECT id,content,thought,at FROM history ORDER BY step`,
+      chat.id,
+      chat.revisions?.[turn.id] ?? null,
+      chat.id,
+    );
+  }
+
+  function revise(chat, turn, content, thought, continuing = false) {
+    function store(previous, body, reasoning, at) {
+      const id = uid();
+      run(
+        'INSERT INTO message_revisions VALUES(?,?,?,?,?,?)',
+        id,
+        chat.id,
+        previous,
+        body,
+        reasoning,
+        at,
+      );
+      return id;
+    }
+    const previous = chat.revisions?.[turn.id] ?? store(null, turn.content, turn.thought, turn.at);
+    const head = store(previous, content, thought, Date.now());
+    const revisions = { ...chat.revisions, [turn.id]: head };
+    const edits = { ...chat.edits };
+    if (!continuing && edits[turn.id]) {
+      const { insert, excluded } = edits[turn.id];
+      if (insert && !excluded) edits[turn.id] = { insert };
+      else delete edits[turn.id];
+    }
+    setContext(chat, { revisions, ...(chat.edits && { edits }) });
+    return head;
+  }
+
+  function collect(chat) {
+    // A copy may still refer to a removed turn's versions.
+    run(
+      `WITH RECURSIVE kept(id) AS (
+      SELECT j.value FROM context_versions v, json_each(v.data,'$.revisions') j WHERE v.chat=?
+      UNION SELECT r.previous FROM message_revisions r JOIN kept k ON k.id=r.id WHERE r.previous IS NOT NULL
+    ) DELETE FROM message_revisions WHERE chat=? AND id NOT IN (SELECT id FROM kept)`,
+      chat,
+      chat,
+    );
+  }
+
+  function inherit(turn, source, parent, copyFrom) {
+    // Branching, rewriting or regenerating earlier in a path must not carry
+    // edits to discarded descendants. An exact copy retains its own edit.
+    if (source !== parent) {
+      const row = one(
+        `SELECT chat,data FROM context_versions v JOIN turn_context c
+        ON c.revision=v.id WHERE c.turn=? AND (json_type(v.data,'$.edits')='object' OR json_type(v.data,'$.revisions')='object')`,
+        source,
+      );
+      if (row) {
+        const settings = JSON.parse(row.data);
+        const ancestors = new Set(
+          all(
+            `WITH RECURSIVE path(id) AS (
+          SELECT ? UNION SELECT t.parent FROM path p JOIN turns t ON t.id=p.id
+        ) SELECT id FROM path`,
+            parent,
+          ).map((t) => t.id),
+        );
+        let changed = false;
+        for (const key of ['edits', 'revisions']) {
+          if (!settings[key]) continue;
+          const inherited = {};
+          for (const [id, value] of Object.entries(settings[key])) {
+            if (ancestors.has(id)) inherited[id] = value;
+            else {
+              if (id === copyFrom) inherited[turn] = value;
+              changed = true;
+            }
+          }
+          settings[key] = inherited;
+        }
+        if (changed) {
+          setContext({ id: row.chat, leaf: turn }, settings);
+          return;
+        }
+      }
+    }
+    run('INSERT INTO turn_context SELECT ?,revision FROM turn_context WHERE turn=?', turn, source);
+  }
+
+  function runs(chat) {
+    const records = all(
+      `SELECT r.*,s.data AS settings FROM runs r
+      LEFT JOIN generation_settings s ON r.id=s.job WHERE r.chat=? ORDER BY r.at DESC`,
+      chat,
+    );
+    for (const record of records) record.settings = JSON.parse(record.settings);
+    // Historical copies never enter the jobs table or inflate model-wide usage.
+    const archived = all('SELECT * FROM restored_runs WHERE chat=?', chat);
+    if (!archived.length) return records;
+    for (const { id, target, data } of archived)
+      records.push({ ...JSON.parse(data), chat, id, target, archived: true });
+    return records.sort((a, b) => b.at - a.at);
+  }
+
+  function list(chat) {
+    return all('SELECT id,at,size FROM tree_backups WHERE chat=? ORDER BY at DESC,rowid DESC', chat);
+  }
+
+  // Local, server-created recovery points only. Images stay binary and outside the JSON tree.
+  function backup(chat) {
+    const id = uid();
+    const turns = all(
+      `SELECT t.id,t.parent,t.role,t.content,t.model,t.thought,t.stats,t.at,g.state,c.revision FROM turns t LEFT JOIN games g ON t.id=g.turn
+      LEFT JOIN turn_context c ON t.id=c.turn WHERE t.chat=? ORDER BY t.rowid`,
+      chat.id,
+    );
+    const data = {
+      version: 1,
+      baseline: one(
+        `SELECT c.title,c.leaf,c.persona,c.note,d.description,i.system,i.depth FROM chats c
+        LEFT JOIN persona_details d ON d.chat=c.id LEFT JOIN instructions i ON i.chat=c.id WHERE c.id=?`,
+        chat.id,
+      ),
+      turns,
+      contexts: all(
+        `SELECT id,data FROM context_versions WHERE chat=? AND EXISTS
+        (SELECT 1 FROM turn_context WHERE revision=context_versions.id)`,
+        chat.id,
+      ),
+      revisions: all('SELECT * FROM message_revisions WHERE chat=?', chat.id),
+      runs: runs(chat.id),
+    };
+    run(
+      'INSERT INTO tree_backups VALUES(?,?,?,?,?)',
+      id,
+      chat.id,
+      Date.now(),
+      turns.length,
+      JSON.stringify(data),
+    );
+    run(
+      `INSERT INTO backup_images SELECT ?,p.turn,p.mime,p.bytes FROM pictures p
+      JOIN turns t ON p.turn=t.id WHERE t.chat=?`,
+      id,
+      chat.id,
+    );
+    return { id };
+  }
+
+  function restore(source, backup) {
+    const row = one('SELECT data FROM tree_backups WHERE chat=? AND id=?', source.id, backup);
+    if (!row) throw Error('Backup not found in this conversation.');
+    const { version, baseline, turns, contexts, runs, revisions = [] } = JSON.parse(row.data);
+    if (version !== 1) throw Error('Unsupported backup version.');
+    const chat = uid();
+    const ids = new Map();
+    const mapped = (old) => {
+      if (old == null) return null;
+      if (!ids.has(old)) throw Error('Incomplete backup. No copy was created.');
+      return ids.get(old);
+    };
+    run(
+      'INSERT INTO chats(id,room,title,note,persona,updated) VALUES(?,?,?,?,?,?)',
+      chat,
+      source.room,
+      baseline.title.slice(0, 149) + ' · Restored',
+      baseline.note,
+      baseline.persona,
+      Date.now(),
+    );
+    if (baseline.description != null)
+      run('INSERT INTO persona_details VALUES(?,?)', chat, baseline.description);
+    if (baseline.depth != null)
+      run('INSERT INTO instructions VALUES(?,?,?)', chat, baseline.system, baseline.depth);
+    for (const t of turns) ids.set(t.id, uid());
+    for (const r of revisions) ids.set(r.id, uid());
+    for (const r of revisions)
+      run(
+        'INSERT INTO message_revisions VALUES(?,?,?,?,?,?)',
+        mapped(r.id),
+        chat,
+        mapped(r.previous),
+        r.content,
+        r.thought,
+        r.at,
+      );
+    for (const item of contexts) {
+      const id = uid();
+      ids.set(item.id, id);
+      const settings = JSON.parse(item.data);
+      if (settings.revisions)
+        settings.revisions = Object.fromEntries(
+          Object.entries(settings.revisions).map(([turn, id]) => [mapped(turn), mapped(id)]),
+        );
+      if (settings.edits)
+        settings.edits = Object.fromEntries(
+          Object.entries(settings.edits).map(([key, value]) => [mapped(key), value]),
+        );
+      run('INSERT INTO context_versions VALUES(?,?,?)', id, chat, JSON.stringify(settings));
+    }
+    // append() always writes a parent before its children.
+    for (const t of turns) {
+      const id = mapped(t.id);
+      run(
+        'INSERT INTO turns(id,chat,parent,role,content,model,thought,stats,at) VALUES(?,?,?,?,?,?,?,?,?)',
+        id,
+        chat,
+        mapped(t.parent),
+        t.role,
+        t.content,
+        t.model,
+        t.thought,
+        t.stats,
+        t.at,
+      );
+      if (t.revision) run('INSERT INTO turn_context VALUES(?,?)', id, mapped(t.revision));
+      if (t.state != null) run('INSERT INTO games VALUES(?,?)', id, t.state);
+      run(
+        'INSERT INTO pictures SELECT ?,mime,bytes FROM backup_images WHERE backup=? AND turn=?',
+        id,
+        backup,
+        t.id,
+      );
+    }
+    run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
+    for (const record of runs)
+      run(
+        'INSERT INTO restored_runs VALUES(?,?,?,?)',
+        chat,
+        uid(),
+        mapped(record.target),
+        JSON.stringify(record),
+      );
+    return { chat, room: source.room };
+  }
+
+  return {
+    context,
+    setContext,
+    prune,
+    inherit,
+    runs,
+    list,
+    backup,
+    restore,
+    resolve,
+    transcript,
+    revise,
+    history,
+    collect,
+  };
+}

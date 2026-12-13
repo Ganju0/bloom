@@ -39,6 +39,14 @@ function Bloom() {
   const [chosen, setChosen] = usePref<Record<string, string>>('active', {});
   const [opened, setOpened] = usePref<Record<string, string[]>>('tabs', {});
   const [model, setModel] = usePref('model', '');
+  const [favoriteModels, setFavoriteModels] = usePref<string[]>('favoriteModels', []);
+  const modelStars = {
+    ids: useMemo(() => new Set(favoriteModels), [favoriteModels]),
+    toggle: (id: string) =>
+      setFavoriteModels((current) =>
+        current.includes(id) ? current.filter((key) => key !== id) : [...current, id],
+      ),
+  };
   const [profiles, setProfiles] = usePref<Record<string, Tuning>>('tuning', {});
   const [surfaces, saveSurfaces] = usePref<Record<string, Chrome>>('surfaces', {});
   const [looks, setLooks] = usePref<Record<string, Look>>('appearance', {});
@@ -132,7 +140,9 @@ function Bloom() {
   const choice = choices.find((m) => m.id === model);
   const selectedApi = data?.connections.find((c) => model.startsWith(c.id + ':'));
   const modelName =
-    choice && data && data.connections.length > 1 ? choice.server + ' · ' + choice.name : choice?.name || '';
+    choice && data && data.connections.length > 1
+      ? choice.server + ' · ' + choice.name
+      : choice?.name || '';
   const engine = choice?.provider || 'compatible';
   const tune = tuningFor(engine, choice && profiles[model]);
   const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: tuningFor(engine, t) }));
@@ -278,7 +288,10 @@ function Bloom() {
       async update(changes) {
         const { id, other, visible } = views.current;
         const requests = [refresh()];
-        for (const [chat, event] of changes ?? [[id, 'sync'], [other, 'sync']]) {
+        for (const [chat, event] of changes ?? [
+          [id, 'sync'],
+          [other, 'sync'],
+        ]) {
           const open = chat === id || chat === other;
           if (!chat || (!open && event !== 'done')) continue;
           requests.push(
@@ -411,6 +424,7 @@ function Bloom() {
       case 'models':
         return (
           <Models
+            stars={modelStars}
             stats={data.modelStats || []}
             connections={data.connections}
             act={act}
@@ -575,6 +589,7 @@ function Bloom() {
         secondary={secondary}
         toggleSplit={toggleSplit}
         open={(value) => open(value, secondary ? 'second' : 'first')}
+        closePopup={() => popup('')}
         draft={drafts[key] || ''}
         image={pictures[key]}
         attach={(value) => setPictures((prev) => ({ ...prev, [key]: value }))}
@@ -587,6 +602,7 @@ function Bloom() {
           const res = await act('generate', {
             chat: key,
             leaf: t.chat.leaf,
+            contextId: t.chat.contextId,
             mode,
             turn,
             text,
@@ -686,8 +702,8 @@ function Bloom() {
         <div
           className="homegrid"
           aria-label="Home apps"
-          aria-hidden={mobile && (sheet === 'full' || !!pop)}
-          inert={mobile && (sheet === 'full' || !!pop)}
+          aria-hidden={mobile && (sheet !== 'peek' || !!pop)}
+          inert={mobile && (sheet !== 'peek' || !!pop)}
         >
           {grid(false)}
         </div>
@@ -845,7 +861,7 @@ function Bloom() {
         </Pop>
       )}
       {pop === 'switch' && (
-        <Pop owner={owner} title="Switch model" close={() => popup('')}>
+        <Pop owner={owner} position="modelSwitcher" title="Switch model" close={() => popup('')}>
           {model && !choice && (
             <p role="status">
               {selectedApi
@@ -855,6 +871,7 @@ function Bloom() {
             </p>
           )}
           <ModelList
+            stars={modelStars}
             connections={data.connections}
             model={model}
             pick={(key) => {

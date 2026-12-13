@@ -58,6 +58,7 @@ export function RunInfo({ run: r }: { run: Run }) {
           r.reported && r.reported !== r.model ? 'Requested ' + r.model : '',
           r.mode,
           r.status,
+          r.archived && 'Restored',
         ]
           .filter(Boolean)
           .join(' · ')}
@@ -68,13 +69,29 @@ export function RunInfo({ run: r }: { run: Run }) {
       <small>
         {new Date(r.at).toLocaleString()} · {time(r.firstMs)} first · {time(r.elapsed)} total
       </small>
+      {r.settings ? (
+        <details className="runSettings" key={r.id}>
+          <summary>Generation settings</summary>
+          <dl>
+            <dt>API type</dt>
+            <dd>{r.settings.provider}</dd>
+            <dt>Context</dt>
+            <dd>{r.settings.context.toLocaleString()}</dd>
+            <dt>Reply limit</dt>
+            <dd>{r.settings.reserve.toLocaleString()}</dd>
+          </dl>
+          <pre>{JSON.stringify(r.settings.params, null, 2)}</pre>
+        </details>
+      ) : (
+        <small>Settings unavailable for this run</small>
+      )}
     </div>
   );
 }
 const legend = (
   <small>
-    ~ estimated · — unavailable · Speed includes prompt time. First measures time to the first content or
-    reasoning.
+    ~ estimated · — unavailable · Speed includes prompt time. First measures time to the first content
+    or reasoning.
   </small>
 );
 export function ModelHistory({ items }: { items: ModelStats[] }) {

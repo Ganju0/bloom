@@ -197,18 +197,16 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
 .menuRows hr {
   border: 0;
   border-bottom: 1px solid var(--line);
-  margin: 5px 8px;
+  margin: 2px 8px;
 }
 .menuRows .settingRow + .settingRow {
   border-top: 0 !important;
 }
-.menuRows .settingRow span {
-  max-width: calc(100% - 70px);
-}
 .bottom .pop {
   width: min(345px, 100%);
 }
-.pop .interior:has(> .menuRows) {
+.pop .interior:has(> .menuRows),
+.desktop .pop .interior:has(> .menuRows) {
   padding: 4px;
 }
 .pop:has(.pages) {
@@ -735,19 +733,51 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .desktop .pop .stack {
   gap: 7px;
 }
-.pop .menuRows .settingRow small {
-  max-width: 180px;
-}
 .phone .bottom {
   justify-items: start;
 }
 .phone .bottom .pop {
   width: min(286px, 100%);
 }
-.phone .pop .menuRows button.settingRow:not(.pin, .cover, .primary) {
-  min-height: 39px;
-  padding: 6px 10px;
-  font-size: 13px;
+/* Only the composer menu uses compact rows. Keep the entire row tappable. */
+.pop .interior .menuRows button.settingRow:not(.pin, .cover, .primary) {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  min-height: 32px;
+  gap: 8px;
+  padding: 3px 8px;
+  font-size: 12.5px;
+}
+.desktop .pop .interior .menuRows button.settingRow:not(.pin, .cover, .primary) {
+  min-height: 26px;
+  gap: 6px;
+  padding: 2px 5px;
+  font-size: 12px;
+}
+.menuRows .settingRow > svg {
+  width: 14px;
+  height: 14px;
+}
+.menuRows .settingRow > i {
+  display: none;
+}
+.menuRows .settingRow > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.menuRows .settingRow > span:has(small) {
+  white-space: nowrap;
+}
+.menuRows .settingRow small {
+  min-width: 0;
+  margin: 0;
+  font-size: 11px;
+}
+.menuRows .switchRail {
+  transform: scale(0.82);
+  transform-origin: right;
 }
 .phone .pop:has(.findList) {
   height: min(435px, 68dvh);
@@ -767,4 +797,120 @@ main.desktop[data-glass='room'] .panes .chat:after {
   .page .findList {
     min-height: 220px;
   }
+}
+
+.treeBackups,
+.runSettings {
+  margin: 0;
+  min-width: 0;
+}
+.treeBackups summary,
+.runSettings summary {
+  border: 0;
+  margin: 0;
+  padding: 6px 0;
+  background: transparent;
+  color: var(--text);
+}
+.treeBackups summary {
+  font-size: 14px;
+}
+.page > .stack:has(.treeBackups[open]) {
+  overflow-y: auto;
+}
+.page .stack:has(.treeBackups[open]) .findList {
+  min-height: 230px;
+}
+.phone .treeBackups button {
+  min-width: 44px;
+}
+.treeBackups .stack {
+  padding-bottom: 10px;
+}
+.treeBackups select {
+  width: 100%;
+  min-width: 0;
+}
+.runSettings dl {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  margin: 4px 0;
+}
+.runSettings dd {
+  margin: 0;
+  color: var(--text);
+}
+.runSettings pre {
+  color: var(--text);
+  margin: 8px 0 0;
+}
+.phone :is(.treeBackups, .runSettings) :is(summary, button, select) {
+  min-height: 44px;
+}
+.phone :is(.treeBackups, .runSettings) summary {
+  padding-block: 12px;
+}
+
+.modelEntry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+}
+.modelEntry + .modelEntry {
+  border-top: 1px solid var(--line);
+}
+.modelPick > span {
+  flex: 1;
+}
+.interior .modelEntry button.modelStar {
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  border-radius: 0;
+  padding: 0;
+}
+.interior .modelEntry button.modelStar[aria-pressed='true'] {
+  color: #ffce70;
+}
+.interior .modelEntry button.modelStar:hover {
+  background: var(--tint);
+}
+.modelEntry button:focus-visible {
+  outline-offset: -2px;
+}
+.phone .shade.modelSwitcher .pop:has(.findList),
+.desktop .shade.attached.modelSwitcher .pop:has(.findList) {
+  height: auto;
+  max-height: min(435px, 68dvh, calc(var(--phone-height, 100dvh) - 70px));
+}
+.modelSwitcher .modelEntry {
+  grid-template-columns: minmax(0, 1fr) 34px;
+}
+.desktop .modelSwitcher .modelEntry {
+  grid-template-columns: minmax(0, 1fr) 30px;
+}
+.modelSwitcher .interior .modelEntry button.settingRow.modelPick {
+  gap: 4px;
+  min-height: 30px;
+  padding: 2px 4px 2px 9px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.desktop .modelSwitcher .modelEntry button.settingRow.modelPick,
+.desktop .modelSwitcher .modelEntry .modelStar {
+  min-height: 24px;
+}
+.modelSwitcher .modelPick > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+.modelSwitcher .modelEngine {
+  display: none;
+}
+.modelSwitcher .modelPick small {
+  margin: 0;
+  font-size: 11px;
+  max-width: 34%;
+  flex-shrink: 0;
 }

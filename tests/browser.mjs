@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { snapshot } from '../server/openbloom.mjs';
 import { app } from '../server/index.mjs';
+import { readPlan } from '../server/plan.mjs';
 import { branchReply, checkBranches } from './branches.mjs';
 import assert from 'node:assert/strict';
 const require = createRequire(import.meta.url);
@@ -68,7 +69,13 @@ const service = app({
 const browser = await firefox.launch();
 const p = await browser.newPage({
   viewport: { width: 1366, height: 820 },
-  hasTouch: !!(process.env.CHECK_PROMPT || process.env.CHECK_PROVIDERS || process.env.CHECK_BRANCHES),
+  hasTouch: !!(
+    process.env.CHECK_MENUS ||
+    process.env.CHECK_CONTEXT ||
+    process.env.CHECK_PROMPT ||
+    process.env.CHECK_PROVIDERS ||
+    process.env.CHECK_BRANCHES
+  ),
 });
 const errors = [];
 p.setDefaultTimeout(4000);
@@ -194,17 +201,209 @@ async function proseContrast() {
 }
 const click = (name) => p.getByRole('button', { name, exact: true }).first().click();
 const chat = p.locator('.composer textarea').last();
+async function checkContextEditor() {
+  const { core } = service;
+  const selected = core.state().chats[0];
+  const id = selected.id;
+  const profile = {
+    ...(await core.action('connect', { name: 'Example', url: 'http://example.invalid/v1' })),
+    context: 16384,
+    reserve: 2048,
+    params: {},
+  };
+  await core.action('generate', {
+    chat: id,
+    leaf: selected.leaf,
+    text: 'Tell me about baseball.',
+    profile,
+  });
+  while (core.state().jobs.some((j) => j.status === 'running')) await p.waitForTimeout(10);
+  const inspector = p.getByRole('dialog');
+  const preview = () => inspector.getByText('Proposed context', { exact: true }).waitFor();
+  const noOverflow = async () =>
+    assert.ok(
+      await inspector.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+  const open = async () => {
+    await click('Chat menu');
+    await click('Prompt inspector');
+  };
+  const save = async () => {
+    await click('Save to branch');
+    await inspector.getByRole('button', { name: 'Edit context' }).waitFor();
+  };
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await chat.fill('Explain it again');
+  await open();
+  await click('Edit context');
+  await inspector.getByRole('searchbox').fill('baseball');
+  await shot('context-list');
+  await inspector.getByRole('button', { name: /baseball/ }).tap();
+  await inspector.getByLabel('Send to the model').selectOption('replace');
+  await inspector.getByLabel('Replacement text').fill('Tell me about basketball.');
+  await inspector.getByLabel('Insert a message').selectOption('before');
+  await inspector.getByLabel('Inserted text').fill('The reader is new to sports.');
+  for (const [width, height] of [
+    [320, 568],
+    [360, 740],
+    [768, 844],
+    [1280, 800],
+    [1920, 1080],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await noOverflow();
+    await shot('context-edit-' + width);
+  }
+  await click('Preview');
+  await preview();
+  assert.equal(requests.length, 1);
+  assert.equal(core.thread(id).chat.edits, undefined);
+  assert.doesNotMatch(await inspector.innerText(), /baseball/);
+  const proposed = await inspector.locator('.promptMessage').evaluateAll((items) =>
+    items.map((el) => ({
+      role: el.dataset.role,
+      content: [...el.querySelectorAll('.promptText')].map((e) => e.textContent).join('\n\n'),
+    })),
+  );
+  assert.ok(proposed.some((m) => m.content.includes('basketball')));
+  assert.ok(proposed.some((m) => m.content.includes('new to sports')));
+  await shot('context-preview');
+  await click('Back');
+  assert.equal(
+    await inspector.getByLabel('Replacement text').inputValue(),
+    'Tell me about basketball.',
+  );
+  assert.equal(
+    await inspector.getByLabel('Inserted text').inputValue(),
+    'The reader is new to sports.',
+  );
+  await click('Preview');
+  await preview();
+  await save();
+  await inspector.getByText('1 edited message').waitFor();
+  await click('Dismiss');
+  await p.getByText('Tell me about baseball.', { exact: true }).first().waitFor();
+  await p.getByText('Model sees different text · Context added before').waitFor();
+  await shot('message-markers');
+  assert.equal(await chat.inputValue(), 'Explain it again');
+  await click('Send');
+  await p.getByText('My second reply.', { exact: true }).waitFor();
+  assert.deepEqual(requests.at(-1).messages, proposed);
+  await click('Message details #3');
+  await inspector.getByText('Sent prompt').waitFor();
+  assert.equal(await inspector.getByRole('button', { name: 'Edit context' }).count(), 0);
+  assert.match(await inspector.textContent(), /baseball/);
+  await click('Dismiss');
+  await open();
+  await click('Edit context');
+  await click('Edited · 1');
+  await inspector.getByRole('button', { name: /basketball/ }).tap();
+  await inspector.getByLabel('Send to the model').selectOption('exclude');
+  await inspector.getByLabel('Exclude through message').fill('3');
+  await click('Preview');
+  await preview();
+  await save();
+  await inspector.getByText(/Messages #2–3 excluded/).waitFor();
+  await click('Edit context');
+  await click('Edited · 2');
+  await inspector.getByRole('button', { name: /#2 ·/ }).tap();
+  await click('Reset message');
+  await preview();
+  await save();
+  await inspector.getByText(/Message #3 excluded/).waitFor();
+  await click('Edit context');
+  await click('Edited · 1');
+  await inspector.getByRole('button', { name: /#3 ·/ }).tap();
+  await inspector.getByLabel('Send to the model').selectOption('include');
+  await click('Preview');
+  await preview();
+  await save();
+  await inspector.getByText('This branch only').waitFor();
+  await click('Edit context');
+  await inspector.getByRole('button', { name: /#2 ·/ }).tap();
+  await core.action('context', { chat: id, persona: 'Alex', note: 'Device update' });
+  await inspector
+    .getByRole('alert')
+    .filter({ hasText: /branch changed/ })
+    .waitFor();
+  assert.equal(requests.length, 2);
+  await click('Dismiss');
+  const rows = p.locator('.stream article');
+  const edit = () => rows.nth(1).getByRole('button', { name: 'Edit message' }).tap();
+  const field = inspector.locator('textarea[name=text]');
+  const leaf = core.thread(id).chat.leaf;
+  await edit();
+  await field.fill('Tell me about basketball.');
+  await click('Save');
+  await rows.nth(1).getByText('Edited', { exact: true }).waitFor();
+  assert.equal(await rows.count(), 5);
+  assert.equal(core.thread(id).chat.leaf, leaf);
+  await edit();
+  await field.fill('A draft I want to keep.');
+  await click('Version history');
+  await inspector.getByLabel('Version history').waitFor();
+  assert.equal(await field.inputValue(), 'Tell me about baseball.');
+  for (const [width, height] of [
+    [320, 568],
+    [360, 740],
+    [768, 844],
+    [1280, 800],
+    [1920, 1080],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await noOverflow();
+    await shot('message-version-' + width);
+  }
+  await click('Back to draft');
+  assert.equal(await field.inputValue(), 'A draft I want to keep.');
+  await inspector.getByLabel('Version history').selectOption('1');
+  await click('Restore version');
+  await rows.nth(1).getByText('Tell me about baseball.', { exact: true }).waitFor();
+  const opening = rows.first();
+  const counter = opening.locator('[title="Alternatives"]');
+  const before = await counter.innerText();
+  await opening.getByRole('button', { name: 'Edit message' }).tap();
+  await field.fill('Here is my revised greeting.');
+  await click('Save');
+  await opening.getByText('Here is my revised greeting.', { exact: true }).waitFor();
+  assert.equal(await counter.innerText(), before);
+  assert.equal(await rows.count(), 5);
+  await rows.nth(2).getByRole('button', { name: 'Edit message' }).tap();
+  await field.fill('An edited reply.');
+  await inspector.locator('textarea[name=thought]').fill('A different thought.');
+  await click('Save');
+  await rows.nth(2).getByText('An edited reply.', { exact: true }).waitFor();
+  assert.equal(core.thread(id).turns[2].thought, 'A different thought.');
+  assert.equal(core.thread(id).chat.leaf, leaf);
+  await edit();
+  await core.action('edit', { chat: id, turn: core.thread(id).turns[1].id, text: 'Another device' });
+  await inspector
+    .getByRole('alert')
+    .filter({ hasText: /branch changed/ })
+    .waitFor();
+  assert.equal(await inspector.getByRole('button', { name: 'Save' }).isDisabled(), true);
+  assert.equal(requests.length, 2);
+}
+
 async function checkPrompt() {
   const { core } = service;
   await core.action('connect', { name: 'Local', url: 'http://example.invalid/v1' });
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('https://127.0.0.1:3003/');
   await chat.waitFor();
+  const hamburger = p.getByRole('button', { name: 'Chat menu', exact: true });
   const inspect = p.getByRole('button', { name: 'Prompt inspector', exact: true });
+  assert.equal(await inspect.count(), 0);
+  assert.match(await p.locator('.chatTokens').innerText(), /^~[0-9]+ tok$/);
   const dialog = p.getByRole('dialog');
   const draft = 'A coffee, please.';
   await chat.fill(draft);
   await shot('draft');
+  await hamburger.tap();
   await inspect.tap();
   await dialog.getByText('Draft preview').waitFor();
   await dialog.getByText('Qwen-27B').waitFor();
@@ -217,8 +416,7 @@ async function checkPrompt() {
   // A laptop can edit context without moving the phone's selected message.
   const selected = core.state().chats[0];
   const note = 'A note added from the laptop';
-  const updateNote = (note) =>
-    core.action('context', { chat: selected.id, persona: 'You', note });
+  const updateNote = (note) => core.action('context', { chat: selected.id, persona: 'You', note });
   await updateNote(note);
   await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
   const scenario = 'A new setting from the laptop';
@@ -275,12 +473,19 @@ async function checkPrompt() {
     [1920, 1080],
   ]) {
     await p.setViewportSize({ width, height });
+    await hamburger.press('Enter');
     await inspect.press('Enter');
     const last = dialog.locator('summary').last();
     await last.waitFor();
     await p.keyboard.press('Tab');
     // Firefox also focuses the scrolling region when the dialog is short.
     if (await dialog.locator('.interior:focus').count()) await p.keyboard.press('Tab');
+    assert.ok(
+      await dialog
+        .getByRole('button', { name: 'Edit context' })
+        .evaluate((el) => el === document.activeElement),
+    );
+    await p.keyboard.press('Tab');
     assert.ok(
       await dialog
         .locator('summary')
@@ -293,14 +498,12 @@ async function checkPrompt() {
     assert.ok(await dialog.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth));
     await p.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    assert.ok(await inspect.evaluate((el) => el === document.activeElement));
+    assert.ok(await hamburger.evaluate((el) => el === document.activeElement));
     assert.equal(await chat.inputValue(), long);
   }
   await click('Split chat');
-  await p
-    .getByLabel('Second chat', { exact: true })
-    .getByRole('button', { name: 'Prompt inspector' })
-    .click();
+  await p.getByLabel('Second chat', { exact: true }).getByRole('button', { name: 'Chat menu' }).click();
+  await inspect.click();
   await dialog.getByText('Current context').waitFor();
   assert.ok(!(await dialog.textContent()).includes(long));
   await shot('prompt-split');
@@ -323,14 +526,54 @@ async function checkMenus() {
     const { chat: id } = await core.action('new', { room: room.id });
     await core.action('renameChat', { chat: id, title: 'Journey ' + i });
   }
-  for (let i = 1; i <= 220; i++)
-    await core.action('edit', { chat: first.id, turn: first.leaf, text: 'Alternative ' + i });
+  for (let i = 1; i <= 220; i++) {
+    await core.action('branch', { chat: first.id, turn: first.leaf });
+    const turn = core.state().chats.find((c) => c.id === first.id).leaf;
+    await core.action('edit', { chat: first.id, turn, text: 'Alternative ' + i });
+  }
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('https://127.0.0.1:3003/');
   await chat.waitFor();
   const dismiss = () => click('Dismiss');
-  await click('Chat menu');
-  await shot('chat-menu');
+  for (const [width, height] of [
+    [320, 568],
+    [1280, 800],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p
+      .locator(width > 820 ? '.desktop' : '.phone')
+      .first()
+      .waitFor();
+    await click('Chat menu');
+    const menu = p.locator('.menuRows');
+    await menu.waitFor();
+    assert.equal(await menu.getByRole('button', { name: 'Attach image' }).count(), 0);
+    assert.equal(await menu.getByRole('button', { name: 'Appearance' }).count(), 1);
+    assert.equal(await p.locator('.composer [aria-label="Appearance"]').count(), 0);
+    assert.equal(await p.locator('.composer [aria-label="Attach image"] + textarea').count(), 1);
+    await shot(width === 390 ? 'chat-menu' : 'chat-menu-' + width);
+    const sizes = await menu.evaluate((el) => ({
+      height: el.offsetHeight,
+      rows: [...el.querySelectorAll('button')].map((row) => row.offsetHeight),
+      overflow: el.scrollWidth > el.clientWidth,
+    }));
+    console.log('Chat menu', width, JSON.stringify(sizes));
+    assert.equal(sizes.overflow, false);
+    assert.ok(sizes.height <= (width > 820 ? 258 : 305));
+    assert.ok(sizes.rows.every((h) => h >= (width > 820 ? 24 : 32)));
+    if (width !== 390) {
+      await menu.getByRole('button', { name: 'Appearance' }).tap();
+      await p.getByRole('dialog', { name: /Appearance/ }).waitFor();
+      assert.equal(await p.getByRole('dialog').count(), 1);
+      if (width > 820) {
+        await click('Chat menu');
+        await menu.waitFor();
+        assert.equal(await p.getByRole('dialog').count(), 1);
+      }
+      await dismiss();
+    }
+  }
   await click('Samplers');
   await shot('sampling');
   await p.getByLabel('Temperature value').fill('0.67');
@@ -401,7 +644,10 @@ async function checkMenus() {
   await click('Recents');
   await p.getByText('No open apps').waitFor();
   await click('Dismiss');
-  await p.getByLabel('Image attachment').setInputFiles({
+  const chooser = p.waitForEvent('filechooser');
+  await p.getByRole('button', { name: 'Attach image' }).tap();
+  const picker = await chooser;
+  await picker.setFiles({
     name: 'dot.png',
     mimeType: 'image/png',
     buffer: Buffer.from(
@@ -410,6 +656,7 @@ async function checkMenus() {
     ),
   });
   await p.getByAltText('Image preview').waitFor();
+  await shot('attachment');
   await click('Send');
   await p.getByAltText('Attached image').waitFor();
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
@@ -463,6 +710,7 @@ async function checkOpenBloom() {
         await p.locator('main').evaluate((el) => Number(el.style.getPropertyValue('--bubble'))),
         entry.style.look.bubble / 100,
       );
+      await click('Chat menu');
       await click('Appearance');
       await click('Room glass');
       await click('OpenBloom');
@@ -519,7 +767,9 @@ async function checkDefault() {
   await p.frameLocator('iframe').first().getByText('Play').click();
   await p.waitForTimeout(200);
   const active = service.core.state().chats.find((c) => c.title === 'A coffee, please.');
-  assert.equal(service.core.thread(active.id).turns.at(-1).state, '{"score":8}');
+  const game = service.core.thread(active.id).turns.at(-1);
+  assert.ok(!('state' in game));
+  assert.equal(service.core.canvas(game.id).state, '{"score":8}');
   await click('Expand canvas');
   await shot('game');
   await click('Close Canvas');
@@ -547,9 +797,7 @@ async function checkDefault() {
     await shot('width-' + width + (height === 844 ? '' : '-' + height));
     await proseContrast();
     assert.ok(
-      await p
-        .locator('.stream')
-        .evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
+      await p.locator('.stream').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
     );
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, 34);
@@ -559,6 +807,7 @@ async function checkDefault() {
     const box = await chat.boundingBox();
     assert.ok(box.width > 120 && box.y + box.height <= bar.y);
   }
+  await click('Chat menu');
   await click('Appearance');
   await shot('appearance');
   const main = p.locator('main');
@@ -569,6 +818,7 @@ async function checkDefault() {
   assert.equal(await main.getAttribute('data-glass'), 'classic');
   await click('Dismiss');
   await shot('classic');
+  await click('Chat menu');
   await click('Appearance');
   await click('Room glass');
   await p.getByLabel('Accent').fill('#090124');
@@ -582,6 +832,7 @@ async function checkDefault() {
   await click('Dismiss');
   await shot('bubbles');
   await proseContrast();
+  await click('Chat menu');
   await click('Appearance');
   await click('Cards');
   await click('Dismiss');
@@ -644,6 +895,7 @@ async function checkDefault() {
   });
   await p.reload();
   await chat.waitFor();
+  await click('Chat menu');
   await click('Appearance');
   assert.equal(await p.getByLabel('Accent').inputValue(), '#82edcb');
   assert.equal(await p.getByRole('slider', { name: /Phone glass/ }).inputValue(), '31');
@@ -673,7 +925,7 @@ async function checkFeatures() {
     await core.action('generate', {
       chat: initial.id,
       profile,
-      leaf: initial.leaf,
+      leaf: core.thread(initial.id).chat.leaf,
       mode,
       text: 'Hello',
     });
@@ -691,8 +943,23 @@ async function checkFeatures() {
     await click(name);
     await waitForPage(name);
   };
+  await click('Chat menu');
+  await click('Switch model');
+  const popup = p.getByRole('dialog', { name: 'Switch model' });
+  const quick = popup.locator('.modelPick');
+  assert.equal(await quick.count(), 44);
+  const results = popup.locator('.results');
+  assert.ok(await results.evaluate((el) => el.scrollHeight > el.clientHeight && el.clientHeight > 150));
+  await popup.getByRole('button', { name: 'Favorite Router · Model 44', exact: true }).click();
+  assert.match(await quick.first().textContent(), /^Model 44/);
+  await results.evaluate((el) => (el.scrollTop = 0));
+  await shot('model-favorites');
+  await click('Dismiss');
   await app('Models');
-  const rows = p.locator('.window:visible .results:visible button');
+  const rows = p.locator('.window:visible .results:visible .modelPick');
+  assert.match(await rows.first().textContent(), /^Model 44/);
+  await p.locator('.window:visible .modelStar').first().click();
+  assert.match(await rows.first().textContent(), /^Model 1Router/);
   assert.equal(await rows.count(), 44);
   assert.equal(await p.locator('.window:visible .paginator').count(), 0);
   await rows.nth(3).hover();
@@ -718,14 +985,40 @@ async function checkFeatures() {
   await go('Stats');
   await shot('stats');
   await p.getByText('2 generations', { exact: false }).waitFor();
+  const settings = p.locator('.window:visible .runSettings').first();
+  await settings.locator('summary').click();
+  assert.match(await settings.innerText(), /max_tokens/);
+  await shot('run-settings');
+  await settings.locator('summary').click();
+  const backups = p.locator('.window:visible .treeBackups');
+  await backups.locator('summary').click();
+  await click('Back up conversation');
+  await p.getByLabel('Saved backup').waitFor();
+  await shot('tree-backup');
+  for (const [width, height] of [
+    [320, 568],
+    [360, 740],
+    [412, 915],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    const restore = backups.getByRole('button', { name: 'Restore as new chat' });
+    await restore.scrollIntoViewIfNeeded();
+    assert.ok(await backups.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(await restore.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight));
+  }
+  await click('Delete backup');
+  await click('Keep backup');
+  await click('Restore as new chat');
+  await chat.waitFor();
+  const restored = core.state().chats.find((c) => c.title.endsWith(' · Restored'));
+  assert.equal(core.thread(restored.id).runs.filter((run) => run.archived).length, 2);
+  await app('Chats');
   await go('Branches');
   await p.evaluate(() => (window.originalChat = document.querySelector('.chat')));
   await p.getByRole('button', { name: /Sakura waves/ }).click();
   await chat.waitFor();
-  assert.equal(
-    await p.evaluate(() => window.originalChat === document.querySelector('.chat')),
-    true,
-  );
+  assert.equal(await p.evaluate(() => window.originalChat === document.querySelector('.chat')), true);
   await app('Characters');
   await click('Edit Sakura');
   await p.getByLabel('Name', { exact: true }).fill('Spring');
@@ -765,8 +1058,7 @@ async function checkFeatures() {
   const second = p.locator('.chat[data-pane=second]');
   await second.waitFor();
   await second.getByLabel('Chat menu').click();
-  const bounds = async () =>
-    await Promise.all([second.boundingBox(), p.locator('.pop').boundingBox()]);
+  const bounds = async () => await Promise.all([second.boundingBox(), p.locator('.pop').boundingBox()]);
   const [before, menu] = await bounds();
   assert.ok(menu.x + menu.width <= before.x);
   await shot('docked');
@@ -805,11 +1097,45 @@ async function checkPlan() {
           ].every((n) => n.scrollWidth <= n.clientWidth + 1),
         ),
     );
-  await shot('home');
-  const height = (await home.boundingBox()).height;
+  for (const [width, height] of [
+    [320, 568],
+    [768, 390],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(300);
+    const grid = await home.boundingBox();
+    const grip = await p.locator('.grip').boundingBox();
+    assert.ok(Math.abs(grid.y - Math.min((height * 2) / 3, height - 158)) < 1);
+    assert.ok(Math.abs(grid.y + grid.height - grip.y) < 1);
+    assert.ok(
+      await home.evaluate(
+        (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight,
+      ),
+    );
+    const first = home.locator('.shortcut').first();
+    const last = home.locator('.shortcut').last();
+    await first.hover();
+    // Firefox limits a wheel step to the visible scroll area.
+    for (let i = 0; i < 2; i++) await p.mouse.wheel(0, 800);
+    await p.waitForFunction(() => {
+      const el = document.querySelector('.homegrid');
+      return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+    });
+    const end = await last.boundingBox();
+    assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
+    await shot('home-end-' + width);
+    await last.hover();
+    for (let i = 0; i < 2; i++) await p.mouse.wheel(0, -800);
+    await p.waitForFunction(() => document.querySelector('.homegrid').scrollTop === 0);
+    assert.equal(await p.locator('.chat.peek').count(), 1);
+    assert.equal(await p.evaluate(() => window.scrollY), 0);
+    await p.mouse.move(0, 0);
+    await shot(width === 390 ? 'home' : 'home-' + width);
+  }
   await p.locator('.grip').click();
   await p.waitForTimeout(300);
-  assert.ok((await home.boundingBox()).height < height * 0.6);
+  assert.ok(await home.evaluate((el) => el.inert && el.clientHeight === 0));
   await shot('home-half');
   await click('Chat');
   await p.waitForTimeout(300);
@@ -852,7 +1178,7 @@ async function checkPlan() {
   await picker.selectOption('print');
   const frame = p.frameLocator('.planLayout iframe');
   await frame.locator('main section').first().waitFor();
-  assert.equal(await frame.locator('main section').count(), 27);
+  assert.equal(await frame.locator('main section').count(), readPlan().length);
   writeFileSync(reports + '/Review.html', '<h1>Local report</h1>');
   await p.evaluate(() => window.dispatchEvent(new Event('focus')));
   await picker.selectOption('report/Review.html');
@@ -922,7 +1248,7 @@ async function checkPlan() {
   await noOverflow();
   await shot('plan-desktop');
   await p.goto('https://127.0.0.1:3003/project-plan.html');
-  assert.equal(await p.locator('main section').count(), 27);
+  assert.equal(await p.locator('main section').count(), readPlan().length);
   await shot('print');
 }
 
@@ -968,7 +1294,7 @@ async function checkProviders() {
   await tap('Connect');
   const models = p.locator('.window .page[aria-label="Models"] .results');
   await models.getByText('another-model').waitFor();
-  assert.equal(await models.locator('button[aria-pressed=true]').count(), 0);
+  assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
   await models.getByText('studio/chat:latest').tap();
   catalog = ['studio/chat:latest'];
   await p.locator('.chat.full').waitFor();
@@ -984,6 +1310,24 @@ async function checkProviders() {
   });
   await menu('Switch model');
   await dialog.getByText(/Remote/).waitFor();
+  const star = (server) =>
+    dialog.getByRole('button', { name: 'Favorite ' + server + ' · studio/chat:latest', exact: true });
+  const top = dialog.locator('.modelPick').first();
+  await star('Remote').tap();
+  assert.equal(await star('Remote').getAttribute('aria-pressed'), 'true');
+  assert.equal(await star('Studio').getAttribute('aria-pressed'), 'false');
+  assert.equal(await target('Studio').getAttribute('aria-pressed'), 'true');
+  assert.match(await top.textContent(), /^Remote/);
+  const search = dialog.getByRole('searchbox');
+  await search.fill('chat:latest');
+  assert.equal(await dialog.locator('.modelEntry').count(), 2);
+  await star('Remote').tap();
+  assert.match(await top.textContent(), /^Studio/);
+  await star('Remote').tap();
+  assert.match(await top.textContent(), /^Remote/);
+  assert.equal(await search.inputValue(), 'chat:latest');
+  await search.fill('');
+  assert.equal(requests.length, 0);
   for (const [width, height] of [
     [320, 568],
     [360, 390],
@@ -996,12 +1340,15 @@ async function checkProviders() {
     const remote = target('Remote');
     await remote.scrollIntoViewIfNeeded();
     const box = await remote.boundingBox();
-    assert.ok(box.height >= 44 && box.y + box.height <= height);
+    assert.ok(box.height >= 30 && box.height <= 34 && box.y + box.height <= height);
   }
-  await dialog.getByRole('button', { name: /Remote/ }).tap();
+  await target('Remote').tap();
   assert.equal(await chat.inputValue(), 'Draft on the phone');
   await tap('Chat menu');
   assert.equal(await dialog.getByRole('switch', { name: 'Thinking' }).count(), 0);
+  const modelRow = dialog.getByRole('button', { name: 'Switch model' });
+  assert.equal((await modelRow.boundingBox()).height, 32);
+  assert.ok(await modelRow.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await tap('Samplers');
   await p.getByLabel('Temperature value').fill('0.72');
   assert.equal(await dialog.getByLabel('N sigma value').count(), 0);
@@ -1020,6 +1367,10 @@ async function checkProviders() {
   assert.equal(model, 'studio/chat:latest');
   assert.deepEqual(sent, preview);
   await p.reload();
+  await menu('Switch model');
+  assert.equal(await star('Remote').getAttribute('aria-pressed'), 'true');
+  assert.match(await top.textContent(), /^Remote/);
+  await tap('Dismiss');
   await menu('Samplers');
   assert.equal(await p.getByLabel('Temperature value').inputValue(), '0.72');
   await tap('Dismiss');
@@ -1066,6 +1417,10 @@ async function checkProviders() {
   await p.setViewportSize({ width: 1280, height: 800 });
   await p.locator('.chat .model').click();
   await target('Studio').waitFor();
+  await star('Studio').press('Enter');
+  assert.match(await top.getAttribute('title'), /^Studio · studio\/chat:latest/);
+  assert.equal(await star('Studio').getAttribute('aria-pressed'), 'true');
+  assert.ok((await top.boundingBox()).height <= 28);
   await shot('provider-desktop');
   await p.keyboard.press('Escape');
   await p.setViewportSize({ width: 1920, height: 1080 });
@@ -1088,7 +1443,7 @@ async function checkProviders() {
   catalog = ['studio/chat:latest'];
   await tap('Connect');
   await models.getByText('studio/chat:latest').waitFor();
-  assert.equal(await models.locator('button[aria-pressed=true]').count(), 0);
+  assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
   await models.getByText('studio/chat:latest').tap();
   assert.equal(await chat.inputValue(), 'Review the new destination');
   assert.equal(requests.length, 3);
@@ -1125,6 +1480,7 @@ async function checkProviders() {
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_CONTEXT) await checkContextEditor();
   else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);

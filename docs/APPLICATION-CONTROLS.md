@@ -6,15 +6,98 @@
 
 Reserve future agent mode for one designated Pi power-user profile. Omit it from the ordinary chat menu and app settings. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.
 
+### Character and Assistant presets
+
+The Character or Assistant toggle selects permission defaults. Built-in memory is off or shared across all conversations with that same character or assistant. Assistants start with memory on, including the anonymous side assistant. Turning it off blocks memory reads and writes. Keep saved entries until the owner deletes them. Memory access grants no transcript access. The toggle cannot enable the Pi operator or merge past chats. Give each profile a free-form Memory prompt. Assistants prioritize durable preferences by default. The owner can ask for explicit saves only or describe exceptions.
+
+Check the caller’s memory grant and storage scope on each write. The prompt guides selection and cannot expand those permissions. Assistants save quietly by default. Optional notifications acknowledge a successful save. The owner can review, correct and delete saved entries. Keep memory management separate from permission to rewrite the conversation.
+
+### Model-directed recall
+
+The model decides whether to call the memory search tool and what to search for. Without a call, Bloom adds no saved memories to the prompt. The editable Memory prompt can guide searches. Never preload a core memory block or automatically search on every turn.
+
+Check the profile and memory grant before ranking results. Return a bounded set of matches. Honor corrections and deletions on subsequent searches. Deleting a chat keeps the memories and marks the source unavailable without retaining the deleted transcript. Inspect shows recalled entries and their sources. A recalled preference never authorizes an app action. Reading original messages still requires access to their branch.
+
+### Popup assistant and character tools
+
+The owner wants a fresh assistant available across Bloom. Its popup opens over the current task with a separate help history. Give the assistant and character the same catalog of app actions, with separate server-checked grants. A character cannot inherit a permission from the popup. Neither route grants access to the privileged Pi workspace.
+
+Start each session with concise anonymous help and a compact list of available skills. Let the owner customize the assistant prompt and personality. At startup Sakura should explain features with short, interactive HTML demonstrations and offer to become the side assistant. Accepting changes the assistant identity. It does not grant access to the character’s chat history, other rooms or privileged operations.
+
+Load an app’s guide, permitted actions and necessary state only when its skill is relevant. A question about a setting should require no transcript. Distinguish recent actions in a redacted activity log, recent visible messages on the selected branch and effective context after overrides. Let the assistant read a bounded range and expand it if the task and permissions warrant it. Address edits by message ID and expected revision, with the visible transcript or the model context explicitly selected. Show the diff and keep an undo path. Sequence numbers are for display.
+
+The context warning is the first use case. Explain the options using the active budget, open the relevant settings and support a user-directed summary or rewrite. Build the summary input from eligible dialogue on the selected branch before assembling the full request. Exclude card content, system prompts, author’s notes and other injected material. Respect branch exclusions and text overrides. Show the affected range and proposed result. Reject stale changes, preserve the transcript and historical generation records, and allow undo.
+
+### Proposed independent summary jobs
+
+Give each job the same instructions followed by only its assigned message or exchange. Leave other jobs’ inputs and outputs, the assistant’s conversation and app tools out of the worker request. Schedule serially or with limited concurrency appropriate to the endpoint. Prefix caching may reduce repeated work. Separate request inputs provide isolation even with caching disabled.
+
+Keep each summary linked to the source IDs, revisions, branch exclusions, instructions and model settings. Check those dependencies again before reuse. Preserve the source messages. Compare isolated summaries with short exchanges on ambiguous replies such as “I did too.” A worker can flag missing context instead of inventing a subject. Keep these jobs optional and cancellable.
+
+### Editing across branches
+
+The pencil and version restore change visible text and future input together. Context-only operations must leave a visible indication on their source messages. Future tools must respect that distinction and verify the selected branch and revision before writing. Ordinary context edits affect one branch, including edits to a message shared with other branches. There is no bulk edit button. The owner may eventually delegate a multi-branch text edit to the designated privileged Pi profile. Ordinary character grants cannot authorize it.
+
+Before applying an authorized change, back up the entire affected conversation tree at the approved revision. A failed backup or a changed tree stops the write. Record the affected branches and backup reference in the Run Log. Verify restoration on a disposable tree with sibling branches, alternative replies, attachments, saved context and generation records. A text correction must preserve the original generation evidence.
+
 ## What exists today
 
-In the original fork, app guides and metadata describe available actions. Characters dispatches named actions such as `LIST_CHARACTERS` and stages edits for review. Image Studio inspects saved workflows. The job system distinguishes host operations from actions that need an attached browser. See the fork's [job design](../../OpenRoom/PROJECT.md#81-work-log--durable-server-jobs-html-app-persistence-multi-user-hosting-and-cleanup), [character editor](../../OpenRoom/apps/webuiapps/src/pages/Characters/index.tsx), [Image Studio](../../OpenRoom/apps/webuiapps/src/pages/ImageStudio/index.tsx) and [sandbox bridge](../../OpenRoom/apps/webuiapps/src/lib/sandboxBridge.ts).
+MiniMax OpenRoom at `0246815` used a development harness to generate and register apps. At runtime the [Gomoku demo](https://github.com/MiniMax-AI/OpenRoom/blob/02468154c4d99f8925916425bf444d672454fb3d/apps/webuiapps/src/pages/Gomoku/index.tsx#L711-L720) reported a human move. Chat could start a turn and send a predefined PLACE_STONE action back. The [handler](https://github.com/MiniMax-AI/OpenRoom/blob/02468154c4d99f8925916425bf444d672454fb3d/apps/webuiapps/src/pages/Gomoku/index.tsx#L809-L830) checked the move and returned a result. A model move did not report another human move.
 
-Bloom A currently has a human-operated action API, server generation jobs, and a sandboxed HTML canvas with per-turn saves. The model can produce a fenced HTML document and see saved state in later context. The controls described below remain planned. The human API is **not** a model tool list. Visibility in Settings only controls placement.
+OpenBloom at `af4bc7d` gave the model [HTML creation and editing tools](../../OpenRoom/apps/webuiapps/src/lib/htmlAppTools.ts). The model could write its own condition and call `window.openroom.emit(name, payload)`. The [bridge](../../OpenRoom/apps/webuiapps/src/lib/sandboxBridge.ts) posted it to [AppWindow](../../OpenRoom/apps/webuiapps/src/components/AppWindow/index.tsx), which forwarded it to the [chat queue](../../OpenRoom/apps/webuiapps/src/components/ChatPanel/index.tsx). In the owner’s example, the user reported crashes before the model decided to add a detector. The app chose the event and its contents. HTML source changes went through the editing tools. Native apps also supported guided actions, including the [character editor](../../OpenRoom/apps/webuiapps/src/pages/Characters/index.tsx) and [Image Studio](../../OpenRoom/apps/webuiapps/src/pages/ImageStudio/index.tsx).
+
+Bloom A currently has a human-operated action API, server generation jobs, and a sandboxed HTML canvas with per-turn saves. The model can produce a fenced HTML document. The server replaces the document with a marker in later context and keeps canvas saves out of model input. The controls described below remain planned. The human API is **not** a model tool list. Visibility in Settings only controls placement.
+
+## Where to draw the line
+
+**Proposal.** Let the author decide everything inside the app. Bloom enforces every crossing between the app, model and outside resources. A character can write both the code that detects a condition and the code that handles a new action. This needs no new Bloom release or global event catalog.
+
+- **What the AI can see.** An app can publish its own state and events. Reading a chat message, another app’s data or a file requires the relevant grant. A view being open grants nothing.
+- **What the AI can send.** An app can expose its own named actions and return a result or error. A result belongs to the requesting turn. Every call out to another app is checked again. A generated app cannot lend the model access through its author or the owner’s browser. Ordinary profiles have no way to list, open, observe or type into a terminal.
+- **When to start a turn.** Let app code decide when to emit. Bloom decides whether to save an event for later or start a turn now under an existing permission. Identify app events separately from human input. Tie a wake-up to the original profile and conversation, deduplicate it across devices, cap repeated calls and honor Stop. A model response must never count as a fresh human message.
+
+### A custom memory system
+
+A user asks “Keep track of promises I make and remind me when they come due.” The character chooses how to recognize promises, what to store, how to search and when to remind. A small background routine can receive an approved new-message event, update its private records and schedule a reminder. A rule can run without calling a model. An extra inference or an unsolicited reply needs a corresponding allowance. A calendar or editor is an optional view of the same records. A per-story journal can use this mechanism too.
+
+Offer a stable save and search interface so the owner can replace built-in memory without changing the chat engine. The default path still searches only when asked by the model. Reading every message, scheduling callbacks or changing the next prompt are separate opt-ins. Show any added context in Inspect. A disabled memory setting blocks any replacement provider. A routine cannot silently start a parallel archive.
+
+Let only the owner select a version as the default for existing and future characters. Inherit the implementation with a separate storage area for each owner, profile and app. Preserve individual overrides and Off. Switching providers leaves old data in place. Import and sharing require separate owner decisions. If a shared collection is ever wanted, give it named members and independent read and write access. An app update cannot silently widen its reach.
+
+### From generated HTML to a reusable app
+
+A character can iterate on a disposable canvas. For a larger web app, a proposed isolated build harness takes the app’s own sources, runs preview checks and publishes a versioned bundle to HTML Vault outside Bloom’s source tree. Keep the active version until the preview succeeds. Swap the view without restarting the server. Keep a previous version and a recoverable snapshot before a data migration. A failed build leaves the working app in place.
+
+A window can run local logic while open. A rule that must survive closing the window needs a host subscription. Start with limited event filters, storage, schedules and named actions. If custom code is needed, run it in an isolated worker with bounded time and memory, separate from the Bloom server process. Expose only granted inputs and actions. No shell, installation credentials, host filesystem or unrestricted network. The harness cannot deploy changes to Bloom itself.
+
+## Installed apps and rules
+
+**Proposal.** Put a searchable Installed list on the existing **Settings → Apps** page. Include every installed tool, including those without windows, those hidden from Home and those paused. Filter by character or background operation. Show the name, scope, status and last run. Tapping a row opens Bloom’s own details page with author, version, active rules in plain language, data retained, permissions and recent runs. Offer pause, revoke, rollback and uninstall. Show the option to delete retained data separately. Hiding a shortcut or closing a window changes no grants. An uninstalled tool loses subscriptions and queued work.
+
+An occasional canvas stays in Canvas history. Saving a persistent rule from chat creates a named entry even if there is no UI or package. Nothing subscribes in secret. The host records the installation and allowed effects together before enabling delivery. Use **Chat → Activity** to explain what happened, why, cost, results and how to stop it. Link back to the responsible entry. Use Inspect for effects on model input.
+
+## What can trigger an app?
+
+A rule binds an event, optional condition and effect within a scope. Users can describe one in chat. The model may write its logic, invent app-local events and handlers, or use host filters. The owner can review the resulting behavior without reading code.
+
+| Event source | Examples | What a rule could do |
+| --- | --- | --- |
+| Chat | User message committed, reply completed, branch selected | Update a story tracker once per exchange |
+| Prompt assembly | Before a permitted generation | Add a relevant fact to this request without another model call |
+| App or resource | A custom event such as supplies exhausted, a named field changed, a job finished | Update a map, show a notice or offer a retry |
+| Time or manual input | Schedule, timer, button press | Check a due date, run a report or roll dice |
+
+Start with equality, text matching, thresholds, changes and a little scoped state for counters, one-time events and cooldowns. Let app code express richer conditions on data it is allowed to see. Let developers and characters invent new event names inside their app. Bloom identifies the actual sender. An app cannot impersonate a user, another app or a trusted system event by naming its event after one.
+
+**Example.** A user asks to add a fact when a phrase appears in their next message. Bloom checks the approved text itself and adds the approved note during prompt assembly. The rule author needs no transcript access or notification of a match. A match alone can reveal information, so sending even a yes or no to another app requires permission. Keep added text attributed, bounded and visible in Inspect. It cannot grant access or replace system instructions. Previewing a draft cannot cause writes or calls. Recompute on edits and regeneration against the selected branch. Keep sibling branches independent.
+
+**Boundaries.** A basic canvas receives its own document, interactions, ordinary browser frame information and its saved state. The current bridge exposes no chat, host file, credential or terminal reader. Canvas storage stays separate from the thread and model input. Only the canvas loads its save. A future app can request permission to share a specific result. Never send an entire save implicitly. A view’s permission to display data must not implicitly authorize storing, forwarding or sending it to a model.
+
+Use the browser sandbox and restrictive content policy alongside server checks. Validate the frame, message shape, size, installation, version, grant and target at delivery and execution. Grant only the specific fields needed. Allow no direct external requests by default. Keep app data separate from trusted instructions and check every effect independently. Show effective access before enabling a rule. Reconfirm expanded permissions or changes to approved effects. Apply durable event IDs, rate and cost limits and loop prevention. Pause and revocation must also stop queued follow-ups. Verify two open devices cannot run the same server action twice. Keep sensitive access disabled on the unauthenticated development LAN.
 
 ## A shared contract for apps
 
-- Each app publishes a versioned list of narrowly defined operations. Each operation declares a stable ID, input and result schemas, affected resource, read or write effects, limits, where it runs, and how to undo it. Menus and model tools use the same domain handlers. The model sees only available operations and short instructions, with detailed schemas on demand.
+- Each app can publish and revise its own local actions. Bloom defines the contract for access to host resources. Each host operation declares a stable ID, input and result schemas, affected resource, read or write effects, limits, where it runs and how to undo it. Menus and model tools use the same domain handlers. The model sees available operations and short instructions, with detailed schemas on demand.
 - Address a field by app, resource and stable field name. For example, a draft update identifies a character, its revision and the proposed description. The app validates it and shows the same draft on phone and laptop. The model never has to guess text labels, drive pointer coordinates or replace a user's unsaved typing.
 - A server dispatcher binds the call to the current user, device, room, chat, branch, generation and permission grant. It validates inputs and checks permission again before execution. Browser-only actions also target a specific attached view. If that view closes, return an unavailable result or a resumable draft. Never silently target another tab.
 - Give calls stable IDs for retry. Record an event with the action, redacted arguments, resource revision, status and result. Distinguish proposed, waiting for approval, running, completed, rejected, failed, cancelled and stale. A completed write returns the new resource ID and revision. Verify it by reading back a summary before reporting success. A staged change is still a draft.
@@ -22,11 +105,19 @@ Bloom A currently has a human-operated action API, server generation jobs, and a
 
 ## User control
 
-**Settings → App access** manages grants by character and app. Begin with no grants for new capabilities. Allow a read once, for this conversation, or until revoked. Separate read, stage, apply and costly job permissions. Require an explicit preview of the exact resource and changes for sensitive writes. Any change to approved inputs or revision invalidates approval. A downloaded character, generated app or workflow cannot authorize itself.
+**Settings → Apps → Installed → Access** manages grants by character and app. Begin with no grants for new capabilities. Allow a read once, for this conversation, or until revoked. Separate read, stage, apply and costly job permissions. Require an explicit preview of the exact resource and changes for sensitive writes. Any change to approved inputs or revision invalidates approval. A downloaded character, generated app or workflow cannot authorize itself.
 
 **Chat → Activity** shows the running action, target, elapsed time, and Cancel. Expand for the proposed diff, result, retry, or undo. Group a chain under its initiating message. Put a ceiling on calls, time, token usage and media jobs per turn. Hard Stop cancels the generation and outstanding actions, invalidates queued follow-ups and prevents automatic resumption. Reconcile any already submitted job that cannot be cancelled. Undo creates a new revision and cannot refund compute.
 
 There is no general shell, arbitrary URL fetch, raw SQL, arbitrary DOM evaluation or direct terminal input in the model interface. Host management and Ovis stay separate. Introduce authenticated identities before enabling privileged actions on the current password-free LAN build.
+
+## Diagnostics for one failed job
+
+OpenBloom exposed `read_debug_log` in [the image tools](../../OpenRoom/apps/webuiapps/src/lib/imageGenTools.ts). Its default was the last 200 browser and server log lines, with a maximum of 2,000. The [chat panel](../../OpenRoom/apps/webuiapps/src/components/ChatPanel/index.tsx) returned those lines to the model. Bloom A has no such tool.
+
+Proposed first version. Default off. From a failed job the owner chooses “Explain this failure”. Build a small report on the server from known fields such as stage, node type, known error code, expected and actual types, timing and retry status. Map unknown errors to a generic reason. Exclude raw logs, stack traces, arbitrary error strings, prompts, attachments, credentials, paths, URLs and other jobs. See the [OWASP guidance on excluding sensitive data](https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
+
+Show exactly what would be sent and which model would receive it, including whether the destination is remote. Scope approval to the selected job, revision and destination for one request. Reject stale, revoked and cross-room access. Reading a diagnostic grants no workflow edit, retry or host access. Record the disclosure in Activity. Keep private local debugging separate. Test with synthetic secrets, unrelated failures and a provider switch. This belongs with the job interface before adding any model-facing diagnostic operation.
 
 ## First workflows to prove
 
@@ -36,6 +127,10 @@ There is no general shell, arbitrary URL fetch, raw SQL, arbitrary DOM evaluatio
 | Help with a ComfyUI workflow | Inspect selected graph JSON, describe available inputs, patch named nodes in a draft, validate node types, resources and output limits, preview diff, submit to the configured provider after approval | Job ID, queue status, cancel, redacted diagnostics, stored Album asset ID and thumbnail |
 | Debug a failed generation | Read selected job summary and recent app diagnostics, suggest a parameter change, ask before retry | New job linked to original, actual response or failure |
 | Play an interactive story | Create a canvas, declare actions and state, present choices, consume a player action, draw a new scene | Saved scene revision, action receipt, branch-specific snapshot that survives reload |
+
+### Proposed first end-to-end example
+
+Ask for a dice roller in chat. The model supplies the HTML controls and code samples the roll. Bloom displays and records the same result against the originating turn and branch. A permitted app action can return a small structured result and request a single follow-up. Test the same event arriving twice, changing branches, reloading the page and using Stop. A saved result should never trigger a second roll or duplicate reply. If a game needs independently verifiable rolls, the widget could call a host random-number operation. Ordinary tools need no dedicated dice menu.
 
 ## Transforming the interface
 

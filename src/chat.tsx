@@ -2,6 +2,7 @@ import { GenerationDetails, PromptInspector, type PromptProfile } from './inspec
 import { alternative, totals, visibleReply } from './history';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
+  api,
   art,
   branch,
   type Action,
@@ -66,7 +67,7 @@ function Game({ turn, act }: { turn: Turn; act: Action }) {
         title="Game canvas"
         sandbox="allow-scripts"
         ref={frame}
-        key={turn.id}
+        key={turn.revision || turn.id}
         src={'/canvas?id=' + turn.id}
       />
       {saveError && <small role="alert">Game save failed.</small>}
@@ -138,6 +139,7 @@ export type ChatProps = {
   tabs: string[];
   closeTab: (id: string) => void;
   open: (id: string) => void;
+  closePopup: () => void;
   split: boolean;
   secondary?: boolean;
   toggleSplit: () => void;
@@ -184,11 +186,138 @@ function openings(card: Room['card'], siblings: Turn[]) {
   });
   const extra: Turn[] = [];
   for (const t of siblings) {
-    const match = choices.get(t.content);
-    if (match && 'greeting' in match) choices.set(t.content, t);
+    const source = t.greetingSource ?? t.content;
+    const match = choices.get(source);
+    if (match && 'greeting' in match) choices.set(source, t);
     else extra.push(t);
   }
   return [...choices.values(), ...extra];
+}
+
+type MessageVersion = Pick<Turn, 'id' | 'content' | 'thought'> & { at: number };
+
+function MessageEditor({
+  turn,
+  chat,
+  act,
+  close,
+}: {
+  turn: Turn;
+  chat: Chat;
+  act: Action;
+  close: () => void;
+}) {
+  const [target] = useState({
+    chat: chat.id,
+    leaf: chat.leaf,
+    contextId: chat.contextId,
+    turn: turn.id,
+  });
+  const [draft, setDraft] = useState(turn.content);
+  const [thought, setThought] = useState(turn.thought);
+  const [history, setHistory] = useState<MessageVersion[]>();
+  const [index, choose] = useState(0);
+  const [error, report] = useState('');
+  const [busy, wait] = useState(false);
+  const stale = target.leaf !== chat.leaf || target.contextId !== chat.contextId;
+  const previous = index ? history?.[index] : undefined;
+  const override = chat.edits?.[turn.id];
+  async function loadHistory() {
+    wait(true);
+    report('');
+    try {
+      const versions = await api<MessageVersion[]>('messageHistory', target);
+      setHistory(versions);
+      choose(versions.length > 1 ? 1 : 0);
+    } catch (e) {
+      report((e as Error).message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <form
+      className="stack"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        if (stale || busy) return;
+        wait(true);
+        const result = previous
+          ? await act('restoreMessage', { ...target, revision: previous.id })
+          : await act('edit', { ...target, text: draft, thought });
+        wait(false);
+        if (result) close();
+      }}
+    >
+      {stale ? (
+        <small role="alert">This branch changed. Reopen the message before saving.</small>
+      ) : (
+        <small>Changes apply to this branch. Later messages stay in place.</small>
+      )}
+      {history && (
+        <label>
+          Version history
+          <select value={index} onChange={(e) => choose(Number(e.target.value))}>
+            {history.map((v, i) => (
+              <option key={v.id} value={i}>
+                {!i
+                  ? 'Current draft'
+                  : (i === history.length - 1 ? 'Original' : 'Version ' + (history.length - i)) +
+                    ' · ' +
+                    new Date(v.at).toLocaleString()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {turn.role === 'assistant' && (
+        <label>
+          Thinking
+          <textarea
+            name="thought"
+            rows={3}
+            readOnly={!!previous}
+            value={previous?.thought ?? thought}
+            onChange={(e) => setThought(e.target.value)}
+          />
+        </label>
+      )}
+      <label>
+        Message
+        <textarea
+          name="text"
+          rows={8}
+          required
+          readOnly={!!previous}
+          value={previous?.content ?? draft}
+          onChange={(e) => setDraft(e.target.value)}
+        />
+      </label>
+      {(override?.text || override?.excluded) && (
+        <small>
+          Saving puts this message back in context as shown.
+          {override.insert && !override.excluded && ' The separate insertion stays.'}
+          {override.insert && override.excluded && ' The hidden insertion will be removed.'}
+        </small>
+      )}
+      {error && <small role="alert">{error}</small>}
+      <button className="primary" disabled={busy || stale}>
+        {previous ? 'Restore version' : 'Save'}
+      </button>
+      {previous ? (
+        <button type="button" onClick={() => choose(0)}>
+          Back to draft
+        </button>
+      ) : (
+        turn.revision &&
+        !history && (
+          <button type="button" disabled={busy || stale} onClick={loadHistory}>
+            Version history
+          </button>
+        )
+      )}
+    </form>
+  );
 }
 
 function Message({
@@ -217,7 +346,8 @@ function Message({
   const [panel, show] = useState('');
   const [inline, setInline] = useState(false);
   const [copied, copy] = useState(false);
-  const change = (type: string, data = {}) => act(type, { chat: chat.id, turn: turn.id, ...data });
+  const change = (type: string, data = {}) =>
+    act(type, { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, turn: turn.id, ...data });
   const select = (i: number) => {
     const choice = choices[(i + n) % n];
     show('');
@@ -226,6 +356,14 @@ function Message({
     else void change('select', { turn: choice.id });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
+  const edit = chat.edits?.[turn.id];
+  const annotation = [
+    turn.revision && 'Edited',
+    edit?.excluded ? 'Excluded from context' : edit?.text && 'Model sees different text',
+    !edit?.excluded && edit?.insert && 'Context added ' + edit.insert.position,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const counts = totals(runs);
   const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
   const visible = visibleReply(turn.content);
@@ -312,6 +450,7 @@ function Message({
             </div>
           )}
         </div>
+        {annotation && <small className="messageChange">{annotation}</small>}
         {p.look.cards && !pending && actions}
         {thought && (
           <details>
@@ -360,30 +499,7 @@ function Message({
           close={() => show('')}
         >
           {panel === 'Edit message' ? (
-            <form
-              className="stack"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const result = await change('edit', Object.fromEntries(new FormData(e.currentTarget)));
-                if (result) {
-                  show('');
-                  if (user && turn.id === chat.leaf && p.model) await send('retry', result.id);
-                }
-              }}
-            >
-              {!user && (
-                <label>
-                  Thinking
-                  <textarea name="thought" defaultValue={turn.thought} rows={3} />
-                </label>
-              )}
-              <label>
-                Message
-                <textarea rows={9} name="text" defaultValue={turn.content} required />
-              </label>
-              <small>Your edit starts a new path. The original stays in Chats.</small>
-              <button className="primary">Save</button>
-            </form>
+            <MessageEditor turn={turn} chat={chat} act={act} close={() => show('')} />
           ) : panel === 'Guide or correct' ? (
             <Guide send={send} turn={turn} close={() => show('')} />
           ) : panel === 'Alternatives' ? (
@@ -423,9 +539,9 @@ function Message({
                   {turn.model || author} · ~{Math.ceil(turn.content.length / 3)} tokens
                 </p>
               )}
-              {turn.stats && (
+              {turn.stats && !runs.some((run) => run.settings) && (
                 <details>
-                  <summary>Latest settings for message #{index + 1}</summary>
+                  <summary>Saved message details</summary>
                   <pre>{JSON.stringify(JSON.parse(turn.stats), null, 2)}</pre>
                 </details>
               )}
@@ -546,16 +662,10 @@ export function ChatPane(p: ChatProps) {
     records.get(r.target)!.push(r);
   }
   const tokens = '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok';
-  const tokenButton = (
-    <button
-      className="chatTokens"
-      aria-label="Prompt inspector"
-      title="Chat text estimate · Inspect prompt"
-      onClick={() => setMenu('Prompt inspector')}
-    >
+  const tokenEstimate = (
+    <span className="chatTokens" title="Estimated chat tokens">
       {tokens}
-      <span>Inspect</span>
-    </button>
+    </span>
   );
   const drag = (e: React.PointerEvent) => {
     if ((e.target as Element).closest('button')) return;
@@ -602,7 +712,7 @@ export function ChatPane(p: ChatProps) {
           <strong>{room.card.name}</strong>
           <b />
           <i />
-          {tokenButton}
+          {tokenEstimate}
         </header>
       ) : (
         <header
@@ -618,7 +728,7 @@ export function ChatPane(p: ChatProps) {
             {modelLabel}
           </button>
           <i />
-          {tokenButton}
+          {tokenEstimate}
           <Btn
             icon={secondary ? 'X' : 'Columns2'}
             label={secondary ? 'Close split' : 'Split chat'}
@@ -702,7 +812,15 @@ export function ChatPane(p: ChatProps) {
         </div>
       )}
       <div className="composer">
-        <Btn label="Chat menu" icon="Menu" run={() => setMenu(menu === 'Chat' ? '' : 'Chat')} />
+        <Btn
+          label="Chat menu"
+          icon="Menu"
+          run={() => {
+            p.closePopup();
+            setMenu(menu === 'Chat' ? '' : 'Chat');
+          }}
+        />
+        <Btn label="Attach image" icon="Plus" size={18} run={() => file.current?.click()} />
         <textarea
           ref={input}
           onPaste={(e) => {
@@ -730,26 +848,18 @@ export function ChatPane(p: ChatProps) {
         >
           Send
         </button>
-        <Btn label="Appearance" icon="Settings" run={() => open('appearance')} />
       </div>
       {menu && (
         <Pop
           owner={p.owner}
+          key={menu}
           title={menu}
           close={closeMenu}
           position={menu === 'Chat' ? 'bottom' : ''}
-          focusOnOpen={menu === 'Prompt inspector'}
+          focusOnOpen={menu === 'Chat' || menu === 'Prompt inspector'}
         >
           {menu === 'Chat' ? (
             <div className="menuRows">
-              <LinkRow
-                icon="Image"
-                label="Attach image"
-                run={() => {
-                  file.current?.click();
-                  closeMenu();
-                }}
-              />
               <LinkRow
                 icon="Cpu"
                 label="Switch model"
@@ -769,7 +879,6 @@ export function ChatPane(p: ChatProps) {
               <LinkRow
                 icon="ScrollText"
                 label="Prompt inspector"
-                detail="Preview context and draft"
                 run={() => setMenu('Prompt inspector')}
               />
               <LinkRow icon="GitBranch" label="Chats & branches" run={() => setMenu('Recent chats')} />
@@ -792,11 +901,14 @@ export function ChatPane(p: ChatProps) {
                 label="System prompt & author’s note"
                 run={() => setMenu('System prompt & author’s note')}
               />
+              <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
             </div>
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
-              key={thread.chat.leaf}
+              key={thread.chat.id}
               chat={thread.chat}
+              thread={thread}
+              act={act}
               card={room.card}
               profile={p.profile}
               text={draft}

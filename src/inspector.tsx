@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { api, type Chat, type Room, type Run } from './api';
+import { ContextEditor } from './context-editor';
+import { api, type Action, type Thread, type Chat, type Room, type Run } from './api';
 import { RunInfo } from './history';
 import './inspector.css';
 
@@ -11,7 +12,7 @@ export type PromptProfile = {
   system: string;
   post: string;
 };
-type Prompt = {
+export type Prompt = {
   mode: string;
   model: string;
   context: number;
@@ -22,6 +23,8 @@ type Prompt = {
     role: string;
     tokens: number;
     image?: string;
+    turn?: string;
+    changed?: boolean;
     parts: { source: string; text: string }[];
   }[];
 };
@@ -45,13 +48,19 @@ export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
         </label>
       )}
       <RunInfo run={run} />
-      <PromptInspector key={chat.leaf + run.id} chat={chat} job={run.id} />
+      {run.archived ? (
+        <small>Original prompt unavailable in a restored copy.</small>
+      ) : (
+        <PromptInspector key={chat.leaf + run.id} chat={chat} job={run.id} />
+      )}
     </>
   );
 }
 
 export function PromptInspector({
   chat,
+  thread,
+  act,
   job,
   card,
   profile,
@@ -59,6 +68,8 @@ export function PromptInspector({
   image,
 }: {
   chat: Chat;
+  thread?: Thread;
+  act?: Action;
   job?: string;
   card?: Room['card'];
   profile?: PromptProfile;
@@ -67,6 +78,7 @@ export function PromptInspector({
 }) {
   const [result, setResult] = useState<Inspection>();
   const [attempt, retry] = useState(0);
+  const [editing, edit] = useState<string>();
   const { id, leaf } = chat;
   // Full thread reads replace chat, including context edits and completed continuations.
   // Streaming checkpoints retain it. Historical inputs belong to the original job.
@@ -104,6 +116,17 @@ export function PromptInspector({
     attempt,
   ]);
 
+  if (!job && thread && act && profile && editing !== undefined)
+    return (
+      <ContextEditor
+        thread={thread}
+        act={act}
+        initial={editing}
+        draft={{ text, image, profile }}
+        close={() => edit(undefined)}
+        preview={(result) => <PromptView result={result} title="Proposed context" proposed />}
+      />
+    );
   if (!result) return <p role="status">Loading prompt…</p>;
   if ('error' in result)
     return (
@@ -115,14 +138,37 @@ export function PromptInspector({
   if ('unavailable' in result)
     return <p>Prompt unavailable. Bloom keeps only recent prompts until the server restarts.</p>;
 
+  const title = job ? 'Sent prompt' : result.mode === 'context' ? 'Current context' : 'Draft preview';
+  return (
+    <PromptView
+      result={result}
+      title={title}
+      edit={!job && thread && act && profile ? edit : undefined}
+      changes={Object.keys(chat.edits || {}).length}
+    />
+  );
+}
+
+function PromptView({
+  result,
+  title,
+  edit,
+  changes,
+  proposed,
+}: {
+  proposed?: boolean;
+  result: Prompt;
+  title: string;
+  edit?: (id: string) => void;
+  changes?: number;
+}) {
   const { input, messages, omissions, mode } = result;
   const left = result.context - input - result.reserve;
-  const title = job ? 'Sent prompt' : mode === 'context' ? 'Current context' : 'Draft preview';
   return (
     <section className="inspection" aria-label={title}>
       <div className="promptHeading">
         <strong>{title}</strong>
-        {!job && <small>{result.model || 'No model selected'}</small>}
+        {(edit || proposed) && <small>{result.model || 'No model selected'}</small>}
       </div>
       <div className="budget">
         <small>Context window · {result.context.toLocaleString()} tokens</small>
@@ -144,15 +190,28 @@ export function PromptInspector({
         </div>
         <small>Estimates include 6 tokens per message for formatting.</small>
       </div>
-      {left < 0 && (
-        <p role="alert">Increase the context or lower the reply limit before sending.</p>
+      {edit && (
+        <div className="row editContext">
+          <button onClick={() => edit('')}>Edit context</button>
+          <small>
+            {changes
+              ? changes + (changes === 1 ? ' edited message' : ' edited messages')
+              : 'This branch only'}
+          </small>
+        </div>
       )}
+      {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
       {omissions.map((reason) => (
         <p key={reason}>{reason}</p>
       ))}
       {mode === 'continue' && <p>Text continuation · System instructions come first.</p>}
-      {messages.map(({ role, parts, tokens, image }, index) => (
-        <details className="promptMessage" key={index} data-role={role}>
+      {messages.map(({ role, parts, tokens, image, turn, changed }, index) => (
+        <details
+          className="promptMessage"
+          key={index}
+          data-role={role}
+          open={(proposed && changed) || undefined}
+        >
           <summary>
             <span>
               <strong>{parts.length > 1 ? 'System instructions' : parts[0].source}</strong>
@@ -169,6 +228,7 @@ export function PromptInspector({
             </div>
           ))}
           {image && <p>Image included · ~1,024 tokens</p>}
+          {edit && turn && <button onClick={() => edit(turn)}>Edit for model</button>}
         </details>
       ))}
     </section>

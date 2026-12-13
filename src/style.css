@@ -380,7 +380,7 @@ nav time {
   border-color: var(--line);
   background: var(--soft);
 }
-.interior button:hover {
+.interior button:not(.primary):hover {
   background: #ffffff18;
 }
 .interior .line {
@@ -493,14 +493,7 @@ nav time {
   font-size: 11px;
   color: var(--muted);
   padding: 0 4px;
-  gap: 6px;
-}
-.chatTokens span {
-  color: white;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  padding: 0 5px;
-  background: var(--soft);
+  white-space: nowrap;
 }
 .tabs {
   flex: none;
@@ -637,6 +630,13 @@ article.card.user,
 }
 .actions button:hover {
   color: white;
+}
+.messageChange {
+  display: block;
+  color: color-mix(in srgb, var(--accent) 50%, currentColor);
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 .prose {
   font-size: var(--size);
@@ -972,17 +972,24 @@ article.card.user,
     place-items: center;
   }
   .homegrid {
-    inset: 0 max(10px, env(safe-area-inset-right)) calc(34px + var(--sheet-height, 100%))
-      max(10px, env(safe-area-inset-left));
+    /* Leave one complete row above the grip even on short landscape screens. */
+    inset: min(66.6667%, calc(100% - 158px)) max(10px, env(safe-area-inset-right))
+      calc(34px + var(--sheet-height, 100%)) max(10px, env(safe-area-inset-left));
+    display: flex;
+    flex-direction: column;
     width: auto;
     height: auto;
+    overflow: hidden auto;
     overscroll-behavior: contain;
-    scrollbar-width: none;
+    touch-action: pan-y pinch-zoom;
+    mask-image: linear-gradient(transparent, black 14px, black calc(100% - 14px), transparent);
   }
   .homegrid .appgrid {
+    flex: none;
+    width: 100%;
     max-width: 660px;
-    margin: auto;
-    padding: max(20px, env(safe-area-inset-top)) 0 12px;
+    margin: auto auto 0;
+    padding: 6px 0;
     grid-template-columns: repeat(auto-fit, minmax(min(20%, 94px), 1fr));
     gap: 12px 4px;
   }

@@ -4,11 +4,25 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
-Run a real conversation across the phone and laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test that pulling chat over Home hides the icons under it and that Recents restores a running app. Compare an HTML review with the plan on both devices. Review open Project Plan comments before deciding the next implementation slice.
+Start the conversation engine with branch integrity, reversible recovery and generation settings. Chat menu → Prompt inspector supports prompt-only changes. Move on to automatic context limits and warnings. Keep background execution for the app stage. Define a safe, optional single-job diagnostic before connecting ComfyUI to a model. Test it independently of workflow edits and retries.
 
-[Reconnect recovery](PROJECT-PLAN.md#jobs-sync-and-hard-stop) now covers chat jobs in two browser sessions. Switch providers and verify the saved usage. Repeat the sleep and Stop checks on the physical devices.
+The owner confirmed that replies stream together on the phone and laptop from either device. During a long reply, scroll up on the phone and open its keyboard. Check that reading position stays independent of the laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test scrolling the bottom third of Home from an icon. Check that pulling chat over Home hides the icons under it and that Recents restores a running app. Compare an HTML review with the plan on both devices. Review open Project Plan comments before deciding the next implementation slice.
+
+[Reconnect recovery](PROJECT-PLAN.md#jobs-sync-and-hard-stop) now covers chat jobs in two browser sessions. Switch providers and verify the saved usage. Try the compact model switcher with a large live catalog and check favorite ordering after a refresh. Repeat the sleep and Stop checks on the physical devices.
+
+The owner chose independent editing of the transcript and model context. Forks inherit context settings at creation. Subsequent edits stay on the selected branch. Prove whole-tree backup and restoration before adding any privileged bulk editing. Branch-specific settings, local restoration and durable sampler snapshots now work in the development build. The pencil keeps the active path intact, records versions and leaves regeneration to the reader. The chat marks changes made just for the model. Check message restoration across devices, including a stale edit and a restored tree. Repeat the branch exclusion check on phone and laptop with a live provider. Verify the sibling, transcript and previous generations stay intact.
+
+For long chats, separate limit detection and early warnings from the method used to manage history. Test the cost of moving the start of a long prompt with a real backend. Offer a summary of the first half of eligible messages. Fall back to sliding history if the warning is ignored. Keep a living document and memory retrieval open as additional strategies. Use this warning to test a popup assistant that can explain choices, navigate settings and propose branch-specific context changes through the same permission checks as character tools.
 
 The [prompt inspector](PROJECT-PLAN.md#what-goes-into-a-prompt) now covers drafts and recent generations. Verify the estimates against a live provider and check that the phone and laptop show the same recorded input after a branch change.
+
+Test memory on and off, two profiles, two prompts, quiet preference saves, optional notices, correction and deletion. Verify that a permitted search can find the preference after deletion of its source chat. Check that other characters cannot find it and that no search means no automatic recall.
+
+Proposed app test. Start with Sakura’s introduction and a dice roller. Let the character add a detector after a user reports a failure. Verify one authorized follow-up for a reported error. Preview an updated app without restarting Bloom. Run a custom memory provider with its window closed and two devices connected. Check one execution per event, separate profile data, overrides, Off, Stop, an expired grant and rollback.
+
+Test the general rule system with a custom game event, a timer and a phrase match. Verify the host can add a note without routing messages to an app or starting another turn. Check draft preview, edits, regeneration and branch isolation. Find a hidden background tool under Installed. Pause it, restart, revoke access and remove it with pending work. Verify no further deliveries. Keep saved canvas data out of model input. When explicit result sharing is added, verify that only the approved fields reach the model.
+
+For the side assistant, start with a settings lookup that loads no chat content. Add permission-scoped recent actions and message range reads before edits. Compare independent summary jobs with small exchanges using the same source messages. Check summary quality, missing references, time, cost and cache reuse.
 
 ## The five original phases
 
