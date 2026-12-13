@@ -1360,9 +1360,37 @@ async function checkFeatures() {
   await go('Chat');
   await click('Add Alternate greeting');
   await p.getByLabel('Alternate greeting 1', { exact: true }).fill('Afternoon!');
+  const checkCardScroll = async (label) => {
+    const page = p.locator(`.cardEditor .page[aria-label="${label}"]`);
+    const metrics = await page.evaluate((el) => {
+      const interior = el.closest('.interior');
+      const max = el.scrollHeight - el.clientHeight;
+      el.scrollTop = max;
+      const down = el.scrollTop;
+      el.scrollTop = 0;
+      const up = el.scrollTop;
+      return {
+        clipped: interior.scrollHeight > interior.clientHeight,
+        overflow: max,
+        down,
+        up,
+        wide: el.scrollWidth > el.clientWidth + 1,
+      };
+    });
+    assert.equal(metrics.clipped, false);
+    assert.ok(metrics.overflow > 0);
+    assert.ok(metrics.down > 0);
+    assert.equal(metrics.up, 0);
+    assert.equal(metrics.wide, false);
+  };
+  await checkCardScroll('Chat');
+  await p.setViewportSize({ width: 1366, height: 820 });
+  await checkCardScroll('Chat');
+  await p.setViewportSize({ width: 390, height: 844 });
   await go('Lore');
   await click('Add lore entry');
   await p.getByLabel('Lore content').fill('The garden is open.');
+  await checkCardScroll('Lore');
   await shot('editor');
   await click('Save');
   await p.getByRole('button', { name: 'Edit Spring' }).waitFor();
