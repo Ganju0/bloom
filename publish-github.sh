@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Publish this directory as a new, independent GitHub repository.
-# Only the files listed below leave the machine. Nothing under data/ or node_modules/ is staged.
+# Push committed main, or create a standalone Bloom repository on first publication.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 root=$(pwd -P)
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
   echo 'Usage: ./publish-github.sh [--dry-run] [--list] [--public | --private]'
-  echo 'Creates a new repository named bloom under your active github.com account. Defaults to public.'
+  echo 'Existing checkout: push committed main to origin. Local edits stay untouched.'
+  echo 'New folder: create bloom under your active GitHub account (public by default).'
+  echo '--dry-run previews locally. --list prints the release file list.'
 }
 
 dry=false
 list=false
-visibility=--public
+visibility=
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry=true ;;
@@ -24,32 +25,24 @@ for arg in "$@"; do
 done
 
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
-if ! $dry && ! $list && [[ -e .git || -L .git ]]; then
-  fail 'This directory already has Git metadata. For an existing checkout, use git status and git push.'
-fi
 command -v git >/dev/null || fail 'Install Git first.'
 if ! command -v node >/dev/null; then
   export PATH="$HOME/.local/share/pi-node/current/bin:$PATH"
 fi
 command -v node >/dev/null || fail 'Install Node.js 22.13 or newer first.'
 
-# Never stage the whole working tree or import existing history.
+# First release and later updates share the same release paths.
 files=(
   .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs plan-html.mjs
-  start.sh start-herdr.sh publish-github.sh
+  start.sh start-herdr.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
   src/*.{ts,tsx,css} server/*.mjs server/starters.json
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
   tests/*.mjs tests/herdr.sh tests/publish.sh
   docs/*.md docs/design/language.md
+  docs/design/screens/{chat-menu,context-edit,context-preview,home-scroll,message-markers,message-version,model-favorites,run-settings,switch-model,tree-backup}.png
   docs/design/screens/{contents,docked,editor,feedback,home,home-half,model-stats,plan,plan-desktop,recents,stats,tree}.png
 )
-for dir in .agents .agents/skills .agents/skills/herdr src server public tests docs docs/design docs/design/screens; do
-  [[ -d "$dir" && ! -L "$dir" ]] || fail "Missing or linked directory: $dir"
-done
-for file in "${files[@]}"; do
-  [[ -f "$file" && ! -L "$file" ]] || fail "Missing or linked file: $file"
-done
 if $list; then
   printf '%s\n' "${files[@]}"
   exit 0
@@ -57,28 +50,74 @@ fi
 
 stage=$(mktemp -d "$root/.publish.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
-for file in "${files[@]}"; do
-  mkdir -p -- "$stage/$(dirname -- "$file")"
-  cp -p -- "$file" "$stage/$file"
-done
+existing=false
+if [[ -e .git || -L .git ]]; then
+  existing=true
+  [[ -z $visibility ]] || fail 'Visibility flags are for first publication only.'
+  [[ $(git symbolic-ref -q HEAD) == refs/heads/main ]] || fail 'Switch to main before publishing.'
+  head=$(git rev-parse --verify 'HEAD^{commit}') || fail 'Commit your work on main first.'
+  destination=$(git remote get-url --push --all origin) || fail 'Configure origin before publishing.'
+  [[ $destination != *$'\n'* ]] || fail 'Expected one push destination for origin.'
+  [[ $(git config --bool --get remote.origin.mirror || true) != true ]] || fail 'Refusing a mirror push.'
+  printf 'Push main to origin (%s)\n' "$(git rev-parse --short "$head")"
+  if [[ -n $(git status --porcelain --untracked-files=normal -- . ":(exclude)${stage##*/}") ]]; then
+    echo 'Uncommitted changes stay local. Only existing commits will be pushed.'
+  fi
+  range=$head
+  if base=$(git rev-parse --verify -q refs/remotes/origin/main); then
+    range="$base..$head"
+  fi
+  git rev-list "$range" > "$stage/trees"
+  if [[ -s $stage/trees ]]; then
+    printf 'Outgoing commits: %s\n' "$(wc -l < "$stage/trees")"
+    git log --oneline "$range"
+  else
+    echo 'No new commits relative to the last known origin/main.'
+  fi
+else
+  if [[ -z $visibility ]]; then visibility=--public; fi
+  for dir in .agents .agents/skills .agents/skills/herdr src server public tests docs docs/design docs/design/screens; do
+    [[ -d "$dir" && ! -L "$dir" ]] || fail "Missing or linked directory: $dir"
+  done
+  for file in "${files[@]}"; do
+    [[ -f "$file" && ! -L "$file" ]] || fail "Missing or linked file: $file"
+    mkdir -p -- "$stage/$(dirname -- "$file")"
+    cp -p -- "$file" "$stage/$file"
+  done
+  cd -- "$stage"
+  git init -q -b main
+  git add -f -- "${files[@]}"
+  git write-tree > "$stage/trees"
+  printf 'Initial files for bloom (%s)\n' "${visibility#--}"
+  git diff --cached --stat
+fi
 
-cd -- "$stage"
-node -e '
-  const ids = require("./server/starters.json").map(p => p.source).sort();
-  if (JSON.stringify(ids) !== JSON.stringify(["pi","sakura"])) {
-    throw Error("Only the Pi and Sakura starters may be published.");
-  }'
+# Check every outgoing tree, including merged commits and subsequently deleted files.
+# Read immutable blobs once so local edits cannot mask a committed private file.
+declare -A allowed_paths=()
+for file in "${files[@]}"; do allowed_paths["$file"]=1; done
+while read -r tree; do
+  git ls-tree -r "$tree"
+done < "$stage/trees" | LC_ALL=C sort -u > "$stage/entries"
+mkdir "$stage/blobs"
+while IFS=$'\t' read -r metadata file; do
+  read -r mode _ oid <<< "$metadata"
+  [[ $mode == 100644 || $mode == 100755 ]] || fail "Linked or unsupported release entry: $file"
+  # Source files from earlier commits may already have been renamed locally.
+  if [[ -z ${allowed_paths[$file]:-} && ! $file =~ ^(src/[^./][^/]*[.](tsx?|css)|(server|tests)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md)$ ]]; then
+    fail "Path outside the release list: $file"
+  fi
+  if [[ $file != *.png && ! -e $stage/blobs/$oid ]]; then
+    git cat-file blob "$oid" > "$stage/blobs/$oid"
+  fi
+done < "$stage/entries"
 
-git init -q -b main
-git add -f -- "${files[@]}"
-# Reject private character names from the ignored snapshot and absolute home paths.
-node - <<'NODE'
+node - "$stage" "$root" <<'NODE'
 const { existsSync, readFileSync } = require('node:fs');
-const { execFileSync } = require('node:child_process');
-const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' }).split('\0').filter(Boolean);
+const [stage, root] = process.argv.slice(2);
 const allowed = new Set(['sakura', 'pi']);
 const terms = new Set();
-const snapshot = '../data/openbloom.json';
+const snapshot = root + '/data/openbloom.json';
 if (existsSync(snapshot)) {
   for (const entry of JSON.parse(readFileSync(snapshot, 'utf8'))) {
     if (allowed.has(entry.source)) continue;
@@ -88,17 +127,23 @@ if (existsSync(snapshot)) {
   }
 }
 const escape = (term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const names = [...terms].map((term) => ({
-  term,
-  test: new RegExp('(?<![\\p{L}\\p{N}])' + escape(term) + '(?![\\p{L}\\p{N}])', 'iu'),
-}));
+const names = [...terms].map((term) =>
+  new RegExp('(?<![\\p{L}\\p{N}])' + escape(term) + '(?![\\p{L}\\p{N}])', 'iu'),
+);
 const absolute = /(?:^|[\s"'`(=])\/(?:home|Users|mnt)\/[^\s"'`)]+/;
-for (const file of files) {
-  if (/\.(png|jpe?g|gif|ico|woff2?)$/i.test(file)) continue;
-  const text = readFileSync(file, 'utf8');
-  for (const { term, test } of names) {
+for (const entry of readFileSync(stage + '/entries', 'utf8').split('\n')) {
+  if (!entry) continue;
+  const [metadata, file] = entry.split('\t');
+  if (file.endsWith('.png')) continue;
+  const text = readFileSync(stage + '/blobs/' + metadata.split(' ')[2], 'utf8');
+  if (file === 'server/starters.json') {
+    const ids = JSON.parse(text).map(p => p.source).sort();
+    if (JSON.stringify(ids) !== JSON.stringify(['pi', 'sakura']))
+      throw Error('Only the Pi and Sakura starters may be published.');
+  }
+  for (const test of names) {
     if (test.test(text)) {
-      console.error(`Private character name "${term}" appears in ${file}.`);
+      console.error(`Private character name appears in ${file}.`);
       process.exit(1);
     }
   }
@@ -108,11 +153,14 @@ for (const file of files) {
   }
 }
 NODE
-
-printf 'Initial files for bloom (%s)\n' "${visibility#--}"
-git diff --cached --stat
 if $dry; then
   echo 'Dry run complete. No changes to your checkout or GitHub.'
+  exit 0
+fi
+
+if $existing; then
+  # Pin the exact commit checked above, even if another process moves the branch.
+  git push --no-follow-tags origin "$head:refs/heads/main"
   exit 0
 fi
 
@@ -137,5 +185,5 @@ printf 'Creating %s (%s)\n' "$repo" "${visibility#--}"
 gh repo create "$visibility" "$repo" || fail 'Creation failed. No push attempted. Check the account, name and permissions.'
 mv -T -- "$stage/.git" "$root/.git"
 cd -- "$root"
-git push --set-upstream origin main || fail "Created $repo. Retry from $root with git push -u origin main."
+git push --set-upstream origin main || fail "Created $repo. Retry from $root with ./publish-github.sh."
 printf 'Published https://github.com/%s\n' "$repo"
