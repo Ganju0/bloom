@@ -1,0 +1,175 @@
+import { useMemo, useState } from 'react';
+import { summaryPrompt } from '../server/prompt.mjs';
+import { summaryRange, summaryText } from '../server/context.mjs';
+import type { Action, Job, Thread, Turn } from './api';
+import type { PromptProfile } from './inspector';
+
+type Source = { id: string; number: number; role: string; text: string };
+
+export function Summary({
+  thread,
+  rows,
+  path,
+  profile,
+  model,
+  job,
+  act,
+  close,
+  history,
+  limits,
+}: {
+  thread: Thread;
+  rows: Source[];
+  path: Turn[];
+  profile: PromptProfile;
+  model: string;
+  job?: Job;
+  act: Action;
+  close: () => void;
+  history: boolean;
+  limits: () => void;
+}) {
+  const { chat, summaryPreview: preview } = thread;
+  const [pending, setPending] = useState(false);
+  const [text, edit] = useState(preview?.text || '');
+  const [expanded, expand] = useState(false);
+  // Avoid serializing the whole history again on every preview keystroke.
+  const original = useMemo(
+    () => rows.reduce((n, row) => n + 6 + Math.ceil(row.text.length / 3), 0),
+    [rows],
+  );
+  const running = job?.status === 'running';
+  const target = { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId };
+  const change = async (type: string, extra: object = {}) => {
+    setPending(true);
+    const result = await act(type, { ...target, ...extra });
+    setPending(false);
+    if (result && type !== 'generate') close();
+  };
+  if (history) {
+    const numbers = new Map(path.map((turn, i) => [turn.id, i + 1]));
+    const summaries = chat.summaries || [];
+    return (
+      <div className="inspection recap">
+        {summaries.length ? (
+          <>
+            <p>Undo restores the latest group of messages to this branch’s prompt.</p>
+            <button disabled={pending || running} onClick={() => change('undoSummary')}>
+              Undo summary
+            </button>
+            {summaries
+              .slice()
+              .reverse()
+              .map((s, index) => (
+                <details className="promptMessage" key={s.ids[0]} open={index === 0}>
+                  <summary>
+                    <span>Summary of {summaryRange(s.ids.map((id) => numbers.get(id)))}</span>
+                  </summary>
+                  <div className="recapText">{s.text}</div>
+                </details>
+              ))}
+          </>
+        ) : (
+          <p>This branch has no summaries.</p>
+        )}
+      </div>
+    );
+  }
+
+  if (running)
+    return (
+      <div className="inspection recap">
+        <p role="status">
+          {job.mode === 'summary' ? 'Summarizing' : 'Generating'} · {job.model}
+        </p>
+        <button onClick={() => act('stop', { job: job.id })}>Stop</button>
+      </div>
+    );
+  if (!rows.length) return <p>Summaries need at least two eligible dialogue messages.</p>;
+  const { pre, system, post, ...requestProfile } = profile;
+  const { reserve, context } = profile;
+  const input = preview ? 0 : summaryPrompt(rows, profile).input;
+  const over = input + reserve > context;
+  const replacement = 6 + Math.ceil(summaryText(text.trim()).length / 3);
+  const saving = original - replacement;
+  return (
+    <div className="inspection recap">
+      <div className="promptHeading">
+        <strong>
+          {rows.length} {rows.length === 1 ? 'message' : 'messages'}
+        </strong>
+        <small>{preview?.model || model || 'No model selected'}</small>
+      </div>
+      {preview ? (
+        <>
+          <label>
+            Summary for this branch
+            <textarea rows={6} value={text} onChange={(e) => edit(e.target.value)} maxLength={200000} />
+          </label>
+          <p>
+            {text.trim()
+              ? (saving > 0
+                  ? 'Saves ~' + saving.toLocaleString() + ' tokens'
+                  : 'Adds ~' + (-saving).toLocaleString() + ' tokens') + ' · '
+              : ''}
+            Originals stay in chat.
+          </p>
+          <div className="row">
+            <button disabled={pending} onClick={() => change('discardSummary', { job: preview.job })}>
+              Discard
+            </button>
+            <button
+              className="primary"
+              disabled={pending || !text.trim()}
+              onClick={() => change('applySummary', { job: preview.job, text })}
+            >
+              Apply summary
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          {job?.mode === 'summary' && job.error && <p role="alert">{job.error}</p>}
+          <p>
+            Only the selected dialogue goes to the model. Review the result before changing this branch.
+          </p>
+          <div className="budget">
+            ~{input.toLocaleString()} input tokens · {reserve.toLocaleString()} reserved
+          </div>
+          {!model ? (
+            <p>Choose a model in the chat menu.</p>
+          ) : over ? (
+            <>
+              <p role="alert">
+                The full selection and reply won’t fit. Increase context or lower the reply limit.
+              </p>
+              <button onClick={limits}>Adjust limits</button>
+            </>
+          ) : (
+            <button
+              className="primary"
+              disabled={pending}
+              onClick={() => change('generate', { mode: 'summary', profile: requestProfile })}
+            >
+              Generate preview
+            </button>
+          )}
+        </>
+      )}
+      <details className="promptMessage" onToggle={(e) => expand(e.currentTarget.open)}>
+        <summary>
+          <span>Source messages · {summaryRange(rows.map((r) => r.number))}</span>
+        </summary>
+        {expanded &&
+          rows.map((row) => (
+            <div key={row.id} className="recapText">
+              <small>
+                #{row.number} · {row.role}
+              </small>
+              {row.text}
+            </div>
+          ))}
+      </details>
+    </div>
+  );
+}

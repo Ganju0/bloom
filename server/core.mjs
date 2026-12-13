@@ -1,4 +1,4 @@
-import { validateEdits } from './context.mjs';
+import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
 import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
@@ -8,7 +8,16 @@ import { readFileSync } from 'node:fs';
 import { parameters, provider } from './providers.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
 import { complete, discover, endpoint } from './inference.mjs';
-import { assemble, providerMessages, recentPrompts } from './prompt.mjs';
+import {
+  assemble,
+  summaryPrompt,
+  titlePrompt,
+  suggestedTitle,
+  draftPrompt,
+  fallbackContext,
+  providerMessages,
+  recentPrompts,
+} from './prompt.mjs';
 
 const ensure = (v, message) => {
   if (!v) throw Error(message);
@@ -30,6 +39,7 @@ CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,s
 CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
+CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
@@ -54,7 +64,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const run = (s, ...v) => db.prepare(s).run(...v);
   const tree = trees({ one, all, run });
   // Connections saved before provider selection retain Bloom's original sampler fields.
-  const connections = 'FROM connections LEFT JOIN connection_providers USING(id)';
+  const connections =
+    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id)';
+  function saveLimits(id, limits) {
+    if (Object.keys(limits).length)
+      run('INSERT OR REPLACE INTO connection_limits VALUES(?,?)', id, JSON.stringify(limits));
+    else run('DELETE FROM connection_limits WHERE id=?', id);
+  }
   const refreshes = new Map();
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
@@ -155,6 +171,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         // Older installations have no restore record. The prompt is still available.
         select(reply.chat, reply.restore ?? reply.parent);
         run('UPDATE jobs SET target=NULL WHERE id=?', job);
+        tree.moveLabel(reply.parent, reply.target, true);
         run('DELETE FROM turns WHERE id=?', reply.target);
         if (status === 'interrupted') error = 'Server restarted before a reply was saved.';
       }
@@ -180,6 +197,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       Date.now(),
     );
     if (source) tree.inherit(id, source, parent, copyFrom);
+    if (parent && source === parent && !copyFrom) tree.moveLabel(parent, id);
     select(chat, id);
     return id;
   }
@@ -275,11 +293,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all('SELECT id,name,url,models,provider ' + connections).map((c) => ({
-        ...c,
-        provider: c.provider ?? 'custom',
-        models: JSON.parse(c.models),
-      })),
+      connections: all('SELECT id,name,url,models,provider,limits ' + connections).map(
+        ({ limits, ...c }) => ({
+          ...c,
+          ...(limits && { limits: JSON.parse(limits) }),
+          provider: c.provider ?? 'custom',
+          models: JSON.parse(c.models),
+        }),
+      ),
       jobs: all(
         "SELECT * FROM jobs WHERE status='running' OR rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
       ),
@@ -287,10 +308,27 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       notes: all('SELECT * FROM notes ORDER BY title'),
     };
   }
+  function summaryPreview(chat) {
+    return one(
+      'SELECT s.job,s.text,j.model FROM summary_previews s JOIN jobs j ON j.id=s.job WHERE s.leaf=? AND s.contextId IS ?',
+      chat.leaf,
+      chat.contextId,
+    );
+  }
+  function checkBranchVersion(chat, p) {
+    ensure(
+      p.leaf === chat.leaf && p.contextId === chat.contextId,
+      'The branch changed. Review the selected messages again.',
+    );
+  }
   function thread(id) {
     const chat = getChat(id);
+    const labels = tree.labels(chat.id);
+    const preview = summaryPreview(chat);
     return {
       chat,
+      ...(labels && { labels }),
+      ...(preview && { summaryPreview: preview }),
       runs: tree.runs(id),
       backups: tree.list(id),
       turns: tree.transcript(chat),
@@ -300,8 +338,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   async function generate(chat, options) {
     const { mode = 'send', profile: selection } = options;
     const continuing = mode === 'continue';
+    const summarizing = mode === 'summary';
+    const naming = mode === 'title';
+    const auxiliary = summarizing || naming;
     ensure(
-      ['send', 'regen', 'correct', 'guided', 'retry', 'continue'].includes(mode),
+      ['send', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
       'Unknown action.',
     );
     const conn = ensure(
@@ -314,14 +355,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       legacy || selection.provider === engine,
       'The API provider changed. Review the model settings before sending.',
     );
+    const limits = JSON.parse(conn.limits || '{}');
+    const reported = Object.hasOwn(limits, selection.model) ? limits[selection.model] : undefined;
+    if (selection.autoContext === true) {
+      ensure(
+        selection.context === (reported ?? fallbackContext),
+        'The context limit changed. Review the new budget before sending.',
+      );
+    }
+    const reserve = naming
+      ? Math.min(selection.reserve, 512, Math.floor(selection.context / 4))
+      : selection.reserve;
     const profile = {
       ...selection,
-      params: parameters(engine, { ...selection.params, max_tokens: selection.reserve }, continuing),
+      reserve,
+      contextSource:
+        typeof selection.autoContext === 'boolean'
+          ? selection.autoContext
+            ? reported
+              ? 'reported'
+              : 'fallback'
+            : 'manual'
+          : undefined,
+      params: parameters(engine, { ...selection.params, max_tokens: reserve }, continuing),
     };
+    if (auxiliary) delete profile.params.reasoning_budget_message;
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
-    const card = getRoom(chat.room).card;
     const before = chat.leaf;
-    const info = transaction(() => {
+    function prepare() {
+      if (auxiliary) {
+        checkBranchVersion(chat, options);
+        if (summarizing)
+          ensure(!summaryPreview(chat), 'Review the existing summary before requesting another.');
+        const path = pathTo(chat.id, before, chat);
+        const rows = naming ? dialogue(path, chat).slice(-6) : summarySource(path, chat);
+        ensure(
+          rows.length,
+          naming
+            ? 'Send a text message before suggesting a title.'
+            : 'This branch needs at least two eligible messages.',
+        );
+        const report = naming ? titlePrompt(rows, profile) : summaryPrompt(rows, profile);
+        ensure(
+          Number.isSafeInteger(report.context) &&
+            Number.isSafeInteger(report.reserve) &&
+            report.reserve > 0 &&
+            report.input + report.reserve <= report.context,
+          'The selected dialogue and reply exceed the context limit. Adjust the limits before trying again.',
+        );
+        return {
+          answer: null,
+          report,
+          messages: providerMessages(report, picture),
+          prior: '',
+          priorThought: '',
+        };
+      }
+      const card = getRoom(chat.room).card;
       let id = options.turn || before;
       if (mode === 'send') {
         const text = clean(options.text);
@@ -363,6 +453,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         tree.setContext({ ...scope, leaf: id }, {});
         if (id !== before) select(chat.id, id);
       }
+      return {
+        answer,
+        messages,
+        report,
+        fork: !!fork,
+        id,
+        prior: continuing ? path.at(-1).content : '',
+        priorThought: continuing ? path.at(-1).thought : '',
+        revised: continuing && !!scope.revisions?.[id],
+      };
+    }
+    const info = transaction(() => {
+      const prepared = prepare();
+      const { answer, fork, id } = prepared;
       const job = uid();
       run(
         "INSERT INTO jobs VALUES(?,?,?,?,?,'running',NULL,?)",
@@ -378,29 +482,27 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       run(
         'INSERT INTO generation_settings VALUES(?,?)',
         job,
-        JSON.stringify({ provider: engine, context, reserve, params }),
+        JSON.stringify({
+          provider: engine,
+          context,
+          contextSource: profile.contextSource,
+          reserve,
+          params,
+        }),
       );
       if (fork) run('INSERT INTO continuation_forks VALUES(?,?,?)', job, id, before);
-      if (!continuing)
+      if (!continuing && !auxiliary)
         run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
-      return {
-        answer,
-        job,
-        messages,
-        report,
-        fork: !!fork,
-        prior: continuing ? path.at(-1).content : '',
-        priorThought: continuing ? path.at(-1).thought : '',
-        revised: continuing && !!scope.revisions?.[id],
-      };
+      return { ...prepared, job };
     });
     const { answer, job, messages, prior } = info;
     const controller = new AbortController();
     const task = { job, controller };
     live.set(chat.id, task);
-    prompts.remember(job, answer, info.report);
+    if (!auxiliary) prompts.remember(job, answer, info.report);
     changed(chat.id);
+    let suggestion;
     task.done = (async () => {
       const started = Date.now();
       let text = '',
@@ -430,7 +532,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       function checkpoint() {
         record();
         last = Date.now();
-        if (continuing && !text.trim()) return;
+        if (auxiliary || (continuing && !text.trim())) return;
         const stats = JSON.stringify({ usage, ms: last - started, params: profile.params });
         if (info.revised) {
           // Stream into a new version. The previous version may be shared by another path.
@@ -477,12 +579,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (tokens) usage = { ...usage, ...tokens };
             if (Date.now() - last >= 100) {
               transaction(checkpoint);
-              changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
+              if (!auxiliary)
+                changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
             }
           },
         );
         controller.signal.throwIfAborted();
         ensure(text.trim(), 'No visible answer returned. Check the reasoning and output limits.');
+        if (summarizing) clean(text);
+        if (naming) suggestion = suggestedTitle(text);
       } catch (e) {
         status = controller.signal.aborted ? 'stopped' : 'failed';
         if (status === 'failed') error = e.message;
@@ -490,13 +595,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         transaction(() => {
           if (text.trim()) checkpoint();
           else record();
+          if (summarizing && status === 'done')
+            run(
+              'INSERT INTO summary_previews VALUES(?,?,?,?)',
+              before,
+              chat.contextId,
+              job,
+              text.trim(),
+            );
           finishJob(job, status, error);
         });
-        if (!text.trim() && (!continuing || info.fork)) prompts.forget(answer);
+        if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
         live.delete(chat.id);
-        changed(chat.id, status);
+        // A finished helper request has no new chat reply to announce.
+        changed(chat.id, auxiliary ? 'change' : status);
       }
     })();
+    if (naming) {
+      await task.done;
+      return { job, chat: chat.id, suggestion };
+    }
     return { job, chat: chat.id };
   }
 
@@ -507,7 +625,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const engine = p.provider ?? 'compatible';
       provider(engine);
       const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const models = await discover(fetcher, c);
+      const { models, limits } = await discover(fetcher, { ...c, provider: engine });
       transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
@@ -518,21 +636,33 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(models),
         );
         run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
+        saveLimits(c.id, limits);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
     } else if (type === 'provider') {
       provider(p.provider);
       ensure(one('SELECT id FROM connections WHERE id=?', p.id), 'Connection missing.');
-      run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
+      const before =
+        one('SELECT provider FROM connection_providers WHERE id=?', p.id)?.provider ?? 'custom';
+      if (before !== p.provider) {
+        refreshes.delete(p.id);
+        transaction(() => {
+          run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
+          saveLimits(p.id, {});
+        });
+      }
     } else if (type === 'refresh') {
-      const c = ensure(one('SELECT * FROM connections WHERE id=?', p.id), 'Connection missing.');
+      const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
       // Only the newest discovery for this connection can replace its catalog.
       const request = discover(fetcher, c, true);
       refreshes.set(c.id, request);
       try {
-        const models = await request;
+        const { models, limits } = await request;
         if (refreshes.get(c.id) !== request) return {};
-        run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
+        transaction(() => {
+          run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
+          saveLimits(c.id, limits);
+        });
         const engine = one('SELECT provider FROM connection_providers WHERE id=?', c.id)?.provider;
         result = {
           connection: c.id,
@@ -648,10 +778,19 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           );
           return prompts.get(p.job);
         }
-        if (p.edits !== undefined) chat.edits = validateEdits(chat, path, p);
-        const text = p.text?.trim() || (p.image ? 'Describe this image.' : '');
-        if (text) path.push({ id: 'draft', role: 'user', content: clean(text), picture: !!p.image });
-        return assemble(getRoom(chat.room).card, chat, path, p.profile, text ? 'send' : 'context');
+        if (p.edits !== undefined) {
+          const edits = validateEdits(chat, path, p);
+          chat.summaries = validSummaries(chat, edits, chat.revisions);
+          chat.edits = edits;
+        }
+        return draftPrompt(
+          getRoom(chat.room).card,
+          chat,
+          path,
+          p.profile,
+          p.text?.trim() ? clean(p.text) : '',
+          !!p.image,
+        );
       }
       if (type === 'game') {
         const t = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
@@ -684,7 +823,27 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
       }
       if (type === 'generate') return generate(chat, p);
-      if (type === 'contextEdits') {
+      if (['applySummary', 'discardSummary', 'undoSummary'].includes(type)) {
+        checkBranchVersion(chat, p);
+        const summaries = chat.summaries || [];
+        if (type === 'undoSummary') {
+          ensure(summaries.length, 'There is no summary to undo.');
+          transaction(() => tree.setContext(chat, { summaries: summaries.slice(0, -1) }));
+        } else {
+          const preview = summaryPreview(chat);
+          ensure(
+            preview && p.job === preview.job,
+            'This summary is no longer available. Review this branch again.',
+          );
+          if (type === 'discardSummary') run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);
+          else {
+            const ids = summarySource(pathTo(chat.id, chat.leaf, chat), chat).map((row) => row.id);
+            ensure(ids.length, 'No dialogue to summarize.');
+            const summary = { ids, text: clean(p.text) };
+            transaction(() => tree.setContext(chat, { summaries: [...summaries, summary] }));
+          }
+        }
+      } else if (type === 'contextEdits') {
         const edits = validateEdits(chat, pathTo(chat.id, chat.leaf), p);
         transaction(() => tree.setContext(chat, { edits }));
       } else if (type === 'backupTree') result = transaction(() => tree.backup(chat));
@@ -694,9 +853,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           run('DELETE FROM tree_backups WHERE chat=? AND id=?', chat.id, p.id).changes,
           'Backup not found in this conversation.',
         );
-      } else if (type === 'renameChat')
+      } else if (type === 'renameChat') {
+        ensure(
+          p.previous === undefined || p.previous === chat.title,
+          'The chat was renamed on another device. Check the latest title.',
+        );
         run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
-      else if (type === 'context')
+      } else if (type === 'context')
         transaction(() => {
           const depth = Number(p.depth ?? 4);
           ensure(
@@ -714,7 +877,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         });
       else {
         const turn = getTurn(chat.id, p.turn);
-        if (type === 'select') select(chat.id, turn.id);
+        if (type === 'branchLabel') tree.label(turn.id, p);
+        else if (type === 'select') select(chat.id, turn.id);
         else if (type === 'branch') {
           transaction(() => copyTurn(scopeFor(chat, turn.id), turn));
         } else if (type === 'greeting') {
@@ -770,17 +934,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (chat.leaf === turn.id) {
               // If the path now ends at the parent, retain edits to surviving messages.
               if (
-                chat.revisions &&
+                (chat.revisions || chat.summaries?.length) &&
                 !one('SELECT 1 FROM turns WHERE parent=? AND id<>?', turn.parent, turn.id)
               ) {
                 const revisions = { ...chat.revisions },
                   edits = { ...chat.edits };
                 delete revisions[turn.id];
                 delete edits[turn.id];
-                tree.setContext({ ...chat, leaf: turn.parent }, { revisions, edits });
+                tree.setContext(
+                  { ...chat, leaf: turn.parent },
+                  {
+                    revisions,
+                    edits,
+                    summaries: chat.summaries?.filter((s) => !s.ids.includes(turn.id)),
+                  },
+                );
               }
               select(chat.id, turn.parent);
             }
+            tree.moveLabel(turn.parent, turn.id, true);
             run('UPDATE jobs SET target=NULL WHERE target=?', turn.id);
             run('DELETE FROM games WHERE turn=?', turn.id);
             run('DELETE FROM turns WHERE id=?', turn.id);

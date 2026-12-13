@@ -1,3 +1,6 @@
+import { summarySource } from '../server/context.mjs';
+import { Summary } from './summary';
+import { draftPrompt, budgetStatus } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
@@ -504,13 +507,16 @@ function Message({
             <Guide send={send} turn={turn} close={() => show('')} />
           ) : panel === 'Alternatives' ? (
             <FindList
-              items={choices.map((t) =>
-                alternative(t.content, 'id' in t ? records.get(t.id) : undefined),
-              )}
+              items={choices.map((t) => ({
+                ...alternative(t.content, 'id' in t ? records.get(t.id) : undefined),
+                label: 'id' in t ? thread.labels?.[t.id] : undefined,
+              }))}
               search="Search alternatives"
               current={{ index: position, number: position + 1 }}
-              extract={({ text, model }, i) => i + 1 + ' ' + text + ' ' + model}
-              row={({ text, model, rate }, i) => (
+              extract={({ text, model, label }, i) =>
+                i + 1 + ' ' + text + ' ' + model + ' ' + (label?.name || '')
+              }
+              row={({ text, model, rate, label }, i) => (
                 <button
                   key={i}
                   className="settingRow"
@@ -519,6 +525,12 @@ function Message({
                 >
                   <span className="alternative">
                     {position === i && <Icon name="Check" size={14} />}
+                    {label && (
+                      <strong>
+                        {label.starred ? '★ ' : ''}
+                        {label.name}{' '}
+                      </strong>
+                    )}
                     {i + 1}. {text.slice(0, 180)}
                     {model && (
                       <small>
@@ -647,8 +659,59 @@ export function ChatPane(p: ChatProps) {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
+  // Estimate with the same assembly rules as the host. Drafts stay on this device.
+  const { context, reserve, pre, system, post } = p.profile;
+  const imagePending = !!p.image;
+  const budget = useMemo(() => {
+    if (
+      !model ||
+      running ||
+      !Number.isSafeInteger(context) ||
+      context < 1 ||
+      !Number.isSafeInteger(reserve) ||
+      reserve < 1
+    )
+      return;
+    const report = draftPrompt(
+      room.card,
+      thread.chat,
+      path,
+      { model, context, reserve, pre, system, post },
+      draft,
+      imagePending,
+    );
+    return { ...budgetStatus(report), input: report.input };
+  }, [
+    model,
+    running,
+    context,
+    reserve,
+    pre,
+    system,
+    post,
+    room.card,
+    thread.chat,
+    path,
+    draft,
+    imagePending,
+  ]);
+  const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
+  const summaries = thread.chat.summaries || [];
+  const covered = new Set(summaries.flatMap((s) => s.ids));
+  const divider = covered.size
+    ? path
+        .slice()
+        .reverse()
+        .find((t) => covered.has(t.id))?.id
+    : undefined;
+  const preview = thread.summaryPreview;
+  const summaryOpen = menu === 'Summarize first half' || menu === 'Branch summaries';
+  const branchLabel = thread.labels?.[thread.chat.leaf];
+  const summaryLabel = preview ? 'Review summary' : 'Summarize first half';
+  const startSummary = () => setMenu('Summarize first half');
+  const tooLarge = budget?.warning === 'over';
   const submit = async () => {
-    if ((!draft.trim() && !p.image) || sending || running) return;
+    if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
     wait(true);
     if (await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.')) {
       setDraft('');
@@ -661,10 +724,24 @@ export function ChatPane(p: ChatProps) {
     if (!records.has(r.target)) records.set(r.target, []);
     records.get(r.target)!.push(r);
   }
-  const tokens = '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok';
   const tokenEstimate = (
-    <span className="chatTokens" title="Estimated chat tokens">
-      {tokens}
+    <span
+      className="chatTokens"
+      title={
+        budget
+          ? 'Estimated input ' +
+            budget.input.toLocaleString() +
+            ' + ' +
+            reserve.toLocaleString() +
+            ' reserved / ' +
+            context.toLocaleString() +
+            ' tokens'
+          : 'Estimated chat tokens'
+      }
+    >
+      {budget
+        ? '~' + (budget.input + reserve).toLocaleString() + ' tok · ' + (budget.percent || '<1') + '%'
+        : '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok'}
     </span>
   );
   const drag = (e: React.PointerEvent) => {
@@ -766,25 +843,50 @@ export function ChatPane(p: ChatProps) {
         }}
       >
         {path.map((turn, index) => (
-          <Message
-            records={records}
-            siblings={families.get(turn.parent)!}
-            key={turn.id}
-            turn={turn}
-            index={index}
-            p={p}
-          />
+          <Fragment key={turn.id}>
+            <Message
+              records={records}
+              siblings={families.get(turn.parent)!}
+              turn={turn}
+              index={index}
+              p={p}
+            />
+            {turn.id === divider && (
+              <button className="summaryDivider" onClick={() => setMenu('Branch summaries')}>
+                {covered.size} {covered.size === 1 ? 'message' : 'messages'} summarized · View
+              </button>
+            )}
+          </Fragment>
         ))}
       </div>
-      {running && (
+      {running && !summaryOpen && (
         <div className="status">
           <span className="dot live" />
-          <small>Generating · {job.model}</small>
+          <small>
+            {job.mode === 'summary'
+              ? 'Summarizing'
+              : job.mode === 'title'
+                ? 'Suggesting title'
+                : 'Generating'}{' '}
+            · {job.model}
+          </small>
           <i />
-          <Btn label="Stop reply" icon="Square" run={() => act('stop', { job: job.id })} />
+          <Btn
+            label={
+              job.mode === 'summary'
+                ? 'Stop summary'
+                : job.mode === 'title'
+                  ? 'Stop title suggestion'
+                  : 'Stop reply'
+            }
+            icon="Square"
+            run={() => act('stop', { job: job.id })}
+          />
         </div>
       )}
-      {job?.error && <div className="status error">{job.error}</div>}
+      {job?.error && !(summaryOpen && job.mode === 'summary') && (
+        <div className="status error">{job.error}</div>
+      )}
       <input
         hidden
         type="file"
@@ -809,6 +911,31 @@ export function ChatPane(p: ChatProps) {
           <span>Image attached</span>
           <i />
           <Btn icon="X" label="Remove image" run={() => p.attach('')} />
+        </div>
+      )}
+      {preview && !running && !summaryOpen && !budget?.warning && (
+        <div className="status">
+          <span>Summary ready</span>
+          <i />
+          <button onClick={startSummary}>Review summary</button>
+        </div>
+      )}
+      {budget?.warning && (
+        <div className="status contextWarning" data-level={budget.warning}>
+          <span role="status">
+            {tooLarge
+              ? 'Over limit by ~' + Math.abs(budget.free).toLocaleString() + ' tokens'
+              : budget.warning === 'trim'
+                ? 'Older messages won’t fit'
+                : '~' + budget.free.toLocaleString() + ' tokens left'}
+          </span>
+          {!!rows.length && (
+            <button className="primary" onClick={startSummary}>
+              {summaryLabel}
+            </button>
+          )}
+          <button onClick={() => setMenu('Prompt inspector')}>Prompt</button>
+          <button onClick={() => go('limits')}>Limits</button>
         </div>
       )}
       <div className="composer">
@@ -843,7 +970,7 @@ export function ChatPane(p: ChatProps) {
         />
         <button
           className="primary"
-          disabled={running || sending || (!draft.trim() && !p.image)}
+          disabled={running || sending || tooLarge || (!draft.trim() && !p.image)}
           onClick={submit}
         >
           Send
@@ -853,12 +980,26 @@ export function ChatPane(p: ChatProps) {
         <Pop
           owner={p.owner}
           key={menu}
-          title={menu}
+          title={menu === 'Summarize first half' ? summaryLabel : menu}
           close={closeMenu}
           position={menu === 'Chat' ? 'bottom' : ''}
           focusOnOpen={menu === 'Chat' || menu === 'Prompt inspector'}
         >
-          {menu === 'Chat' ? (
+          {summaryOpen ? (
+            <Summary
+              key={thread.chat.leaf + ':' + thread.chat.contextId + ':' + preview?.job}
+              thread={thread}
+              path={path}
+              rows={rows}
+              act={act}
+              model={model}
+              profile={p.profile}
+              job={job}
+              close={closeMenu}
+              limits={() => go('limits')}
+              history={menu === 'Branch summaries'}
+            />
+          ) : menu === 'Chat' ? (
             <div className="menuRows">
               <LinkRow
                 icon="Cpu"
@@ -881,7 +1022,12 @@ export function ChatPane(p: ChatProps) {
                 label="Prompt inspector"
                 run={() => setMenu('Prompt inspector')}
               />
-              <LinkRow icon="GitBranch" label="Chats & branches" run={() => setMenu('Recent chats')} />
+              <LinkRow
+                icon="GitBranch"
+                label="Chats & branches"
+                detail={branchLabel && (branchLabel.starred ? '★ ' : '') + branchLabel.name}
+                run={() => setMenu('Recent chats')}
+              />
               <LinkRow
                 icon="Plus"
                 label="New chat"
@@ -906,6 +1052,14 @@ export function ChatPane(p: ChatProps) {
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
               key={thread.chat.id}
+              summaryActions={
+                <>
+                  {!!rows.length && !running && <button onClick={startSummary}>{summaryLabel}</button>}
+                  {!!covered.size && (
+                    <button onClick={() => setMenu('Branch summaries')}>Branch summaries</button>
+                  )}
+                </>
+              }
               chat={thread.chat}
               thread={thread}
               act={act}

@@ -146,8 +146,8 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
 .settingRow i {
   min-width: 0;
 }
-.interior .settingRow + .settingRow,
-.interior button.settingRow:not(.pin, .cover, .primary) + button.settingRow:not(.pin, .cover, .primary),
+.interior .settingRow + .settingRow:where(:not(.branchFilters > *)),
+.interior button.settingRow:not(.pin, .cover, .primary) + button.settingRow:not(.pin, .cover, .primary):where(:not(.branchFilters > *)),
 .adjust + .adjust {
   border-top: 1px solid var(--line);
 }
@@ -913,4 +913,91 @@ main.desktop[data-glass='room'] .panes .chat:after {
   font-size: 11px;
   max-width: 34%;
   flex-shrink: 0;
+}
+
+.contextChoice {
+  flex: none;
+}
+.contextChoice label.contextMode {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  min-height: 44px;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+.contextMode span,
+.contextWarning > span {
+  flex: 1;
+  min-width: 0;
+}
+.contextMode small {
+  display: block;
+  margin-top: 2px;
+}
+.contextMode input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}
+.contextWarning {
+  font-size: 12px;
+  gap: 3px;
+  line-height: 1.3;
+  border-top: 1px solid var(--line);
+}
+.contextWarning > span {
+  color: #ffdc98;
+  overflow-wrap: anywhere;
+}
+.contextWarning[data-level='over'] > span {
+  color: #ffb4b4;
+}
+.contextWarning button {
+  min-height: 32px;
+  background: var(--soft);
+  border-color: var(--line);
+}
+.phone .branchName input {
+  font-size: 16px;
+}
+.phone .branchName :is(input,button) {
+  min-height: 44px;
+}
+.interior button.branchStar[aria-checked='true'] {
+  color: var(--accent);
+}
+.interior .treeRow > button:not(.settingRow) {
+  background: transparent;
+  padding: 4px;
+  border-color: transparent;
+}
+.interior .branchFilters button.settingRow {
+  flex: 1;
+  padding: 4px;
+  gap: 4px;
+  font-size: 12px;
+}
+.branchFilters {
+  gap: 4px;
+}
+.interior .treeRow button.settingRow {
+  padding-inline: 4px;
+}
+.treeRow .settingRow strong {
+  display: block;
+  color: var(--accent);
+}
+.chatTitle input {
+  min-width: 0;
+  flex: 1;
+}
+.phone .chatTitle :is(button, input) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.phone .chatTitle input {
+  font-size: 16px;
 }

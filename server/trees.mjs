@@ -1,3 +1,4 @@
+import { validSummaries } from './context.mjs';
 import { randomUUID as uid } from 'node:crypto';
 
 // Existing chats retain their original settings as the baseline for unedited paths.
@@ -10,6 +11,8 @@ CREATE TABLE IF NOT EXISTS turn_context(turn TEXT PRIMARY KEY REFERENCES turns O
 CREATE INDEX IF NOT EXISTS context_by_chat ON context_versions(chat);
 CREATE INDEX IF NOT EXISTS context_by_revision ON turn_context(revision);
 CREATE TABLE IF NOT EXISTS generation_settings(job TEXT PRIMARY KEY REFERENCES jobs, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS branch_labels(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, name TEXT NOT NULL, starred INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS summary_previews(leaf TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, contextId TEXT REFERENCES context_versions ON DELETE CASCADE, job TEXT REFERENCES jobs, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tree_backups(id TEXT PRIMARY KEY, chat TEXT REFERENCES chats, at INTEGER, size INTEGER, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS backups_by_chat ON tree_backups(chat,at);
 CREATE TABLE IF NOT EXISTS backup_images(backup TEXT REFERENCES tree_backups ON DELETE CASCADE, turn TEXT, mime TEXT, bytes BLOB, PRIMARY KEY(backup,turn));
@@ -17,6 +20,48 @@ CREATE TABLE IF NOT EXISTS restored_runs(chat TEXT REFERENCES chats, id TEXT, ta
 `;
 
 export function trees({ one, all, run }) {
+  function labels(chat) {
+    const rows = all(
+      'SELECT turn,name,starred FROM branch_labels JOIN turns ON turns.id=turn WHERE chat=?',
+      chat,
+    );
+    if (!rows.length) return undefined;
+    return Object.fromEntries(
+      rows.map(({ turn, name, starred }) => [turn, { name, starred: !!starred }]),
+    );
+  }
+
+  function label(turn, { name, starred, previous }) {
+    const saved = one('SELECT name,starred FROM branch_labels WHERE turn=?', turn);
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length > 100)
+        throw Error('Use up to 100 characters for the branch name.');
+      if (previous !== undefined && previous !== (saved?.name || ''))
+        throw Error('This branch was renamed. Reopen it to review the new name.');
+    }
+    if (starred !== undefined && typeof starred !== 'boolean')
+      throw Error('Choose whether to star this branch.');
+    const title = name?.trim() ?? saved?.name ?? '';
+    const star = Number(starred ?? saved?.starred ?? false);
+    if (title || star) run('INSERT OR REPLACE INTO branch_labels VALUES(?,?,?)', turn, title, star);
+    else run('DELETE FROM branch_labels WHERE turn=?', turn);
+  }
+
+  // A unique extension advances the ending. A new sibling starts unlabeled.
+  function moveLabel(parent, child, reverse = false) {
+    const [from, to] = reverse ? [child, parent] : [parent, child];
+    run(
+      `UPDATE branch_labels SET turn=? WHERE turn=?
+      AND NOT EXISTS(SELECT 1 FROM turns WHERE parent=? AND id<>?)
+      AND NOT EXISTS(SELECT 1 FROM branch_labels WHERE turn=?)`,
+      to,
+      from,
+      parent,
+      child,
+      to,
+    );
+  }
+
   function context(chat) {
     const row = one(
       'SELECT v.id,v.data FROM turn_context t JOIN context_versions v ON v.id=t.revision WHERE turn=? AND v.chat=?',
@@ -29,6 +74,9 @@ export function trees({ one, all, run }) {
   function setContext(chat, values) {
     const { persona, personaBio, system, note, depth, edits, revisions } = chat;
     values = { persona, personaBio, system, note, depth, edits, revisions, ...values };
+    if (chat.summaries && !values.summaries)
+      values.summaries = validSummaries(chat, values.edits, values.revisions);
+    run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);
     const revision = uid();
     run('INSERT INTO context_versions VALUES(?,?,?)', revision, chat.id, JSON.stringify(values));
     run('INSERT OR REPLACE INTO turn_context VALUES(?,?)', chat.leaf, revision);
@@ -134,7 +182,7 @@ export function trees({ one, all, run }) {
     if (source !== parent) {
       const row = one(
         `SELECT chat,data FROM context_versions v JOIN turn_context c
-        ON c.revision=v.id WHERE c.turn=? AND (json_type(v.data,'$.edits')='object' OR json_type(v.data,'$.revisions')='object')`,
+        ON c.revision=v.id WHERE c.turn=? AND (json_type(v.data,'$.edits')='object' OR json_type(v.data,'$.revisions')='object' OR json_type(v.data,'$.summaries')='array')`,
         source,
       );
       if (row) {
@@ -159,6 +207,11 @@ export function trees({ one, all, run }) {
             }
           }
           settings[key] = inherited;
+        }
+        if (settings.summaries) {
+          // Keep only whole summaries, never carry future facts into a fork.
+          settings.summaries = settings.summaries.filter((s) => s.ids.every((id) => ancestors.has(id)));
+          changed = true;
         }
         if (changed) {
           setContext({ id: row.chat, leaf: turn }, settings);
@@ -198,6 +251,7 @@ export function trees({ one, all, run }) {
     );
     const data = {
       version: 1,
+      labels: labels(chat.id),
       baseline: one(
         `SELECT c.title,c.leaf,c.persona,c.note,d.description,i.system,i.depth FROM chats c
         LEFT JOIN persona_details d ON d.chat=c.id LEFT JOIN instructions i ON i.chat=c.id WHERE c.id=?`,
@@ -232,7 +286,15 @@ export function trees({ one, all, run }) {
   function restore(source, backup) {
     const row = one('SELECT data FROM tree_backups WHERE chat=? AND id=?', source.id, backup);
     if (!row) throw Error('Backup not found in this conversation.');
-    const { version, baseline, turns, contexts, runs, revisions = [] } = JSON.parse(row.data);
+    const {
+      version,
+      baseline,
+      turns,
+      contexts,
+      runs,
+      labels: savedLabels = {},
+      revisions = [],
+    } = JSON.parse(row.data);
     if (version !== 1) throw Error('Unsupported backup version.');
     const chat = uid();
     const ids = new Map();
@@ -270,6 +332,7 @@ export function trees({ one, all, run }) {
       const id = uid();
       ids.set(item.id, id);
       const settings = JSON.parse(item.data);
+      for (const s of settings.summaries || []) s.ids = s.ids.map(mapped);
       if (settings.revisions)
         settings.revisions = Object.fromEntries(
           Object.entries(settings.revisions).map(([turn, id]) => [mapped(turn), mapped(id)]),
@@ -304,6 +367,7 @@ export function trees({ one, all, run }) {
         t.id,
       );
     }
+    for (const [turn, values] of Object.entries(savedLabels)) label(mapped(turn), values);
     run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
     for (const record of runs)
       run(
@@ -317,6 +381,9 @@ export function trees({ one, all, run }) {
   }
 
   return {
+    label,
+    labels,
+    moveLabel,
     context,
     setContext,
     prune,

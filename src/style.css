@@ -973,7 +973,7 @@ article.card.user,
   }
   .homegrid {
     /* Leave one complete row above the grip even on short landscape screens. */
-    inset: min(66.6667%, calc(100% - 158px)) max(10px, env(safe-area-inset-right))
+    inset: min(50%, calc(100% - 158px)) max(10px, env(safe-area-inset-right))
       calc(34px + var(--sheet-height, 100%)) max(10px, env(safe-area-inset-left));
     display: flex;
     flex-direction: column;
@@ -988,7 +988,7 @@ article.card.user,
     flex: none;
     width: 100%;
     max-width: 660px;
-    margin: auto auto 0;
+    margin: 0 auto;
     padding: 6px 0;
     grid-template-columns: repeat(auto-fit, minmax(min(20%, 94px), 1fr));
     gap: 12px 4px;

@@ -263,6 +263,7 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
           done();
       }}
     >
+      <small>Only this branch of this chat and new forks from it use these settings.</small>
       <label>
         Your name
         <input name="persona" required defaultValue={chat.persona} />
@@ -273,7 +274,7 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
           name="system"
           rows={4}
           defaultValue={chat.system}
-          placeholder="Instructions for this conversation"
+          placeholder="Instructions for this branch"
         />
       </label>
       <label>
@@ -289,12 +290,10 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
         Depth from last message
         <input type="number" name="depth" min="0" max="100" defaultValue={chat.depth ?? 4} />
       </label>
-      {stale ? (
+      {stale && (
         <small role="alert">
           This branch changed. Reopen its settings to review the latest version.
         </small>
-      ) : (
-        <small>Changes apply to this path and new branches from it.</small>
       )}
       <button className="primary" disabled={stale}>
         Save

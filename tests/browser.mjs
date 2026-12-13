@@ -34,6 +34,17 @@ const service = app({
       ],
   directory,
   fetcher: async (url, options) => {
+    if (process.env.CHECK_SUMMARY && url.endsWith('/models'))
+      return Response.json({ data: [{ id: 'Qwen-27B', context_length: 4096 }] });
+    if (process.env.CHECK_LIMITS && url.endsWith('/models'))
+      return Response.json({
+        data: [
+          { id: 'Short', max_model_len: 4096 },
+          { id: 'Large', context_length: 1048576 },
+          { id: 'Unknown' },
+        ],
+      });
+    if (url.endsWith('/props') || url.endsWith('/api/ps')) return Response.json({});
     if (process.env.CHECK_PROVIDERS && url.endsWith('/models'))
       return Response.json({ data: catalog.map((id) => ({ id })) });
     if (url.endsWith('/models'))
@@ -45,6 +56,19 @@ const service = app({
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Suggest a specific'))
+      return Response.json({ choices: [{ message: { content: 'The Blue Notebook' } }] });
+    if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Summarize the supplied'))
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content:
+                'At the station, Sakura found a smoke-scented letter with fresh ink in a blue notebook.',
+            },
+          },
+        ],
+      });
     if (body.prompt) return Response.json({ choices: [{ text: ' Another cup?' }] });
     destinations.push(url);
     if (body.messages?.at(-1).content === 'Keep writing')
@@ -71,6 +95,8 @@ const p = await browser.newPage({
   viewport: { width: 1366, height: 820 },
   hasTouch: !!(
     process.env.CHECK_MENUS ||
+    process.env.CHECK_SUMMARY ||
+    process.env.CHECK_LIMITS ||
     process.env.CHECK_CONTEXT ||
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
@@ -146,6 +172,24 @@ await p.context().route('**/*', async (route) => {
 });
 async function shot(name) {
   await p.waitForTimeout(300);
+  if (process.env.CHECK_SUMMARY)
+    writeFileSync(
+      shots + '/' + name + '.json',
+      JSON.stringify(
+        await p.evaluate(() =>
+          [
+            ...document.querySelectorAll(
+              '.contextWarning button,.summaryDivider,.recap :is(button,summary,textarea,.recapText,.budget,p)',
+            ),
+          ]
+            .filter((e) => e.offsetWidth)
+            .map((e) => [
+              e.innerText || e.tagName,
+              ...['x', 'y', 'width', 'height'].map((k) => Math.round(e.getBoundingClientRect()[k])),
+            ]),
+        ),
+      ),
+    );
   await p.screenshot({ path: shots + '/' + name + '.png', timeout: 3500 });
   console.log(name);
 }
@@ -201,6 +245,292 @@ async function proseContrast() {
 }
 const click = (name) => p.getByRole('button', { name, exact: true }).first().click();
 const chat = p.locator('.composer textarea').last();
+async function checkSummary() {
+  const { core } = service;
+  const c = await core.action('connect', {
+    url: 'http://example.invalid/v1',
+    name: 'Studio',
+    provider: 'compatible',
+  });
+  const chatId = core.state().chats[0].id;
+  const read = () => core.thread(chatId);
+  for (const text of [
+    'Can you remember what happened at the station? Sakura found a letter in a blue notebook. The ink was still wet, and the envelope had a faint smell of smoke.',
+    'What do we know so far?',
+  ]) {
+    await core.action('generate', {
+      chat: chatId,
+      mode: 'send',
+      profile: { ...c, context: 4096, reserve: 2048, params: {} },
+      leaf: read().chat.leaf,
+      text,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  const before = read();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  const dialog = p.getByRole('dialog');
+  const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
+  const draft =
+    'Private draft ' +
+    'scene '.repeat(650) +
+    'The conductor waves from the window. Keep the blue notebook sealed until Sakura meets the stationmaster.';
+  await chat.fill(draft);
+  const summarize = p.getByRole('button', { name: 'Summarize first half', exact: true });
+  await summarize.waitFor();
+  await shot('summary-warning');
+  await summarize.tap();
+  await dialog.getByText(/Source messages · #2–3/).click();
+  await dialog.getByText(/Can you remember/).waitFor();
+  assert.doesNotMatch(await dialog.textContent(), /Private draft|What do we know/);
+  await shot('summary-source');
+  assert.equal(requests.length, 2);
+  await click('Generate preview');
+  await input.waitFor();
+  assert.equal(requests.length, 3);
+  assert.doesNotMatch(
+    JSON.stringify(requests.at(-1)),
+    /Private draft|What do we know|Welcome to Bloom|Canvas instructions/,
+  );
+  assert.deepEqual(read().turns, before.turns);
+  for (const [width, height] of [
+    [320, 568],
+    [360, 640],
+    [390, 844],
+    [768, 844],
+    [1280, 850],
+    [1920, 1080],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await p.waitForTimeout(150);
+    if (!(await input.isVisible())) {
+      await p.getByRole('button', { name: 'Review summary', exact: true }).first().click();
+      await input.waitFor();
+    }
+    assert.ok(
+      await dialog.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth + 1 &&
+          [...el.querySelectorAll('button,textarea,.recap')].every(
+            (n) => n.scrollWidth <= n.clientWidth + 1,
+          ),
+      ),
+    );
+    await shot('summary-preview-' + width);
+  }
+  await click('Dismiss');
+  assert.equal(await chat.inputValue(), draft);
+  await p.reload();
+  await click('Review summary');
+  await input.waitFor();
+  await input.fill('A sealed letter was tucked inside the notebook.');
+  await click('Apply summary');
+  const divider = p.locator('.summaryDivider');
+  await divider.waitFor();
+  assert.equal(await divider.count(), 1);
+  assert.equal(read().chat.summaries[0].text, 'A sealed letter was tucked inside the notebook.');
+  assert.deepEqual(read().turns, before.turns);
+  await divider.scrollIntoViewIfNeeded();
+  await shot('summary-applied');
+  await click('Chat menu');
+  await click('Prompt inspector');
+  await dialog
+    .getByText(/Summary · #2–3/)
+    .first()
+    .waitFor();
+  await click('Branch summaries');
+  await dialog.getByText('A sealed letter was tucked inside the notebook.').waitFor();
+  await shot('summary-history');
+  await click('Undo summary');
+  await divider.waitFor({ state: 'hidden' });
+  assert.equal(read().chat.summaries.length, 0);
+  assert.deepEqual(read().turns, before.turns);
+  assert.equal(requests.length, 3);
+  await click('Chat menu');
+  await click('Prompt inspector');
+  await dialog.getByRole('button', { name: 'Summarize first half' }).click();
+  await click('Generate preview');
+  await input.waitFor();
+  await click('Discard');
+  await dialog.waitFor({ state: 'hidden' });
+  assert.ok(!read().summaryPreview);
+  assert.equal(read().chat.summaries.length, 0);
+  await click('Chat menu');
+  await click('Chats & branches');
+  await click('Open chat manager');
+  await click('Stats');
+  await waitForPage('Stats');
+  const title = p.getByLabel('Chat title', { exact: true });
+  await click('Suggest title');
+  await p.waitForFunction(
+    () => document.querySelector('[aria-label="Chat title"]')?.value === 'The Blue Notebook',
+  );
+  assert.equal(read().chat.title, before.chat.title);
+  assert.equal(await p.locator('.toast').count(),0);
+  await shot('chat-title');
+  await p.setViewportSize({ width: 320, height: 568 });
+  await shot('chat-title-320');
+  assert.ok(await title.evaluate((el) => el.form.scrollWidth <= el.form.clientWidth));
+  await title.fill('The Blue Notebook at Noon');
+  await click('Rename');
+  await p.waitForTimeout(300);
+  assert.equal(read().chat.title, 'The Blue Notebook at Noon');
+  assert.deepEqual(read().turns, before.turns);
+}
+
+async function checkLimits() {
+  const { core } = service;
+  await core.action('connect', {
+    url: 'http://example.invalid/v1',
+    name: 'Library',
+    provider: 'llamacpp',
+  });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  const dialog = p.getByRole('dialog');
+  const warning = p.locator('.contextWarning');
+  const send = p.getByRole('button', { name: 'Send', exact: true });
+  const toggle = dialog.getByRole('checkbox', { name: 'Auto context' });
+  const manual = dialog.getByRole('spinbutton', { name: 'Context value' });
+  const settings = async () => {
+    await click('Chat menu');
+    await click('Samplers');
+    await click('Penalties');
+    await waitForPage('Penalties');
+    await toggle.scrollIntoViewIfNeeded();
+  };
+  const swap = async (id) => {
+    await click('Chat menu');
+    await click('Switch model');
+    await dialog.locator('.modelPick').filter({ hasText: id }).tap();
+  };
+  await swap('Short');
+  await settings();
+  assert.ok(await toggle.isChecked());
+  assert.equal(await manual.count(), 0);
+  await dialog.getByText('Context · 4,096', { exact: false }).waitFor();
+  await shot('context-auto');
+  await toggle.uncheck();
+  assert.equal(await manual.inputValue(), '4096');
+  const slider = dialog.getByRole('slider', { name: 'Context', exact: true });
+  await slider.press('ArrowRight');
+  assert.ok(Number(await manual.inputValue()) > 4096 && Number(await manual.inputValue()) < 8192);
+  await manual.fill('8192');
+  await manual.scrollIntoViewIfNeeded();
+  await shot('context-manual');
+  await click('Dismiss');
+  await p.reload();
+  await settings();
+  assert.equal(await manual.inputValue(), '8192');
+  await toggle.check();
+  await click('Dismiss');
+  const draft =
+    'How does this story end? ' +
+    'scene '.repeat(670) +
+    'The train pulls away, leaving a single envelope on the bench. Sakura recognizes the handwriting. Tell me what she does next, and leave the letter sealed for now.';
+  const posted = [];
+  p.on('request', (req) => {
+    if (req.method() === 'POST') posted.push(req.url());
+  });
+  await chat.fill(draft);
+  await p.locator('[data-level=near]').waitFor();
+  await shot('context-near');
+  assert.equal(requests.length, 0);
+  assert.deepEqual(posted, []);
+  await send.tap();
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  assert.equal(requests.length, 1);
+  const question = 'What happened next? ' + 'story '.repeat(390);
+  await chat.fill(question);
+  await p.locator('[data-level=trim]').waitFor();
+  await shot('context-trim');
+  await click('Prompt');
+  await dialog.getByText(/omitted to fit the context/).waitFor();
+  assert.doesNotMatch(await dialog.textContent(), /How does this story end/);
+  await click('Dismiss');
+  assert.equal(await chat.inputValue(), question);
+  await send.tap();
+  await p.getByText('My second reply.', { exact: true }).waitFor();
+  assert.equal(requests.length, 2);
+  assert.doesNotMatch(
+    JSON.stringify(requests.at(-1)),
+    /How does this story end|autoContext|contextSource/,
+  );
+  assert.match(JSON.stringify(requests.at(-1)), /What happened next/);
+  const thread = core.thread(core.state().chats[0].id);
+  assert.equal(thread.turns[1].content, draft.trim());
+  assert.equal(thread.runs[0].settings.context, 4096);
+  assert.equal(thread.runs[0].settings.contextSource, 'reported');
+  const huge = 'too long '.repeat(1030);
+  await chat.fill(huge);
+  await p.locator('[data-level=over]').waitFor();
+  assert.ok(await send.isDisabled());
+  await chat.press('Enter');
+  assert.equal(await chat.inputValue(), huge + '\n');
+  await chat.fill(huge);
+  assert.equal(requests.length, 2);
+  for (const [width, height] of [
+    [320, 568],
+    [360, 390],
+    [768, 844],
+    [1280, 800],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    assert.ok(await warning.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await shot('context-over-' + width);
+    if (width === 1280) {
+      await chat.press('Enter');
+      assert.equal(await chat.inputValue(), huge);
+      assert.equal(requests.length, 2);
+    }
+  }
+  await click('Limits');
+  await waitForPage('Penalties');
+  await toggle.waitFor();
+  assert.ok(
+    await toggle.evaluate((el) => {
+      const page = el.closest('.page').getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return b.top >= page.top && b.bottom <= page.bottom;
+    }),
+  );
+  await toggle.uncheck();
+  assert.equal(await manual.inputValue(), '8192');
+  await click('Dismiss');
+  assert.equal(await chat.inputValue(), huge);
+  assert.ok(await send.isEnabled());
+  await swap('Large');
+  await settings();
+  assert.ok(await toggle.isChecked());
+  await dialog.getByText(/Context · 1,048,576/).waitFor();
+  await click('Dismiss');
+  await swap('Unknown');
+  await settings();
+  await dialog.getByText(/Fallback/).waitFor();
+  await dialog.getByText(/Context · 16,384/).waitFor();
+  await click('Dismiss');
+  await swap('Short');
+  await settings();
+  assert.equal(await manual.inputValue(), '8192');
+  // Migrate the same settings saved by a browser before the Auto field existed.
+  await p.evaluate(() => {
+    const profiles = JSON.parse(localStorage.getItem('bloom-a.tuning'));
+    const id = localStorage.getItem('bloom-a.model');
+    delete profiles[JSON.parse(id)].autoContext;
+    localStorage.setItem('bloom-a.tuning', JSON.stringify(profiles));
+  });
+  await p.reload();
+  await settings();
+  assert.equal(await toggle.isChecked(), false);
+  assert.equal(await manual.inputValue(), '8192');
+  assert.equal(requests.length, 2);
+}
+
 async function checkContextEditor() {
   const { core } = service;
   const selected = core.state().chats[0];
@@ -398,7 +728,7 @@ async function checkPrompt() {
   const hamburger = p.getByRole('button', { name: 'Chat menu', exact: true });
   const inspect = p.getByRole('button', { name: 'Prompt inspector', exact: true });
   assert.equal(await inspect.count(), 0);
-  assert.match(await p.locator('.chatTokens').innerText(), /^~[0-9]+ tok$/);
+  assert.match(await p.locator('.chatTokens').innerText(), /^~[0-9,]+ tok · <?[0-9]+%$/);
   const dialog = p.getByRole('dialog');
   const draft = 'A coffee, please.';
   await chat.fill(draft);
@@ -486,6 +816,11 @@ async function checkPrompt() {
         .evaluate((el) => el === document.activeElement),
     );
     await p.keyboard.press('Tab');
+    const summarize = dialog.getByRole('button', { name: 'Summarize first half' });
+    if (await summarize.count()) {
+      assert.ok(await summarize.evaluate((el) => el === document.activeElement));
+      await p.keyboard.press('Tab');
+    }
     assert.ok(
       await dialog
         .locator('summary')
@@ -1106,15 +1441,17 @@ async function checkPlan() {
     await p.waitForTimeout(300);
     const grid = await home.boundingBox();
     const grip = await p.locator('.grip').boundingBox();
-    assert.ok(Math.abs(grid.y - Math.min((height * 2) / 3, height - 158)) < 1);
+    assert.ok(Math.abs(grid.y - Math.min(height / 2, height - 158)) < 1);
     assert.ok(Math.abs(grid.y + grid.height - grip.y) < 1);
     assert.ok(
       await home.evaluate(
-        (el) => el.scrollWidth <= el.clientWidth && el.scrollHeight > el.clientHeight,
+        (el) =>
+          el.scrollWidth <= el.clientWidth && (innerWidth === 390 || el.scrollHeight > el.clientHeight),
       ),
     );
     const first = home.locator('.shortcut').first();
     const last = home.locator('.shortcut').last();
+    assert.ok(Math.abs((await first.boundingBox()).y - grid.y) < 16);
     await first.hover();
     // Firefox limits a wheel step to the visible scroll area.
     for (let i = 0; i < 2; i++) await p.mouse.wheel(0, 800);
@@ -1480,6 +1817,8 @@ async function checkProviders() {
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_SUMMARY) await checkSummary();
+  else if (process.env.CHECK_LIMITS) await checkLimits();
   else if (process.env.CHECK_CONTEXT) await checkContextEditor();
   else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();

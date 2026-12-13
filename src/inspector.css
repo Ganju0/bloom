@@ -151,8 +151,56 @@
   max-width: 100%;
 }
 .editContext {
+  flex-wrap: wrap;
   margin-bottom: 6px;
 }
 .phone :is(.contextEditor, .inspection) :is(button, input, select) {
   min-height: 44px;
+}
+.recap textarea {
+  resize: vertical;
+  width: 100%;
+  min-height: 110px;
+  font-size: 16px;
+}
+.recapText {
+  white-space: pre-wrap;
+  padding: 10px;
+  background: var(--soft);
+  border-radius: 10px;
+  margin: 6px 0;
+}
+.recapText small {
+  display: block;
+  margin-bottom: 4px;
+}
+.recap .primary {
+  flex: 1;
+}
+.recap > button {
+  width: 100%;
+}
+.summaryDivider {
+  align-self: center;
+  flex: none;
+  font-size: 12px;
+  margin: 6px auto;
+  min-height: 44px;
+  background: var(--chrome);
+  border: 1px solid var(--line);
+}
+.contextWarning:has(.primary) {
+  flex-wrap: wrap;
+}
+.contextWarning:has(.primary) > span {
+  flex-basis: 100%;
+}
+.phone .contextWarning:has(.primary) button {
+  min-height: 44px;
+}
+.contextWarning .primary {
+  flex: 1;
+  white-space: normal;
+  color: #151416;
+  background: var(--accent);
 }

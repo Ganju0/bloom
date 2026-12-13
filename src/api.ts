@@ -1,3 +1,4 @@
+import { fallbackContext } from '../server/prompt.mjs';
 import { useState, useEffect } from 'react';
 export interface Original {
   palette: Record<'bg' | 'bg2' | 'surface' | 'text' | 'textMuted' | 'accent', string>;
@@ -22,6 +23,7 @@ export type ContextEdit = {
 };
 export type ContextEdits = Record<string, ContextEdit>;
 export type Chat = {
+  summaries?: { ids: string[]; text: string }[];
   edits?: ContextEdits;
   id: string;
   room: string;
@@ -67,6 +69,7 @@ export type Run = Job &
     settings?: {
       provider: string;
       context: number;
+      contextSource?: 'reported' | 'fallback' | 'manual';
       reserve: number;
       params: Record<string, unknown>;
     } | null;
@@ -81,12 +84,21 @@ export type ModelStats = Counts &
     latest: number;
   };
 export type Thread = {
+  labels?: Record<string, { name: string; starred: boolean }>;
+  summaryPreview?: { job: string; model: string; text: string };
   backups?: { id: string; at: number; size: number }[];
   runs?: Run[];
   chat: Chat;
   turns: Turn[];
 };
-export type Connection = { id: string; name: string; url: string; provider: string; models: string[] };
+export type Connection = {
+  id: string;
+  name: string;
+  url: string;
+  provider: string;
+  models: string[];
+  limits?: Record<string, number>;
+};
 export function modelChoices(connections: Connection[]) {
   const counts = new Map<string, number>();
   for (const api of connections) for (const id of api.models) counts.set(id, (counts.get(id) || 0) + 1);
@@ -99,11 +111,13 @@ export function modelChoices(connections: Connection[]) {
       server,
       provider: api.provider ?? 'custom',
       shared: counts.get(name)! > 1,
+      capacity: api.limits && Object.hasOwn(api.limits, name) ? api.limits[name] : undefined,
     }));
   });
 }
 export type Note = { id: string; room: string; title: string; body: string };
 export type Job = {
+  mode: string;
   id: string;
   chat: string;
   status: string;
@@ -131,6 +145,7 @@ export type SystemInfo = {
   gpu: string[][];
 };
 export type Result = {
+  suggestion?: string;
   chat?: string;
   room?: string;
   connection?: string;
@@ -185,7 +200,8 @@ export const tuningDefaults = {
   temperature: 0.8 as number | '',
   top_p: 0.95 as number | '',
   max_tokens: 2048,
-  context: 16384,
+  context: fallbackContext,
+  autoContext: true,
   top_k: '',
   min_p: '',
   repeat_penalty: '',
@@ -211,17 +227,22 @@ export function defaultsFor(engine: string): Tuning {
   // Let OpenAI choose sampling defaults for models that restrict these settings.
   return engine === 'openai' ? { ...tuningDefaults, temperature: '', top_p: '' } : tuningDefaults;
 }
-export function tuningFor(engine: string, saved?: Tuning): Tuning {
+export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tuning {
   const tune = { ...defaultsFor(engine), ...saved };
+  if (capacity && (!saved || (saved.autoContext == null && saved.context === fallbackContext)))
+    tune.context = capacity;
+  // Preserve a deliberate manual window from before the Auto checkbox.
+  if (saved && saved.autoContext == null && saved.context && saved.context !== fallbackContext)
+    tune.autoContext = false;
   // Older presets may pair Thinking On with a zero OpenRouter budget.
   // Consume the zero so the next explicit On starts without a conflicting limit.
   if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0)
     return { ...tune, thinking: 'off', reasoning_budget: '' };
   return tune;
 }
-export function profile(ref: string, t: Tuning) {
+export function profile(ref: string, t: Tuning, capacity?: number) {
   const [connection, ...rest] = ref.split(':');
-  const { context, system, thinking, reasoning_budget_message, ...values } = t;
+  const { context, autoContext, system, thinking, reasoning_budget_message, ...values } = t;
   const params: Record<string, unknown> = Object.fromEntries(
     Object.entries(values)
       .filter(([, v]) => v !== '')
@@ -233,7 +254,9 @@ export function profile(ref: string, t: Tuning) {
     connection,
     model: rest.join(':'),
     params,
-    context: Number(context),
+    context: autoContext ? (capacity ?? fallbackContext) : Number(context),
+    autoContext,
+    contextSource: autoContext ? (capacity ? 'reported' : 'fallback') : 'manual',
     reserve: Number(t.max_tokens),
     system,
   };

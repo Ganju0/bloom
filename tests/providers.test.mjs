@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { discover } from '../server/inference.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,6 +33,7 @@ function setup(t, discover = () => catalog([model]), file = ':memory:') {
   const core = createCore(file, {
     fetcher: async (url, options) => {
       if (url.endsWith('/models')) return discover(url);
+      if (url.endsWith('/props') || url.endsWith('/api/ps')) return new Response(null, { status: 404 });
       requests.push({ url, body: JSON.parse(options.body) });
       return Response.json({ choices: [{ text: 'Hello' }] });
     },
@@ -253,4 +255,100 @@ test('OpenRouter resolves zero, explicit thinking and inherited budgets consiste
   assert.deepEqual(settings(undefined, undefined), {});
   assert.deepEqual(settings(true, 0, true), {});
   assert.deepEqual(parameters('llamacpp', { reasoning_budget: 0 }), { reasoning_budget_tokens: 0 });
+});
+
+test('discovery accepts only usable model limits and prefers matching local runtime data', async () => {
+  const base = { url: 'https://local.invalid/v1', provider: 'compatible' };
+  const data = [
+    { id: model, context_length: 64000 },
+    { id: model, max_model_len: '32768' },
+    { id: '__proto__', top_provider: { context_length: 4096 } },
+    {
+      id: 'unknown',
+      n_ctx: -2,
+      context_length: 0,
+      max_model_len: 1.2,
+      context_window: '8k',
+      meta: { n_ctx_train: 128000 },
+      max_tokens: 512,
+    },
+  ];
+  const paths = [];
+  const run = (connection, rows, status) =>
+    discover(async (url, options) => {
+      paths.push(url);
+      if (url.endsWith('/models')) return Response.json({ data: rows });
+      assert.equal(options.redirect, 'error');
+      return Response.json(status);
+    }, connection);
+  const result = await run(base, data);
+  assert.deepEqual(result.limits, { [model]: 32768, ['__proto__']: 4096 });
+  assert.deepEqual(paths, [base.url + '/models']);
+  const llama = { ...base, provider: 'llamacpp' };
+  const status = { model_alias: model, default_generation_settings: { n_ctx: 2048 } };
+  assert.deepEqual((await run(llama, data.slice(0, 1), status)).limits, { [model]: 2048 });
+  assert.equal(paths.at(-1), 'https://local.invalid/props');
+  assert.deepEqual((await run(llama, data.slice(0, 1), { ...status, model_alias: 'other' })).limits, {
+    [model]: 64000,
+  });
+  assert.deepEqual(
+    (
+      await run({ ...base, provider: 'ollama' }, data, {
+        models: [
+          { name: model, context_length: 8192 },
+          { name: 'other', context_length: 4096 },
+        ],
+      })
+    ).limits,
+    { ...result.limits, [model]: 8192 },
+  );
+  assert.equal(paths.at(-1), 'https://local.invalid/api/ps');
+  await run({ ...llama, url: 'https://local.invalid/proxy/v1' }, data.slice(0, 1), status);
+  assert.equal(paths.at(-1), 'https://local.invalid/proxy/v1/models');
+});
+
+test('limits persist per API and stale Auto requests cannot mutate a branch', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-limits-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'db');
+  let fields = { max_model_len: 8192 };
+  const { core, connect, chat, requests } = setup(
+    t,
+    () => Response.json({ data: [{ id: model, ...fields }] }),
+    file,
+  );
+  const choice = await connect('vllm');
+  fields = { context_length: 4096 };
+  const second = await connect('compatible');
+  const other = setup(t, undefined, file).core;
+  const limits = (id) => other.state().connections.find((c) => c.id === id).limits;
+  assert.deepEqual(limits(choice.connection), { [model]: 8192 });
+  assert.deepEqual(limits(second.connection), { [model]: 4096 });
+  const profile = { ...choice, context: 8192, autoContext: true, reserve: 512, params: {} };
+  const before = core.thread(chat);
+  const send = () =>
+    core.action('generate', {
+      chat,
+      mode: 'send',
+      leaf: core.thread(chat).chat.leaf,
+      text: 'Tea?',
+      profile,
+    });
+  fields = {};
+  await core.action('refresh', { id: choice.connection });
+  assert.equal(limits(choice.connection), undefined);
+  await assert.rejects(send(), /context limit changed/);
+  assert.deepEqual(core.thread(chat), before);
+  assert.equal(requests.length, 0);
+  profile.context = 16384;
+  await send();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(other.thread(chat).runs[0].settings.contextSource, 'fallback');
+  profile.autoContext = false;
+  profile.context = 10000;
+  await send();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(other.thread(chat).runs[0].settings.contextSource, 'manual');
+  await core.action('provider', { id: second.connection, provider: 'ollama' });
+  assert.equal(limits(second.connection), undefined);
 });

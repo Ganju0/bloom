@@ -1,4 +1,6 @@
 import test from 'node:test';
+import { summarySource } from '../server/context.mjs';
+import { budgetStatus } from '../server/prompt.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -117,11 +119,14 @@ test('the inspector reserves the reply, explains trimming and exposes an oversiz
   const { messages } = await core.action('inspect', draft);
   profile.context = profile.reserve + messages[0].tokens + messages.at(-1).tokens;
   const fits = await core.action('inspect', draft);
+  assert.equal(fits.trimmed, 3);
+  assert.equal(budgetStatus(fits).warning, 'trim');
   assert.deepEqual(fits.messages, [messages[0], messages.at(-1)]);
   assert.match(fits.omissions.join(' '), /#1–3 omitted/);
   assert.equal(fits.input + fits.reserve, profile.context);
   profile.context--;
   const over = await core.action('inspect', draft);
+  assert.equal(budgetStatus(over).warning, 'over');
   assert.equal(over.input + over.reserve, profile.context + 1);
   await assert.rejects(send(draft), /Increase context/);
   assert.deepEqual(core.thread(chat), before);
@@ -1034,6 +1039,8 @@ test('exclusions remove images, keyword triggers and token costs and reject inva
   assert.ok(before.input - after.input > 1024);
   assert.doesNotMatch(JSON.stringify(after), /Secret token|An answer/);
   assert.match(after.omissions.join(), /#2–3 excluded/);
+  assert.equal(after.trimmed, 0);
+  assert.equal(budgetStatus(after).warning, '');
   for (const edits of [
     null,
     [],
@@ -1184,4 +1191,335 @@ test('a normal edit reconciles overrides, keeps insertions and survives deleting
   await done();
   assert.match(JSON.stringify(requests[1].body), /Another prompt/);
   assert.match(JSON.stringify(requests[1].body), /Extra detail/);
+});
+
+test('context warnings count the reply reserve and prioritize trimming over the percentage', () => {
+  const usage = { input: 749, reserve: 100, context: 1000, trimmed: 0 };
+  assert.equal(budgetStatus(usage).warning, '');
+  assert.deepEqual(budgetStatus({ ...usage, input: 750 }), { free: 150, percent: 85, warning: 'near' });
+  assert.equal(budgetStatus({ ...usage, trimmed: 1 }).warning, 'trim');
+});
+
+test('summary jobs isolate dialogue, keep branch history intact and undo after restart and tree restore', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-summary-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'db');
+  const { core, chat, profile, send, done, requests } = await setup(
+    t,
+    (_, i) =>
+      reply(['Old response', 'Keep this answer', 'Later response', 'The generated recap'][i - 1]),
+    { file },
+  );
+  const target = (c = core, id = chat) => {
+    const { leaf, contextId } = c.thread(id).chat;
+    return { chat: id, leaf, contextId };
+  };
+  const inspect = (c = core, id = chat) => c.action('inspect', { ...target(c, id), profile });
+  const current = () => core.thread(chat);
+  await core.action('context', {
+    ...target(),
+    persona: 'Private name',
+    system: 'Private system',
+    note: 'Private note',
+  });
+  await send({ text: 'Original words' });
+  await done();
+  await send({ text: 'Hidden words' });
+  await done();
+  await send({ text: 'More recent' });
+  await done();
+  const sibling = target();
+  await core.action('branch', { ...target(), turn: sibling.leaf });
+  const turns = current().turns;
+  const edits = {
+    [turns[1].id]: {
+      text: 'A blue notebook',
+      insert: { position: 'before', role: 'system', text: 'Private insertion' },
+    },
+    [turns[3].id]: { excluded: true },
+  };
+  await core.action('contextEdits', { ...target(), edits });
+  const before = current();
+  const oldRequest = await inspect();
+  const request = {
+    ...target(),
+    profile: { ...profile, system: 'Private model', pre: 'Private global', post: 'Private ending' },
+    mode: 'summary',
+    text: 'Private draft',
+  };
+  const { job } = await core.action('generate', request);
+  assert.equal((await done()).status, 'done');
+  assert.equal(requests.length, 4);
+  const body = requests.at(-1).body;
+  assert.equal(body.messages.length, 2);
+  assert.deepEqual(JSON.parse(body.messages[1].content), [
+    { role: 'user', text: 'A blue notebook' },
+    { role: 'assistant', text: 'Old response' },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(body),
+    /Private|Hidden words|Original words|Keep this answer|More recent|Canvas instructions|Play |Welcome/,
+  );
+  assert.deepEqual(current().chat, before.chat);
+  assert.deepEqual(current().turns, before.turns);
+  assert.deepEqual(await inspect(), oldRequest);
+  assert.equal(current().summaryPreview.text, 'The generated recap');
+  assert.equal(current().runs.find((r) => r.id === job).mode, 'summary');
+  await assert.rejects(core.action('generate', request), /existing summary/);
+  await assert.rejects(
+    core.action('applySummary', { ...target(), job: 'missing', text: 'Wrong preview' }),
+    /no longer/,
+  );
+  const apply = { ...target(), job, text: 'Approved recap' };
+  await core.action('applySummary', apply);
+  await assert.rejects(core.action('applySummary', apply), /changed/);
+  assert.equal(current().summaryPreview, undefined);
+  assert.deepEqual(current().turns, before.turns);
+  const report = await inspect();
+  assert.match(JSON.stringify(report), /Private insertion/);
+  assert.match(JSON.stringify(report), /Approved recap/);
+  assert.doesNotMatch(JSON.stringify(report), /A blue notebook|Old response|Hidden words/);
+  assert.match(JSON.stringify(report), /Keep this answer/);
+  const original = target();
+  await core.action('select', { chat, turn: sibling.leaf });
+  assert.equal(current().chat.summaries, undefined);
+  assert.match(JSON.stringify(await inspect()), /Original words/);
+  await core.action('select', { chat, turn: original.leaf });
+  await core.action('branch', { ...target(), turn: turns[1].id });
+  assert.equal(current().chat.summaries?.length ?? 0, 0);
+  assert.doesNotMatch(JSON.stringify(await inspect()), /Approved recap|Old response/);
+  await core.action('select', { chat, turn: original.leaf });
+  const backup = await core.action('backupTree', target());
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  assert.match(JSON.stringify(await inspect(reopened)), /Approved recap/);
+  const { chat: copy } = await reopened.action('restoreTree', { chat, id: backup.id });
+  assert.match(JSON.stringify(await inspect(reopened, copy)), /Approved recap/);
+  assert.doesNotMatch(JSON.stringify(await inspect(reopened, copy)), /A blue notebook/);
+  await reopened.action('undoSummary', target(reopened, copy));
+  assert.match(JSON.stringify(await inspect(reopened, copy)), /A blue notebook/);
+  assert.match(JSON.stringify(await inspect()), /Approved recap/);
+  await core.action('undoSummary', target());
+  assert.deepEqual(await inspect(), oldRequest);
+  assert.deepEqual(current().turns.slice(0, before.turns.length), before.turns);
+  assert.equal(requests.length, 4);
+});
+
+test('summary cancellation, oversized input, discard and a source edit cannot silently change context', async (t) => {
+  const { core, chat, send, done, requests, profile } = await setup(t, (init, i) => {
+    if (i === 2)
+      return new Promise((_, reject) =>
+        init.signal.addEventListener('abort', () => reject(init.signal.reason)),
+      );
+    if (i === 3) return new Response(null, { status: 503 });
+    return reply('Note');
+  });
+  const read = () => core.thread(chat);
+  const target = () => ({ chat, leaf: read().chat.leaf, contextId: read().chat.contextId });
+  const generate = (override = {}) => send({ ...target(), mode: 'summary', ...override });
+  await assert.rejects(generate(), /two eligible/);
+  await send({ text: 'Secret words' });
+  await done();
+  const before = read();
+  await assert.rejects(generate({ profile: { ...profile, context: 1025 } }), /exceed/);
+  assert.equal(requests.length, 1);
+  const job = await generate();
+  await core.action('stop', { job });
+  assert.equal((await done()).status, 'stopped');
+  assert.equal(read().summaryPreview, undefined);
+  await generate();
+  assert.equal((await done()).status, 'failed');
+  assert.equal(read().summaryPreview, undefined);
+  const preview = await generate();
+  await done();
+  await core.action('discardSummary', { ...target(), job: preview });
+  assert.equal(read().summaryPreview, undefined);
+  assert.deepEqual(read().chat, before.chat);
+  assert.deepEqual(read().turns, before.turns);
+  const approved = await generate();
+  await done();
+  await core.action('applySummary', { ...target(), job: approved, text: 'Private summary' });
+  const source = before.turns[1].id;
+  const old = target();
+  const edits = { [source]: { excluded: true } };
+  const proposed = await core.action('inspect', { ...target(), edits, profile });
+  assert.doesNotMatch(JSON.stringify(proposed), /Private summary|Secret words/);
+  await core.action('contextEdits', { ...target(), edits });
+  assert.equal(read().chat.summaries.length, 0);
+  await assert.rejects(core.action('undoSummary', old), /changed/);
+});
+
+test('repeated summaries affect subsequent provider requests and undo independently after extending a branch', async (t) => {
+  const { core, chat, profile, send, done, requests } = await setup(t, (_, i) =>
+    reply('Response ' + i),
+  );
+  const read = () => core.thread(chat);
+  const target = () => ({ chat, leaf: read().chat.leaf, contextId: read().chat.contextId });
+  async function summarize(text) {
+    const job = await send({ ...target(), mode: 'summary' });
+    await done();
+    const rows = JSON.parse(requests.at(-1).body.messages[1].content);
+    await core.action('applySummary', { ...target(), job, text });
+    return rows;
+  }
+  for (const text of ['First', 'Second', 'Third', 'Fourth']) {
+    await send({ text });
+    await done();
+  }
+  const first = await summarize('Recap A');
+  assert.deepEqual(
+    first.map((row) => row.text),
+    ['First', 'Response 1', 'Second', 'Response 2'],
+  );
+  const second = await summarize('Recap B');
+  assert.deepEqual(
+    second.map((row) => row.text),
+    ['Third', 'Response 3'],
+  );
+  const prior = target();
+  await send({ text: 'Fifth' });
+  await done();
+  const actual = requests.at(-1).body.messages.map((m) => m.content);
+  assert.equal(actual.filter((t) => t.includes('Recap A')).length, 1);
+  assert.equal(actual.filter((t) => t.includes('Recap B')).length, 1);
+  assert.ok(actual.includes('Fourth'));
+  assert.ok(!actual.includes('First') && !actual.includes('Third'));
+  await assert.rejects(core.action('undoSummary', prior), /branch changed/);
+  await core.action('undoSummary', target());
+  const inspected = await core.action('inspect', { ...target(), profile });
+  assert.match(JSON.stringify(inspected), /Recap A/);
+  assert.match(JSON.stringify(inspected), /Third/);
+  assert.doesNotMatch(JSON.stringify(inspected), /Recap B/);
+  const id = read().turns[1].id;
+  await core.action('edit', { ...target(), turn: id, text: 'Edited' });
+  assert.equal(read().chat.summaries.length, 0);
+  assert.doesNotMatch(
+    JSON.stringify(await core.action('inspect', { ...target(), profile })),
+    /Recap A/,
+  );
+});
+
+test('branch names and stars follow an ending, stay out of prompts and survive a restored tree', async (t) => {
+  const { core, chat, send, done, requests } = await setup(t, (_, i) =>
+    i === 4 ? new Response(null, { status: 500 }) : reply('Another ending'),
+  );
+  const current = () => core.thread(chat);
+  const mark = (turn, fields) => core.action('branchLabel', { chat, turn, ...fields });
+  await send();
+  await done();
+  const start = current().chat;
+  const name = 'Moonlit detour';
+  await mark(start.leaf, { name: ' ' + name + ' ' });
+  await mark(start.leaf, { starred: true });
+  assert.deepEqual(current().chat, start);
+  await assert.rejects(mark(start.leaf, { name: 'New', previous: 'old' }), /renamed/);
+  await assert.rejects(mark(start.leaf, { name: 'x'.repeat(101) }), /100 characters/);
+  await send({ text: 'Tea?' });
+  await done();
+  const ending = current().chat.leaf;
+  assert.deepEqual(current().labels, { [ending]: { name, starred: true } });
+  assert.doesNotMatch(JSON.stringify(requests), /Moonlit detour/);
+  await send({ mode: 'regen' });
+  await done();
+  const other = current().chat.leaf;
+  assert.deepEqual(current().labels, { [ending]: { name, starred: true } });
+  await mark(other, { name: 'Other path', starred: true });
+  await mark(other, { starred: false });
+  assert.equal(current().labels[other].name, 'Other path');
+  const backup = await core.action('backupTree', { chat });
+  const copy = await core.action('restoreTree', { chat, id: backup.id });
+  const restored = core.thread(copy.chat);
+  assert.deepEqual(restored.labels[restored.chat.leaf], { name: 'Other path', starred: false });
+  assert.deepEqual(
+    Object.values(restored.labels).find((v) => v.starred),
+    { name, starred: true },
+  );
+  await assert.rejects(mark(restored.chat.leaf, { name: 'Wrong chat' }), /not found/);
+  await mark(other, { name: '' });
+  assert.deepEqual(current().labels, { [ending]: { name, starred: true } });
+  await core.action('select', { chat, turn: ending });
+  await send({ text: 'Try again' });
+  assert.equal((await done()).status, 'failed');
+  assert.deepEqual(current().labels[current().chat.leaf], { name, starred: true });
+  await core.action('remove', { chat, turn: current().chat.leaf });
+  assert.deepEqual(current().labels, { [ending]: { name, starred: true } });
+  await core.action('branch', { chat, turn: ending });
+  assert.deepEqual(current().labels, { [ending]: { name, starred: true } });
+});
+
+test('the eligible half skips greetings, pictures, canvases and inserts and rounds down', () => {
+  const turns = [
+    'Greeting',
+    'Describe this picture',
+    '```html\n<canvas/>\n```',
+    'Talk',
+    'Reply',
+    'Follow-up',
+  ].map((content, i) => ({
+    id: String(i),
+    parent: i ? String(i - 1) : null,
+    content,
+    role: i % 2 ? 'user' : 'assistant',
+    picture: i === 1,
+    thought: 'Hidden',
+  }));
+  const source = summarySource(turns, {
+    edits: { 3: { insert: { role: 'user', text: 'Injected', position: 'before' } } },
+  });
+  assert.deepEqual(source, [{ id: '3', number: 4, role: 'user', text: 'Talk' }]);
+});
+
+test('title suggestions use bounded branch dialogue and never rename or append automatically', async (t) => {
+  const { core, chat, send, done, requests, profile } = await setup(t, (_, i) =>
+    reply(
+      i === 6 ? '<think>hidden reasoning</think>Title: “The Night Train”\nExplanation' : 'Reply ' + i,
+    ),
+  );
+  const current = () => core.thread(chat);
+  const target = () => ({ chat, leaf: current().chat.leaf, contextId: current().chat.contextId });
+  const suggest = () =>
+    core.action('generate', {
+      ...target(),
+      mode: 'title',
+      profile: { ...profile, pre: 'Secret instructions', post: 'Secret note' },
+      text: 'Secret draft',
+    });
+  await assert.rejects(suggest(), /text message/);
+  for (let i = 1; i <= 5; i++) {
+    await send({ text: 'Chapter ' + i + ' ' + 'x'.repeat(1500) });
+    await done();
+  }
+  const recent = current().turns.at(-2).id;
+  const other = current().turns.at(-4).id;
+  await core.action('contextEdits', {
+    ...target(),
+    edits: { [recent]: { text: 'Look at the stars' }, [other]: { excluded: true } },
+  });
+  await core.action('branchLabel', {
+    ...target(),
+    turn: current().chat.leaf,
+    name: 'Secret label',
+    starred: true,
+  });
+  const before = current();
+  const { suggestion } = await suggest();
+  const { messages, max_tokens } = requests.at(-1).body;
+  assert.equal(suggestion, 'The Night Train');
+  assert.equal(max_tokens, 512);
+  assert.equal(JSON.parse(messages[1].content).length, 6);
+  assert.match(messages[1].content, /Look at the stars/);
+  assert.doesNotMatch(
+    JSON.stringify(messages),
+    /Secret|Chapter 1|Chapter 4|Chapter 5|x{601}|Canvas instructions/,
+  );
+  assert.deepEqual(current().chat, before.chat);
+  assert.deepEqual(current().turns, before.turns);
+  assert.equal(current().runs[0].mode, 'title');
+  await core.action('renameChat', { chat, previous: before.chat.title, title: suggestion });
+  await assert.rejects(
+    core.action('renameChat', { chat, previous: before.chat.title, title: 'Stale' }),
+    /another device/,
+  );
+  assert.equal(current().chat.title, suggestion);
+  assert.deepEqual(current().labels, before.labels);
 });

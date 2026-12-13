@@ -123,6 +123,14 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await tap('Dismiss');
 
   await tap('Chat menu');
+  await tap('System prompt & author’s note');
+  await p
+    .getByRole('dialog', { name: 'System prompt & author’s note' })
+    .getByText(/Only this branch of this chat/)
+    .waitFor();
+  await shot('branch-prompt');
+  await tap('Dismiss');
+  await tap('Chat menu');
   await tap('Chats & branches');
   await tap('Open chat manager');
   await tap('Branches');
@@ -148,6 +156,42 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await tap('Back to #176');
   await visibleChoice(branches);
   await shot('tree-390');
+  const named = thread().chat.leaf;
+  const star = tree.getByRole('switch', { name: 'Star branch #176', exact: true });
+  await star.tap();
+  await tree.locator('[aria-label="Star branch #176"][aria-checked="true"]').waitFor();
+  await tap('Name branch #176');
+  await p.getByLabel('Branch name', { exact: true }).fill('Midnight crossing');
+  await shot('branch-name');
+  await tap('Save name');
+  await tree.getByText('Midnight crossing', { exact: true }).waitFor();
+  assert.deepEqual(thread().labels[named], { name: 'Midnight crossing', starred: true });
+  assert.equal(thread().chat.leaf, named);
+  await filter.fill('midnight');
+  assert.equal(await branches.locator('.treeRow').count(), 1);
+  await filter.fill('');
+  await tree.getByRole('switch', { name: 'Starred', exact: true }).tap();
+  assert.equal(await branches.locator('.treeRow').count(), 1);
+  for (const [width, height] of [
+    [320, 568],
+    [390, 844],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await shot('branch-star-' + width);
+    assert.ok(
+      await tree.evaluate(
+        (el) =>
+          el.scrollWidth <= el.clientWidth &&
+          [...el.querySelectorAll('.treeRow,.branchFilters')].every(
+            (n) => n.scrollWidth <= n.clientWidth,
+          ),
+      ),
+    );
+    await visibleChoice(branches);
+  }
+  await tree.getByRole('switch', { name: 'Starred', exact: true }).tap();
+  await tree.getByText('Midnight crossing', { exact: true }).waitFor();
+  await shot('tree-named');
   await tree.getByRole('switch', { name: 'Endings only' }).tap();
   await visibleChoice(branches);
   await filter.fill('draft reasoning');
@@ -159,6 +203,12 @@ export async function checkBranches(p, core, shot, waitForPage) {
   assert.equal(await draft.inputValue(), 'Keep the lantern lit');
   await next.tap();
   await visibleChoice(results);
+  await search.fill('midnight crossing');
+  await results
+    .getByText(/Midnight crossing/)
+    .first()
+    .waitFor();
+  assert.equal(await results.locator('button').count(), 1);
   await search.fill('Variation 217');
   await results.getByRole('button', { name: /Variation 217/ }).tap();
   const last = p.locator('.stream article').last();

@@ -144,7 +144,7 @@ function Bloom() {
       ? choice.server + ' · ' + choice.name
       : choice?.name || '';
   const engine = choice?.provider || 'compatible';
-  const tune = tuningFor(engine, choice && profiles[model]);
+  const tune = tuningFor(engine, choice && profiles[model], choice?.capacity);
   const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: tuningFor(engine, t) }));
   useEffect(() => {
     // Never silently route a draft to another API after refresh or disconnect.
@@ -351,7 +351,7 @@ function Bloom() {
   function open(value: string, source = '') {
     attachTo(source);
 
-    if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'tile'].includes(value)) {
+    if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
       popup((v) => (v === value && owner === source ? '' : value));
       return;
     }
@@ -408,7 +408,7 @@ function Bloom() {
       }),
     );
   };
-  const app = (key: AppId | 'appearance') => {
+  const app = (key: AppId | 'appearance', showLimits = false) => {
     switch (key) {
       case 'rooms':
         return (
@@ -445,6 +445,8 @@ function Bloom() {
             model={model}
             engine={engine}
             server={choice.server}
+            capacity={choice.capacity}
+            showLimits={showLimits}
             tune={tune}
             save={saveTuning}
           />
@@ -462,6 +464,8 @@ function Bloom() {
             }}
             chats={chats}
             thread={managed}
+            profile={{ ...profile(modelName ? model : '', tune, choice?.capacity), provider: engine }}
+            activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
             choose={(key) => choose(key, rid, !!second)}
             act={second ? secondAct : act}
           />
@@ -544,7 +548,7 @@ function Bloom() {
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
     const requestProfile = {
-      ...profile(modelName ? model : '', tune),
+      ...profile(modelName ? model : '', tune, choice?.capacity),
       provider: engine,
       pre: prefs.instructions,
       post: prefs.post,
@@ -901,15 +905,16 @@ function Bloom() {
           />
         </Pop>
       )}
-      {(pop === 'appearance' || pop === 'quick') && (
+      {(pop === 'appearance' || pop === 'quick' || pop === 'limits') && (
         <Pop
+          key={pop}
           owner={owner}
-          title={pop === 'quick' ? 'Samplers' : room.card.name + ' · Appearance'}
-          position={pop === 'quick' ? 'samplerSheet' : 'top'}
-          expand={pop === 'quick' ? () => open('tuning') : undefined}
+          title={pop !== 'appearance' ? 'Samplers' : room.card.name + ' · Appearance'}
+          position={pop !== 'appearance' ? 'samplerSheet' : 'top'}
+          expand={pop !== 'appearance' ? () => open('tuning') : undefined}
           close={() => popup('')}
         >
-          {app(pop === 'quick' ? 'tuning' : 'appearance')}
+          {app(pop !== 'appearance' ? 'tuning' : 'appearance', pop === 'limits')}
         </Pop>
       )}
       {toast && (

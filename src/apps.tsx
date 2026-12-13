@@ -17,9 +17,11 @@ import {
   type Room,
   type SystemInfo,
   type Thread,
+  type Job,
+  type profile,
 } from './api';
 import { Pages, FindList, Switch, usePage, trackFill } from './menus';
-import { Badge, Btn, Icon } from './ui';
+import { Badge, Btn, Icon, Star } from './ui';
 const form = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
   return Object.fromEntries(new FormData(e.currentTarget));
@@ -507,18 +509,7 @@ export function ModelList({
               title={favorite ? 'Remove from favorites' : 'Add to favorites'}
               onClick={() => stars.toggle(m.id)}
             >
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                width="16"
-                height="16"
-                fill={favorite ? 'currentColor' : 'none'}
-                stroke="currentColor"
-                strokeWidth="1.8"
-                strokeLinejoin="round"
-              >
-                <path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z" />
-              </svg>
+              <Star favorite={favorite} />
             </button>
           </div>
         );
@@ -815,6 +806,8 @@ function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; clos
 }
 
 export function History({
+  profile: selection,
+  activeJob,
   chats,
   thread,
   choose,
@@ -822,6 +815,8 @@ export function History({
   close,
 }: {
   chats: Chat[];
+  activeJob?: Job;
+  profile: ReturnType<typeof profile> & { provider: string };
   thread: Thread;
   choose: (id: string) => void;
   act: Action;
@@ -829,7 +824,24 @@ export function History({
 }) {
   const c = thread.chat;
   const path = branch(thread);
-  const [title, setTitle] = useState(c.title);
+  const [draftTitle, setTitle] = useState<{ value: string; previous: string }>();
+  const title = draftTitle?.value ?? c.title;
+  const stale = !!draftTitle && draftTitle.previous !== c.title && title !== c.title;
+  const [waiting, wait] = useState(false);
+  const naming = activeJob?.mode === 'title' && activeJob.status === 'running';
+  const suggest = async () => {
+    const { system, ...profile } = selection;
+    wait(true);
+    const result = await act('generate', {
+      chat: c.id,
+      leaf: c.leaf,
+      contextId: c.contextId,
+      mode: 'title',
+      profile,
+    });
+    wait(false);
+    if (result?.suggestion) setTitle({ value: result.suggestion, previous: c.title });
+  };
   const exportChat = () => {
     const a = document.createElement('a');
     a.download = c.title + '.json';
@@ -881,6 +893,7 @@ export function History({
         />
       </div>
       <BranchTree
+        act={act}
         key={c.leaf}
         thread={thread}
         select={async (turn) => {
@@ -889,20 +902,55 @@ export function History({
       />
       <div className="stack">
         <form
-          className="row"
+          className="row chatTitle"
           onSubmit={(e) => {
             e.preventDefault();
-            void act('renameChat', { chat: c.id, title });
+            if (!waiting && !naming && !stale && title.trim() && title !== c.title)
+              void act('renameChat', { chat: c.id, title, previous: c.title }).then((result) => {
+                if (result) setTitle(undefined);
+              });
           }}
         >
           <input
             aria-label="Chat title"
+            readOnly={waiting || naming}
             value={title}
             maxLength={160}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) =>
+              setTitle({ value: e.target.value, previous: draftTitle?.previous ?? c.title })
+            }
           />
-          <button disabled={!title.trim() || title === c.title}>Rename</button>
+          {naming ? (
+            <Btn
+              icon="Square"
+              label="Stop title suggestion"
+              run={() => act('stop', { job: activeJob.id })}
+            />
+          ) : (
+            selection.model && (
+              <Btn
+                icon="WandSparkles"
+                label="Suggest title"
+                disabled={
+                  waiting || activeJob?.status === 'running' || !path.some((t) => t.role === 'user')
+                }
+                run={suggest}
+              />
+            )
+          )}
+          <button disabled={waiting || naming || stale || !title.trim() || title === c.title}>
+            Rename
+          </button>
         </form>
+        {stale && (
+          <div className="row">
+            <small>Title changed to “{c.title}”.</small>
+            <button onClick={() => setTitle(undefined)}>Use current</button>
+          </div>
+        )}
+        {activeJob?.mode === 'title' && activeJob.error && (
+          <small role="alert">{activeJob.error}</small>
+        )}
         <div className="row">
           {path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)}{' '}
           tokens

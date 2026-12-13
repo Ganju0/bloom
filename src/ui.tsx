@@ -18,6 +18,22 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
     </svg>
   );
 }
+export function Star({ favorite }: { favorite: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      width="16"
+      height="16"
+      fill={favorite ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    >
+      <path d="M12 2.5 15 9l7 .8-5.2 4.9 1.4 7L12 18l-6.2 3.7 1.4-7L2 9.8 9 9Z" />
+    </svg>
+  );
+}
 export function Btn({
   label,
   icon,
@@ -228,7 +244,9 @@ export function Window({
     title = appList[win.id][0];
   const maximize = () =>
     patch(
-      win.restore ? { rect: win.restore, restore: undefined } : { rect: workspace(), restore: win.rect },
+      win.restore
+        ? { rect: win.restore, restore: undefined }
+        : { rect: workspace(), restore: win.rect },
     );
   return (
     <>

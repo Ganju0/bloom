@@ -1,7 +1,15 @@
 import { useState } from 'react';
-import { type Thread, type Turn, type Run, type Totals, type ModelStats, branch } from './api';
+import {
+  type Action,
+  type Thread,
+  type Turn,
+  type Run,
+  type Totals,
+  type ModelStats,
+  branch,
+} from './api';
 import { FindList, Switch } from './menus';
-import { Btn } from './ui';
+import { Btn, Pop, Star } from './ui';
 
 const number = (n: number | null, estimated?: number) =>
   n == null ? '—' : (estimated ? '~' : '') + n.toLocaleString();
@@ -76,7 +84,10 @@ export function RunInfo({ run: r }: { run: Run }) {
             <dt>API type</dt>
             <dd>{r.settings.provider}</dd>
             <dt>Context</dt>
-            <dd>{r.settings.context.toLocaleString()}</dd>
+            <dd>
+              {r.settings.context.toLocaleString()}
+              {r.settings.contextSource && ' · ' + r.settings.contextSource}
+            </dd>
             <dt>Reply limit</dt>
             <dd>{r.settings.reserve.toLocaleString()}</dd>
           </dl>
@@ -163,11 +174,15 @@ export function ChatHistory({ thread }: { thread: Thread }) {
         row={(r) => (
           <div key={r.id}>
             <small>
-              {numbers.has(r.target)
-                ? 'Message #' + numbers.get(r.target)
-                : r.target
-                  ? 'Other branch'
-                  : 'No saved reply'}
+              {r.mode === 'title'
+                ? 'Title suggestion'
+                : r.mode === 'summary'
+                  ? 'Context summary'
+                  : numbers.has(r.target)
+                    ? 'Message #' + numbers.get(r.target)
+                    : r.target
+                      ? 'Other branch'
+                      : 'No saved reply'}
             </small>
             <RunInfo run={r} />
           </div>
@@ -177,7 +192,20 @@ export function ChatHistory({ thread }: { thread: Thread }) {
     </>
   );
 }
-export function BranchTree({ thread, select }: { thread: Thread; select: (id: string) => void }) {
+export function BranchTree({
+  thread,
+  select,
+  act,
+}: {
+  thread: Thread;
+  act: Action;
+  select: (id: string) => void;
+}) {
+  const labels = thread.labels || {};
+  const [stars, filterStars] = useState(false);
+  const [editing, rename] = useState<{ turn: string; name: string }>();
+  const update = (turn: string, change: object) =>
+    act('branchLabel', { chat: thread.chat.id, turn, ...change });
   const [searching, search] = useState(false);
   const [folded, fold] = useState(new Set<string>()),
     [leaves, only] = useState(false);
@@ -196,45 +224,91 @@ export function BranchTree({ thread, select }: { thread: Thread; select: (id: st
     const node = stack.pop()!;
     const { t, depth } = node,
       children = map.get(t.id) || [];
-    if (!leaves || !children.length || t.id === thread.chat.leaf)
+    if (stars ? labels[t.id]?.starred : !leaves || !children.length || t.id === thread.chat.leaf)
       rows.push({ ...node, count: children.length });
-    if (searching || leaves || !folded.has(t.id)) {
+    if (searching || leaves || stars || !folded.has(t.id)) {
       for (let i = children.length - 1; i >= 0; i--)
         stack.push({ t: children[i], depth: depth + Number(children.length > 1) });
     }
   }
+  if (leaves)
+    rows.sort((a, b) => Number(!!labels[b.t.id]?.starred) - Number(!!labels[a.t.id]?.starred));
+  const flat = leaves || stars;
+  const currentIndex = rows.findIndex((n) => n.t.id === thread.chat.leaf);
   return (
     <div className="stack">
-      <div className="row">
+      {editing && (
+        <Pop title={'Name branch #' + ids.get(editing.turn)} close={() => rename(undefined)}>
+          <form
+            className="stack branchName"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const name = String(new FormData(e.currentTarget).get('name') || '');
+              if (await update(editing.turn, { name, previous: editing.name })) rename(undefined);
+            }}
+          >
+            <label>
+              Branch name
+              <input
+                autoFocus
+                name="name"
+                maxLength={100}
+                defaultValue={editing.name}
+                placeholder="Leave blank to clear the name"
+              />
+            </label>
+            <button className="primary">Save name</button>
+          </form>
+        </Pop>
+      )}
+      <div className="row branchFilters">
         <Switch
           label="Endings only"
           checked={leaves}
           change={(v) => {
             only(v);
+            filterStars(false);
             search(false);
           }}
         />
-        {!!folded.size && <button onClick={() => fold(new Set())}>Expand all</button>}
+        <Switch
+          label="Starred"
+          checked={stars}
+          change={(v) => {
+            filterStars(v);
+            only(false);
+            search(false);
+          }}
+        />
+        {!flat && !!folded.size && (
+          <Btn label="Expand all" icon="ChevronDown" run={() => fold(new Set())} />
+        )}
       </div>
       <FindList
         onQuery={(q) => search(!!q)}
-        key={String(leaves)}
+        key={String(leaves) + stars}
         items={rows}
-        current={{
-          index: rows.findIndex((n) => n.t.id === thread.chat.leaf),
-          number: ids.get(thread.chat.leaf)!,
-          reveal: () => fold(new Set([...folded].filter((id) => !active.has(id)))),
-        }}
+        current={
+          stars && currentIndex < 0
+            ? undefined
+            : {
+                index: currentIndex,
+                number: ids.get(thread.chat.leaf)!,
+                reveal: () => fold(new Set([...folded].filter((id) => !active.has(id)))),
+              }
+        }
         search="Search branches"
-        extract={({ t }) => ids.get(t.id) + ' ' + text(t) + ' ' + t.model}
+        extract={({ t }) =>
+          ids.get(t.id) + ' ' + (labels[t.id]?.name || '') + ' ' + text(t) + ' ' + t.model
+        }
         row={({ t, depth, count }) => (
           <div
             className="treeRow"
             data-path={active.has(t.id)}
             key={t.id}
-            style={{ marginLeft: leaves ? 0 : Math.min(depth, 6) * 10 }}
+            style={{ marginLeft: flat ? 0 : Math.min(depth, 6) * 6 }}
           >
-            {!leaves &&
+            {!flat &&
               (count ? (
                 <Btn
                   icon={folded.has(t.id) ? 'ChevronRight' : 'ChevronDown'}
@@ -262,8 +336,30 @@ export function BranchTree({ thread, select }: { thread: Thread; select: (id: st
                     : ' · Opening'}
                   {count > 1 ? ' · ' + count + ' paths' : ''}
                 </small>
-                {text(t).slice(0, 92)}
+                {labels[t.id]?.name ? (
+                  <>
+                    <strong>{labels[t.id].name}</strong>
+                    <small>{text(t).slice(0, 64)}</small>
+                  </>
+                ) : (
+                  text(t).slice(0, 92)
+                )}
               </span>
+            </button>
+            <Btn
+              icon="Pencil"
+              size={14}
+              label={'Name branch #' + ids.get(t.id)}
+              run={() => rename({ turn: t.id, name: labels[t.id]?.name || '' })}
+            />
+            <button
+              className="branchStar"
+              role="switch"
+              aria-label={'Star branch #' + ids.get(t.id)}
+              aria-checked={!!labels[t.id]?.starred}
+              onClick={() => update(t.id, { starred: !labels[t.id]?.starred })}
+            >
+              <Star favorite={!!labels[t.id]?.starred} />
             </button>
           </div>
         )}

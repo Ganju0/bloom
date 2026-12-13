@@ -7,6 +7,7 @@ import './inspector.css';
 export type PromptProfile = {
   model: string;
   context: number;
+  contextSource?: string;
   reserve: number;
   pre: string;
   system: string;
@@ -16,6 +17,7 @@ export type Prompt = {
   mode: string;
   model: string;
   context: number;
+  contextSource?: string;
   reserve: number;
   input: number;
   omissions: string[];
@@ -58,6 +60,7 @@ export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
 }
 
 export function PromptInspector({
+  summaryActions,
   chat,
   thread,
   act,
@@ -68,6 +71,7 @@ export function PromptInspector({
   image,
 }: {
   chat: Chat;
+  summaryActions?: React.ReactNode;
   thread?: Thread;
   act?: Action;
   job?: string;
@@ -85,13 +89,19 @@ export function PromptInspector({
   const previewChat = job ? undefined : chat;
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
-  const { model, context, reserve, pre, system, post } = profile || {};
+  const { model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
     setResult(undefined);
     const input = job
       ? { chat: id, leaf, job }
-      : { chat: id, leaf, text, image, profile: { model, context, reserve, pre, system, post } };
+      : {
+          chat: id,
+          leaf,
+          text,
+          image,
+          profile: { model, context, contextSource, reserve, pre, system, post },
+        };
     api<Inspection>('inspect', input).then(
       (data) => active && setResult(data),
       (e) => active && setResult({ error: e.message }),
@@ -109,6 +119,7 @@ export function PromptInspector({
     image,
     model,
     context,
+    contextSource,
     reserve,
     pre,
     system,
@@ -144,12 +155,14 @@ export function PromptInspector({
       result={result}
       title={title}
       edit={!job && thread && act && profile ? edit : undefined}
+      summaryActions={summaryActions}
       changes={Object.keys(chat.edits || {}).length}
     />
   );
 }
 
 function PromptView({
+  summaryActions,
   result,
   title,
   edit,
@@ -157,6 +170,7 @@ function PromptView({
   proposed,
 }: {
   proposed?: boolean;
+  summaryActions?: React.ReactNode;
   result: Prompt;
   title: string;
   edit?: (id: string) => void;
@@ -171,7 +185,10 @@ function PromptView({
         {(edit || proposed) && <small>{result.model || 'No model selected'}</small>}
       </div>
       <div className="budget">
-        <small>Context window · {result.context.toLocaleString()} tokens</small>
+        <small>
+          Context window · {result.context.toLocaleString()} tokens
+          {result.contextSource && ' · ' + result.contextSource}
+        </small>
         <div className="budgetBar" aria-hidden="true">
           <span style={{ flexGrow: input }} />
           <span style={{ flexGrow: result.reserve }} />
@@ -193,6 +210,7 @@ function PromptView({
       {edit && (
         <div className="row editContext">
           <button onClick={() => edit('')}>Edit context</button>
+          {summaryActions}
           <small>
             {changes
               ? changes + (changes === 1 ? ' edited message' : ' edited messages')

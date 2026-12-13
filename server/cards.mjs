@@ -20,7 +20,8 @@ export function parseCard(bytes) {
 
 export function character(card) {
   const data = card.data || card;
-  if (!data || typeof data.name !== 'string' || !data.name.trim()) throw Error('The card needs a name.');
+  if (!data || typeof data.name !== 'string' || !data.name.trim())
+    throw Error('The card needs a name.');
   for (const key of [
     'description',
     'first_mes',
@@ -41,12 +42,6 @@ export function character(card) {
     throw Error('Invalid alternate greetings.');
   return data;
 }
-export function expand(text, name, user) {
-  return String(text || '')
-    .replace(/{{char}}/gi, () => name)
-    .replace(/{{user}}/gi, () => user);
-}
-
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
 const strings = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
 const check = (ok, field) => {
