@@ -58,6 +58,55 @@ async function setup(t, generate, options = {}) {
   }
   return { core, requests, chat, send, done, profile };
 }
+test('imports a linear chat into a new room and appends to an existing room by name', async (t) => {
+  const core = createCore(':memory:', { starters: [] });
+  t.after(() => core.close());
+  const first = await core.action('importChat', {
+    card: { name: 'Mira', description: 'Test card', first_mes: 'Hello.' },
+    title: 'Imported',
+    persona: 'Sam',
+    note: 'Keep it short.',
+    system: 'Stay in character.',
+    depth: 2,
+    messages: [
+      { role: 'user', content: 'Hi', at: 1000 },
+      { role: 'assistant', content: 'Hello there', thought: 'wave', model: 'test-model', at: 2000 },
+    ],
+  });
+  const thread = core.thread(first.chat);
+  assert.equal(thread.chat.title, 'Imported');
+  assert.equal(thread.chat.persona, 'Sam');
+  assert.equal(thread.chat.note, 'Keep it short.');
+  assert.equal(thread.chat.system, 'Stay in character.');
+  assert.equal(thread.chat.depth, 2);
+  assert.deepEqual(
+    thread.turns.map((turn) => [turn.role, turn.content, turn.at]),
+    [
+      ['user', 'Hi', 1000],
+      ['assistant', 'Hello there', 2000],
+    ],
+  );
+  assert.equal(thread.turns[1].thought, 'wave');
+  assert.equal(thread.chat.leaf, thread.turns[1].id);
+  assert.equal(core.state().rooms.length, 1);
+
+  const second = await core.action('importChat', {
+    room: 'mira',
+    messages: [{ role: 'user', content: 'Again' }],
+  });
+  assert.equal(second.room, first.room);
+  assert.equal(core.thread(second.chat).chat.title, 'Imported chat');
+  assert.equal(core.state().chats.length, 2);
+
+  await assert.rejects(
+    core.action('importChat', { room: 'missing', messages: [{ role: 'user', content: 'Hi' }] }),
+    /Room not found/,
+  );
+  await assert.rejects(
+    core.action('importChat', { card: { name: 'Mira' }, messages: [] }),
+    /1 to 10,000 messages/,
+  );
+});
 function inspectedMessages(report) {
   return report.messages.map(({ role, parts }) => ({
     role,

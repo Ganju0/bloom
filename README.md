@@ -108,6 +108,27 @@ Tap a reply’s avatar or token count to see the prompt sent for that generation
 
 **Models → Stats** reports usage by API display name and model across all rooms. It remains available without a connected API. A generation keeps its requested model and any reported model ID. Counts marked ~ are estimates. Missing values show a dash and are omitted from sums. First output measures the delay to visible or reasoning content. Speed divides output tokens by total elapsed time including prompt processing. Aggregate speed uses completed calls only. Earlier databases recover available usage for unambiguous single-call replies. Lost historical data cannot be reconstructed.
 
+### Import chats
+
+`node scripts/import-chat.mjs chat.json` adds a linear transcript to the running server. The file can be a Bloom **Export chat** JSON or a simple object another tool can write:
+
+```json
+{
+  "room": "Sakura",
+  "title": "Imported chat",
+  "persona": "You",
+  "system": "Stay in character.",
+  "depth": 4,
+  "note": "",
+  "messages": [
+    { "role": "user", "content": "Hello" },
+    { "role": "assistant", "content": "Hi.", "thought": "optional reasoning", "model": "optional id", "at": 1760000000000 }
+  ]
+}
+```
+
+`room` accepts a room id or an exact card name. Replace it with `"card": { "name": "Mira", "description": "...", "first_mes": "..." }` to create a room. `--room`, `--card` and `--title` override the file. `--url` selects another server and `--dry-run` prints the payload. Only user and assistant text is imported; branches and images are not.
+
 ## Development
 
 The browser client uses React and TypeScript. The backend uses Node HTTP and node:sqlite. Production startup requires only Node and the supplied public files. Lucide icon licensing is in public/icons-license.txt.

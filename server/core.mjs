@@ -239,6 +239,76 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO rooms VALUES(?,?,?)', id, JSON.stringify(card), image);
     return newChat(id);
   }
+  // Imports a linear transcript. An existing room is matched by id or card name.
+  function importChat(p) {
+    const messages = Array.isArray(p.messages) ? p.messages : [];
+    ensure(messages.length > 0 && messages.length <= 10000, 'Import 1 to 10,000 messages.');
+    let room = typeof p.room === 'string' ? p.room.trim() : '';
+    if (room) {
+      const saved = one('SELECT id FROM rooms WHERE id=?', room);
+      if (saved) room = saved.id;
+      else {
+        const matches = all(
+          "SELECT id FROM rooms WHERE coalesce(json_extract(card,'$.name'),json_extract(card,'$.data.name'))=? COLLATE NOCASE",
+          room,
+        );
+        ensure(
+          matches.length === 1,
+          matches.length ? 'More than one room has that name. Use the room id.' : 'Room not found.',
+        );
+        room = matches[0].id;
+      }
+    } else {
+      const card = p.card && typeof p.card === 'object' ? p.card : null;
+      ensure(card, 'Provide a room id or a character card.');
+      character(card);
+      room = uid();
+      run('INSERT INTO rooms VALUES(?,?,?)', room, JSON.stringify(card), null);
+    }
+    const id = uid();
+    const title =
+      typeof p.title === 'string' && p.title.trim()
+        ? p.title.trim().slice(0, 200)
+        : 'Imported chat';
+    run(
+      'INSERT INTO chats(id,room,title,persona,note,updated) VALUES(?,?,?,?,?,?)',
+      id,
+      room,
+      title,
+      typeof p.persona === 'string' && p.persona.trim() ? p.persona.trim() : 'You',
+      typeof p.note === 'string' ? p.note : '',
+      Date.now(),
+    );
+    let parent = null;
+    for (const message of messages) {
+      ensure(
+        message?.role === 'user' || message?.role === 'assistant',
+        'Each message needs the role user or assistant.',
+      );
+      const turn = append(
+        id,
+        parent,
+        message.role,
+        clean(message.content),
+        typeof message.model === 'string' ? message.model : '',
+      );
+      if (typeof message.thought === 'string' && message.thought.trim())
+        run('UPDATE turns SET thought=? WHERE id=?', message.thought, turn);
+      if (message.stats && typeof message.stats === 'object')
+        run('UPDATE turns SET stats=? WHERE id=?', JSON.stringify(message.stats), turn);
+      if (Number.isSafeInteger(message.at) && message.at > 0)
+        run('UPDATE turns SET at=? WHERE id=?', message.at, turn);
+      parent = turn;
+    }
+    if (typeof p.system === 'string' && p.system.trim())
+      run(
+        'INSERT INTO instructions VALUES(?,?,?)',
+        id,
+        p.system,
+        Number.isInteger(p.depth) && p.depth >= 0 && p.depth <= 100 ? p.depth : 4,
+      );
+    return { room, chat: id, messages: messages.length };
+  }
   if (!one('SELECT id FROM rooms LIMIT 1'))
     importProfiles(
       starters ?? JSON.parse(readFileSync(new URL('./starters.json', import.meta.url), 'utf8')),
@@ -681,6 +751,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       tasks.forEach((t) => t.controller.abort());
       await Promise.all(tasks.map((t) => t.done));
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
+    else if (type === 'importChat') result = transaction(() => importChat(p));
     else if (type === 'saveCard') {
       const old = p.room
         ? JSON.parse(

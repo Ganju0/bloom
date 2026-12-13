@@ -36,7 +36,7 @@ files=(
   .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs plan-html.mjs
   start.sh start-herdr.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
-  src/*.{ts,tsx,css} server/*.mjs server/starters.json
+  src/*.{ts,tsx,css} server/*.mjs server/starters.json scripts/*.mjs
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
   tests/*.mjs tests/herdr.sh tests/publish.sh
   docs/*.md docs/design/language.md
