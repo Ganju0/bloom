@@ -24,7 +24,7 @@ main {
   margin: 0;
   width: 100%;
   height: 100dvh;
-  overflow: hidden;
+  overflow: clip;
   overscroll-behavior: none;
 }
 main {
@@ -302,15 +302,19 @@ nav button {
   border-radius: 7px;
   position: relative;
 }
-nav .stop,
-.danger:hover {
-  color: #ff7079;
-}
-.stop[aria-pressed='true'],
 .danger:hover {
   background: #d1394838;
   border-color: #ff677377;
   color: #ff9999;
+}
+nav .stop[aria-pressed='true'] {
+  background: #c42838;
+  border: 1px solid #ff7b86;
+  color: #ffffff;
+}
+nav .stop[aria-pressed='true']:hover {
+  background: #d83243;
+  color: #ffffff;
 }
 nav hr {
   height: 16px;
@@ -462,7 +466,7 @@ nav time {
 .chat {
   position: relative;
   isolation: isolate;
-  overflow: hidden;
+  overflow: clip;
   width: var(--width);
   height: 100%;
   background: transparent;
@@ -911,10 +915,16 @@ article.card.user,
   overflow-wrap: anywhere;
 }
 @media (max-width: 820px) {
-  .mobile {
+  main {
+    --safe-t: env(safe-area-inset-top, 0px);
+    --safe-b: env(safe-area-inset-bottom, 0px);
+  }
+  nav.mobile {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    padding: 0 4px;
+    height: calc(34px + var(--safe-b));
+    padding: 0 max(4px, env(safe-area-inset-right, 0px)) var(--safe-b)
+      max(4px, env(safe-area-inset-left, 0px));
   }
   .mobile button {
     height: 28px;
@@ -926,7 +936,8 @@ article.card.user,
     height: 17px;
   }
   .windows {
-    height: calc(100dvh - 34px);
+    inset: var(--safe-t) 0 calc(34px + var(--safe-b));
+    height: calc(100dvh - 34px - var(--safe-t) - var(--safe-b));
     z-index: 1;
   }
   .window {
@@ -938,10 +949,10 @@ article.card.user,
     transition: height 0.18s;
   }
   .panes {
-    inset: auto 0 34px;
+    inset: var(--safe-t) 0 calc(34px + var(--safe-b));
     width: 100%;
     max-width: none;
-    height: calc(100dvh - 34px);
+    height: calc(100dvh - 34px - var(--safe-t) - var(--safe-b));
     align-items: end;
     z-index: 2;
     pointer-events: none;
@@ -993,8 +1004,10 @@ article.card.user,
   }
   .homegrid {
     /* Leave one complete row above the grip even on short landscape screens. */
-    inset: min(50%, calc(100% - 158px)) max(10px, env(safe-area-inset-right))
-      calc(34px + var(--sheet-height, 100%)) max(10px, env(safe-area-inset-left));
+    inset: max(var(--safe-t), min(50%, calc(100% - 158px - var(--safe-b))))
+      max(10px, env(safe-area-inset-right, 0px))
+      calc(34px + var(--safe-b) + var(--sheet-height, 100%))
+      max(10px, env(safe-area-inset-left, 0px));
     display: flex;
     flex-direction: column;
     width: auto;
@@ -1030,9 +1043,10 @@ article.card.user,
       inset 0 1px 0 #fff2;
   }
   .phone .launcher {
-    inset: 0 0 34px;
+    inset: var(--safe-t) 0 calc(34px + var(--safe-b));
     align-items: end;
-    padding-bottom: 10px;
+    padding: 10px max(10px, env(safe-area-inset-right, 0px)) 10px
+      max(10px, env(safe-area-inset-left, 0px));
   }
   .phone .launcher .recents {
     margin: 0;
@@ -1056,13 +1070,23 @@ article.card.user,
   }
   .bottom {
     justify-items: start;
-    padding-bottom: 82px;
+    padding-bottom: calc(82px + var(--safe-b));
   }
   .composer {
     padding: 6px;
-    gap: 4px;
+    gap: 6px;
+  }
+  .composer button {
+    min-height: 38px;
+    height: 38px;
+  }
+  .composer button:not(.primary) {
+    min-width: 38px;
+    width: 38px;
   }
   .composer textarea {
+    min-height: max(38px, calc(32px * var(--ui, 1)));
+    padding: calc(8px * var(--ui, 1)) calc(9px * var(--ui, 1));
     font-size: calc(13px * var(--ui, 1));
     line-height: calc(18px * var(--ui, 1));
   }
@@ -1132,16 +1156,46 @@ article.card.user,
   }
   .phone .windows,
   .phone .panes {
-    height: calc(var(--phone-height, 100dvh) - 34px);
+    height: calc(var(--phone-height, 100dvh) - 34px - var(--safe-t) - var(--safe-b));
   }
   .phone .shade {
     position: absolute;
   }
+  .phone .shade:not(.launcher, .bottom) {
+    padding: max(10px, var(--safe-t)) max(10px, env(safe-area-inset-right, 0px))
+      max(10px, var(--safe-b)) max(10px, env(safe-area-inset-left, 0px));
+  }
+  .phone .bottom {
+    padding-top: max(10px, var(--safe-t));
+    padding-inline: max(10px, env(safe-area-inset-left, 0px))
+      max(10px, env(safe-area-inset-right, 0px));
+    padding-bottom: calc(82px + var(--safe-b));
+  }
   .phone .pop {
-    max-height: calc(var(--phone-height, 100dvh) - 70px);
+    max-height: calc(var(--phone-height, 100dvh) - 70px - var(--safe-t) - var(--safe-b));
   }
   .phone .top .pop {
-    max-height: min(46dvh, calc(var(--phone-height, 100dvh) - 70px));
+    max-height: min(46dvh, calc(var(--phone-height, 100dvh) - 70px - var(--safe-t) - var(--safe-b)));
+  }
+  .phone .toast {
+    top: max(8px, var(--safe-t));
+  }
+  .phone :is(.window, .pop) > header {
+    height: 40px;
+    padding: 0 6px 0 10px;
+    gap: 4px;
+  }
+  .phone :is(.window, .pop) > header strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .phone :is(.window, .pop) > header button {
+    min-width: 44px;
+    min-height: 36px;
+    height: 36px;
+    padding: 0 8px;
   }
   .phone .chat .prose {
     text-shadow: 0 1px 4px #0009;
@@ -1230,7 +1284,7 @@ main[data-glass='room'] .chat:after {
 }
 .phone[data-glass='room'] .chat:after {
   right: 0;
-  bottom: -34px;
+  bottom: calc(-34px - var(--safe-b, 0px));
   filter: blur(calc(var(--blur) * 0.14 / var(--zoom))) saturate(110%);
 }
 main[data-glass='room'] .chat:before {

@@ -275,14 +275,16 @@ export function Window({
           <Badge id={win.id} />
           <strong>{title}</strong>
           <i />
-          <Btn label={'Minimize ' + title} icon="Minus" run={() => patch({ hidden: true })} />
           {!mobile && (
-            <Btn
-              label={(win.restore ? 'Restore ' : 'Maximize ') + title}
-              icon={win.restore ? 'Minimize2' : 'Maximize2'}
-              run={maximize}
-              size={13}
-            />
+            <>
+              <Btn label={'Minimize ' + title} icon="Minus" run={() => patch({ hidden: true })} />
+              <Btn
+                label={(win.restore ? 'Restore ' : 'Maximize ') + title}
+                icon={win.restore ? 'Minimize2' : 'Maximize2'}
+                run={maximize}
+                size={13}
+              />
+            </>
           )}
           <Btn label={'Close ' + title} icon="X" cls="danger" run={close} />
         </header>
