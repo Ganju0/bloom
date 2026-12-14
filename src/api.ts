@@ -1,4 +1,5 @@
 import { fallbackContext } from '../server/prompt.mjs';
+import type { CustomFont } from './fonts';
 import { useState, useEffect } from 'react';
 export interface Original {
   palette: Record<'bg' | 'bg2' | 'surface' | 'text' | 'textMuted' | 'accent', string>;
@@ -132,6 +133,7 @@ export type Job = {
 };
 export type Persona = { id: string; name: string; description: string };
 export type Data = {
+  fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string }[];
   modelStats?: ModelStats[];
   personas?: Persona[];
@@ -323,6 +325,7 @@ export const lookDefaults = {
   bubble: 48,
   frost: 10,
   size: 14,
+  font: '',
   x: 50,
   y: 42,
   zoom: 100,

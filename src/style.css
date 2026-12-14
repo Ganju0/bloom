@@ -801,7 +801,9 @@ article.card.user,
   backdrop-filter: blur(8px);
 }
 .cover .monogram {
-  font: 500 52px/1 system-ui;
+  font-size: 52px;
+  font-weight: 500;
+  line-height: 1;
   color: #cdd6f4;
 }
 .cover {

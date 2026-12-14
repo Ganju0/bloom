@@ -1,4 +1,5 @@
 import { CardEditor } from './editor';
+import { builtInFonts, type CustomFont } from './fonts';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { useState, type FormEvent } from 'react';
 import { providers, provider } from '../server/providers.mjs';
@@ -523,6 +524,8 @@ export function Appearance({
   accent,
   original,
   mobile,
+  fonts,
+  uploadFont,
   switchGlass,
   set,
 }: {
@@ -530,9 +533,19 @@ export function Appearance({
   accent: string;
   original?: boolean;
   mobile: boolean;
+  fonts: CustomFont[];
+  uploadFont: (file: File) => Promise<CustomFont | undefined>;
   switchGlass: (mode: 'openbloom' | 'room' | 'classic') => void;
   set: (look: Look) => void;
 }) {
+  const [uploading, setUploading] = useState(false);
+  const [fontError, setFontError] = useState('');
+  const selectedFont =
+    look.font &&
+    (builtInFonts.some((f) => f.id === look.font) ||
+      fonts.some((f) => 'custom:' + f.id === look.font))
+      ? look.font
+      : '';
   const fields = {
     opacity: 'Desktop glass',
     mobile: 'Phone glass',
@@ -617,6 +630,81 @@ export function Appearance({
         {sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
       </div>
       <div className="stack compact">
+        <div className="fontRow">
+          <span>Font</span>
+          <select
+            aria-label="Chat font"
+            value={selectedFont}
+            onChange={(e) => set({ ...look, font: e.target.value })}
+          >
+            <option value="">Default</option>
+            {fonts.length > 0 && (
+              <optgroup label="Custom">
+                {fonts.map((f) => (
+                  <option key={f.id} value={'custom:' + f.id}>
+                    {f.name}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            <optgroup label="Sans">
+              {builtInFonts
+                .filter((f) => f.group === 'sans')
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="Serif">
+              {builtInFonts
+                .filter((f) => f.group === 'serif')
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+            </optgroup>
+            <optgroup label="Monospace">
+              {builtInFonts
+                .filter((f) => f.group === 'mono')
+                .map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.name}
+                  </option>
+                ))}
+            </optgroup>
+          </select>
+          <label
+            className="button fontUpload"
+            aria-label="Upload font"
+            title="Upload font (.otf, .ttf, .woff2, .woff)"
+          >
+            <Icon name="Upload" size={14} />
+            <input
+              hidden
+              type="file"
+              accept=".otf,.ttf,.woff2,.woff"
+              disabled={uploading}
+              onChange={async (e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                setFontError('');
+                setUploading(true);
+                try {
+                  const added = await uploadFont(file);
+                  if (added) set({ ...look, font: 'custom:' + added.id });
+                } catch (err) {
+                  setFontError(err instanceof Error ? err.message : String(err));
+                } finally {
+                  setUploading(false);
+                }
+              }}
+            />
+          </label>
+        </div>
+        {fontError && <small role="alert">{fontError}</small>}
         {sliders(['size', 'x', 'y', 'zoom'])}
         <button className="quiet" onClick={() => set({ ...look, x: 50, y: 50, zoom: 100 })}>
           Center wallpaper

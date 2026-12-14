@@ -432,6 +432,28 @@ main .top .pop:has(.pages) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.page .fontRow {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr) 30px;
+  gap: 7px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.page .fontRow select {
+  font-size: 13px;
+  font-weight: 400;
+  color: #f6f6fa;
+}
+.page .fontRow .fontUpload {
+  padding: 0;
+  width: 30px;
+  min-height: 32px;
+}
+.phone .page .fontRow :is(select, .fontUpload) {
+  min-height: 38px;
+}
 .appQuick {
   margin-bottom: 10px;
 }
@@ -488,6 +510,12 @@ main[data-reduced='true'] * {
   }
   .page .range.simple {
     grid-template-columns: 100px 1fr 26px;
+  }
+  .page .fontRow {
+    grid-template-columns: 100px minmax(0, 1fr) 26px;
+  }
+  .page .fontRow .fontUpload {
+    width: 26px;
   }
   .page .glass-options button {
     padding-inline: 3px;

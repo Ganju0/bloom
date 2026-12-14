@@ -9,6 +9,7 @@ await build({
   bundle: true,
   minify: true,
   outfile: 'public/bloom.js',
+  external: ['/fonts/*'],
   jsx: 'automatic',
   target: 'es2022',
   define: { BLOOM_PLAN: JSON.stringify(plan), 'process.env.NODE_ENV': '"production"' },

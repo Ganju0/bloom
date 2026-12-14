@@ -1,4 +1,5 @@
 import { planDocuments } from './plan-documents.mjs';
+import { fontLibrary } from './fonts.mjs';
 import { encodeCardPng } from './cards.mjs';
 import { lanServer } from './lan.mjs';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ export function app({
     changed: events.changed,
   });
   const documents = planDocuments(directory, events.changed, reports);
+  const fonts = fontLibrary(directory, events.changed);
   async function handle(req, res) {
     const json = (data, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -79,6 +81,12 @@ export function app({
           const { id, modified } = JSON.parse(body.toString());
           return json(documents.remove(id, modified));
         }
+        if (path === '/api/font-upload')
+          return json(fonts.save(url.searchParams.get('name'), body));
+        if (path === '/api/font-remove') {
+          const { id } = JSON.parse(body.toString());
+          return json(fonts.remove(id));
+        }
         return json(
           await core.action(
             path.slice(5),
@@ -91,7 +99,16 @@ export function app({
       if (path === '/api/plan-documents') return json(documents.list());
       if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
-      if (path === '/api/state') return json(core.state());
+      if (path === '/api/state') return json({ ...core.state(), fonts: fonts.list() });
+      if (path === '/api/font') {
+        const font = fonts.read(id);
+        if (!font) return json({ error: 'Font unavailable.' }, 404);
+        res.writeHead(200, {
+          'Content-Type': font.mime,
+          'Cache-Control': 'private,max-age=86400',
+        });
+        return res.end(font.bytes);
+      }
       if (path === '/api/thread') return json(core.thread(id));
       if (path === '/api/system') return json(await systemInfo());
       if (path === '/api/events')
@@ -145,6 +162,16 @@ export function app({
           'Cache-Control': 'private,max-age=86400',
         });
         return res.end(art);
+      }
+      if (path.startsWith('/fonts/')) {
+        const file = path.slice(7);
+        if (!/^[\w-]+\.woff2$/.test(file)) return json({ error: 'Not found' }, 404);
+        const bytes = readFileSync(new URL('../public/fonts/' + file, import.meta.url));
+        res.writeHead(200, {
+          'Content-Type': 'font/woff2',
+          'Cache-Control': 'public,max-age=86400',
+        });
+        return res.end(bytes);
       }
       const name = path === '/' ? 'index.html' : path.slice(1);
       const mime = {

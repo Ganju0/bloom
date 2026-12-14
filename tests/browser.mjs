@@ -1194,6 +1194,37 @@ async function checkDefault() {
   assert.equal(await glassVar('--pigment'), tint);
   await p.setViewportSize({ width: 320, height: 568 });
   assert.ok(await p.locator('.pop .interior').evaluate((el) => el.scrollWidth === el.clientWidth));
+  await click('Framing & text');
+  await waitForPage('Framing & text');
+  const framing = p.locator('.pop .page[aria-label="Framing & text"]');
+  assert.ok(await framing.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+  const fontSelect = framing.getByLabel('Chat font');
+  await fontSelect.selectOption('Lora');
+  assert.match(await main.evaluate((el) => getComputedStyle(el).fontFamily), /Lora/);
+  assert.match(
+    await p.locator('.prose').first().evaluate((el) => getComputedStyle(el).fontFamily),
+    /Lora/,
+  );
+  await framing.locator('input[type=file]').setInputFiles({
+    name: 'Test-Font.woff2',
+    mimeType: 'font/woff2',
+    buffer: readFileSync(new URL('../public/fonts/inter.woff2', import.meta.url)),
+  });
+  await p.waitForFunction(
+    () => document.querySelector('[aria-label="Chat font"]')?.value === 'custom:Test-Font.woff2',
+  );
+  assert.match(
+    await main.evaluate((el) => getComputedStyle(el).fontFamily),
+    /BloomCustom-Test-Font\.woff2/,
+  );
+  await shot('appearance-fonts');
+  await fontSelect.selectOption('');
+  assert.doesNotMatch(
+    await main.evaluate((el) => getComputedStyle(el).fontFamily),
+    /BloomCustom-Test-Font\.woff2|Lora/,
+  );
+  await p.locator('.pop .pageNames').getByRole('button', { name: 'Chat', exact: true }).click();
+  await waitForPage('Chat');
   await click('Bubbles');
   await click('Dismiss');
   await shot('bubbles');

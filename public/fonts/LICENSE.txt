@@ -1,0 +1,13 @@
+All bundled fonts in public/fonts/ are licensed under the SIL Open Font License, Version 1.1 (OFL-1.1):
+
+- Atkinson Hyperlegible Next — Braille Institute (https://www.brailleinstitute.org/freefont/)
+- Crimson Pro — Jacques Le Bailly / Sebastian Kosch
+- Inter — Rasmus Andersson (https://rsms.me/inter/)
+- JetBrains Mono — JetBrains s.r.o. (https://www.jetbrains.com/lp/mono/)
+- Literata — TypeTogether
+- Lora — Cyreal
+- Merriweather — Sorkin Type
+- Nunito — Vernon Adams / Jacques Le Bailly
+- Plus Jakarta Sans — Tokotype
+
+Full SIL Open Font License 1.1 text: https://openfontlicense.org/open-font-license-official-text/

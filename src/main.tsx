@@ -30,6 +30,8 @@ import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow } from './menus';
 import { Samplers } from './samplers';
+import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
+import './fonts.css';
 import './style.css';
 import './menus.css';
 
@@ -547,6 +549,12 @@ function Bloom() {
             mobile={mobile}
             look={look}
             accent={glass.accent}
+            fonts={data.fonts || []}
+            uploadFont={async (file) => {
+              const added = await api<CustomFont>('font-upload?name=' + encodeURIComponent(file.name), file);
+              await refresh();
+              return added;
+            }}
             set={updateLook}
             original={original?.palette && original.look ? !!fromBloom : undefined}
             switchGlass={(mode) => {
@@ -690,9 +698,10 @@ function Bloom() {
   const stop = (
     <Btn label="Hard Stop" icon="Square" size={14} active={busy} cls="stop" run={() => act('stop')} />
   );
+  const roomFont = chatFontFamily(look.font, data.fonts || []);
   const vars = {
     ...glass.vars,
-    fontFamily: prefs.font + ', system-ui,sans-serif',
+    fontFamily: roomFont || prefs.font + ', system-ui,sans-serif',
     ...(fromBloom && {
       '--bg': glass.neutralize(original.palette.bg, 72),
       '--bg2': glass.neutralize(original.palette.bg2, 60),
@@ -732,6 +741,7 @@ function Bloom() {
       data-live={live || undefined}
       data-reduced={prefs.reduced || undefined}
     >
+      {!!data.fonts?.length && <style>{customFontCss(data.fonts)}</style>}
       {live ? (
         <iframe
           className="wall"

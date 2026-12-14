@@ -38,6 +38,7 @@ files=(
   .agents/skills/herdr/SKILL.md
   src/*.{ts,tsx,css} server/*.mjs server/starters.json scripts/*.mjs
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
+  public/fonts/*.woff2 public/fonts/LICENSE.txt
   tests/*.mjs tests/herdr.sh tests/publish.sh
   docs/*.md docs/design/language.md
   docs/design/screens/{tuning-before,tuning-quick,tuning-order,tuning-template,tuning-extras,tuning-json}.png
@@ -80,7 +81,7 @@ if [[ -e .git || -L .git ]]; then
   fi
 else
   if [[ -z $visibility ]]; then visibility=--public; fi
-  for dir in .agents .agents/skills .agents/skills/herdr src server public tests docs docs/design docs/design/screens; do
+  for dir in .agents .agents/skills .agents/skills/herdr src server public public/fonts tests docs docs/design docs/design/screens; do
     [[ -d "$dir" && ! -L "$dir" ]] || fail "Missing or linked directory: $dir"
   done
   for file in "${files[@]}"; do
@@ -111,7 +112,7 @@ while IFS=$'\t' read -r metadata file; do
   if [[ -z ${allowed_paths[$file]:-} && ! $file =~ ^(src/[^./][^/]*[.](tsx?|css)|(server|tests)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md)$ ]]; then
     fail "Path outside the release list: $file"
   fi
-  if [[ $file != *.png && ! -e $stage/blobs/$oid ]]; then
+  if [[ $file != *.png && $file != *.woff2 && ! -e $stage/blobs/$oid ]]; then
     git cat-file blob "$oid" > "$stage/blobs/$oid"
   fi
 done < "$stage/entries"
@@ -138,7 +139,7 @@ const absolute = /(?:^|[\s"'`(=])\/(?:home|Users|mnt)\/[^\s"'`)]+/;
 for (const entry of readFileSync(stage + '/entries', 'utf8').split('\n')) {
   if (!entry) continue;
   const [metadata, file] = entry.split('\t');
-  if (file.endsWith('.png')) continue;
+  if (file.endsWith('.png') || file.endsWith('.woff2')) continue;
   const text = readFileSync(stage + '/blobs/' + metadata.split(' ')[2], 'utf8');
   if (file === 'server/starters.json') {
     const ids = JSON.parse(text).map(p => p.source).sort();
