@@ -1,7 +1,7 @@
 // Shared by Samplers and the server. Keys are Bloom settings, values are API fields.
 // These profiles cover the OpenAI-compatible endpoints, not native provider APIs.
 const fields = (...names) => Object.fromEntries(names.map((name) => [name, name]));
-const base = fields('temperature', 'top_p', 'max_tokens', 'presence_penalty');
+const base = fields('stop', 'temperature', 'top_p', 'max_tokens', 'presence_penalty');
 const standard = { ...base, frequency_penalty: 'frequency_penalty' };
 const common = { ...standard, seed: 'seed' };
 const sampling = fields('top_k', 'min_p');
@@ -20,7 +20,31 @@ const dry = fields(
   'xtc_threshold',
 );
 const adaptive = fields('adaptive_target', 'adaptive_decay');
+const llamaExtras = fields(
+  'repeat_last_n',
+  'dynatemp_range',
+  'dynatemp_exponent',
+  'dry_sequence_breakers',
+  'samplers',
+  'grammar',
+  'cache_prompt',
+  'mirostat',
+  'mirostat_tau',
+  'mirostat_eta',
+);
+export const samplerOrder = [
+  'penalties',
+  'dry',
+  'top_n_sigma',
+  'top_k',
+  'typ_p',
+  'top_p',
+  'min_p',
+  'xtc',
+  'temperature',
+];
 const local = {
+  ...llamaExtras,
   ...common,
   ...sampling,
   ...template,
@@ -35,7 +59,13 @@ export const providers = {
   tabbyapi: { name: 'TabbyAPI', fields: { ...standard, ...extended, ...template, ...dry, ...budget } },
   vllm: {
     name: 'vLLM',
-    fields: { ...common, ...extended, ...template, reasoning_budget: 'thinking_token_budget' },
+    fields: {
+      ...common,
+      ...extended,
+      ...template,
+      chat_template: 'chat_template',
+      reasoning_budget: 'thinking_token_budget',
+    },
   },
   sglang: { name: 'SGLang', fields: { ...common, ...extended, ...template } },
   koboldcpp: {
@@ -60,14 +90,20 @@ export const providers = {
       ...extended,
       chat_template_kwargs: 'reasoning',
       reasoning_budget: 'reasoning',
+      reasoning_effort: 'reasoning',
+      route_order: 'provider',
+      allow_fallbacks: 'provider',
     },
   },
-  openai: { name: 'OpenAI', fields: { ...common, max_tokens: 'max_completion_tokens' } },
+  openai: {
+    name: 'OpenAI',
+    fields: { ...common, reasoning_effort: 'reasoning_effort', max_tokens: 'max_completion_tokens' },
+  },
   custom: {
     name: 'Custom (all controls)',
     fields: {
       ...local,
-      ...fields('nsigma', 'reasoning_budget', 'reasoning_budget_message'),
+      ...fields('chat_template', 'nsigma', 'reasoning_budget', 'reasoning_budget_message'),
     },
   },
 };
@@ -86,24 +122,109 @@ export function minimum(id, key, fallback = -Infinity) {
   return fallback;
 }
 
-export function parameters(id, values, continuing = false) {
+// Catalog metadata can narrow the provider allowlist, never expand it.
+// Bloom always requests a bounded reply, even on sparse catalogs.
+/** @param {string[]} [supported] */
+export function availableFields(id, supported = undefined) {
+  const fields = provider(id).fields;
+  if (!Array.isArray(supported)) return fields;
+  return Object.fromEntries(
+    Object.entries(fields).filter(
+      ([key, name]) =>
+        key === 'max_tokens' ||
+        supported.includes(name) ||
+        (id === 'openrouter' && name === 'provider'),
+    ),
+  );
+}
+function stringList(value, limit, chars) {
+  if (
+    !Array.isArray(value) ||
+    !value.length ||
+    value.length > limit ||
+    !value.every((s) => typeof s === 'string' && s.length && s.length <= chars)
+  )
+    return;
+  return [...new Set(value)];
+}
+export function templateValues(values) {
+  if (!values || Array.isArray(values) || typeof values !== 'object') return {};
+  return Object.fromEntries(
+    Object.entries(values)
+      .slice(0, 32)
+      .filter(
+        ([key, value]) =>
+          /^[a-z][a-z0-9_]{0,63}$/i.test(key) &&
+          !/^(enable_thinking|messages|tools|constructor|prototype|api_key|authorization)$/i.test(
+            key,
+          ) &&
+          (typeof value === 'boolean' ||
+            Number.isFinite(value) ||
+            (typeof value === 'string' && value.length <= 2048)),
+      ),
+  );
+}
+/** @param {string[]} [supported] */
+export function parameters(id, values, continuing = false, supported = undefined) {
+  const allowed = availableFields(id, supported);
+  const effort = ['low', 'medium', 'high'].includes(values.reasoning_effort)
+    ? values.reasoning_effort
+    : undefined;
   const result = {};
-  const thinking = values.chat_template_kwargs?.enable_thinking;
+  const thinking = allowed.chat_template_kwargs
+    ? values.chat_template_kwargs?.enable_thinking
+    : undefined;
   // OpenRouter maps two controls to one object. Resolve them together, once.
-  if (id === 'openrouter' && !continuing) {
+  if (id === 'openrouter') {
+    const order = stringList(values.route_order, 16, 100);
+    const fallbacks = values.allow_fallbacks;
+    if (order || typeof fallbacks === 'boolean')
+      result.provider = {
+        ...(order && { order }),
+        ...(typeof fallbacks === 'boolean' && { allow_fallbacks: fallbacks }),
+      };
+  }
+  if (id === 'openrouter' && !continuing && allowed.reasoning_budget) {
     const budget = values.reasoning_budget;
     if (thinking === false || budget === 0) result.reasoning = { enabled: false };
     else if (Number.isFinite(budget) && budget > 0) result.reasoning = { max_tokens: budget };
+    else if (effort) result.reasoning = { effort };
     else if (thinking === true) result.reasoning = { enabled: true };
   }
-  for (const [key, field] of Object.entries(provider(id).fields)) {
-    if (id === 'openrouter' && field === 'reasoning') continue;
+  for (const [key, field] of Object.entries(allowed)) {
+    if (id === 'openrouter' && ['reasoning', 'provider'].includes(field)) continue;
     const value = values[key];
     if (key.startsWith('reasoning_budget') && (continuing || thinking === false)) continue;
     if (key === 'chat_template_kwargs') {
-      if (continuing || typeof thinking !== 'boolean') continue;
-      if (id === 'ollama') result[field] = thinking ? 'medium' : 'none';
-      else result[field] = { enable_thinking: thinking };
+      if (continuing) continue;
+      if (id === 'ollama') {
+        if (typeof thinking === 'boolean') result[field] = thinking ? 'medium' : 'none';
+      } else {
+        const kwargs = templateValues(values.template_values);
+        if (typeof thinking === 'boolean') kwargs.enable_thinking = thinking;
+        if (Object.keys(kwargs).length) result[field] = kwargs;
+      }
+    } else if (key === 'reasoning_effort') {
+      if (!continuing && effort) result[field] = effort;
+    } else if (key === 'chat_template' || key === 'grammar') {
+      if (
+        (key === 'grammar' || !continuing) &&
+        typeof value === 'string' &&
+        value.trim() &&
+        value.length <= 65536
+      )
+        result[field] = value;
+    } else if (key === 'cache_prompt') {
+      if (typeof value === 'boolean') result[field] = value;
+    } else if (key === 'stop' || key === 'dry_sequence_breakers' || key === 'samplers') {
+      const items = stringList(value, key === 'stop' ? 4 : 64, 512);
+      if (items && (key !== 'samplers' || items.every((s) => samplerOrder.includes(s))))
+        result[field] = items;
+    } else if (key === 'mirostat') {
+      if ([0, 1, 2].includes(value)) result[field] = value;
+    } else if (key === 'mirostat_tau' || key === 'mirostat_eta') {
+      if ([1, 2].includes(result.mirostat) && Number.isFinite(value) && value > 0)
+        result[field] = value;
     } else if (key === 'reasoning_budget_message') {
       if (typeof value === 'string' && value.trim()) result[field] = value;
     } else if (Number.isFinite(value) && value >= minimum(id, key)) {

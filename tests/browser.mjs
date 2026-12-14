@@ -8,12 +8,17 @@ import { app } from '../server/index.mjs';
 import { readPlan } from '../server/plan.mjs';
 import { branchReply, checkBranches } from './branches.mjs';
 import assert from 'node:assert/strict';
+import { checkSamplers } from './samplers.mjs';
+import { checkRecovery } from './recovery.mjs';
+import { checkComposer, storyProvider } from './composer.mjs';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
 const shots = process.env.SHOTS || directory;
 mkdirSync(shots, { recursive: true });
 const requests = [];
+const story = storyProvider();
+const tuningCatalog = {};
 const destinations = [];
 let catalog = ['studio/chat:latest'];
 let seq = 0;
@@ -34,6 +39,10 @@ const service = app({
       ],
   directory,
   fetcher: async (url, options) => {
+    if (process.env.CHECK_SAMPLERS && url.endsWith('/models'))
+      return Response.json({
+        data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported }],
+      });
     if (process.env.CHECK_SUMMARY && url.endsWith('/models'))
       return Response.json({ data: [{ id: 'Qwen-27B', context_length: 4096 }] });
     if (process.env.CHECK_LIMITS && url.endsWith('/models'))
@@ -56,6 +65,12 @@ const service = app({
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (process.env.CHECK_RECOVERY) {
+      if (requests.length <= 2) return story.response(options.signal);
+      if (requests.length === 3) return Response.json({ choices: [{ text: ' above the lake.' }] });
+      return new Response('data: {"choices":[{"delta":{"content":"The owl turned"}}]}\n\n');
+    }
+    if (process.env.CHECK_COMPOSER && requests.length === 1) return story.response(options.signal);
     if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Suggest a specific'))
       return Response.json({ choices: [{ message: { content: 'The Blue Notebook' } }] });
     if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Summarize the supplied'))
@@ -91,10 +106,13 @@ const service = app({
   },
 });
 const browser = await firefox.launch();
-const p = await browser.newPage({
+const browserContext = await browser.newContext({
   viewport: { width: 1366, height: 820 },
   hasTouch: !!(
     process.env.CHECK_MENUS ||
+    process.env.CHECK_SAMPLERS ||
+    process.env.CHECK_RECOVERY ||
+    process.env.CHECK_COMPOSER ||
     process.env.CHECK_SUMMARY ||
     process.env.CHECK_LIMITS ||
     process.env.CHECK_CONTEXT ||
@@ -103,6 +121,7 @@ const p = await browser.newPage({
     process.env.CHECK_BRANCHES
   ),
 });
+const p = await browserContext.newPage();
 const errors = [];
 p.setDefaultTimeout(4000);
 p.on('pageerror', (e) => {
@@ -163,6 +182,7 @@ await p.context().route('**/*', async (route) => {
     },
   };
   await service.handle(req, res);
+  if (process.env.CHECK_COMPOSER && url.pathname === '/api/generate') await story.acknowledge();
   if (res.status > 399) console.log(url.pathname, res.status, res.body);
   await route.fulfill({
     body: typeof res.body === 'string' ? res.body : Buffer.from(res.body),
@@ -369,7 +389,7 @@ async function checkSummary() {
     () => document.querySelector('[aria-label="Chat title"]')?.value === 'The Blue Notebook',
   );
   assert.equal(read().chat.title, before.chat.title);
-  assert.equal(await p.locator('.toast').count(),0);
+  assert.equal(await p.locator('.toast').count(), 0);
   await shot('chat-title');
   await p.setViewportSize({ width: 320, height: 568 });
   await shot('chat-title-320');
@@ -399,8 +419,7 @@ async function checkLimits() {
   const settings = async () => {
     await click('Chat menu');
     await click('Samplers');
-    await click('Penalties');
-    await waitForPage('Penalties');
+    await dialog.getByRole('button', { name: 'Limits' }).click();
     await toggle.scrollIntoViewIfNeeded();
   };
   const swap = async (id) => {
@@ -490,7 +509,6 @@ async function checkLimits() {
     }
   }
   await click('Limits');
-  await waitForPage('Penalties');
   await toggle.waitFor();
   assert.ok(
     await toggle.evaluate((el) => {
@@ -912,14 +930,15 @@ async function checkMenus() {
   await click('Samplers');
   await shot('sampling');
   await p.getByLabel('Temperature value').fill('0.67');
+  await click('Open as app');
   await click('Penalties');
   await p.waitForTimeout(400);
   await shot('penalties');
-  await p.getByLabel('DRY multiplier value').fill('0.5');
-  await click('Model');
+  await p.getByRole('region', { name: 'Penalties' }).getByLabel('DRY multiplier value').fill('0.5');
+  await click('Thinking');
   await p.waitForTimeout(450);
   await shot('model');
-  await dismiss();
+  await click('Chat');
   await click('Chat menu');
   await click('Switch model');
   await shot('switch');
@@ -1718,19 +1737,19 @@ async function checkProviders() {
   await p.getByLabel('Temperature value').fill('0.72');
   assert.equal(await dialog.getByLabel('N sigma value').count(), 0);
   await shot('provider-samplers');
-  await tap('Model');
-  await waitForPage('Model');
-  await dialog.getByText('Preview model parameters').tap();
-  const preview = JSON.parse(await dialog.locator('pre').textContent());
+  await tap('Open as app');
+  await tap('JSON');
+  await waitForPage('JSON');
+  const preview = JSON.parse(await p.locator('.requestPreview pre').textContent());
   assert.equal(preview.max_completion_tokens, 2048);
   assert.equal(preview.temperature, 0.72);
-  await tap('Dismiss');
+  await tap('Chat');
   await tap('Send');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   const { messages, model, stream, stream_options, ...sent } = requests[0];
   assert.equal(destinations[0], 'https://remote.invalid/v1/chat/completions');
   assert.equal(model, 'studio/chat:latest');
-  assert.deepEqual(sent, preview);
+  assert.deepEqual({ ...sent, model, stream, stream_options }, preview);
   await p.reload();
   await menu('Switch model');
   assert.equal(await star('Remote').getAttribute('aria-pressed'), 'true');
@@ -1815,28 +1834,36 @@ async function checkProviders() {
 
   // The same setting must drive the phone switch, parameter preview and wire request.
   await menu('Samplers');
-  await tap('Model');
-  await waitForPage('Model');
-  const thinking = dialog.getByLabel('Inference thinking');
+  await tap('Open as app');
+  await tap('Thinking');
+  await waitForPage('Thinking');
+  const thinking = p.getByLabel('Inference thinking');
   await thinking.selectOption('on');
-  await dialog.getByLabel('Reasoning budget value').fill('0');
+  await p.getByRole('region', { name: 'Thinking' }).getByLabel('Reasoning budget value').fill('0');
   assert.equal(await thinking.inputValue(), 'off');
-  await dialog.getByText('Preview model parameters').tap();
-  const reasoning = async () => JSON.parse(await dialog.locator('pre').textContent()).reasoning;
+  await tap('JSON');
+  await waitForPage('JSON');
+  const reasoning = async () =>
+    JSON.parse(await p.locator('.requestPreview pre').textContent()).reasoning;
   assert.deepEqual(await reasoning(), { enabled: false });
-  await tap('Dismiss');
+  await tap('Chat');
   await tap('Chat menu');
   const toggle = dialog.getByRole('switch', { name: 'Thinking' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await toggle.tap();
   await tap('Samplers');
-  await tap('Model');
-  await waitForPage('Model');
+  await tap('Open as app');
+  await tap('Thinking');
+  await waitForPage('Thinking');
   assert.equal(await thinking.inputValue(), 'on');
-  assert.equal(await dialog.getByLabel('Reasoning budget value').inputValue(), '');
-  await dialog.getByText('Preview model parameters').tap();
+  assert.equal(
+    await p.getByRole('region', { name: 'Thinking' }).getByLabel('Reasoning budget value').inputValue(),
+    '',
+  );
+  await tap('JSON');
+  await waitForPage('JSON');
   assert.deepEqual(await reasoning(), { enabled: true });
-  await tap('Dismiss');
+  await tap('Chat');
   await tap('Send');
   await p.waitForFunction(() => document.querySelector('.composer textarea')?.value === '');
   assert.deepEqual(requests[3].reasoning, { enabled: true });
@@ -1845,6 +1872,10 @@ async function checkProviders() {
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_SAMPLERS)
+    await checkSamplers(p, service.core, requests, shot, waitForPage, tuningCatalog);
+  else if (process.env.CHECK_RECOVERY) await checkRecovery(p, service.core, story, requests, shot);
+  else if (process.env.CHECK_COMPOSER) await checkComposer(p, service.core, story, requests, shot);
   else if (process.env.CHECK_SUMMARY) await checkSummary();
   else if (process.env.CHECK_LIMITS) await checkLimits();
   else if (process.env.CHECK_CONTEXT) await checkContextEditor();
@@ -1863,8 +1894,8 @@ try {
   await shot('failed').catch(() => {});
 } finally {
   events.emit('close');
+  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 2500))]);
   await service.close();
   rmSync(directory, { recursive: true, force: true });
-  await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 2500))]);
   process.exit(code);
 }

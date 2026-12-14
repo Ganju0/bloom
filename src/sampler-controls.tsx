@@ -1,0 +1,312 @@
+import { useState } from 'react';
+import { branch, type Thread, type Room, type Tuning, type profile } from './api';
+import { samplerOrder, templateValues } from '../server/providers.mjs';
+import { completionBody } from '../server/inference.mjs';
+import { draftPrompt, providerMessages } from '../server/prompt.mjs';
+import { Btn } from './ui';
+
+export type Preview = {
+  room: Room;
+  thread: Thread;
+  draft?: { text: string; image?: Blob };
+  requestProfile: ReturnType<typeof profile> & { pre: string; post: string };
+};
+export function RequestPreview({ preview, params }: { preview: Preview; params: object }) {
+  const { thread, room, draft, requestProfile } = preview;
+  const [include, show] = useState(false);
+  const [copied, mark] = useState('');
+  const [failed, fail] = useState(false);
+  const ready = Boolean(draft?.text.trim() || draft?.image);
+  const report =
+    include && ready
+      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image)
+      : null;
+  const messages = report ? providerMessages(report, undefined) : undefined;
+  const body = JSON.stringify(completionBody(requestProfile.model, params, messages), null, 2);
+  return (
+    <div className="stack requestPreview">
+      <div className="row">
+        <strong>Chat request</strong>
+        <i />
+        <button
+          className="primary"
+          onClick={async () => {
+            try {
+              await navigator.clipboard.writeText(body);
+              mark(body);
+              fail(false);
+            } catch {
+              fail(true);
+            }
+          }}
+        >
+          {copied === body ? 'Copied' : 'Copy JSON'}
+        </button>
+      </div>
+      <small>POST · /chat/completions</small>
+      <label className="row">
+        <input
+          type="checkbox"
+          disabled={!ready}
+          checked={include && ready}
+          onChange={(e) => {
+            show(e.target.checked);
+            mark('');
+          }}
+        />
+        Include messages
+      </label>
+      {!ready && <small>Write a draft in chat to include messages.</small>}
+      {report && report.input + report.reserve > report.context && (
+        <small role="alert">
+          Over the context limit. Adjust the reply or context size before sending.
+        </small>
+      )}
+      {report?.messages.some((m: { image?: string }) => m.image) && (
+        <small>Image bytes are omitted.</small>
+      )}
+      {failed && <small role="status">Select the JSON below to copy it manually.</small>}
+      <pre tabIndex={0} aria-label="Chat request JSON">
+        {body}
+      </pre>
+    </div>
+  );
+}
+
+export function Strings({
+  label,
+  values,
+  change,
+  limit = 4,
+}: {
+  label: string;
+  values: string[];
+  change: (values: string[]) => void;
+  limit?: number;
+}) {
+  const [text, edit] = useState('');
+  const value = text.replaceAll('\\n', '\n');
+  return (
+    <div className="stack compact">
+      <strong>{label}</strong>
+      {values.map((s, i) => (
+        <div key={s} className="row stringItem">
+          <code>{JSON.stringify(s)}</code>
+          <i />
+          <Btn
+            icon="X"
+            label={'Remove ' + label + ' ' + (i + 1)}
+            run={() => change(values.filter((v) => v !== s))}
+          />
+        </div>
+      ))}
+      {values.length < limit && (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (value && !values.includes(value)) {
+              change([...values, value]);
+              edit('');
+            }
+          }}
+        >
+          <input
+            aria-label={label}
+            maxLength={limit === 16 ? 100 : 512}
+            placeholder={limit === 16 ? 'Provider slug' : 'Use \\n for a line break'}
+            value={text}
+            onChange={(e) => edit(e.target.value)}
+          />
+          <button disabled={!value || values.includes(value)}>Add</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+export function Order({ values, change }: { values: string[]; change: (v: string[]) => void }) {
+  function move(i: number, j: number) {
+    if (i === j || j < 0 || j >= values.length) return;
+    const next = values.slice();
+    next.splice(j, 0, ...next.splice(i, 1));
+    change(next);
+  }
+  return (
+    <div className="stack compact">
+      <div className="row">
+        <strong>Sampler order</strong>
+        <i />
+        <button onClick={() => change(values.length ? [] : [...samplerOrder])}>
+          {values.length ? 'Use server order' : 'Set order'}
+        </button>
+      </div>
+      {!!values.length && (
+        <div className="group">
+          {values.map((key, i) => (
+            <div className="row orderRow" data-position={i} key={key}>
+              <span
+                className="grip"
+                aria-hidden="true"
+                onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
+                onPointerMove={(e) => {
+                  if (!e.currentTarget.hasPointerCapture(e.pointerId)) return;
+                  const row = document
+                    .elementFromPoint(e.clientX, e.clientY)
+                    ?.closest<HTMLElement>('.orderRow');
+                  if (row && row.parentElement === e.currentTarget.parentElement?.parentElement)
+                    move(i, Number(row.dataset.position));
+                }}
+              >
+                ☰
+              </span>
+              <code>{key}</code>
+              <i />
+              <button disabled={!i} aria-label={'Move ' + key + ' up'} onClick={() => move(i, i - 1)}>
+                ↑
+              </button>
+              <button
+                disabled={i === values.length - 1}
+                aria-label={'Move ' + key + ' down'}
+                onClick={() => move(i, i + 1)}
+              >
+                ↓
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function Templates({
+  tune,
+  save,
+  file,
+  variables,
+}: {
+  tune: Tuning;
+  save: (t: Tuning) => void;
+  file: boolean;
+  variables: boolean;
+}) {
+  const [key, setKey] = useState('');
+  const [value, setValue] = useState('');
+  const [error, report] = useState('');
+  const vars = tune.template_values;
+  const name = key.trim();
+  const valid = Object.hasOwn(templateValues({ [name]: value }), name);
+  return (
+    <>
+      {file && (
+        <>
+          <label>
+            Import Jinja template
+            <input
+              type="file"
+              accept=".jinja,.jinja2,.j2,.txt"
+              onChange={async (e) => {
+                const input = e.currentTarget;
+                const selected = input.files?.[0];
+                if (!selected) return;
+                if (selected.size > 65536) {
+                  input.value = '';
+                  report('Choose a template up to 64 KB.');
+                  return;
+                }
+                try {
+                  const text = await selected.text();
+                  if (!input.isConnected || input.files?.[0] !== selected) return;
+                  save({ ...tune, chat_template: text });
+                  report('');
+                } catch {
+                  report('Could not read that file.');
+                }
+              }}
+            />
+          </label>
+          {error && <small role="alert">{error}</small>}
+          <label>
+            Chat template
+            <textarea
+              rows={6}
+              maxLength={65536}
+              placeholder="Use model template"
+              spellCheck={false}
+              value={tune.chat_template}
+              onChange={(e) => save({ ...tune, chat_template: e.target.value })}
+            />
+          </label>
+        </>
+      )}
+      {variables && (
+        <div className="stack compact">
+          <strong>Template variables</strong>
+          {Object.entries(vars).map(([k, v]) => (
+            <div className="row stringItem" key={k}>
+              <code>
+                {k} = {JSON.stringify(v)}
+              </code>
+              <i />
+              <Btn
+                label={'Remove ' + k}
+                icon="X"
+                run={() => {
+                  const next = { ...vars };
+                  delete next[k];
+                  save({ ...tune, template_values: next });
+                }}
+              />
+            </div>
+          ))}
+          <form
+            className="row"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (!valid || !value) return;
+              let parsed: string | boolean | number = value;
+              try {
+                const scalar = JSON.parse(value);
+                if (
+                  typeof scalar === 'boolean' ||
+                  typeof scalar === 'number' ||
+                  typeof scalar === 'string'
+                )
+                  parsed = scalar;
+              } catch {}
+              save({ ...tune, template_values: { ...vars, [name]: parsed } });
+              setKey('');
+              setValue('');
+            }}
+          >
+            <input
+              aria-label="Variable name"
+              placeholder="Name"
+              maxLength={64}
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+            />
+            <input
+              aria-label="Variable value"
+              placeholder="Value"
+              maxLength={2048}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <button
+              disabled={
+                !valid || !value || (!Object.hasOwn(vars, name) && Object.keys(vars).length >= 32)
+              }
+            >
+              {Object.hasOwn(vars, name) ? 'Update' : 'Add'}
+            </button>
+          </form>
+          {name && !valid && (
+            <small role="status">Use an unreserved name starting with a letter.</small>
+          )}
+        </div>
+      )}
+    </>
+  );
+}

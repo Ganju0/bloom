@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+
+export async function checkSamplers(p, core, requests, shot, waitForPage, catalog) {
+  const choice = await core.action('connect', {
+    url: 'https://test.invalid/v1',
+    name: 'Studio',
+    provider: 'llamacpp',
+  });
+  const button = (name, scope = p) => scope.getByRole('button', { name, exact: true });
+  const tap = (name, scope) => button(name, scope).first().tap();
+  const page = (name) => p.locator('.window .page[aria-label="' + name + '"]');
+  const tab = async (name) => {
+    await tap(name, p.locator('.window .pageNames'));
+    await waitForPage(name);
+  };
+  const chat = p.locator('.composer textarea').first();
+  const openQuick = async () => {
+    await tap('Chat menu');
+    await tap('Samplers');
+  };
+  const check = async () => {
+    const overflow = await p.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          '.window .page:not([inert]),.samplerQuick .page,.window .pageNames,.samplerFooter,.adjust',
+        ),
+      ]
+        .filter((el) => el.offsetWidth && el.scrollWidth > el.clientWidth + 1)
+        .map((el) => [el.className, el.scrollWidth, el.clientWidth]),
+    );
+    assert.deepEqual(overflow, []);
+  };
+  await p.addInitScript(() =>
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (v) => (window.copied = v) },
+    }),
+  );
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.fill('Where did the train stop?');
+  await openQuick();
+  const quick = p.locator('.samplerQuick');
+  await quick.waitFor();
+  assert.equal(await quick.locator('.pageNames').count(), 0);
+  assert.ok(
+    await quick
+      .locator('.samplerFooter')
+      .evaluate(
+        (el) => el.getBoundingClientRect().bottom <= el.closest('.page').getBoundingClientRect().bottom,
+      ),
+    'Footer clipped at 390 px',
+  );
+  await quick.getByLabel('Temperature value').fill('0.43');
+  await check();
+  await shot('tuning-quick');
+  await tap('Open as app');
+  await waitForPage('Core');
+  assert.equal(await p.locator('.window .pageNames button').count(), 5);
+  const field = (name, label) => page(name).getByLabel(label, { exact: true });
+  await field('Core', 'DRY multiplier value').fill('0.6');
+  await page('Core').getByText('Temperature', { exact: true }).hover();
+  await p.mouse.wheel(390, 0);
+  await waitForPage('Penalties');
+  await check();
+  assert.equal(await field('Penalties', 'DRY multiplier value').inputValue(), '0.6');
+  await field('Penalties', 'Dynamic range value').fill('0.45');
+  await field('Penalties', 'Repeat last N value').fill('0');
+  await tap('Set order');
+  await tap('Move dry up');
+  await shot('tuning-order');
+  await tab('Thinking');
+  await field('Thinking', 'Inference thinking').selectOption('off');
+  await field('Thinking', 'Variable name').fill('style');
+  await field('Thinking', 'Variable value').fill('brief');
+  await tap('Add', page('Thinking'));
+  await field('Thinking', 'System instructions').fill('Write in plain English.');
+  await tab('Extras');
+  await field('Extras', 'Stop strings').fill('END');
+  await tap('Add', page('Extras'));
+  await field('Extras', 'Reuse prompt cache').selectOption('off');
+  await field('Extras', 'Mirostat').selectOption('2');
+  await field('Extras', 'Target entropy value').fill('4.2');
+  await field('Extras', 'GBNF grammar').fill('root ::= "ok"');
+  await shot('tuning-extras');
+  await tab('Core');
+  await page('Core').getByPlaceholder('Preset name').fill('Railway');
+  await tap('Save preset');
+  await tap('Neutralize');
+  assert.equal(await field('Core', 'Adaptive target value').inputValue(), '');
+  await field('Core', 'Preset').selectOption('Railway');
+  await tab('JSON');
+  const read = async () => JSON.parse(await page('JSON').locator('pre').textContent());
+  const hidden = await read();
+  assert.ok(!hidden.messages);
+  assert.equal(hidden.cache_prompt, false);
+  assert.equal(hidden.mirostat_tau, 4.2);
+  assert.equal(hidden.dynatemp_range, 0.45);
+  assert.equal(hidden.repeat_last_n, 0);
+  assert.deepEqual(hidden.stop, ['END']);
+  assert.equal(hidden.samplers[0], 'dry');
+  assert.deepEqual(hidden.chat_template_kwargs, { enable_thinking: false, style: 'brief' });
+  await shot('tuning-json');
+  await field('JSON', 'Include messages').check();
+  const shown = await read();
+  assert.ok(shown.messages[0].content.includes('Write in plain English.'));
+  assert.equal(shown.messages.at(-1).content, 'Where did the train stop?');
+  await tap('Copy JSON');
+  assert.deepEqual(JSON.parse(await p.evaluate(() => window.copied)), shown);
+  assert.equal(requests.length, 0);
+  for (const width of [320, 360, 768, 1280, 1920, 390]) {
+    await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await p.waitForTimeout(150);
+    await check();
+    await shot('json-' + width);
+  }
+  await tap('Chat');
+  assert.equal(await chat.inputValue(), 'Where did the train stop?');
+  await tap('Send');
+  await p.getByText('Sakura waves.', { exact: true }).waitFor();
+  assert.deepEqual(requests[0], shown);
+  catalog.supported = ['top_p'];
+  await core.action('refresh', { id: choice.connection });
+  await p.reload();
+  await openQuick();
+  await quick.getByLabel('Top P value').waitFor();
+  assert.equal(await quick.getByLabel('Temperature value').count(), 0);
+  await shot('tuning-limited');
+  await tap('Open as app');
+  await tab('Extras');
+  await tap('Show unsupported');
+  assert.match(await p.locator('.excludedParams').textContent(), /temperature/);
+  await tab('JSON');
+  assert.deepEqual(Object.keys(await read()).sort(), [
+    'max_tokens',
+    'model',
+    'stream',
+    'stream_options',
+    'top_p',
+  ]);
+  await tap('Chat');
+  catalog.supported = undefined;
+  await core.action('refresh', { id: choice.connection });
+  await p.reload();
+  await openQuick();
+  assert.equal(await quick.getByLabel('Temperature value').inputValue(), '0.43');
+  // Exercise the template file and routing controls with the same base model.
+  await tap('Dismiss');
+  await core.action('provider', { id: choice.connection, provider: 'vllm' });
+  await p.reload();
+  await openQuick();
+  await tap('Open as app');
+  await tab('Thinking');
+  const template = '{{ messages[0].content }}';
+  await page('Thinking')
+    .locator('input[type=file]')
+    .setInputFiles({ name: 'train.jinja', mimeType: 'text/plain', buffer: Buffer.from(template) });
+  await p.waitForFunction(
+    (t) =>
+      document
+        .querySelector('.samplerFull input[type=file]')
+        .closest('.samplerFull')
+        .querySelector('textarea').value === t,
+    template,
+  );
+  await shot('tuning-template');
+  await tab('JSON');
+  assert.equal((await read()).chat_template, template);
+  assert.equal((await read()).grammar, undefined);
+  await tap('Chat');
+  await core.action('provider', { id: choice.connection, provider: 'openrouter' });
+  await p.reload();
+  await openQuick();
+  await tap('Open as app');
+  await tab('Thinking');
+  await field('Thinking', 'Inference thinking').selectOption('on');
+  await field('Thinking', 'Reasoning effort').selectOption('low');
+  await tab('Extras');
+  await field('Extras', 'Provider order').fill('example');
+  await tap('Add', page('Extras').locator('form').last());
+  await field('Extras', 'Allow fallback providers').selectOption('off');
+  await tab('JSON');
+  const routed = await read();
+  assert.deepEqual(routed.provider, { order: ['example'], allow_fallbacks: false });
+  assert.deepEqual(routed.reasoning, { effort: 'low' });
+  assert.equal(routed.chat_template, undefined);
+  assert.equal(routed.grammar, undefined);
+  assert.equal(requests.length, 1);
+}

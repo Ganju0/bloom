@@ -367,6 +367,7 @@ test('reopening a checkpoint keeps a partial reply or restores the prompt or bra
   );
   assert.equal(empty.chat.leaf, empty.turns.at(-1).id);
   assert.equal(empty.runs[0].target, null);
+  assert.equal(empty.recovery, empty.runs[0].id);
 
   stream.enqueue(
     new TextEncoder().encode(
@@ -375,6 +376,7 @@ test('reopening a checkpoint keeps a partial reply or restores the prompt or bra
   );
   await saved;
   const partial = await restart();
+  assert.equal(partial.recovery, partial.runs[0].id);
   assert.equal(partial.turns.at(-1).content, 'In progress');
   assert.equal(partial.turns.at(-1).thought, 'Consider');
   assert.equal(partial.chat.leaf, partial.turns.at(-1).id);
@@ -382,11 +384,13 @@ test('reopening a checkpoint keeps a partial reply or restores the prompt or bra
   await core.action('stop');
   await send({ mode: 'regen', turn: partial.chat.leaf });
   const reroll = await restart();
+  assert.equal(reroll.recovery, undefined);
   assert.equal(reroll.chat.leaf, partial.chat.leaf);
   assert.equal(reroll.turns.length, partial.turns.length);
   await core.action('stop');
   await send({ mode: 'continue', turn: partial.chat.leaf });
   const continued = await restart();
+  assert.equal(continued.recovery, continued.runs[0].id);
   assert.equal(continued.chat.leaf, partial.chat.leaf);
   assert.equal(continued.turns.at(-1).content, 'In progress');
 });
@@ -1571,4 +1575,167 @@ test('title suggestions use bounded branch dialogue and never rename or append a
   );
   assert.equal(current().chat.title, suggestion);
   assert.deepEqual(current().labels, before.labels);
+});
+
+test('Stop releases the selected chat even if the provider never acknowledges abort', async (t) => {
+  const pending = [];
+  const { core, send, chat, profile, done } = await setup(
+    t,
+    ({ signal }) => new Promise((resolve) => pending.push({ resolve, signal })),
+  );
+  const first = await send();
+  const room = core.thread(chat).chat.room;
+  const { chat: second } = await core.action('new', { room });
+  const other = await send({ chat: second, leaf: core.thread(second).chat.leaf });
+  let timer;
+  async function stop(options) {
+    try {
+      await Promise.race([
+        core.action('stop', options),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(Error('Stop is waiting for the provider')), 350);
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  try {
+    await stop({ job: first });
+    assert.equal(pending[0].signal.aborted, true);
+    assert.equal(pending[1].signal.aborted, false);
+    assert.equal((await done()).status, 'stopped');
+    assert.equal(core.thread(chat).recovery, first);
+    assert.equal(core.thread(second).runs[0].status, 'running');
+    const next = await send({ mode: 'retry' });
+    await stop({ job: first });
+    assert.equal(pending[2].signal.aborted, false);
+    await assert.rejects(core.action('stop', { job: '' }), /job/i);
+    await stop();
+    assert.ok(pending.every((p) => p.signal.aborted));
+    assert.equal(core.thread(chat).recovery, next);
+    assert.equal(core.thread(second).recovery, other);
+    for (const p of pending) p.resolve(reply('Ignore this late reply.'));
+    await sleep(10);
+    for (const id of [chat, second]) {
+      const thread = core.thread(id);
+      assert.deepEqual(
+        thread.turns.map((t) => t.role),
+        ['assistant', 'user'],
+      );
+      assert.ok(thread.runs.every((r) => r.status === 'stopped'));
+    }
+  } finally {
+    for (const p of pending) p.resolve(reply('cleanup'));
+  }
+});
+
+test('a short burst checkpoints its last chunk during a provider pause and survives a truncated stream', async (t) => {
+  let stream;
+  const updates = [];
+  const { core, send, chat, done } = await setup(
+    t,
+    ({ signal }) =>
+      new Response(
+        new ReadableStream({
+          start(c) {
+            stream = c;
+            signal.addEventListener('abort', () => c.error(signal.reason));
+          },
+        }),
+      ),
+    {
+      changed: (_, event, patch) => {
+        if (event === 'delta') updates.push(patch);
+      },
+    },
+  );
+  const job = await send();
+  const chunks = ['The owl', ' returned']
+    .map(
+      (content) =>
+        'data: ' +
+        JSON.stringify({ choices: [{ delta: { content, reasoning_content: '*' } }] }) +
+        '\n\n',
+    )
+    .join('');
+  stream.enqueue(new TextEncoder().encode(chunks));
+  await sleep(180);
+  assert.equal(updates.at(-1).content, 'The owl returned');
+  assert.equal(core.thread(chat).turns.at(-1).thought, '**');
+  stream.close();
+  assert.equal((await done()).status, 'interrupted');
+  const {
+    recovery,
+    chat: { leaf, contextId },
+  } = core.thread(chat);
+  assert.equal(recovery, job);
+  await core.action('edit', { chat, leaf, contextId, turn: leaf, text: 'An edited answer.' });
+  assert.equal(core.thread(chat).recovery, undefined);
+});
+
+test('shutdown flushes the last burst and reopens as an interruption even if body cancellation hangs', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-shutdown-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'db');
+  let saved,
+    cancelled = false;
+  const first = new Promise((resolve) => (saved = resolve));
+  const core = createCore(file, {
+    changed: (_, event) => {
+      if (event === 'delta') saved();
+    },
+    fetcher: async (url) =>
+      url.endsWith('/models')
+        ? Response.json({ data: [{ id: 'model' }] })
+        : new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(
+                  new TextEncoder().encode(
+                    'data: {"choices":[{"delta":{"content":"Saved"}}]}\n\ndata: {"choices":[{"delta":{"content":" on shutdown"}}]}\n\n',
+                  ),
+                );
+              },
+              cancel() {
+                cancelled = true;
+                return new Promise(() => {});
+              },
+            }),
+          ),
+  });
+  const profile = await core.action('connect', { name: 'Paused', url: 'http://example.invalid' });
+  const chat = core.state().chats[0].id;
+  const { job } = await core.action('generate', {
+    chat,
+    leaf: core.thread(chat).chat.leaf,
+    profile: { ...profile, context: 4096, reserve: 256, params: {} },
+    text: 'Please tell me more.',
+  });
+  await first;
+  await core.close();
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  assert.equal(cancelled, true);
+  const thread = reopened.thread(chat);
+  assert.equal(thread.turns.at(-1).content, 'Saved on shutdown');
+  assert.equal(thread.recovery, job);
+  assert.equal(thread.runs[0].status, 'interrupted');
+  assert.equal(thread.runs[0].settings.reserve, 256);
+  await sleep(120);
+  assert.equal(reopened.thread(chat).turns.at(-1).content, 'Saved on shutdown');
+});
+
+test('a stream cut inside a final event keeps complete chunks and offers recovery', async (t) => {
+  const { core, send, chat, done } = await setup(
+    t,
+    () =>
+      new Response(
+        'data: {"choices":[{"delta":{"content":"The last full line"}}]}\n\ndata: {"choices":[{"delta":',
+      ),
+  );
+  const job = await send();
+  assert.equal((await done()).status, 'interrupted');
+  assert.equal(core.thread(chat).recovery, job);
+  assert.equal(core.thread(chat).turns.at(-1).content, 'The last full line');
 });

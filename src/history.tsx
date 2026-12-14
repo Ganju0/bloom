@@ -155,7 +155,7 @@ export function ChatHistory({ thread }: { thread: Thread }) {
   const [all, show] = useState(true);
   const path = branch(thread);
   const numbers = new Map(path.map((t, i) => [t.id, i + 1]));
-  const runs = (thread.runs || []).filter((r) => all || numbers.has(r.target));
+  const runs = (thread.runs || []).filter((r) => all || (r.target && numbers.has(r.target)));
   const models = new Set(runs.map((r) => r.reported || r.model)).size;
   return (
     <>
@@ -178,7 +178,7 @@ export function ChatHistory({ thread }: { thread: Thread }) {
                 ? 'Title suggestion'
                 : r.mode === 'summary'
                   ? 'Context summary'
-                  : numbers.has(r.target)
+                  : r.target && numbers.has(r.target)
                     ? 'Message #' + numbers.get(r.target)
                     : r.target
                       ? 'Other branch'

@@ -62,7 +62,7 @@ function setup(t, discover = () => catalog([model]), file = ':memory:') {
     const turn = core.thread(chat).turns.at(-1);
     const { body, url } = requests.at(-1);
     const { model: requested, messages, prompt, stream, stream_options, ...sent } = body;
-    assert.equal(requested, model);
+    assert.equal(requested, choice.model);
     if (mode === 'continue') assert.ok(prompt.endsWith('Hello'));
     else assert.equal(prompt, undefined);
     assert.deepEqual(JSON.parse(turn.stats).params, sent);
@@ -351,4 +351,130 @@ test('limits persist per API and stale Auto requests cannot mutate a branch', as
   assert.equal(other.thread(chat).runs[0].settings.contextSource, 'manual');
   await core.action('provider', { id: second.connection, provider: 'ollama' });
   assert.equal(limits(second.connection), undefined);
+});
+
+test('reported wire parameters follow an exact connection and model across refresh, restart and provider changes', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'bloom-capabilities-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const file = join(directory, 'db');
+  let allowed = ['temperature', 'repetition_penalty', 'reasoning', 'unknown'];
+  const { core, connect, send } = setup(
+    t,
+    (url) =>
+      Response.json({
+        data: [
+          { id: model, supported_parameters: url.includes('openrouter') ? allowed : undefined },
+          { id: 'z-other', supported_parameters: [] },
+        ],
+      }),
+    file,
+  );
+  const choice = await connect('openrouter');
+  const second = await connect('vllm');
+  assert.deepEqual(await send(choice), {
+    temperature: 0,
+    max_tokens: 512,
+    repetition_penalty: 1.1,
+    reasoning: { enabled: false },
+  });
+  assert.equal((await send(second)).top_k, 40);
+  assert.deepEqual(await send({ ...choice, model: 'z-other' }), { max_tokens: 512 });
+  allowed = ['top_p'];
+  await core.action('refresh', { id: choice.connection });
+  assert.deepEqual(await send(choice), { max_tokens: 512, top_p: 0.8 });
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  const connection = () => reopened.state().connections.find((c) => c.id === choice.connection);
+  assert.deepEqual(connection().capabilities[model], ['top_p']);
+  await reopened.action('provider', { id: choice.connection, provider: 'llamacpp' });
+  assert.equal(connection().capabilities, undefined);
+});
+
+test('structured sampler fields are scoped, bounded and omitted when unset', () => {
+  const values = {
+    stop: ['end', '\n', 'end'],
+    repeat_last_n: 0,
+    cache_prompt: false,
+    dynatemp_range: 0.3,
+    mirostat: 2,
+    mirostat_tau: 5,
+    grammar: 'root ::= "ok"',
+    samplers: ['top_k', 'temperature'],
+    dry_sequence_breakers: ['\n'],
+    chat_template: '{{ messages }}',
+    template_values: { style: 'brief', enable_thinking: true },
+    chat_template_kwargs: { enable_thinking: false },
+    reasoning_effort: 'high',
+    route_order: ['one', 'two'],
+    allow_fallbacks: false,
+    api_key: 'no',
+  };
+  const stop = ['end', '\n'];
+  assert.deepEqual(parameters('llamacpp', values), {
+    stop,
+    repeat_last_n: 0,
+    cache_prompt: false,
+    dynatemp_range: 0.3,
+    mirostat: 2,
+    mirostat_tau: 5,
+    grammar: values.grammar,
+    samplers: values.samplers,
+    dry_sequence_breakers: ['\n'],
+    chat_template_kwargs: { style: 'brief', enable_thinking: false },
+  });
+  assert.deepEqual(parameters('openrouter', values), {
+    stop,
+    reasoning: { enabled: false },
+    provider: { order: ['one', 'two'], allow_fallbacks: false },
+  });
+  assert.deepEqual(parameters('openai', values), { stop, reasoning_effort: 'high' });
+  assert.equal(parameters('vllm', values).chat_template, values.chat_template);
+  assert.deepEqual(parameters('vllm', values, true), { stop });
+  assert.deepEqual(
+    parameters('llamacpp', {
+      samplers: ['unknown'],
+      cache_prompt: 'yes',
+      stop: [],
+      mirostat: 0,
+      mirostat_tau: 5,
+    }),
+    { mirostat: 0 },
+  );
+  assert.deepEqual(parameters('openrouter', { reasoning_effort: 'low', reasoning_budget: 128 }), {
+    reasoning: { max_tokens: 128 },
+  });
+});
+
+test('title and summary jobs do not inherit chat-specific template or output constraints', async (t) => {
+  const { core, chat, connect, send, requests } = setup(t);
+  const choice = await connect('custom');
+  await send(choice);
+  await send(choice);
+  for (const mode of ['summary', 'title']) {
+    const { leaf, contextId } = core.thread(chat).chat;
+    await core.action('generate', {
+      mode,
+      chat,
+      leaf,
+      contextId,
+      profile: {
+        ...choice,
+        context: 16384,
+        reserve: 512,
+        params: {
+          temperature: 0.7,
+          chat_template_kwargs: { enable_thinking: false },
+          template_values: { style: 'secret' },
+          chat_template: 'secret',
+          grammar: 'secret',
+          stop: ['secret'],
+        },
+      },
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    const { body } = requests.at(-1);
+    assert.equal(body.temperature, 0.7);
+    assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
+    assert.doesNotMatch(JSON.stringify(body), /secret/);
+  }
 });

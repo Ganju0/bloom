@@ -237,8 +237,12 @@ export function providerMessages(report, picture) {
   return report.messages.map(({ role, parts, image }) => {
     const text = content(parts);
     if (!image) return { role, content: text };
-    const { mime, bytes } = picture(image);
-    const url = 'data:' + mime + ';base64,' + Buffer.from(bytes).toString('base64');
+    // The local request preview never reads or embeds attachment bytes.
+    const file = picture?.(image);
+    if (picture && !file) throw Error('The attached image is missing.');
+    const url = file
+      ? 'data:' + file.mime + ';base64,' + Buffer.from(file.bytes).toString('base64')
+      : '[image omitted]';
     return {
       role,
       content: [

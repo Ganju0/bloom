@@ -1006,3 +1006,66 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .phone .chatTitle input {
   font-size: 16px;
 }
+
+/* The compact sheet and the full Samplers app share the same rows. */
+:is(.samplerQuick,.samplerFull) .adjust {
+  grid-template-columns: minmax(76px, 1fr) minmax(40px, 36%) 60px 28px;
+  gap: 4px;
+  padding: 1px 4px 1px 8px;
+  min-height: 33px;
+  font-size: 12px;
+}
+:is(.samplerQuick,.samplerFull) .adjust input[type=number] {
+  min-height: 25px;
+  padding: 3px;
+  font-size: 12px;
+}
+:is(.samplerQuick,.samplerFull) .adjust input[type=range] {
+  height: 30px;
+  min-height: 30px;
+  min-width: 0;
+}
+.samplerQuick .page, .page:has(> .samplerFull) {
+  padding: 9px;
+}
+.samplerFooter {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 4px;
+}
+.interior .samplerFooter button {
+  padding-inline: 2px;
+  white-space: normal;
+  font-size: 12px;
+}
+.pages:has(.samplerFull) .pageNames button {
+  font-size: 12px;
+  padding: 4px 2px;
+  min-width: 0;
+}
+.pages:has(.samplerFull) .pageNames button:nth-child(2),
+.pages:has(.samplerFull) .pageNames button:nth-child(3) { flex: 1.3; }
+.samplerFull label.tuneSelect {display:grid; grid-template-columns: 1fr 1.1fr; align-items:center;gap:6px}
+.samplerFull label {font-size:13px}
+.samplerFull label:not(.tuneSelect,.contextMode) {display:grid; gap:6px; min-width:0}
+.samplerFull :is(textarea,input,select){min-width:0; max-width:100%}
+.samplerFull input[type=file]{font-size:12px}
+.orderRow,.stringItem {padding:3px 6px; min-width:0}
+.orderRow+.orderRow {border-top:1px solid var(--line)}
+.orderRow .grip {cursor:grab; touch-action:none; user-select:none; padding:7px; color:var(--muted)}
+.phone .orderRow button,.phone .orderRow .grip {min-width:44px;min-height:44px;display:grid;place-items:center}
+.stringItem code, .excludedParams, .requestPreview pre {
+  font-size:12px;
+  overflow-wrap:anywhere;
+  white-space:pre-wrap;
+  user-select:text;
+}
+.requestPreview pre {margin:0; padding:12px; line-height:1.55; background:var(--paper); border-radius:8px}
+.requestPreview label.row {flex-direction:row; min-height:38px}
+.requestPreview input[type=checkbox] {width:18px; min-height:18px}
+main :is(.shade.samplerSheet, .shade.attached.samplerSheet) .pop:has(.samplerQuick) {
+  height:auto;
+  max-height:min(82dvh,calc(var(--phone-height,100dvh) - 72px));
+}
+.samplerQuick .page {flex:1 1 auto}
+.samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto}

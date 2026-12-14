@@ -40,6 +40,9 @@ files=(
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
   tests/*.mjs tests/herdr.sh tests/publish.sh
   docs/*.md docs/design/language.md
+  docs/design/screens/{tuning-before,tuning-quick,tuning-order,tuning-template,tuning-extras,tuning-json}.png
+  docs/design/screens/{stopped-before,stopped-prompt,stopped-answer,interrupted-answer}.png
+  docs/design/screens/{keyboard-before,keyboard-after,draft-restored}.png
   docs/design/screens/{branch-prompt,branch-star,chat-title,summary-applied,summary-preview,summary-source,tree-named}.png
   docs/design/screens/{chat-menu,context-auto,context-edit,context-preview,context-warning,home-scroll,message-markers,message-version,model-favorites,run-settings,switch-model,tree-backup}.png
   docs/design/screens/{contents,docked,editor,feedback,home,home-half,model-stats,plan,plan-desktop,recents,stats,tree}.png

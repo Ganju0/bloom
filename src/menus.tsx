@@ -7,10 +7,12 @@ export function Pages({
   labels,
   children,
   initial = 0,
+  onPage,
 }: {
   labels: string[];
   children: ReactNode[];
   initial?: number;
+  onPage?: (label: string) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [active, select] = useState(initial);
@@ -58,6 +60,7 @@ export function Pages({
           if (!el.clientWidth) return;
           index.current = Math.round(el.scrollLeft / el.clientWidth);
           select(index.current);
+          if (active !== index.current) onPage?.(labels[index.current]);
         }}
       >
         {children.map((child, i) => (

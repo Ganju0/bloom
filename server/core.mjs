@@ -7,7 +7,7 @@ import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parameters, provider } from './providers.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint } from './inference.mjs';
+import { complete, discover, endpoint, StreamInterrupted } from './inference.mjs';
 import {
   assemble,
   summaryPrompt,
@@ -39,6 +39,7 @@ CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,s
 CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
+CREATE TABLE IF NOT EXISTS connection_capabilities(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,capabilities TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
@@ -46,6 +47,7 @@ CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
 ${treeSchema}
+CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats,job TEXT REFERENCES jobs,turn TEXT REFERENCES turns ON DELETE CASCADE,contextId TEXT);
 CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
 CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
 CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
@@ -65,8 +67,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const tree = trees({ one, all, run });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
-    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id)';
-  function saveLimits(id, limits) {
+    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id)';
+  function saveCatalog(id, limits, capabilities) {
+    if (Object.keys(capabilities).length)
+      run(
+        'INSERT OR REPLACE INTO connection_capabilities VALUES(?,?)',
+        id,
+        JSON.stringify(capabilities),
+      );
+    else run('DELETE FROM connection_capabilities WHERE id=?', id);
     if (Object.keys(limits).length)
       run('INSERT OR REPLACE INTO connection_limits VALUES(?,?)', id, JSON.stringify(limits));
     else run('DELETE FROM connection_limits WHERE id=?', id);
@@ -84,6 +93,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
   }
   const live = new Map();
+  const shutdown = new Error('Server shutting down.');
+  async function cancel(tasks, reason) {
+    for (const task of tasks) task.controller.abort(reason);
+    await Promise.all(tasks.map((task) => task.done));
+  }
   function getRoom(id) {
     const r = ensure(
       one(
@@ -143,7 +157,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (onPath(chat, target)) return chat;
     return tree.context({ ...baseline(chat.id), leaf: target });
   }
-  function finishJob(job, status, error) {
+  function finishJob(job, status, error, restarted = false) {
+    const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
+    let recovery = request.target;
     const fork = one(
       `SELECT j.chat,j.target,f.restore,t.content=s.content AS empty
       FROM continuation_forks f JOIN jobs j ON j.id=f.job
@@ -153,6 +169,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (fork) {
       run('DELETE FROM continuation_forks WHERE job=?', job);
       if (status !== 'done' && fork.empty) {
+        recovery = null;
         select(fork.chat, fork.restore);
         run('UPDATE jobs SET target=NULL WHERE id=?', job);
         run('DELETE FROM games WHERE turn=?', fork.target);
@@ -173,8 +190,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         run('UPDATE jobs SET target=NULL WHERE id=?', job);
         tree.moveLabel(reply.parent, reply.target, true);
         run('DELETE FROM turns WHERE id=?', reply.target);
-        if (status === 'interrupted') error = 'Server restarted before a reply was saved.';
+        recovery = ['send', 'retry'].includes(request.mode) ? reply.parent : null;
       }
+    }
+    if (restarted) {
+      if (request.mode === 'summary' || request.mode === 'title')
+        error = 'Server restarted before the suggestion finished.';
+      else if (request.mode === 'continue') error = 'Server restarted during continuation.';
+      else if (recovery === request.target) error = 'Server restarted. Partial output preserved.';
+      else error = 'Server restarted before a reply was saved.';
+    }
+    if (recovery && (status === 'interrupted' || status === 'stopped')) {
+      const current = getChat(request.chat);
+      if (current.leaf === recovery)
+        run(
+          'INSERT OR REPLACE INTO reply_recovery VALUES(?,?,?,?)',
+          request.chat,
+          job,
+          recovery,
+          current.contextId,
+        );
     }
     run('DELETE FROM pending_replies WHERE job=?', job);
     run('UPDATE jobs SET status=?,error=? WHERE id=?', status, error, job);
@@ -182,7 +217,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   transaction(() => {
     migrate(all, run);
     for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
-      finishJob(id, 'interrupted', 'Server restarted. Partial output preserved.');
+      finishJob(id, 'interrupted', null, true);
   });
   function append(chat, parent, role, content, model = '', source = parent, copyFrom) {
     const id = uid();
@@ -267,9 +302,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
     const id = uid();
     const title =
-      typeof p.title === 'string' && p.title.trim()
-        ? p.title.trim().slice(0, 200)
-        : 'Imported chat';
+      typeof p.title === 'string' && p.title.trim() ? p.title.trim().slice(0, 200) : 'Imported chat';
     run(
       'INSERT INTO chats(id,room,title,persona,note,updated) VALUES(?,?,?,?,?,?)',
       id,
@@ -363,8 +396,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all('SELECT id,name,url,models,provider,limits ' + connections).map(
-        ({ limits, ...c }) => ({
+      connections: all('SELECT id,name,url,models,provider,limits,capabilities ' + connections).map(
+        ({ limits, capabilities, ...c }) => ({
+          ...(capabilities && { capabilities: JSON.parse(capabilities) }),
           ...c,
           ...(limits && { limits: JSON.parse(limits) }),
           provider: c.provider ?? 'custom',
@@ -395,7 +429,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const chat = getChat(id);
     const labels = tree.labels(chat.id);
     const preview = summaryPreview(chat);
+    const recovery = one(
+      'SELECT job FROM reply_recovery WHERE chat=? AND turn=? AND contextId IS ?',
+      id,
+      chat.leaf,
+      chat.contextId,
+    );
     return {
+      ...(recovery && { recovery: recovery.job }),
       chat,
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
@@ -433,9 +474,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'The context limit changed. Review the new budget before sending.',
       );
     }
+    const capabilities = JSON.parse(conn.capabilities || '{}');
+    const supported = Object.hasOwn(capabilities, selection.model)
+      ? capabilities[selection.model]
+      : undefined;
     const reserve = naming
       ? Math.min(selection.reserve, 512, Math.floor(selection.context / 4))
       : selection.reserve;
+    const values = { ...selection.params, max_tokens: reserve };
+    // A chat grammar or custom template can force a title or summary into the
+    // wrong format. Leave the helper's own instructions in control.
+    if (auxiliary) {
+      for (const key of [
+        'reasoning_budget_message',
+        'template_values',
+        'chat_template',
+        'stop',
+        'grammar',
+      ])
+        delete values[key];
+    }
     const profile = {
       ...selection,
       reserve,
@@ -447,9 +505,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               : 'fallback'
             : 'manual'
           : undefined,
-      params: parameters(engine, { ...selection.params, max_tokens: reserve }, continuing),
+      params: parameters(engine, values, continuing, supported),
     };
-    if (auxiliary) delete profile.params.reasoning_budget_message;
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
     const before = chat.leaf;
     function prepare() {
@@ -536,6 +593,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
     const info = transaction(() => {
       const prepared = prepare();
+      run('DELETE FROM reply_recovery WHERE chat=?', chat.id);
       const { answer, fork, id } = prepared;
       const job = uid();
       run(
@@ -632,6 +690,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             answer,
           );
       }
+      // A burst can stop between rate-limited writes. Flush the trailing
+      // checkpoint even if the model pauses without sending another token.
+      let timer;
+      function flush() {
+        clearTimeout(timer);
+        timer = undefined;
+        if (controller.signal.aborted) return;
+        transaction(checkpoint);
+        if (!auxiliary) changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
+      }
       try {
         await complete(
           fetcher,
@@ -647,11 +715,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             text += fragment;
             thought += thinking;
             if (tokens) usage = { ...usage, ...tokens };
-            if (Date.now() - last >= 100) {
-              transaction(checkpoint);
-              if (!auxiliary)
-                changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
-            }
+            const remaining = 100 - (Date.now() - last);
+            if (remaining <= 0) flush();
+            else
+              timer ??= setTimeout(() => {
+                try {
+                  flush();
+                } catch (e) {
+                  controller.abort(e);
+                }
+              }, remaining);
           },
         );
         controller.signal.throwIfAborted();
@@ -659,9 +732,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (summarizing) clean(text);
         if (naming) suggestion = suggestedTitle(text);
       } catch (e) {
-        status = controller.signal.aborted ? 'stopped' : 'failed';
-        if (status === 'failed') error = e.message;
+        const reason = controller.signal.reason;
+        if (reason?.name === 'AbortError') status = 'stopped';
+        else if (reason === shutdown || (e instanceof StreamInterrupted && firstMs !== null))
+          status = 'interrupted';
+        else status = 'failed';
+        if (status !== 'stopped') error = e.message;
       } finally {
+        clearTimeout(timer);
         transaction(() => {
           if (text.trim()) checkpoint();
           else record();
@@ -673,7 +751,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               job,
               text.trim(),
             );
-          finishJob(job, status, error);
+          finishJob(job, status, error, controller.signal.reason === shutdown);
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
         live.delete(chat.id);
@@ -695,7 +773,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const engine = p.provider ?? 'compatible';
       provider(engine);
       const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const { models, limits } = await discover(fetcher, { ...c, provider: engine });
+      const { models, limits, capabilities } = await discover(fetcher, { ...c, provider: engine });
       transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
@@ -706,7 +784,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(models),
         );
         run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
-        saveLimits(c.id, limits);
+        saveCatalog(c.id, limits, capabilities);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
     } else if (type === 'provider') {
@@ -718,7 +796,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         refreshes.delete(p.id);
         transaction(() => {
           run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
-          saveLimits(p.id, {});
+          saveCatalog(p.id, {}, {});
         });
       }
     } else if (type === 'refresh') {
@@ -727,11 +805,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const request = discover(fetcher, c, true);
       refreshes.set(c.id, request);
       try {
-        const { models, limits } = await request;
+        const { models, limits, capabilities } = await request;
         if (refreshes.get(c.id) !== request) return {};
         transaction(() => {
           run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
-          saveLimits(c.id, limits);
+          saveCatalog(c.id, limits, capabilities);
         });
         const engine = one('SELECT provider FROM connection_providers WHERE id=?', c.id)?.provider;
         result = {
@@ -747,9 +825,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       refreshes.delete(p.id);
       run('DELETE FROM connections WHERE id=?', p.id);
     } else if (type === 'stop') {
-      const tasks = [...live.values()].filter((t) => !p.job || t.job === p.job);
-      tasks.forEach((t) => t.controller.abort());
-      await Promise.all(tasks.map((t) => t.done));
+      const allJobs = !Object.hasOwn(p, 'job');
+      ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
+      const tasks = [...live.values()].filter((t) => allJobs || t.job === p.job);
+      await cancel(tasks);
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
     else if (type === 'importChat') result = transaction(() => importChat(p));
     else if (type === 'saveCard') {
@@ -1073,7 +1152,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     },
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
-      await action('stop');
+      await cancel([...live.values()], shutdown);
       db.close();
     },
   };

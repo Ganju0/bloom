@@ -631,6 +631,23 @@ article.card.user,
 .actions button:hover {
   color: white;
 }
+.recovery {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-top: 1px solid var(--line);
+  margin-top: 4px;
+  padding-top: 4px;
+}
+.recovery button {
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  min-height: 28px;
+  min-width: 64px;
+  font-size: 12px;
+}
+.phone .recovery button {
+  min-height: 44px;
+}
 .messageChange {
   display: block;
   color: color-mix(in srgb, var(--accent) 50%, currentColor);

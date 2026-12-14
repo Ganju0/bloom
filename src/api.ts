@@ -84,6 +84,7 @@ export type ModelStats = Counts &
     latest: number;
   };
 export type Thread = {
+  recovery?: string;
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };
   backups?: { id: string; at: number; size: number }[];
@@ -98,6 +99,7 @@ export type Connection = {
   provider: string;
   models: string[];
   limits?: Record<string, number>;
+  capabilities?: Record<string, string[]>;
 };
 export function modelChoices(connections: Connection[]) {
   const counts = new Map<string, number>();
@@ -111,6 +113,8 @@ export function modelChoices(connections: Connection[]) {
       server,
       provider: api.provider ?? 'custom',
       shared: counts.get(name)! > 1,
+      supported:
+        api.capabilities && Object.hasOwn(api.capabilities, name) ? api.capabilities[name] : undefined,
       capacity: api.limits && Object.hasOwn(api.limits, name) ? api.limits[name] : undefined,
     }));
   });
@@ -122,7 +126,7 @@ export type Job = {
   chat: string;
   status: string;
   error: string | null;
-  target: string;
+  target: string | null;
   model: string;
 };
 export type Persona = { id: string; name: string; description: string };
@@ -217,6 +221,22 @@ export const tuningDefaults = {
   dry_penalty_last_n: '',
   xtc_probability: '',
   xtc_threshold: '',
+  repeat_last_n: '',
+  dynatemp_range: '',
+  dynatemp_exponent: '',
+  mirostat: '',
+  mirostat_tau: '',
+  mirostat_eta: '',
+  stop: [] as string[],
+  dry_sequence_breakers: [] as string[],
+  samplers: [] as string[],
+  cache_prompt: '',
+  grammar: '',
+  chat_template: '',
+  template_values: {} as Record<string, string | boolean | number>,
+  reasoning_effort: '',
+  route_order: [] as string[],
+  allow_fallbacks: '',
   reasoning_budget: '' as number | '',
   reasoning_budget_message: '',
   thinking: 'auto',
@@ -238,17 +258,25 @@ export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tu
   // Consume the zero so the next explicit On starts without a conflicting limit.
   if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0)
     return { ...tune, thinking: 'off', reasoning_budget: '' };
+  if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) > 0)
+    tune.reasoning_effort = '';
   return tune;
 }
 export function profile(ref: string, t: Tuning, capacity?: number) {
   const [connection, ...rest] = ref.split(':');
-  const { context, autoContext, system, thinking, reasoning_budget_message, ...values } = t;
-  const params: Record<string, unknown> = Object.fromEntries(
-    Object.entries(values)
-      .filter(([, v]) => v !== '')
-      .map(([k, v]) => [k, Number(v)]),
-  );
-  if (reasoning_budget_message?.trim()) params.reasoning_budget_message = reasoning_budget_message;
+  const { context, autoContext, system, thinking, ...values } = t;
+  const params: Record<string, unknown> = {};
+  for (const [key, v] of Object.entries(values)) {
+    if (v === '' || v == null) continue;
+    if (key === 'cache_prompt' || key === 'allow_fallbacks') params[key] = v === 'on';
+    else if (typeof v === 'object') {
+      if (Object.keys(v).length) params[key] = v;
+    } else if (
+      ['reasoning_budget_message', 'reasoning_effort', 'grammar', 'chat_template'].includes(key)
+    )
+      params[key] = v;
+    else params[key] = Number(v);
+  }
   if (thinking !== 'auto') params.chat_template_kwargs = { enable_thinking: thinking === 'on' };
   return {
     connection,

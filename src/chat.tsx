@@ -147,8 +147,10 @@ export type ChatProps = {
   secondary?: boolean;
   toggleSplit: () => void;
   draft: string;
-  image?: string;
-  attach: (value: string) => void;
+  restoring: boolean;
+  draftWarning?: string;
+  image?: Blob;
+  attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
   send: (mode: string, id?: string, text?: string) => Promise<boolean>;
 };
@@ -359,6 +361,7 @@ function Message({
     else void change('select', { turn: choice.id });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
+  const recovery = turn.id === chat.leaf && job && thread.recovery === job.id ? job : undefined;
   const edit = chat.edits?.[turn.id];
   const annotation = [
     turn.revision && 'Edited',
@@ -399,8 +402,10 @@ function Message({
           }}
         />
       )}
-      {!user && <Btn label="Continue" icon="CornerDownRight" run={() => send('continue', turn.id)} />}
-      {!opening && (!user || turn.id === chat.leaf) && (
+      {!user && !recovery && (
+        <Btn label="Continue" icon="CornerDownRight" run={() => send('continue', turn.id)} />
+      )}
+      {!opening && (!user || (turn.id === chat.leaf && !recovery)) && (
         <Btn
           label={user ? 'Retry' : 'Regenerate'}
           icon="RotateCcw"
@@ -490,6 +495,16 @@ function Message({
               />
             </div>
             {inline && <Game turn={turn} act={act} />}
+          </div>
+        )}
+        {recovery && (
+          <div className="row recovery">
+            <small role="status">
+              {recovery.status === 'stopped' ? 'Reply stopped' : 'Reply interrupted'}
+            </small>
+            <button onClick={() => send(user ? 'retry' : 'continue', turn.id)}>
+              {user ? 'Retry' : 'Continue'}
+            </button>
           </div>
         )}
         {!p.look.cards && !pending && actions}
@@ -608,6 +623,16 @@ export function ChatPane(p: ChatProps) {
   const [sending, wait] = useState(false);
   const file = useRef<HTMLInputElement>(null);
   const [imageError, reportImage] = useState('');
+  const [imageURL, previewImage] = useState('');
+  useLayoutEffect(() => {
+    if (!p.image) {
+      previewImage('');
+      return;
+    }
+    const url = URL.createObjectURL(p.image);
+    previewImage(url);
+    return () => URL.revokeObjectURL(url);
+  }, [p.image]);
   const attach = (image: File) => {
     if (
       !['image/png', 'image/webp', 'image/jpeg'].includes(image.type) ||
@@ -616,22 +641,10 @@ export function ChatPane(p: ChatProps) {
       reportImage('Choose a PNG, JPEG or WebP image up to 8 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onerror = () => reportImage('Could not read the image.');
-    reader.onload = () => {
-      p.attach(String(reader.result));
-      reportImage('');
-    };
-    reader.readAsDataURL(image);
+    p.attach(image);
+    reportImage('');
   };
   const running = job?.status === 'running';
-  useLayoutEffect(() => {
-    stick.current = true;
-  }, [thread.chat.id, thread.chat.leaf, p.sheet]);
-  useLayoutEffect(() => {
-    const el = stream.current;
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
-  }, [thread, p.sheet, job]);
   useLayoutEffect(() => {
     const el = input.current;
     if (el) {
@@ -639,25 +652,28 @@ export function ChatPane(p: ChatProps) {
       el.style.height = el.scrollHeight + 2 + 'px';
     }
   }, [draft, p.sheet]);
+  // A new chat or a different branch starts at its end. An incoming turn on
+  // this same path must not pull a reader away from earlier messages.
+  const lastLeaf = useRef(thread.chat.leaf);
+  const readingTop = useRef(0);
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (lastLeaf.current !== thread.chat.leaf) {
+      if (sending || !path.some((turn) => turn.id === lastLeaf.current)) stick.current = true;
+      lastLeaf.current = thread.chat.leaf;
+    }
+    if (el && stick.current) el.scrollTop = el.scrollHeight;
+  }, [thread, path, p.sheet, job, sending, draft, imageURL]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
     const observe = new ResizeObserver(() => {
-      if (stick.current && el.clientHeight) el.scrollTop = el.scrollHeight;
+      if (!el.clientHeight) return;
+      // Also covers visualViewport changes, the keyboard and the phone sheet.
+      el.scrollTop = stick.current ? el.scrollHeight : readingTop.current;
     });
     observe.observe(el);
     return () => observe.disconnect();
-  }, []);
-  useEffect(() => {
-    const resize = () => {
-      const el = stream.current;
-      if (el && el.clientHeight) {
-        el.scrollTop = el.scrollHeight;
-        stick.current = true;
-      }
-    };
-    window.addEventListener('resize', resize);
-    return () => window.removeEventListener('resize', resize);
   }, []);
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
@@ -713,14 +729,15 @@ export function ChatPane(p: ChatProps) {
   const submit = async () => {
     if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
     wait(true);
-    if (await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.')) {
-      setDraft('');
-      p.attach('');
+    try {
+      await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.');
+    } finally {
+      wait(false);
     }
-    wait(false);
   };
   const records = new Map<string, Run[]>();
   for (const r of thread.runs || []) {
+    if (!r.target) continue;
     if (!records.has(r.target)) records.set(r.target, []);
     records.get(r.target)!.push(r);
   }
@@ -838,8 +855,10 @@ export function ChatPane(p: ChatProps) {
         ref={stream}
         onScroll={(e) => {
           const el = e.currentTarget;
-          if (el.clientHeight > 60)
+          if (el.clientHeight > 60) {
+            readingTop.current = el.scrollTop;
             stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
+          }
         }}
       >
         {path.map((turn, index) => (
@@ -884,9 +903,12 @@ export function ChatPane(p: ChatProps) {
           />
         </div>
       )}
-      {job?.error && !(summaryOpen && job.mode === 'summary') && (
-        <div className="status error">{job.error}</div>
-      )}
+      {job?.error &&
+        !(summaryOpen && job.mode === 'summary') &&
+        !(
+          job.status === 'interrupted' &&
+          (job.target || job.mode === 'send' || job.mode === 'retry')
+        ) && <div className="status error">{job.error}</div>}
       <input
         hidden
         type="file"
@@ -899,18 +921,23 @@ export function ChatPane(p: ChatProps) {
           e.target.value = '';
         }}
       />
+      {p.draftWarning && (draft || p.image) && (
+        <div role="status" className="status error">
+          {p.draftWarning}
+        </div>
+      )}
       {imageError && (
         <div className="status error">
           {imageError}
           <Btn icon="X" label="Dismiss image error" run={() => reportImage('')} />
         </div>
       )}
-      {p.image && (
+      {p.image && imageURL && (
         <div className="status">
-          <img width={50} height={44} src={p.image} alt="Image preview" />
+          <img width={50} height={44} src={imageURL} alt="Image preview" />
           <span>Image attached</span>
           <i />
-          <Btn icon="X" label="Remove image" run={() => p.attach('')} />
+          <Btn icon="X" label="Remove image" run={() => p.attach()} />
         </div>
       )}
       {preview && !running && !summaryOpen && !budget?.warning && (
@@ -947,9 +974,16 @@ export function ChatPane(p: ChatProps) {
             setMenu(menu === 'Chat' ? '' : 'Chat');
           }}
         />
-        <Btn label="Attach image" icon="Plus" size={18} run={() => file.current?.click()} />
+        <Btn
+          disabled={p.restoring}
+          label="Attach image"
+          icon="Plus"
+          size={18}
+          run={() => file.current?.click()}
+        />
         <textarea
           ref={input}
+          disabled={p.restoring}
           onPaste={(e) => {
             const image = e.clipboardData.files[0];
             if (image?.type.startsWith('image/')) {

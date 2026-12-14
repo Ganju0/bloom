@@ -53,10 +53,23 @@ export async function discover(fetcher, connection, allowEmpty = false) {
   const { data } = await r.json();
   if (!Array.isArray(data)) throw Error('Expected a list of models from /models.');
   const ids = new Set(),
-    limits = new Map();
+    limits = new Map(),
+    capabilities = new Map();
   for (const entry of data) {
     if (typeof entry?.id !== 'string' || !entry.id.trim()) continue;
     ids.add(entry.id);
+    const supported = entry.supported_parameters;
+    if (
+      Array.isArray(supported) &&
+      supported.length <= 256 &&
+      supported.every((key) => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,80}$/.test(key))
+    ) {
+      const first = capabilities.get(entry.id);
+      capabilities.set(
+        entry.id,
+        first ? first.filter((key) => supported.includes(key)) : [...new Set(supported)],
+      );
+    }
     const n =
       capacity(entry.n_ctx) ??
       capacity(entry.max_model_len) ??
@@ -69,21 +82,62 @@ export async function discover(fetcher, connection, allowEmpty = false) {
   if (!ids.size && (data.length || !allowEmpty)) throw Error('No model IDs returned by /models.');
   const models = [...ids].sort();
   await runtimeLimits(fetcher, connection, models, limits);
-  return { models, limits: Object.fromEntries(limits) };
+  return { models, limits: Object.fromEntries(limits), capabilities: Object.fromEntries(capabilities) };
 }
 
+// The preview and the first provider request use this exact shape. A server
+// rejecting stream_options gets the existing retry without that one field.
+export function completionBody(model, params, messages, continuing = false) {
+  const body = { ...params, model, stream: true, stream_options: { include_usage: true } };
+  if (continuing) body.prompt = messages.map((m) => m.role + ': ' + m.content).join('\n\n');
+  else if (messages) body.messages = messages;
+  return body;
+}
+
+export class StreamInterrupted extends Error {
+  constructor() {
+    super('The model disconnected before finishing.');
+  }
+}
+
+// A transport can hang before headers, while reading, or during cancellation.
+// Release Bloom immediately and ignore any later output from that request.
 export async function complete(fetcher, connection, profile, messages, continuing, signal, onChunk) {
-  const params = { ...profile.params, model: profile.model, stream: true };
-  if (continuing) params.prompt = messages.map((m) => m.role + ': ' + m.content).join('\n\n');
-  else params.messages = messages;
-  const request = () =>
-    fetcher(connection.url + (continuing ? '/completions' : '/chat/completions'), {
-      method: 'POST',
-      headers: auth(connection.key),
-      body: JSON.stringify(params),
-      signal,
-    });
-  params.stream_options = { include_usage: true };
+  signal.throwIfAborted();
+  let cancel;
+  const stopped = new Promise((_, reject) => {
+    cancel = () => reject(signal.reason);
+    signal.addEventListener('abort', cancel, { once: true });
+  });
+  try {
+    await Promise.race([
+      receive(fetcher, connection, profile, messages, continuing, signal, onChunk),
+      stopped,
+    ]);
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
+}
+
+async function receive(fetcher, connection, profile, messages, continuing, signal, onChunk) {
+  const params = completionBody(profile.model, profile.params, messages, continuing);
+  const request = async () => {
+    signal.throwIfAborted();
+    const response = await fetcher(
+      connection.url + (continuing ? '/completions' : '/chat/completions'),
+      {
+        method: 'POST',
+        headers: auth(connection.key),
+        body: JSON.stringify(params),
+        signal,
+      },
+    );
+    if (signal.aborted) {
+      void response.body?.cancel().catch(() => {});
+      signal.throwIfAborted();
+    }
+    return response;
+  };
   let response = await request();
   if (
     [400, 422].includes(response.status) &&
@@ -97,6 +151,7 @@ export async function complete(fetcher, connection, profile, messages, continuin
       'Model returned HTTP ' + response.status + ': ' + (await response.text()).slice(0, 220),
     );
   function consume(data) {
+    signal.throwIfAborted();
     if (data.error) throw Error(data.error.message || 'Generation failed');
     const choice = data.choices?.[0],
       delta = choice?.delta || choice?.message;
@@ -113,23 +168,39 @@ export async function complete(fetcher, connection, profile, messages, continuin
     return;
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  const cancel = () => {
+    void reader.cancel().catch(() => {});
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   let tail = '',
     finished = false;
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await reader.read().catch(() => {
+        throw new StreamInterrupted();
+      });
       const lines = (tail + (value || '')).split(/\r?\n/);
       tail = done ? '' : lines.pop();
       for (const line of lines) {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
         if (data === '[DONE]') return;
-        if (data) finished = consume(JSON.parse(data)) || finished;
+        if (!data) continue;
+        let chunk;
+        try {
+          chunk = JSON.parse(data);
+        } catch (e) {
+          // A dropped connection can leave the last SSE record half written.
+          if (done) throw new StreamInterrupted();
+          throw e;
+        }
+        finished = consume(chunk) || finished;
       }
       if (done) break;
     }
-    if (!finished) throw Error('The model disconnected before finishing.');
+    if (!finished) throw new StreamInterrupted();
   } finally {
-    await reader.cancel().catch(() => {});
+    signal.removeEventListener('abort', cancel);
+    cancel();
   }
 }

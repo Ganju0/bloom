@@ -1,10 +1,17 @@
-import { useState, useRef, useLayoutEffect } from 'react';
-import { minimum, parameters, provider } from '../server/providers.mjs';
+import { useState } from 'react';
+import { Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
+import { availableFields, minimum, parameters, provider } from '../server/providers.mjs';
 import { profile, defaultsFor, tuningFor, usePref, type Tuning } from './api';
 import { Pages, trackFill } from './menus';
 import { Btn } from './ui';
 
-type Field = [Exclude<keyof Tuning, 'autoContext'>, string, number, number, number];
+type Field = [
+  { [K in keyof Tuning]: Tuning[K] extends string | number ? K : never }[keyof Tuning],
+  string,
+  number,
+  number,
+  number,
+];
 const sampling: Field[] = [
   ['temperature', 'Temperature', 0, 2, 0.01],
   ['min_p', 'Min P', 0, 1, 0.01],
@@ -13,6 +20,10 @@ const sampling: Field[] = [
   ['nsigma', 'N sigma', 0, 5, 0.05],
   ['adaptive_target', 'Adaptive target', 0, 1, 0.01],
   ['adaptive_decay', 'Adaptive decay', 0, 1, 0.01],
+];
+const special: Field[] = [
+  ['dynatemp_range', 'Dynamic range', 0, 2, 0.01],
+  ['dynatemp_exponent', 'Temp exponent', 0, 5, 0.01],
   ['xtc_probability', 'XTC probability', 0, 1, 0.01],
   ['xtc_threshold', 'XTC threshold', 0, 1, 0.01],
 ];
@@ -22,6 +33,7 @@ const limits: Field[] = [
 ];
 const penalties: Field[] = [
   ['repeat_penalty', 'Repeat penalty', 0, 2, 0.01],
+  ['repeat_last_n', 'Repeat last N', -1, 8192, 1],
   ['presence_penalty', 'Presence', -2, 2, 0.01],
   ['frequency_penalty', 'Frequency', -2, 2, 0.01],
   ['dry_multiplier', 'DRY multiplier', 0, 5, 0.01],
@@ -35,7 +47,9 @@ export function Samplers({
   server,
   tune,
   capacity,
-  showLimits,
+  sheetMode,
+  supported,
+  preview,
   save,
 }: {
   model: string;
@@ -43,80 +57,87 @@ export function Samplers({
   server: string;
   tune: Tuning;
   capacity?: number;
-  showLimits: boolean;
+  sheetMode: string;
+  supported?: string[];
+  preview: Preview;
   save: (t: Tuning) => void;
 }) {
   const api = provider(engine);
-  const supports = (key: string) => key === 'context' || Object.hasOwn(api.fields, key);
+  const allowed = availableFields(engine, supported);
+  const supports = (key: string) => key === 'context' || Object.hasOwn(allowed, key);
   const tuningDefaults = defaultsFor(engine);
   const current = profile(model, tune, capacity);
-  const generation = useRef<HTMLHeadingElement>(null);
-  useLayoutEffect(() => {
-    if (showLimits) generation.current?.scrollIntoView({ block: 'start', inline: 'nearest' });
-  }, [showLimits]);
+  const [limitsOpen, setLimits] = useState(sheetMode === 'limits');
+  const [active, setActive] = useState('Core');
+  const [reveal, showUnsupported] = useState(false);
   const [presets, setPresets] = usePref<Record<string, Tuning>>('presets.' + model, {});
   const [defaults, setDefaults] = usePref<Tuning>('default.' + model, tuningDefaults);
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
-  const fields = (group: Field[]) => (
-    <div className="group">
-      {group.map(([key, label, lower, max, step]) => {
-        if (!supports(key)) return null;
-        const min = minimum(engine, key, lower);
-        const value = tune[key];
-        // Give small local windows as much thumb travel as large hosted windows.
-        const windowSize = key === 'context';
-        const sliderMin = windowSize ? Math.log2(min) : min;
-        const sliderMax = windowSize ? Math.log2(max) : max;
-        const sliderValue = windowSize
-          ? Math.log2(Math.max(min, Number(value)))
-          : Number(value === '' ? min : value);
-        const update = (s: string) => {
-          if (!s && (key === 'context' || key === 'max_tokens')) return;
-          save({ ...tune, [key]: s === '' ? '' : Number(s) });
-          notify('');
-        };
-        return (
-          <div className="adjust" key={key}>
-            <span>{label}</span>
-            <input
-              aria-label={label}
-              style={trackFill(sliderValue, sliderMin, sliderMax)}
-              type="range"
-              min={sliderMin}
-              max={sliderMax}
-              step={windowSize ? 0.125 : step}
-              value={sliderValue}
-              aria-valuetext={windowSize ? value.toLocaleString() + ' tokens' : undefined}
-              onChange={(e) =>
-                update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
-              }
-            />
-            <input
-              aria-label={label + ' value'}
-              type="number"
-              placeholder="Auto"
-              min={min}
-              max={max}
-              step={step}
-              value={value}
-              onChange={(e) => update(e.target.value)}
-              onBlur={(e) => {
-                if (e.target.value && !e.target.validity.valid)
-                  update(String(Math.min(max, Math.max(min, +e.target.value))));
-              }}
-            />
-            <Btn
-              label={'Reset ' + label}
-              icon="RotateCcw"
-              size={13}
-              run={() => save({ ...tune, [key]: tuningDefaults[key] })}
-            />
-          </div>
-        );
-      })}
-    </div>
-  );
+  const fields = (group: Field[]) =>
+    group.some(([key]) => supports(key)) && (
+      <div className="group">
+        {group.map(([key, label, lower, max, step]) => {
+          if (!supports(key)) return null;
+          const min = minimum(engine, key, lower);
+          const value = tune[key];
+          // Give small local windows as much thumb travel as large hosted windows.
+          const windowSize = key === 'context';
+          const sliderMin = windowSize ? Math.log2(min) : min;
+          const sliderMax = windowSize ? Math.log2(max) : max;
+          const sliderValue = windowSize
+            ? Math.log2(Math.max(min, Number(value)))
+            : Number(value === '' ? min : value);
+          const update = (s: string) => {
+            if (
+              (key === 'context' || key === 'max_tokens') &&
+              (!Number.isSafeInteger(Number(s)) || Number(s) < 1)
+            )
+              return;
+            save({ ...tune, [key]: s === '' ? '' : Number(s) });
+            notify('');
+          };
+          return (
+            <div className="adjust" key={key}>
+              <span>{label}</span>
+              <input
+                aria-label={label}
+                style={trackFill(sliderValue, sliderMin, sliderMax)}
+                type="range"
+                min={sliderMin}
+                max={sliderMax}
+                step={windowSize ? 0.125 : step}
+                value={sliderValue}
+                aria-valuetext={windowSize ? value.toLocaleString() + ' tokens' : undefined}
+                onChange={(e) =>
+                  update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
+                }
+              />
+              <input
+                aria-label={label + ' value'}
+                type="number"
+                placeholder="Auto"
+                min={min}
+                max={max}
+                step={step}
+                value={value}
+                onChange={(e) => update(e.target.value)}
+                onBlur={(e) => {
+                  if (e.target.value && !e.target.validity.valid)
+                    update(String(Math.min(max, Math.max(min, +e.target.value))));
+                }}
+              />
+              <Btn
+                label={'Reset ' + label}
+                icon="RotateCcw"
+                size={13}
+                run={() => save({ ...tune, [key]: tuningDefaults[key] })}
+              />
+            </div>
+          );
+        })}
+      </div>
+    );
   const reset = (neutral: boolean) => {
     if (neutral) {
       const next = { ...tune };
@@ -127,13 +148,21 @@ export function Samplers({
         top_k: 0,
         dry_multiplier: 0,
       };
-      for (const [key] of [...sampling, ...penalties])
+      for (const [key] of [...sampling, ...penalties, ...special])
         if (supports(key)) Object.assign(next, { [key]: values[key] ?? '' });
+      for (const key of [
+        'dry_sequence_breakers',
+        'samplers',
+        'mirostat',
+        'mirostat_eta',
+        'mirostat_tau',
+      ] as const)
+        if (supports(key)) Object.assign(next, { [key]: tuningDefaults[key] });
       save(next);
     } else {
       const next = { ...tune };
       for (const [key, value] of Object.entries(tuningFor(engine, defaults))) {
-        const field = key === 'thinking' ? 'chat_template_kwargs' : key;
+        const field = ['thinking', 'template_values'].includes(key) ? 'chat_template_kwargs' : key;
         if (key === 'system' || key === 'autoContext' || supports(field))
           Object.assign(next, { [key]: value });
       }
@@ -141,95 +170,128 @@ export function Samplers({
     }
     notify(neutral ? 'Neutral sampling applied' : 'Model defaults restored');
   };
-  return (
-    <Pages labels={['Sampling', 'Penalties', 'Model']} initial={showLimits ? 1 : 0}>
-      <div className="stack">
-        <div className="modelNote">
-          {api.name} · {server} · {current.model}
-        </div>
-        {fields(sampling)}
-        <div className="row samplerFooter">
-          <button onClick={() => reset(true)}>Neutralize</button>
-          <button onClick={() => reset(false)}>Reset defaults</button>
-          <button
-            disabled={!model}
-            className="primary"
-            onClick={() => {
-              setDefaults(tune);
-              notify('Saved on this device for ' + server + ' · ' + current.model);
+
+  const budgetVisible =
+    (!supports('chat_template_kwargs') || tune.thinking !== 'off') &&
+    !(supports('reasoning_effort') && tune.reasoning_effort);
+  const modelLine = (
+    <div className="modelNote" title={server + ' · ' + current.model}>
+      {api.name} · {server} · {current.model}
+    </div>
+  );
+  const fieldChoice = (
+    key: 'cache_prompt' | 'allow_fallbacks' | 'mirostat' | 'reasoning_effort',
+    label: string,
+    choices: string[][] = [
+      ['on', 'On'],
+      ['off', 'Off'],
+    ],
+  ) =>
+    supports(key) && (
+      <label className="tuneSelect">
+        <span>{label}</span>
+        <select
+          aria-label={label}
+          value={tune[key]}
+          onChange={(e) => save({ ...tune, [key]: e.target.value })}
+        >
+          <option value="">Model default</option>
+          {choices.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  const generation = (
+    <div className="stack compact">
+      <div className="group contextChoice">
+        <label className="contextMode">
+          <span>
+            Context · {current.context.toLocaleString()}
+            <small>
+              {capacity
+                ? tune.autoContext
+                  ? 'Reported by the API'
+                  : 'API reports ' + capacity.toLocaleString()
+                : tune.autoContext
+                  ? 'Fallback · API limit unknown'
+                  : 'Manual limit'}
+            </small>
+          </span>
+          <input
+            aria-label="Auto context"
+            type="checkbox"
+            checked={tune.autoContext}
+            onChange={(e) => {
+              save({ ...tune, autoContext: e.target.checked });
+              notify('');
             }}
-          >
-            Save as model default
-          </button>
-        </div>
-        {notice && <small role="status">{notice}</small>}
-      </div>
-      <div className="stack">
-        <h3>Repetition</h3>
-        {fields(penalties)}
-        <h3 ref={generation}>Generation</h3>
-        <div className="group contextChoice">
-          <label className="contextMode">
-            <span>
-              Context · {current.context.toLocaleString()}
-              <small>
-                {capacity
-                  ? tune.autoContext
-                    ? 'Reported by the API'
-                    : 'API reports ' + capacity.toLocaleString()
-                  : tune.autoContext
-                    ? 'Fallback · API limit unknown'
-                    : 'Manual limit'}
-              </small>
-            </span>
-            <input
-              aria-label="Auto context"
-              type="checkbox"
-              checked={tune.autoContext}
-              onChange={(e) => {
-                save({ ...tune, autoContext: e.target.checked });
-                notify('');
-              }}
-            />
-            Auto
-          </label>
-          {!tune.autoContext &&
-            fields([['context', 'Context', 512, Math.max(2097152, capacity ?? 0), 1]])}
-        </div>
-        {fields(limits)}
-      </div>
-      <div className="stack">
-        {supports('chat_template_kwargs') && (
-          <label>
-            Inference thinking
-            <select value={tune.thinking} onChange={(e) => save({ ...tune, thinking: e.target.value })}>
-              <option value="auto">Model default</option>
-              <option value="on">On</option>
-              <option value="off">Off</option>
-            </select>
-          </label>
-        )}
-        {tune.thinking !== 'off' &&
-          supports('reasoning_budget') &&
-          fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
-        {tune.thinking !== 'off' && supports('reasoning_budget_message') && (
-          <label>
-            Reasoning budget message
-            <input
-              value={tune.reasoning_budget_message}
-              placeholder="Model default"
-              onChange={(e) => save({ ...tune, reasoning_budget_message: e.target.value })}
-            />
-          </label>
-        )}
-        <label>
-          System instructions
-          <textarea
-            rows={4}
-            value={tune.system}
-            onChange={(e) => save({ ...tune, system: e.target.value })}
           />
+          Auto
         </label>
+        {!tune.autoContext &&
+          fields([['context', 'Context', 512, Math.max(2097152, capacity ?? 0), 1]])}
+      </div>
+      {fields(limits)}
+    </div>
+  );
+  const core = (
+    <div className="stack compact">
+      <div className="row">
+        {modelLine}
+        <i />
+        {sheetMode && <button onClick={() => setLimits(true)}>Limits</button>}
+      </div>
+      {fields(sampling)}
+      {fields(penalties.filter(([key]) => key.startsWith('dry_')))}
+      {budgetVisible && fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
+      <div className="row samplerFooter">
+        <button onClick={() => reset(true)}>Neutralize</button>
+        <button onClick={() => reset(false)}>Reset defaults</button>
+        <button
+          disabled={!model}
+          className="primary"
+          onClick={() => {
+            setDefaults(tune);
+            notify('Saved on this device for ' + server + ' · ' + current.model);
+          }}
+        >
+          Save default
+        </button>
+      </div>
+      {notice && <small role="status">{notice}</small>}
+    </div>
+  );
+  if (sheetMode)
+    return (
+      <div className="pages samplerQuick">
+        <section className="page" aria-label={limitsOpen ? 'Limits' : 'Core'}>
+          {limitsOpen ? (
+            <div className="stack">
+              <div className="row">
+                <strong>Generation</strong>
+                <i />
+                <button onClick={() => setLimits(false)}>Sampling</button>
+              </div>
+              {generation}
+            </div>
+          ) : (
+            core
+          )}
+        </section>
+      </div>
+    );
+  const omitted = Object.entries(api.fields)
+    .filter(([key]) => !supports(key))
+    .map(([, v]) => v);
+  return (
+    <Pages onPage={setActive} labels={['Core', 'Penalties', 'Thinking', 'Extras', 'JSON']}>
+      <div className="stack samplerFull">
+        {core}
+        <h3>Generation</h3>
+        {generation}
         <h3>Presets</h3>
         <select
           aria-label="Preset"
@@ -257,11 +319,137 @@ export function Samplers({
           <input value={name} onChange={(e) => rename(e.target.value)} placeholder="Preset name" />
           <button disabled={!name.trim()}>Save preset</button>
         </form>
-        <details>
-          <summary>Preview model parameters</summary>
-          <pre>{JSON.stringify(parameters(engine, current.params), null, 2)}</pre>
-        </details>
       </div>
+      <div className="stack samplerFull">
+        {fields(penalties)}
+        {supports('dry_sequence_breakers') && (
+          <Strings
+            label="DRY breakers"
+            values={tune.dry_sequence_breakers}
+            change={(dry_sequence_breakers) => save({ ...tune, dry_sequence_breakers })}
+            limit={64}
+          />
+        )}
+        {fields(special)}
+        {supports('samplers') && (
+          <Order values={tune.samplers} change={(samplers) => save({ ...tune, samplers })} />
+        )}
+        {![...penalties, ...special].some(([key]) => supports(key)) &&
+          !supports('samplers') &&
+          !supports('dry_sequence_breakers') && (
+            <small>No penalty controls reported for this model.</small>
+          )}
+      </div>
+      <div className="stack samplerFull">
+        {supports('chat_template_kwargs') && (
+          <label>
+            Inference thinking
+            <select
+              aria-label="Inference thinking"
+              value={tune.thinking}
+              onChange={(e) => save({ ...tune, thinking: e.target.value })}
+            >
+              <option value="auto">Model default</option>
+              <option value="on">On</option>
+              <option value="off">Off</option>
+            </select>
+          </label>
+        )}
+        {budgetVisible &&
+          supports('reasoning_budget') &&
+          fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
+        {budgetVisible && supports('reasoning_budget_message') && (
+          <label>
+            Reasoning budget message
+            <input
+              value={tune.reasoning_budget_message}
+              placeholder="Model default"
+              onChange={(e) => save({ ...tune, reasoning_budget_message: e.target.value })}
+            />
+          </label>
+        )}
+
+        {(engine !== 'openrouter' || (tune.thinking !== 'off' && tune.reasoning_budget === '')) &&
+          fieldChoice('reasoning_effort', 'Reasoning effort', [
+            ['low', 'Low'],
+            ['medium', 'Medium'],
+            ['high', 'High'],
+          ])}
+        <Templates
+          tune={tune}
+          save={save}
+          file={supports('chat_template')}
+          variables={allowed.chat_template_kwargs === 'chat_template_kwargs'}
+        />
+        <label>
+          System instructions
+          <textarea
+            rows={4}
+            value={tune.system}
+            onChange={(e) => save({ ...tune, system: e.target.value })}
+          />
+        </label>
+      </div>
+      <div className="stack samplerFull">
+        {supports('stop') && (
+          <Strings label="Stop strings" values={tune.stop} change={(stop) => save({ ...tune, stop })} />
+        )}
+        {fieldChoice('cache_prompt', 'Reuse prompt cache')}
+        {fieldChoice('mirostat', 'Mirostat', [
+          ['0', 'Off'],
+          ['1', 'Version 1'],
+          ['2', 'Version 2'],
+        ])}
+        {supports('mirostat') &&
+          Number(tune.mirostat) > 0 &&
+          fields([
+            ['mirostat_tau', 'Target entropy', 0.1, 10, 0.1],
+            ['mirostat_eta', 'Learning rate', 0.01, 1, 0.01],
+          ])}
+        {supports('grammar') && (
+          <label>
+            GBNF grammar
+            <textarea
+              rows={5}
+              spellCheck={false}
+              maxLength={65536}
+              value={tune.grammar}
+              onChange={(e) => save({ ...tune, grammar: e.target.value })}
+            />
+          </label>
+        )}
+        {supports('route_order') && (
+          <Strings
+            label="Provider order"
+            limit={16}
+            values={tune.route_order}
+            change={(route_order) => save({ ...tune, route_order })}
+          />
+        )}
+        {fieldChoice('allow_fallbacks', 'Allow fallback providers')}
+        <h3>Model capabilities</h3>
+        {modelLine}
+        <small>
+          {supported
+            ? 'Model restrictions from the API'
+            : 'Using provider defaults. This API did not report a parameter list.'}
+        </small>
+        {omitted.length > 0 && (
+          <>
+            <button aria-expanded={reveal} onClick={() => showUnsupported(!reveal)}>
+              {reveal ? 'Hide' : 'Show'} unsupported
+            </button>
+            {reveal && <code className="excludedParams">{[...new Set(omitted)].join(', ')}</code>}
+          </>
+        )}
+      </div>
+      {active === 'JSON' ? (
+        <RequestPreview
+          key={preview.thread.chat.id}
+          preview={preview}
+          params={parameters(engine, current.params, false, supported)}
+        />
+      ) : null}
     </Pages>
   );
 }

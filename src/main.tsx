@@ -1,10 +1,11 @@
+import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
 import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
 import { useEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
-import { provider } from '../server/providers.mjs';
+import { availableFields } from '../server/providers.mjs';
 import {
   api,
   appList,
@@ -68,8 +69,6 @@ function Bloom() {
   const [chatOpen, setChatOpen] = useState(true);
   const [mobile, setMobile] = useState(innerWidth <= 820);
   const [wins, windows] = useState<Win[]>([]);
-  const [pictures, setPictures] = useState<Record<string, string>>({});
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [pop, popup] = useState(''),
     [error, alert] = useState(''),
     [canvas, setCanvas] = useState('');
@@ -82,6 +81,7 @@ function Bloom() {
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
     other = chats.find((c) => c.id === split && c.id !== id)?.id;
+  const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const [owner, attachTo] = useState('');
   const [appOwners, assign] = useState<Record<string, string>>({});
@@ -226,6 +226,17 @@ function Bloom() {
       alert('');
       const result = await api(type, input);
       if (type === 'game') return result;
+      if (type === 'stop') {
+        // The request can work while a phone's event stream is asleep.
+        // Refresh the affected panes without waiting for a Stop event.
+        const job = (input as { job?: string }).job;
+        const panes = [views.current.id, views.current.other].filter(
+          (key): key is string =>
+            !!key && (!job || !!data?.jobs.some((j) => j.chat === key && j.id === job)),
+        );
+        await Promise.all([refresh(), ...panes.map(load)]);
+        return result;
+      }
       if (result.chat && type !== 'generate') await load(result.chat);
       await refresh();
       if (result.room && result.room !== room?.id) enter(result.room);
@@ -358,7 +369,8 @@ function Bloom() {
     popup('');
     const [name, selected] = value.split(':'),
       key = name as AppId;
-    if (key === 'canvas' || key === 'chats') assign((prev) => ({ ...prev, [key]: source }));
+    if (key === 'canvas' || key === 'chats' || key === 'tuning')
+      assign((prev) => ({ ...prev, [key]: source }));
     if (selected) setCanvas(selected);
     if (mobile && sheet === 'full') setSheet('peek');
     windows((prev) => {
@@ -408,7 +420,13 @@ function Bloom() {
       }),
     );
   };
-  const app = (key: AppId | 'appearance', showLimits = false) => {
+  const requestProfile = {
+    ...profile(modelName ? model : '', tune, choice?.capacity),
+    provider: engine,
+    pre: prefs.instructions,
+    post: prefs.post,
+  };
+  const app = (key: AppId | 'appearance', sheetMode = '') => {
     switch (key) {
       case 'rooms':
         return (
@@ -438,7 +456,10 @@ function Bloom() {
             }}
           />
         );
-      case 'tuning':
+      case 'tuning': {
+        const activeThread =
+          (!mobile && (sheetMode ? owner : appOwners.tuning) === 'second' && other && threads[other]) ||
+          thread;
         return choice ? (
           <Samplers
             key={model}
@@ -446,13 +467,21 @@ function Bloom() {
             engine={engine}
             server={choice.server}
             capacity={choice.capacity}
-            showLimits={showLimits}
+            sheetMode={sheetMode}
+            supported={choice.supported}
+            preview={{
+              room,
+              thread: activeThread,
+              draft: drafts.items[activeThread.chat.id],
+              requestProfile,
+            }}
             tune={tune}
             save={saveTuning}
           />
         ) : (
           <button onClick={() => open('models')}>Choose a model to adjust its settings</button>
         );
+      }
       case 'chats':
         return (
           <History
@@ -547,12 +576,7 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
-    const requestProfile = {
-      ...profile(modelName ? model : '', tune, choice?.capacity),
-      provider: engine,
-      pre: prefs.instructions,
-      post: prefs.post,
-    };
+    const draft = drafts.items[key];
     return (
       <ChatPane
         key={rid + (secondary ? 'second' : 'first')}
@@ -563,7 +587,9 @@ function Bloom() {
         chats={chats}
         job={data!.jobs.find((j) => j.chat === key)}
         thinking={
-          Object.hasOwn(provider(engine).fields, 'chat_template_kwargs') ? tune.thinking : undefined
+          Object.hasOwn(availableFields(engine, choice?.supported), 'chat_template_kwargs')
+            ? tune.thinking
+            : undefined
         }
         changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
         model={modelName}
@@ -594,14 +620,25 @@ function Bloom() {
         toggleSplit={toggleSplit}
         open={(value) => open(value, secondary ? 'second' : 'first')}
         closePopup={() => popup('')}
-        draft={drafts[key] || ''}
-        image={pictures[key]}
-        attach={(value) => setPictures((prev) => ({ ...prev, [key]: value }))}
-        setDraft={(s) => setDrafts((prev) => ({ ...prev, [key]: s }))}
+        draft={draft?.text ?? ''}
+        restoring={!draft}
+        draftWarning={draft?.warning}
+        image={draft?.image}
+        attach={(image) => drafts.update(key, { image })}
+        setDraft={(text) => drafts.update(key, { text })}
         send={async (mode, turn, text) => {
           if (!modelName) {
             open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
             return false;
+          }
+          let image;
+          if (mode === 'send' && draft?.image) {
+            try {
+              image = await imageData(draft.image);
+            } catch (e) {
+              errorOf(e);
+              return false;
+            }
           }
           const res = await act('generate', {
             chat: key,
@@ -611,9 +648,10 @@ function Bloom() {
             turn,
             text,
             instruction: text,
-            image: mode === 'send' ? pictures[key] : undefined,
+            image,
             profile: requestProfile,
           });
+          if (res && mode === 'send' && draft) drafts.accepted(key, draft);
           return !!res;
         }}
       />
@@ -911,10 +949,10 @@ function Bloom() {
           owner={owner}
           title={pop !== 'appearance' ? 'Samplers' : room.card.name + ' · Appearance'}
           position={pop !== 'appearance' ? 'samplerSheet' : 'top'}
-          expand={pop !== 'appearance' ? () => open('tuning') : undefined}
+          expand={pop !== 'appearance' ? () => open('tuning', owner) : undefined}
           close={() => popup('')}
         >
-          {app(pop !== 'appearance' ? 'tuning' : 'appearance', pop === 'limits')}
+          {app(pop !== 'appearance' ? 'tuning' : 'appearance', pop)}
         </Pop>
       )}
       {toast && (

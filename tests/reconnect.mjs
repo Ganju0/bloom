@@ -184,6 +184,8 @@ test('phone and laptop recover an interrupted event stream over HTTPS', { timeou
   await button(phone, 'Stop reply').waitFor({ state: 'hidden' });
   assert.ok(reads > beforeRestart);
   assert.equal(service.core.thread(id).runs.length, 5);
+  assert.equal(service.core.thread(id).runs[0].status, 'interrupted');
+  await phone.getByText('Reply interrupted', { exact: true }).waitFor();
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
 
   // A burst of changes while asleep needs only the current tree.
