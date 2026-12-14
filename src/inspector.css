@@ -13,8 +13,8 @@
   gap: 8px;
 }
 .promptHeading {
-  padding: 8px 0;
-  font-size: 14px;
+  padding: calc(8px * var(--ui, 1)) 0;
+  font-size: calc(14px * var(--ui, 1));
 }
 .promptHeading small {
   text-align: right;
@@ -44,12 +44,12 @@
   background: var(--muted);
 }
 .budgetLabels {
-  font-size: 12px;
-  margin-bottom: 6px;
+  font-size: calc(12px * var(--ui, 1));
+  margin-bottom: calc(6px * var(--ui, 1));
 }
 .budgetLabels strong {
   display: block;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui, 1));
 }
 .inspection p {
   margin: 8px 0;
@@ -60,15 +60,15 @@
 }
 .inspection .promptMessage {
   color: inherit;
-  font-size: 13px;
+  font-size: calc(13px * var(--ui, 1));
   border-bottom: 1px solid var(--line);
   margin: 0;
 }
 .inspection .promptMessage summary {
   width: 100%;
-  min-height: 48px;
+  min-height: calc(48px * var(--ui, 1));
   margin: 0;
-  padding: 7px 4px;
+  padding: calc(7px * var(--ui, 1)) 4px;
   border: none;
   background: transparent;
 }
@@ -161,7 +161,7 @@
   resize: vertical;
   width: 100%;
   min-height: 110px;
-  font-size: 16px;
+  font-size: calc(13px * var(--ui, 1));
 }
 .recapText {
   white-space: pre-wrap;

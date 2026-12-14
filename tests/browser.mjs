@@ -1200,8 +1200,8 @@ async function checkDefault() {
   assert.ok(await framing.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   const fontSelect = framing.getByLabel('Chat font');
   assert.ok(
-    (await fontSelect.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
-    'Phone select font size below 16px triggers iOS zoom',
+    (await fontSelect.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) < 16,
+    'Non-iOS phone select should stay compact when iOS input floor is off',
   );
   await fontSelect.selectOption('Lora');
   assert.match(await main.evaluate((el) => getComputedStyle(el).fontFamily), /Lora/);
@@ -1240,6 +1240,30 @@ async function checkDefault() {
   await p.setViewportSize({ width: 360, height: 844 });
   await click('Home');
   await shot('home');
+  await click('Settings');
+  await click('Theme');
+  await waitForPage('Theme');
+  const iosSwitch = p.getByRole('switch', { name: 'Prevent iOS input zoom' });
+  assert.equal(await iosSwitch.getAttribute('aria-checked'), 'false');
+  const scaleRowHeight = () => iosSwitch.evaluate((el) => el.getBoundingClientRect().height);
+  const baseRow = await scaleRowHeight();
+  const scaleSlider = p.getByLabel('UI scale', { exact: true });
+  await scaleSlider.fill('80');
+  assert.equal(await glassVar('--ui'), '0.8');
+  assert.ok((await scaleRowHeight()) < baseRow, 'Shrinking UI scale should tighten rows');
+  assert.ok(
+    await p.locator('.window:visible .page[aria-label="Theme"]').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  await shot('theme-scale-80');
+  await scaleSlider.fill('120');
+  assert.equal(await glassVar('--ui'), '1.2');
+  assert.ok((await scaleRowHeight()) > baseRow, 'Growing UI scale should expand rows');
+  await click('Reset UI scale');
+  assert.equal(await glassVar('--ui'), '1');
+  await iosSwitch.click();
+  assert.equal(await main.getAttribute('data-ios-inputs'), 'true');
+  await click('Close Settings');
+  await click('Home');
   await click('Notes');
   assert.deepEqual(
     await p.evaluate(() =>

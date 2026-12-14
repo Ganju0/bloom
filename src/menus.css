@@ -56,10 +56,10 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
 .interior .pageNames button[aria-pressed] {
   border: 0;
   flex: 1;
-  min-height: 42px;
+  min-height: calc(42px * var(--ui, 1));
   font-weight: 550;
-  font-size: 13px;
-  padding: 5px 2px;
+  font-size: calc(13px * var(--ui, 1));
+  padding: calc(5px * var(--ui, 1)) 2px;
   color: var(--muted);
   background: none;
   border-radius: 0;
@@ -85,7 +85,7 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
   overflow-x: hidden;
   overscroll-behavior-y: contain;
   scroll-snap-align: start;
-  padding: 14px;
+  padding: calc(14px * var(--ui, 1));
   scroll-padding: 12px;
 }
 .page:has(.findList),
@@ -99,8 +99,8 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
   flex: 1;
 }
 .page h3 {
-  font-size: 12px;
-  margin: 4px 0 8px;
+  font-size: calc(12px * var(--ui, 1));
+  margin: calc(4px * var(--ui, 1)) 0 calc(8px * var(--ui, 1));
   font-weight: 600;
   color: var(--muted);
   letter-spacing: 0.015em;
@@ -118,9 +118,9 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
 .interior button.settingRow:not(.pin, .cover, .primary) {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  padding: 10px 12px;
+  gap: calc(12px * var(--ui, 1));
+  min-height: calc(44px * var(--ui, 1));
+  padding: calc(10px * var(--ui, 1)) calc(12px * var(--ui, 1));
   width: 100%;
   border: 0;
   border-radius: 0;
@@ -328,18 +328,18 @@ main .top .pop:has(.pages) {
 }
 .gallery.list .cover {
   aspect-ratio: auto;
-  min-height: 54px;
+  min-height: calc(54px * var(--ui, 1));
   background: transparent;
   flex: 1;
   min-width: 0;
   justify-content: start;
-  gap: 10px;
+  gap: calc(10px * var(--ui, 1));
 }
 .gallery.list .cover :is(img, b) {
-  width: 42px;
-  height: 42px;
+  width: calc(42px * var(--ui, 1));
+  height: calc(42px * var(--ui, 1));
   border-radius: 50%;
-  font-size: 26px;
+  font-size: calc(26px * var(--ui, 1));
   flex: none;
 }
 .gallery.list .cover span {
@@ -347,7 +347,7 @@ main .top .pop:has(.pages) {
   text-align: left;
   background: transparent;
   flex: 1;
-  font-size: 14px;
+  font-size: calc(14px * var(--ui, 1));
   padding: 0;
 }
 .gallery.list .portrait button:is(.star, .edit-character) {
@@ -362,11 +362,11 @@ main .top .pop:has(.pages) {
 .adjust {
   display: grid;
   grid-template-columns: minmax(86px, 1fr) minmax(45px, 1.3fr) 70px 30px;
-  gap: 7px;
+  gap: calc(7px * var(--ui, 1));
   align-items: center;
-  padding: 6px 8px 6px 12px;
-  min-height: 47px;
-  font-size: 13px;
+  padding: calc(6px * var(--ui, 1)) calc(8px * var(--ui, 1)) calc(6px * var(--ui, 1)) calc(12px * var(--ui, 1));
+  min-height: calc(47px * var(--ui, 1));
+  font-size: calc(13px * var(--ui, 1));
 }
 .adjust input[type='range'],
 .range.simple input {
@@ -423,7 +423,7 @@ main .top .pop:has(.pages) {
   min-height: 36px;
 }
 .page .compact {
-  gap: 7px;
+  gap: calc(7px * var(--ui, 1));
 }
 .page .range.simple {
   grid-template-columns: 110px 1fr 30px;
@@ -432,17 +432,26 @@ main .top .pop:has(.pages) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
+.uiScaleRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.uiScaleRow .range.simple {
+  grid-template-columns: 82px 1fr 38px;
+}
 .page .fontRow {
   display: grid;
   grid-template-columns: 110px minmax(0, 1fr) 30px;
   gap: 7px;
   align-items: center;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui, 1));
   font-weight: 500;
   color: var(--muted);
 }
 .page .fontRow select {
-  font-size: 13px;
+  font-size: calc(13px * var(--ui, 1));
   font-weight: 400;
   color: #f6f6fa;
 }
@@ -477,7 +486,7 @@ main[data-reduced='true'] * {
 }
 @media (max-width: 600px) {
   .page {
-    padding: 12px;
+    padding: calc(12px * var(--ui, 1));
   }
   .pageNames button {
     white-space: normal;
@@ -486,7 +495,7 @@ main[data-reduced='true'] * {
     max-height: calc(var(--phone-height, 100dvh) - 96px);
   }
   .settingRow {
-    font-size: 14px;
+    font-size: calc(14px * var(--ui, 1));
   }
   .adjust {
     grid-template-columns: 93px 1fr 67px 28px;
@@ -746,25 +755,25 @@ main.desktop[data-glass='room'] .panes .chat:after {
 }
 .desktop .pop .interior .settingRow,
 .desktop .pop .interior button.settingRow:not(.pin, .cover, .primary) {
-  min-height: 30px;
-  padding: 5px 9px;
-  gap: 8px;
-  font-size: 12px;
+  min-height: calc(30px * var(--ui, 1));
+  padding: calc(5px * var(--ui, 1)) calc(9px * var(--ui, 1));
+  gap: calc(8px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
 }
 .desktop .pop .interior {
-  padding: 8px;
+  padding: calc(8px * var(--ui, 1));
 }
 .desktop .pop .interior:has(> .pages) {
   padding: 0;
 }
 .desktop .pop .page {
-  padding: 9px;
+  padding: calc(9px * var(--ui, 1));
 }
 .desktop .pop .pageNames button {
-  min-height: 32px;
+  min-height: calc(32px * var(--ui, 1));
 }
 .desktop .pop .stack {
-  gap: 7px;
+  gap: calc(7px * var(--ui, 1));
 }
 .phone .bottom {
   justify-items: start;
@@ -776,16 +785,16 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .pop .interior .menuRows button.settingRow:not(.pin, .cover, .primary) {
   display: grid;
   grid-template-columns: 14px minmax(0, 1fr) auto;
-  min-height: 32px;
-  gap: 8px;
-  padding: 3px 8px;
-  font-size: 12.5px;
+  min-height: calc(32px * var(--ui, 1));
+  gap: calc(8px * var(--ui, 1));
+  padding: calc(3px * var(--ui, 1)) calc(8px * var(--ui, 1));
+  font-size: calc(12.5px * var(--ui, 1));
 }
 .desktop .pop .interior .menuRows button.settingRow:not(.pin, .cover, .primary) {
-  min-height: 26px;
-  gap: 6px;
-  padding: 2px 5px;
-  font-size: 12px;
+  min-height: calc(26px * var(--ui, 1));
+  gap: calc(6px * var(--ui, 1));
+  padding: calc(2px * var(--ui, 1)) calc(5px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
 }
 .menuRows .settingRow > svg {
   width: 14px;
@@ -922,15 +931,15 @@ main.desktop[data-glass='room'] .panes .chat:after {
   grid-template-columns: minmax(0, 1fr) 30px;
 }
 .modelSwitcher .interior .modelEntry button.settingRow.modelPick {
-  gap: 4px;
-  min-height: 30px;
-  padding: 2px 4px 2px 9px;
-  font-size: 12px;
+  gap: calc(4px * var(--ui, 1));
+  min-height: calc(30px * var(--ui, 1));
+  padding: calc(2px * var(--ui, 1)) calc(4px * var(--ui, 1)) calc(2px * var(--ui, 1)) calc(9px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
   line-height: 1.25;
 }
 .desktop .modelSwitcher .modelEntry button.settingRow.modelPick,
 .desktop .modelSwitcher .modelEntry .modelStar {
-  min-height: 24px;
+  min-height: calc(24px * var(--ui, 1));
 }
 .modelSwitcher .modelPick > span {
   display: flex;
@@ -1032,23 +1041,23 @@ main.desktop[data-glass='room'] .panes .chat:after {
 /* The compact sheet and the full Samplers app share the same rows. */
 :is(.samplerQuick,.samplerFull) .adjust {
   grid-template-columns: minmax(76px, 1fr) minmax(40px, 36%) 60px 28px;
-  gap: 4px;
-  padding: 1px 4px 1px 8px;
-  min-height: 33px;
-  font-size: 12px;
+  gap: calc(4px * var(--ui, 1));
+  padding: calc(1px * var(--ui, 1)) calc(4px * var(--ui, 1)) calc(1px * var(--ui, 1)) calc(8px * var(--ui, 1));
+  min-height: calc(33px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
 }
 :is(.samplerQuick,.samplerFull) .adjust input[type=number] {
-  min-height: 25px;
-  padding: 3px;
-  font-size: 12px;
+  min-height: calc(25px * var(--ui, 1));
+  padding: calc(3px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
 }
 :is(.samplerQuick,.samplerFull) .adjust input[type=range] {
-  height: 30px;
-  min-height: 30px;
+  height: calc(30px * var(--ui, 1));
+  min-height: calc(30px * var(--ui, 1));
   min-width: 0;
 }
 .samplerQuick .page, .page:has(> .samplerFull) {
-  padding: 9px;
+  padding: calc(9px * var(--ui, 1));
 }
 .samplerFooter {
   display: grid;
@@ -1058,26 +1067,26 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .interior .samplerFooter button {
   padding-inline: 2px;
   white-space: normal;
-  font-size: 12px;
+  font-size: calc(12px * var(--ui, 1));
 }
 .pages:has(.samplerFull) .pageNames button {
-  font-size: 12px;
-  padding: 4px 2px;
+  font-size: calc(12px * var(--ui, 1));
+  padding: calc(4px * var(--ui, 1)) 2px;
   min-width: 0;
 }
 .pages:has(.samplerFull) .pageNames button:nth-child(2),
 .pages:has(.samplerFull) .pageNames button:nth-child(3) { flex: 1.3; }
 .samplerFull label.tuneSelect {display:grid; grid-template-columns: 1fr 1.1fr; align-items:center;gap:6px}
-.samplerFull label {font-size:13px}
-.samplerFull label:not(.tuneSelect,.contextMode) {display:grid; gap:6px; min-width:0}
+.samplerFull label {font-size:calc(13px * var(--ui, 1))}
+.samplerFull label:not(.tuneSelect,.contextMode) {display:grid; gap:calc(6px * var(--ui, 1)); min-width:0}
 .samplerFull :is(textarea,input,select){min-width:0; max-width:100%}
-.samplerFull input[type=file]{font-size:12px}
-.orderRow,.stringItem {padding:3px 6px; min-width:0}
+.samplerFull input[type=file]{font-size:calc(12px * var(--ui, 1))}
+.orderRow,.stringItem {padding:calc(3px * var(--ui, 1)) 6px; min-width:0}
 .orderRow+.orderRow {border-top:1px solid var(--line)}
 .orderRow .grip {cursor:grab; touch-action:none; user-select:none; padding:7px; color:var(--muted)}
-.phone .orderRow button,.phone .orderRow .grip {min-width:44px;min-height:44px;display:grid;place-items:center}
+.phone .orderRow button,.phone .orderRow .grip {min-width:44px;min-height:calc(44px * var(--ui, 1));display:grid;place-items:center}
 .stringItem code, .excludedParams, .requestPreview pre {
-  font-size:12px;
+  font-size:calc(12px * var(--ui, 1));
   overflow-wrap:anywhere;
   white-space:pre-wrap;
   user-select:text;
@@ -1092,43 +1101,43 @@ main :is(.shade.samplerSheet, .shade.attached.samplerSheet) .pop:has(.samplerQui
 .samplerQuick .page {flex:1 1 auto}
 .samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto}
 
-/* Prevent iOS Safari from auto-zooming on focus across all phone form controls. */
-main.phone
+/* Prevent iOS Safari from auto-zooming on focus across all phone form controls when enabled. */
+main.phone[data-ios-inputs='true']
   :is(
     input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'], [type='file']),
     textarea,
     select
   ) {
-  font-size: 16px;
+  font-size: max(16px, calc(13px * var(--ui, 1)));
 }
-main.phone :is(.samplerQuick, .samplerFull) .adjust {
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust {
   grid-template-columns: minmax(76px, 1fr) minmax(36px, 34%) 66px 28px;
 }
-main.phone :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
-  font-size: 16px;
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+  font-size: max(16px, calc(12px * var(--ui, 1)));
   line-height: 1.15;
   padding: 2px 3px;
 }
-main.phone .paginator select {
+main.phone[data-ios-inputs='true'] .paginator select {
   max-width: 192px;
 }
 @media (max-width: 365px) {
-  main.phone :is(.samplerQuick, .samplerFull) .adjust {
+  main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust {
     grid-template-columns: 82px 1fr 62px 28px;
     gap: 4px;
   }
 }
 @media (hover: none) and (pointer: coarse) and (max-height: 520px) {
-  main[data-glass]
+  main[data-glass][data-ios-inputs='true']
     :is(
       input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'], [type='file']),
       textarea,
       select
     ) {
-    font-size: 16px;
+    font-size: max(16px, calc(13px * var(--ui, 1)));
   }
-  main[data-glass] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
-    font-size: 16px;
+  main[data-glass][data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+    font-size: max(16px, calc(12px * var(--ui, 1)));
     line-height: 1.15;
     padding: 2px 3px;
   }

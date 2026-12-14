@@ -43,8 +43,8 @@
 .planPage {
   max-width: 68ch;
   margin: auto;
-  padding: 24px 26px 44px;
-  font-size: 14px;
+  padding: calc(24px * var(--ui, 1)) calc(26px * var(--ui, 1)) calc(44px * var(--ui, 1));
+  font-size: calc(14px * var(--ui, 1));
   line-height: 1.55;
   color: #f3f5fc;
 }
@@ -86,14 +86,14 @@
   margin: 0;
 }
 .planPage h1 {
-  font-size: 24px;
+  font-size: calc(24px * var(--ui, 1));
   line-height: 1.16;
   letter-spacing: -0.03em;
   font-weight: 650;
   margin: 12px 0;
 }
 .planPage h2 {
-  font-size: 15px;
+  font-size: calc(15px * var(--ui, 1));
   line-height: 1.5;
   color: var(--plan-ink);
   margin: 20px 0 4px;
@@ -103,7 +103,7 @@
   overflow-wrap: anywhere;
 }
 .planPage .planLead {
-  font-size: 16px;
+  font-size: calc(16px * var(--ui, 1));
   line-height: 1.5;
 }
 .planPage > small {
@@ -140,10 +140,10 @@
 .interior .planIndex button:not(.primary) {
   display: flex;
   width: 100%;
-  min-height: 42px;
+  min-height: calc(42px * var(--ui, 1));
   text-align: left;
   justify-content: flex-start;
-  padding: 8px 14px;
+  padding: calc(8px * var(--ui, 1)) calc(14px * var(--ui, 1));
   white-space: normal;
   gap: 10px;
   line-height: 1.35;
@@ -229,11 +229,11 @@
   }
 }
 .phone .planBook :is(button, select, input, a) {
-  min-height: 44px;
+  min-height: calc(44px * var(--ui, 1));
 }
-.phone .planBook input,
-.phone .planBook textarea {
-  font-size: 16px;
+main.phone[data-ios-inputs='true'] .planBook input,
+main.phone[data-ios-inputs='true'] .planBook textarea {
+  font-size: max(16px, calc(13px * var(--ui, 1)));
 }
 @container planner (width < 340px) {
   .planTop small {
@@ -301,11 +301,11 @@ main[data-glass] .glass.window:has(.planLayout) {
   padding: 4px 8px;
 }
 .phone .planFiles :is(select, button) {
-  min-height: 44px;
+  min-height: calc(44px * var(--ui, 1));
   min-width: 44px;
 }
-.phone .planFiles select {
-  font-size: 16px;
+main.phone[data-ios-inputs='true'] .planFiles select {
+  font-size: max(16px, calc(14px * var(--ui, 1)));
 }
 @container planner (width < 560px) {
   .planPicker span,

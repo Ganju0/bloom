@@ -54,9 +54,18 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   assert.ok(
     (await quick
       .getByLabel('Temperature value')
-      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
-    'Phone sampler numeric input below 16px triggers iOS zoom',
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) < 16,
+    'Non-iOS sampler numeric input should stay compact by default',
   );
+  await p.evaluate(() => document.querySelector('main').setAttribute('data-ios-inputs', 'true'));
+  assert.ok(
+    (await quick
+      .getByLabel('Temperature value')
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
+    'Phone sampler numeric input below 16px when Prevent iOS input zoom is enabled',
+  );
+  await check();
+  await p.evaluate(() => document.querySelector('main').removeAttribute('data-ios-inputs'));
   await check();
   await shot('tuning-quick');
   await tap('Open as app');

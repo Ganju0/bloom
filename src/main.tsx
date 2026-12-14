@@ -54,7 +54,13 @@ function Bloom() {
   const [surfaces, saveSurfaces] = usePref<Record<string, Chrome>>('surfaces', {});
   const [looks, setLooks] = usePref<Record<string, Look>>('appearance', {});
   const [originals, setOriginals] = usePref<Record<string, boolean>>('openbloom', {});
-  const [prefs, setPrefs] = usePref('ui', uiDefaults);
+  const [savedPrefs, setPrefs] = usePref('ui', uiDefaults);
+  const prefs = {
+    ...uiDefaults,
+    ...savedPrefs,
+    uiScale: Math.min(125, Math.max(80, Number(savedPrefs?.uiScale) || 100)),
+    iosInputs: typeof savedPrefs?.iosInputs === 'boolean' ? savedPrefs.iosInputs : uiDefaults.iosInputs,
+  };
   const [hiddenApps, hide] = usePref<Record<string, AppId[]>>('hiddenApps', {});
   const [pins, pin] = usePref<AppId[]>('pins', [
     'rooms',
@@ -730,6 +736,7 @@ function Bloom() {
     '--blur': look.blur + 'px',
     '--frost': look.frost + 'px',
     '--size': look.size + 'px',
+    '--ui': String(prefs.uiScale / 100),
     '--width': width + 'px',
     '--stage': mobile && sheet === 'half' ? '50%' : mobile ? 'calc(100% - 24px)' : '100%',
   } as CSSProperties;
@@ -740,6 +747,7 @@ function Bloom() {
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
       data-live={live || undefined}
       data-reduced={prefs.reduced || undefined}
+      data-ios-inputs={prefs.iosInputs || undefined}
     >
       {!!data.fonts?.length && <style>{customFontCss(data.fonts)}</style>}
       {live ? (

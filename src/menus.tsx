@@ -305,7 +305,19 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
   );
 }
 
-export const uiDefaults = { font: 'system-ui', instructions: '', post: '', reduced: false };
+export const isIOS = () =>
+  typeof navigator !== 'undefined' &&
+  (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
+
+export const uiDefaults = {
+  font: 'system-ui',
+  instructions: '',
+  post: '',
+  reduced: false,
+  uiScale: 100,
+  iosInputs: isIOS(),
+};
 export function Settings({
   theme,
   room,
@@ -388,7 +400,36 @@ export function Settings({
             </label>
           )}
         </details>
+        <div className="uiScaleRow">
+          <label className="range simple">
+            UI scale
+            <input
+              aria-label="UI scale"
+              type="range"
+              min={80}
+              max={125}
+              step={5}
+              value={prefs.uiScale}
+              style={trackFill(prefs.uiScale, 80, 125)}
+              onChange={(e) => save({ ...prefs, uiScale: +e.target.value })}
+            />
+            <small>{prefs.uiScale}%</small>
+          </label>
+          <Btn
+            label="Reset UI scale"
+            icon="RotateCcw"
+            size={13}
+            disabled={prefs.uiScale === 100}
+            run={() => save({ ...prefs, uiScale: 100 })}
+          />
+        </div>
         <div className="group">
+          <Switch
+            label="Prevent iOS input zoom"
+            detail="Keep phone fields at least 16px"
+            checked={prefs.iosInputs}
+            change={(iosInputs) => save({ ...prefs, iosInputs })}
+          />
           <Switch
             label="Reduce motion"
             checked={prefs.reduced}
