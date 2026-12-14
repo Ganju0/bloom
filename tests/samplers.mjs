@@ -51,6 +51,12 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
     'Footer clipped at 390 px',
   );
   await quick.getByLabel('Temperature value').fill('0.43');
+  assert.ok(
+    (await quick
+      .getByLabel('Temperature value')
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
+    'Phone sampler numeric input below 16px triggers iOS zoom',
+  );
   await check();
   await shot('tuning-quick');
   await tap('Open as app');

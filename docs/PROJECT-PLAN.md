@@ -48,9 +48,9 @@ Next • Test overlapping windows and the left-edge fallback for menus. Support 
 <!-- ergonomics | Review | Blueprint §0.2, §0.8, §2.4 • Visual guide • Pins 1–3, 7, 10–11, 14, 22–24, 27–29, 35, 38–39 -->
 The original visual guide calls for generous touch targets and edge-to-edge prose. The blueprint also calls for dense 34 px bars and portrait cards. The proposed compromise is to keep slim persistent controls, expand hit areas where space permits and use larger rows inside full apps. Offer a prose layout without a permanent avatar column.
 
-Today • Cards and bubbles coexist. Quick settings use left labels and compact sliders. Some popups still cover more of the phone than intended. Use the palette in Chat menu → Appearance. Wallpaper stays in the launcher, following the later owner instruction.
+Today • Cards and bubbles coexist. Quick settings use left labels and compact sliders. Some popups still cover more of the phone than intended. Use the palette in Chat menu → Appearance. Wallpaper stays in the launcher, following the later owner instruction. Phone text, number, search, URL and password inputs, textareas and selects use a 16 px minimum font size so iOS Safari does not auto-zoom on focus.
 
-Next • Compare quick controls near the composer with the top appearance preview. Aim to expose the lower two thirds of chat while tuning. Verify tap-outside dismissal, safe scrolling beside sliders, smooth swipes, a visible Back action and expansion into a full app.
+Next • Compare quick controls near the composer with the top appearance preview. Aim to expose the lower two thirds of chat while tuning. Verify tap-outside dismissal, safe scrolling beside sliders, smooth swipes, a visible Back action, iOS Safari focus without zoom across all phone forms and expansion into a full app.
 
 ### Themes, wallpaper and atmosphere
 <!-- atmosphere | In progress | Blueprint §2.1–2.4 • Pins 2, 12–14, 24, 35, 37, 44, 46–47 -->

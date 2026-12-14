@@ -993,9 +993,6 @@ main.desktop[data-glass='room'] .panes .chat:after {
   background: var(--soft);
   border-color: var(--line);
 }
-.phone .branchName input {
-  font-size: 16px;
-}
 .phone .branchName :is(input,button) {
   min-height: 44px;
 }
@@ -1030,9 +1027,6 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .phone .chatTitle :is(button, input) {
   min-height: 44px;
   min-width: 44px;
-}
-.phone .chatTitle input {
-  font-size: 16px;
 }
 
 /* The compact sheet and the full Samplers app share the same rows. */
@@ -1097,3 +1091,45 @@ main :is(.shade.samplerSheet, .shade.attached.samplerSheet) .pop:has(.samplerQui
 }
 .samplerQuick .page {flex:1 1 auto}
 .samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto}
+
+/* Prevent iOS Safari from auto-zooming on focus across all phone form controls. */
+main.phone
+  :is(
+    input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'], [type='file']),
+    textarea,
+    select
+  ) {
+  font-size: 16px;
+}
+main.phone :is(.samplerQuick, .samplerFull) .adjust {
+  grid-template-columns: minmax(76px, 1fr) minmax(36px, 34%) 66px 28px;
+}
+main.phone :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+  font-size: 16px;
+  line-height: 1.15;
+  padding: 2px 3px;
+}
+main.phone .paginator select {
+  max-width: 192px;
+}
+@media (max-width: 365px) {
+  main.phone :is(.samplerQuick, .samplerFull) .adjust {
+    grid-template-columns: 82px 1fr 62px 28px;
+    gap: 4px;
+  }
+}
+@media (hover: none) and (pointer: coarse) and (max-height: 520px) {
+  main[data-glass]
+    :is(
+      input:not([type='range'], [type='checkbox'], [type='radio'], [type='color'], [type='file']),
+      textarea,
+      select
+    ) {
+    font-size: 16px;
+  }
+  main[data-glass] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+    font-size: 16px;
+    line-height: 1.15;
+    padding: 2px 3px;
+  }
+}

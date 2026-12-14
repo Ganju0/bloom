@@ -1199,6 +1199,10 @@ async function checkDefault() {
   const framing = p.locator('.pop .page[aria-label="Framing & text"]');
   assert.ok(await framing.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   const fontSelect = framing.getByLabel('Chat font');
+  assert.ok(
+    (await fontSelect.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
+    'Phone select font size below 16px triggers iOS zoom',
+  );
   await fontSelect.selectOption('Lora');
   assert.match(await main.evaluate((el) => getComputedStyle(el).fontFamily), /Lora/);
   assert.match(
@@ -1237,6 +1241,19 @@ async function checkDefault() {
   await click('Home');
   await shot('home');
   await click('Notes');
+  assert.deepEqual(
+    await p.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          'main.phone input:not([type=range],[type=checkbox],[type=radio],[type=color],[type=file]), main.phone textarea, main.phone select',
+        ),
+      ]
+        .filter((el) => el.offsetWidth)
+        .filter((el) => parseFloat(getComputedStyle(el).fontSize) < 16)
+        .map((el) => [el.tagName, el.getAttribute('name') || el.getAttribute('aria-label'), getComputedStyle(el).fontSize]),
+    ),
+    [],
+  );
   await p.getByPlaceholder('Title').fill('keep me');
   await click('Chat');
   await shot('half');
