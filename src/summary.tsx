@@ -89,7 +89,7 @@ export function Summary({
   const { pre, system, post, ...requestProfile } = profile;
   const { reserve, context } = profile;
   const input = preview ? 0 : summaryPrompt(rows, profile).input;
-  const over = input + reserve > context;
+  const over = reserve ? input + reserve > context : input >= context;
   const replacement = 6 + Math.ceil(summaryText(text.trim()).length / 3);
   const saving = original - replacement;
   return (
@@ -134,14 +134,17 @@ export function Summary({
             Only the selected dialogue goes to the model. Review the result before changing this branch.
           </p>
           <div className="budget">
-            ~{input.toLocaleString()} input tokens · {reserve.toLocaleString()} reserved
+            ~{input.toLocaleString()} input tokens ·{' '}
+            {reserve ? reserve.toLocaleString() + ' reserved' : 'Auto reply limit'}
           </div>
           {!model ? (
             <p>Choose a model in the chat menu.</p>
           ) : over ? (
             <>
               <p role="alert">
-                The full selection and reply won’t fit. Increase context or lower the reply limit.
+                {reserve
+                  ? 'The full selection and reply won’t fit. Increase context or lower the reply limit.'
+                  : 'The full selection won’t fit in this context window. Increase context before trying again.'}
               </p>
               <button onClick={limits}>Adjust limits</button>
             </>

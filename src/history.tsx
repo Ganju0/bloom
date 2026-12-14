@@ -89,7 +89,7 @@ export function RunInfo({ run: r }: { run: Run }) {
               {r.settings.contextSource && ' · ' + r.settings.contextSource}
             </dd>
             <dt>Reply limit</dt>
-            <dd>{r.settings.reserve.toLocaleString()}</dd>
+            <dd>{r.settings.reserve ? r.settings.reserve.toLocaleString() : 'Auto'}</dd>
           </dl>
           <pre>{JSON.stringify(r.settings.params, null, 2)}</pre>
         </details>

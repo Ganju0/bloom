@@ -150,6 +150,11 @@ function Bloom() {
     // Never silently route a draft to another API after refresh or disconnect.
     if (!model && data?.connections.length === 1 && choices.length === 1) setModel(choices[0].id);
   }, [data?.connections, choices, model]);
+  useEffect(() => {
+    if (selectedApi?.router === 'llama-swap' && choice?.name) {
+      void api('probe', { id: selectedApi.id, model: choice.name }).catch(() => {});
+    }
+  }, [selectedApi?.id, selectedApi?.router, choice?.name]);
   const views = useRef({ id, other, visible });
   views.current = { id, other, visible };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());

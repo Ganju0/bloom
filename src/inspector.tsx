@@ -178,6 +178,7 @@ function PromptView({
 }) {
   const { input, messages, omissions, mode } = result;
   const left = result.context - input - result.reserve;
+  const over = result.reserve ? left < 0 : left <= 0;
   return (
     <section className="inspection" aria-label={title}>
       <div className="promptHeading">
@@ -191,7 +192,7 @@ function PromptView({
         </small>
         <div className="budgetBar" aria-hidden="true">
           <span style={{ flexGrow: input }} />
-          <span style={{ flexGrow: result.reserve }} />
+          <span style={result.reserve ? { flexGrow: result.reserve } : { display: 'none' }} />
           {left > 0 && <span style={{ flexGrow: left }} />}
         </div>
         <div className="budgetLabels">
@@ -199,10 +200,10 @@ function PromptView({
             Input <strong>~{input.toLocaleString()}</strong>
           </span>
           <span>
-            Reply limit <strong>{result.reserve.toLocaleString()}</strong>
+            Reply limit <strong>{result.reserve ? result.reserve.toLocaleString() : 'Auto'}</strong>
           </span>
           <span>
-            {left < 0 ? 'Over limit' : 'Free'} <strong>~{Math.abs(left).toLocaleString()}</strong>
+            {over ? 'Over limit' : 'Free'} <strong>~{Math.abs(left).toLocaleString()}</strong>
           </span>
         </div>
         <small>Estimates include 6 tokens per message for formatting.</small>

@@ -82,19 +82,21 @@ export function Samplers({
           const min = minimum(engine, key, lower);
           const value = tune[key];
           // Give small local windows as much thumb travel as large hosted windows.
-          const windowSize = key === 'context';
+          const windowSize = key === 'context' || key === 'max_tokens';
           const sliderMin = windowSize ? Math.log2(min) : min;
           const sliderMax = windowSize ? Math.log2(max) : max;
           const sliderValue = windowSize
-            ? Math.log2(Math.max(min, Number(value)))
+            ? Math.log2(Math.max(min, Number(value === '' ? min : value)))
             : Number(value === '' ? min : value);
           const update = (s: string) => {
-            if (
-              (key === 'context' || key === 'max_tokens') &&
-              (!Number.isSafeInteger(Number(s)) || Number(s) < 1)
-            )
+            if (key === 'context' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1)) return;
+            if (key === 'max_tokens' && s !== '' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1))
               return;
-            save({ ...tune, [key]: s === '' ? '' : Number(s) });
+            save({
+              ...tune,
+              [key]: s === '' ? '' : Number(s),
+              ...(key === 'max_tokens' && { autoReply: s === '' }),
+            });
             notify('');
           };
           return (
@@ -108,7 +110,13 @@ export function Samplers({
                 max={sliderMax}
                 step={windowSize ? 0.125 : step}
                 value={sliderValue}
-                aria-valuetext={windowSize ? value.toLocaleString() + ' tokens' : undefined}
+                aria-valuetext={
+                  windowSize
+                    ? value === ''
+                      ? 'Auto'
+                      : Number(value).toLocaleString() + ' tokens'
+                    : undefined
+                }
                 onChange={(e) =>
                   update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
                 }
@@ -131,7 +139,13 @@ export function Samplers({
                 label={'Reset ' + label}
                 icon="RotateCcw"
                 size={13}
-                run={() => save({ ...tune, [key]: tuningDefaults[key] })}
+                run={() =>
+                  save({
+                    ...tune,
+                    [key]: tuningDefaults[key],
+                    ...(key === 'max_tokens' && { autoReply: true }),
+                  })
+                }
               />
             </div>
           );
@@ -163,7 +177,7 @@ export function Samplers({
       const next = { ...tune };
       for (const [key, value] of Object.entries(tuningFor(engine, defaults))) {
         const field = ['thinking', 'template_values'].includes(key) ? 'chat_template_kwargs' : key;
-        if (key === 'system' || key === 'autoContext' || supports(field))
+        if (key === 'system' || key === 'autoContext' || key === 'autoReply' || supports(field))
           Object.assign(next, { [key]: value });
       }
       save(next);

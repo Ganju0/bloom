@@ -15,32 +15,96 @@ function capacity(value) {
   return Number.isSafeInteger(n) && n > 0 ? n : undefined;
 }
 
-async function runtimeLimits(fetcher, connection, ids, limits) {
-  const llama = connection.provider === 'llamacpp' && ids.length === 1;
-  if (!ids.length || (!llama && connection.provider !== 'ollama')) return;
+function entryCapacity(entry) {
+  return (
+    capacity(entry?.n_ctx) ??
+    capacity(entry?.meta?.n_ctx) ??
+    capacity(entry?.max_model_len) ??
+    capacity(entry?.context_length) ??
+    capacity(entry?.max_context_length) ??
+    capacity(entry?.context_window) ??
+    capacity(entry?.parameters?.max_seq_len) ??
+    capacity(entry?.top_provider?.context_length)
+  );
+}
+
+async function fetchJson(fetcher, url, key, timeout = 2500) {
+  try {
+    const response = await fetcher(url, {
+      headers: auth(key),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeout),
+    });
+    if (!response.ok) return;
+    return await response.json();
+  } catch {
+    return;
+  }
+}
+
+async function llamaSwapRunning(fetcher, base, key) {
+  const status = await fetchJson(fetcher, new URL('/running', base).href, key);
+  if (!Array.isArray(status?.running)) return [];
+  return status.running
+    .filter((entry) => entry?.state === 'ready' && typeof entry.model === 'string' && entry.model)
+    .map((entry) => entry.model);
+}
+
+async function upstreamLimit(fetcher, base, key, model) {
+  const prefix = '/upstream/' + encodeURIComponent(model);
+  const props = await fetchJson(fetcher, new URL(prefix + '/props', base).href, key);
+  const fromProps = capacity(props?.default_generation_settings?.n_ctx);
+  if (fromProps) return fromProps;
+  const list = await fetchJson(fetcher, new URL(prefix + '/v1/models', base).href, key);
+  if (Array.isArray(list?.data)) {
+    const exact = list.data.find((entry) => entry?.id === model);
+    const exactLimit = entryCapacity(exact);
+    if (exactLimit) return exactLimit;
+    const found = [...new Set(list.data.map(entryCapacity).filter(Boolean))];
+    if (found.length === 1) return found[0];
+  }
+  const single = await fetchJson(fetcher, new URL(prefix + '/v1/model', base).href, key);
+  return entryCapacity(single);
+}
+
+// Query only models confirmed ready in llama-swap so we never trigger a swap.
+export async function probeLlamaSwapModel(fetcher, connection, model) {
+  const base = new URL(connection.url);
+  if (base.pathname !== '/v1') return;
+  const ready = await llamaSwapRunning(fetcher, base, connection.key);
+  if (!ready.includes(model)) return;
+  return upstreamLimit(fetcher, base, connection.key, model);
+}
+
+async function runtimeLimits(fetcher, connection, ids, limits, llamaSwap = false) {
+  const llama = !llamaSwap && connection.provider === 'llamacpp' && ids.length === 1;
+  if (!ids.length || (!llamaSwap && !llama && connection.provider !== 'ollama')) return;
   const base = new URL(connection.url);
   // Do not guess sibling routes outside a configured reverse proxy prefix.
   if (base.pathname !== '/v1') return;
-  try {
-    const response = await fetcher(new URL(llama ? '/props' : '/api/ps', base).href, {
-      headers: auth(connection.key),
-      redirect: 'error',
-      signal: AbortSignal.timeout(2500),
-    });
-    if (!response.ok) return;
-    const status = await response.json();
-    if (llama) {
-      const n = capacity(status?.default_generation_settings?.n_ctx);
-      if (n && (!status.model_alias || status.model_alias === ids[0])) limits.set(ids[0], n);
-    } else if (Array.isArray(status?.models)) {
-      for (const entry of status.models) {
-        const n = capacity(entry?.context_length);
-        const id = entry?.name ?? entry?.model;
-        if (n && ids.includes(id)) limits.set(id, n);
-      }
+  if (llamaSwap) {
+    const ready = (await llamaSwapRunning(fetcher, base, connection.key)).filter((id) =>
+      ids.includes(id),
+    );
+    await Promise.all(
+      ready.slice(0, 8).map(async (id) => {
+        const n = await upstreamLimit(fetcher, base, connection.key, id);
+        if (n) limits.set(id, n);
+      }),
+    );
+    return;
+  }
+  const status = await fetchJson(fetcher, new URL(llama ? '/props' : '/api/ps', base).href, connection.key);
+  if (!status) return;
+  if (llama) {
+    const n = capacity(status?.default_generation_settings?.n_ctx);
+    if (n && (!status.model_alias || status.model_alias === ids[0])) limits.set(ids[0], n);
+  } else if (Array.isArray(status?.models)) {
+    for (const entry of status.models) {
+      const n = capacity(entry?.context_length);
+      const id = entry?.name ?? entry?.model;
+      if (n && ids.includes(id)) limits.set(id, n);
     }
-  } catch {
-    // The runtime route is optional. Keep any valid catalog limits.
   }
 }
 
@@ -55,9 +119,11 @@ export async function discover(fetcher, connection, allowEmpty = false) {
   const ids = new Set(),
     limits = new Map(),
     capabilities = new Map();
+  let llamaSwap = false;
   for (const entry of data) {
     if (typeof entry?.id !== 'string' || !entry.id.trim()) continue;
     ids.add(entry.id);
+    if (entry.owned_by === 'llama-swap' || entry.meta?.llamaswap) llamaSwap = true;
     const supported = entry.supported_parameters;
     if (
       Array.isArray(supported) &&
@@ -70,19 +136,18 @@ export async function discover(fetcher, connection, allowEmpty = false) {
         first ? first.filter((key) => supported.includes(key)) : [...new Set(supported)],
       );
     }
-    const n =
-      capacity(entry.n_ctx) ??
-      capacity(entry.max_model_len) ??
-      capacity(entry.context_length) ??
-      capacity(entry.max_context_length) ??
-      capacity(entry.context_window) ??
-      capacity(entry.top_provider?.context_length);
+    const n = entryCapacity(entry);
     if (n) limits.set(entry.id, Math.min(n, limits.get(entry.id) ?? n));
   }
   if (!ids.size && (data.length || !allowEmpty)) throw Error('No model IDs returned by /models.');
   const models = [...ids].sort();
-  await runtimeLimits(fetcher, connection, models, limits);
-  return { models, limits: Object.fromEntries(limits), capabilities: Object.fromEntries(capabilities) };
+  await runtimeLimits(fetcher, connection, models, limits, llamaSwap);
+  return {
+    models,
+    limits: Object.fromEntries(limits),
+    capabilities: Object.fromEntries(capabilities),
+    router: llamaSwap ? 'llama-swap' : null,
+  };
 }
 
 // The preview and the first provider request use this exact shape. A server

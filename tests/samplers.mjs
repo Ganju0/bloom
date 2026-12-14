@@ -83,6 +83,9 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await field('Extras', 'GBNF grammar').fill('root ::= "ok"');
   await shot('tuning-extras');
   await tab('Core');
+  const replyLimit = field('Core', 'Reply limit value');
+  assert.equal(await replyLimit.inputValue(), '');
+  await replyLimit.fill('4096');
   await page('Core').getByPlaceholder('Preset name').fill('Railway');
   await tap('Save preset');
   await tap('Neutralize');
@@ -92,6 +95,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   const read = async () => JSON.parse(await page('JSON').locator('pre').textContent());
   const hidden = await read();
   assert.ok(!hidden.messages);
+  assert.equal(hidden.max_tokens, 4096);
   assert.equal(hidden.cache_prompt, false);
   assert.equal(hidden.mirostat_tau, 4.2);
   assert.equal(hidden.dynatemp_range, 0.45);
@@ -126,12 +130,14 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   assert.equal(await quick.getByLabel('Temperature value').count(), 0);
   await shot('tuning-limited');
   await tap('Open as app');
+  await tab('Core');
+  await tap('Reset Reply limit');
+  assert.equal(await field('Core', 'Reply limit value').inputValue(), '');
   await tab('Extras');
   await tap('Show unsupported');
   assert.match(await p.locator('.excludedParams').textContent(), /temperature/);
   await tab('JSON');
   assert.deepEqual(Object.keys(await read()).sort(), [
-    'max_tokens',
     'model',
     'stream',
     'stream_options',

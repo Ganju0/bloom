@@ -123,7 +123,7 @@ export function minimum(id, key, fallback = -Infinity) {
 }
 
 // Catalog metadata can narrow the provider allowlist, never expand it.
-// Bloom always requests a bounded reply, even on sparse catalogs.
+// Keep Reply limit available even on sparse catalogs so users can cap output manually.
 /** @param {string[]} [supported] */
 export function availableFields(id, supported = undefined) {
   const fields = provider(id).fields;

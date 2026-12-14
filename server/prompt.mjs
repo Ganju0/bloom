@@ -13,11 +13,11 @@ export function draftPrompt(card, chat, path, profile, draft = '', image = false
   return assemble(card, chat, path, profile, text ? 'send' : 'context');
 }
 
-export function budgetStatus({ context, input, reserve, trimmed }) {
+export function budgetStatus({ context, input, reserve = 0, trimmed }) {
   const free = context - input - reserve;
   const percent = Math.floor((100 * (input + reserve)) / context);
-  const warning =
-    free < 0 ? 'over' : trimmed ? 'trim' : (input + reserve) / context >= 0.85 ? 'near' : '';
+  const over = reserve ? free < 0 : free <= 0;
+  const warning = over ? 'over' : trimmed ? 'trim' : (input + reserve) / context >= 0.85 ? 'near' : '';
   return { free, percent, warning };
 }
 
@@ -105,8 +105,9 @@ function dialoguePrompt(rows, profile, source, instruction) {
 }
 
 export function assemble(card, chat, path, profile, mode, instruction) {
-  const { context, reserve, model } = profile || {};
-  if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 1)
+  const { context, model } = profile || {};
+  const reserve = profile?.reserve ?? 0;
+  if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
     throw Error('Invalid token budget.');
   const user = chat.persona || 'You';
   const render = (s) => expand(s, card.name, user);
@@ -196,7 +197,8 @@ export function assemble(card, chat, path, profile, mode, instruction) {
           (turn.replaced ? ' · replaced' : '');
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
     const item = message(turn.role, [{ source, text }], image);
-    if (input + item.tokens + reserve > context && kept >= required) {
+    const over = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
+    if (over && kept >= required) {
       trimmed = i + 1;
       omissions.push(
         (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +

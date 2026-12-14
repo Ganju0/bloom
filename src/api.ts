@@ -97,6 +97,7 @@ export type Connection = {
   name: string;
   url: string;
   provider: string;
+  router?: string;
   models: string[];
   limits?: Record<string, number>;
   capabilities?: Record<string, string[]>;
@@ -203,7 +204,8 @@ export function branch(thread: Thread) {
 export const tuningDefaults = {
   temperature: 0.8 as number | '',
   top_p: 0.95 as number | '',
-  max_tokens: 2048,
+  max_tokens: '' as number | '',
+  autoReply: true,
   context: fallbackContext,
   autoContext: true,
   top_k: '',
@@ -254,6 +256,15 @@ export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tu
   // Preserve a deliberate manual window from before the Auto checkbox.
   if (saved && saved.autoContext == null && saved.context && saved.context !== fallbackContext)
     tune.autoContext = false;
+  // Migrate the legacy 2,048 default reply limit to Auto while keeping deliberate manual caps.
+  if (saved && saved.autoReply == null) {
+    if (saved.max_tokens === 2048 || saved.max_tokens === '') {
+      tune.max_tokens = '';
+      tune.autoReply = true;
+    } else if (saved.max_tokens) {
+      tune.autoReply = false;
+    }
+  }
   // Older presets may pair Thinking On with a zero OpenRouter budget.
   // Consume the zero so the next explicit On starts without a conflicting limit.
   if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0)
@@ -264,7 +275,7 @@ export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tu
 }
 export function profile(ref: string, t: Tuning, capacity?: number) {
   const [connection, ...rest] = ref.split(':');
-  const { context, autoContext, system, thinking, ...values } = t;
+  const { context, autoContext, autoReply, system, thinking, ...values } = t;
   const params: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(values)) {
     if (v === '' || v == null) continue;
@@ -285,7 +296,7 @@ export function profile(ref: string, t: Tuning, capacity?: number) {
     context: autoContext ? (capacity ?? fallbackContext) : Number(context),
     autoContext,
     contextSource: autoContext ? (capacity ? 'reported' : 'fallback') : 'manual',
-    reserve: Number(t.max_tokens),
+    reserve: t.max_tokens === '' ? 0 : Number(t.max_tokens),
     system,
   };
 }

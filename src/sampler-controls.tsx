@@ -57,7 +57,8 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         Include messages
       </label>
       {!ready && <small>Write a draft in chat to include messages.</small>}
-      {report && report.input + report.reserve > report.context && (
+      {report &&
+        (report.reserve ? report.input + report.reserve > report.context : report.input >= report.context) && (
         <small role="alert">
           Over the context limit. Adjust the reply or context size before sending.
         </small>

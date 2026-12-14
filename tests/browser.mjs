@@ -295,7 +295,7 @@ async function checkSummary() {
   const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
   const draft =
     'Private draft ' +
-    'scene '.repeat(650) +
+    'scene '.repeat(1650) +
     'The conductor waves from the window. Keep the blue notebook sealed until Sakura meets the stationmaster.';
   await chat.fill(draft);
   const summarize = p.getByRole('button', { name: 'Summarize first half', exact: true });
@@ -431,6 +431,8 @@ async function checkLimits() {
   await settings();
   assert.ok(await toggle.isChecked());
   assert.equal(await manual.count(), 0);
+  const replyLimit = dialog.getByRole('spinbutton', { name: 'Reply limit value' });
+  assert.equal(await replyLimit.inputValue(), '');
   await dialog.getByText('Context · 4,096', { exact: false }).waitFor();
   await shot('context-auto');
   await toggle.uncheck();
@@ -449,7 +451,7 @@ async function checkLimits() {
   await click('Dismiss');
   const draft =
     'How does this story end? ' +
-    'scene '.repeat(670) +
+    'scene '.repeat(1700) +
     'The train pulls away, leaving a single envelope on the bench. Sakura recognizes the handwriting. Tell me what she does next, and leave the letter sealed for now.';
   const posted = [];
   p.on('request', (req) => {
@@ -463,7 +465,8 @@ async function checkLimits() {
   await send.tap();
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.equal(requests.length, 1);
-  const question = 'What happened next? ' + 'story '.repeat(390);
+  assert.equal(requests[0].max_tokens, undefined);
+  const question = 'What happened next? ' + 'story '.repeat(500);
   await chat.fill(question);
   await p.locator('[data-level=trim]').waitFor();
   await shot('context-trim');
@@ -484,7 +487,8 @@ async function checkLimits() {
   assert.equal(thread.turns[1].content, draft.trim());
   assert.equal(thread.runs[0].settings.context, 4096);
   assert.equal(thread.runs[0].settings.contextSource, 'reported');
-  const huge = 'too long '.repeat(1030);
+  assert.equal(thread.runs[0].settings.reserve, 0);
+  const huge = 'too long '.repeat(1500);
   await chat.fill(huge);
   await p.locator('[data-level=over]').waitFor();
   assert.ok(await send.isDisabled());
@@ -535,17 +539,25 @@ async function checkLimits() {
   await swap('Short');
   await settings();
   assert.equal(await manual.inputValue(), '8192');
-  // Migrate the same settings saved by a browser before the Auto field existed.
+  // Migrate the same settings saved by a browser before the Auto fields existed.
   await p.evaluate(() => {
     const profiles = JSON.parse(localStorage.getItem('bloom-a.tuning'));
     const id = localStorage.getItem('bloom-a.model');
     delete profiles[JSON.parse(id)].autoContext;
+    delete profiles[JSON.parse(id)].autoReply;
+    profiles[JSON.parse(id)].max_tokens = 2048;
     localStorage.setItem('bloom-a.tuning', JSON.stringify(profiles));
   });
   await p.reload();
   await settings();
   assert.equal(await toggle.isChecked(), false);
   assert.equal(await manual.inputValue(), '8192');
+  assert.equal(await replyLimit.inputValue(), '');
+  // A deliberate manual 2048 set after migration stays 2048 across reloads.
+  await replyLimit.fill('2048');
+  await p.reload();
+  await settings();
+  assert.equal(await replyLimit.inputValue(), '2048');
   assert.equal(requests.length, 2);
 }
 
@@ -1741,8 +1753,20 @@ async function checkProviders() {
   await tap('JSON');
   await waitForPage('JSON');
   const preview = JSON.parse(await p.locator('.requestPreview pre').textContent());
-  assert.equal(preview.max_completion_tokens, 2048);
+  assert.equal(preview.max_completion_tokens, undefined);
   assert.equal(preview.temperature, 0.72);
+  await tap('Core');
+  await waitForPage('Core');
+  await p.getByLabel('Reply limit value').fill('4096');
+  await tap('JSON');
+  await waitForPage('JSON');
+  assert.equal(JSON.parse(await p.locator('.requestPreview pre').textContent()).max_completion_tokens, 4096);
+  await tap('Core');
+  await waitForPage('Core');
+  await tap('Reset Reply limit');
+  await tap('JSON');
+  await waitForPage('JSON');
+  assert.deepEqual(JSON.parse(await p.locator('.requestPreview pre').textContent()), preview);
   await tap('Chat');
   await tap('Send');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();

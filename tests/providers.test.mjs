@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createCore } from '../server/core.mjs';
 import { parameters } from '../server/providers.mjs';
+import { budgetStatus } from '../server/prompt.mjs';
 
 const model = 'studio/model:latest';
 const catalog = (ids) => Response.json({ data: ids.map((id) => ({ id })) });
@@ -477,4 +478,128 @@ test('title and summary jobs do not inherit chat-specific template or output con
     assert.deepEqual(body.chat_template_kwargs, { enable_thinking: false });
     assert.doesNotMatch(JSON.stringify(body), /secret/);
   }
+});
+
+test('auto reply limit omits max_tokens for chat, continuations and summaries while capping titles', async (t) => {
+  const { core, chat, connect, requests } = setup(t);
+  const choice = await connect('openai');
+  const sendAuto = async (mode, extra = {}) => {
+    const { leaf, contextId } = core.thread(chat).chat;
+    await core.action('generate', {
+      mode,
+      chat,
+      leaf,
+      contextId,
+      profile: { ...choice, context: 16384, reserve: 0, params: { temperature: 0.7 } },
+      ...extra,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return requests.at(-1).body;
+  };
+  const reply = await sendAuto('send', { text: 'First turn' });
+  assert.equal(reply.max_tokens, undefined);
+  assert.equal(reply.max_completion_tokens, undefined);
+  assert.equal(reply.temperature, 0.7);
+  assert.equal(core.thread(chat).runs[0].settings.reserve, 0);
+  assert.equal(core.thread(chat).runs[0].settings.params.max_completion_tokens, undefined);
+  const cont = await sendAuto('continue', { turn: core.thread(chat).chat.leaf });
+  assert.equal(cont.max_tokens, undefined);
+  assert.equal(cont.max_completion_tokens, undefined);
+  await sendAuto('send', { text: 'Second turn' });
+  const recap = await sendAuto('summary');
+  assert.equal(recap.max_tokens, undefined);
+  assert.equal(recap.max_completion_tokens, undefined);
+  const title = await sendAuto('title');
+  assert.equal(title.max_completion_tokens, 512);
+  assert.equal(budgetStatus({ context: 1000, input: 849, reserve: 0, trimmed: 0 }).warning, '');
+  assert.equal(budgetStatus({ context: 1000, input: 850, reserve: 0, trimmed: 0 }).warning, 'near');
+  assert.equal(budgetStatus({ context: 1000, input: 1000, reserve: 0, trimmed: 0 }).warning, 'over');
+});
+
+test('llama-swap detects loaded model limits without loading unloaded models and learns new limits after swaps', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'bloom-swap-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  let ready = ['tabby-model'];
+  let catalogModels = ['tabby-model', 'vllm-model', 'unloaded-model'];
+  const upstreamCalls = [];
+  const fetcher = async (url) => {
+    if (url.endsWith('/v1/models') && !url.includes('/upstream/'))
+      return Response.json({
+        data: catalogModels.map((id) => ({
+          id,
+          owned_by: 'llama-swap',
+          meta: { llamaswap: { type: 'model' } },
+          status: { value: ready.includes(id) ? 'loaded' : 'unloaded' },
+        })),
+      });
+    if (url.endsWith('/running'))
+      return Response.json({ running: ready.map((model) => ({ model, state: 'ready' })) });
+    if (url.includes('/upstream/')) {
+      upstreamCalls.push(url);
+      if (url.endsWith('/upstream/tabby-model/props'))
+        return Response.json({ default_generation_settings: { n_ctx: 204800 } });
+      if (url.endsWith('/upstream/vllm-model/props')) return new Response('not found', { status: 404 });
+      if (url.endsWith('/upstream/vllm-model/v1/models'))
+        return Response.json({ data: [{ id: 'vllm-upstream', max_model_len: 131072 }] });
+      return new Response('not found', { status: 404 });
+    }
+    if (url.endsWith('/chat/completions')) {
+      ready = ['vllm-model'];
+      return Response.json({ choices: [{ message: { content: 'Loaded!' }, finish_reason: 'stop' }] });
+    }
+    return new Response('not found', { status: 404 });
+  };
+  const core = createCore(join(directory, 'db'), { fetcher });
+  t.after(() => core.close());
+  const conn = await core.action('connect', {
+    name: 'Swap',
+    url: 'http://127.0.0.1:8888/v1',
+    provider: 'custom',
+  });
+  const limits = () => core.state().connections.find((c) => c.id === conn.connection)?.limits;
+  assert.deepEqual(limits(), { 'tabby-model': 204800 });
+  assert.ok(!upstreamCalls.some((u) => u.includes('unloaded-model') || u.includes('vllm-model')));
+  // Generating against an unloaded model loads it in llama-swap and learns its context automatically.
+  const chat = core.state().chats[0].id;
+  await core.action('generate', {
+    mode: 'send',
+    chat,
+    leaf: core.thread(chat).chat.leaf,
+    text: 'Hello vLLM',
+    profile: {
+      connection: conn.connection,
+      model: 'vllm-model',
+      provider: 'custom',
+      context: 16384,
+      autoContext: true,
+      reserve: 0,
+      params: {},
+    },
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  assert.deepEqual(limits(), { 'tabby-model': 204800, 'vllm-model': 131072 });
+  // Refresh preserves limits for currently unloaded models and drops removed models.
+  catalogModels = ['tabby-model', 'vllm-model'];
+  await core.action('refresh', { id: conn.connection });
+  assert.deepEqual(limits(), { 'tabby-model': 204800, 'vllm-model': 131072 });
+  // Selecting a ready llama-swap model probes its live limit without touching unloaded models.
+  ready = ['vllm-model'];
+  const callsBefore = upstreamCalls.length;
+  assert.deepEqual(await core.action('probe', { id: conn.connection, model: 'tabby-model' }), {});
+  assert.equal(upstreamCalls.length, callsBefore);
+  assert.deepEqual(await core.action('probe', { id: conn.connection, model: 'vllm-model' }), {
+    limit: 131072,
+  });
+  // Direct TabbyAPI /v1/models uses meta.n_ctx and ignores training-only n_ctx_train.
+  const direct = await discover(
+    async () =>
+      Response.json({
+        data: [
+          { id: 'loaded', meta: { n_ctx: 65536, n_ctx_train: 1048576 } },
+          { id: 'unloaded', meta: { n_ctx: null, n_ctx_train: 1048576 } },
+        ],
+      }),
+    { url: 'http://127.0.0.1:5000/v1', provider: 'tabbyapi', key: '' },
+  );
+  assert.deepEqual(direct.limits, { loaded: 65536 });
 });

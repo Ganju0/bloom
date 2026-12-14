@@ -685,7 +685,7 @@ export function ChatPane(p: ChatProps) {
       !Number.isSafeInteger(context) ||
       context < 1 ||
       !Number.isSafeInteger(reserve) ||
-      reserve < 1
+      reserve < 0
     )
       return;
     const report = draftPrompt(
@@ -746,13 +746,19 @@ export function ChatPane(p: ChatProps) {
       className="chatTokens"
       title={
         budget
-          ? 'Estimated input ' +
-            budget.input.toLocaleString() +
-            ' + ' +
-            reserve.toLocaleString() +
-            ' reserved / ' +
-            context.toLocaleString() +
-            ' tokens'
+          ? reserve
+            ? 'Estimated input ' +
+              budget.input.toLocaleString() +
+              ' + ' +
+              reserve.toLocaleString() +
+              ' reserved / ' +
+              context.toLocaleString() +
+              ' tokens'
+            : 'Estimated input ' +
+              budget.input.toLocaleString() +
+              ' / ' +
+              context.toLocaleString() +
+              ' tokens · Auto reply limit'
           : 'Estimated chat tokens'
       }
     >
@@ -951,7 +957,9 @@ export function ChatPane(p: ChatProps) {
         <div className="status contextWarning" data-level={budget.warning}>
           <span role="status">
             {tooLarge
-              ? 'Over limit by ~' + Math.abs(budget.free).toLocaleString() + ' tokens'
+              ? budget.free < 0
+                ? 'Over limit by ~' + Math.abs(budget.free).toLocaleString() + ' tokens'
+                : 'Context full'
               : budget.warning === 'trim'
                 ? 'Older messages won’t fit'
                 : '~' + budget.free.toLocaleString() + ' tokens left'}

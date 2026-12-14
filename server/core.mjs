@@ -7,7 +7,7 @@ import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { parameters, provider } from './providers.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint, StreamInterrupted } from './inference.mjs';
+import { complete, discover, endpoint, probeLlamaSwapModel, StreamInterrupted } from './inference.mjs';
 import {
   assemble,
   summaryPrompt,
@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,ke
 CREATE TABLE IF NOT EXISTS connection_capabilities(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,capabilities TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS connection_routers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,router TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
@@ -67,8 +68,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const tree = trees({ one, all, run });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
-    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id)';
-  function saveCatalog(id, limits, capabilities) {
+    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id)';
+  function saveCatalog(id, limits, capabilities, router) {
     if (Object.keys(capabilities).length)
       run(
         'INSERT OR REPLACE INTO connection_capabilities VALUES(?,?)',
@@ -79,6 +80,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (Object.keys(limits).length)
       run('INSERT OR REPLACE INTO connection_limits VALUES(?,?)', id, JSON.stringify(limits));
     else run('DELETE FROM connection_limits WHERE id=?', id);
+    if (router !== undefined) {
+      if (router) run('INSERT OR REPLACE INTO connection_routers VALUES(?,?)', id, router);
+      else run('DELETE FROM connection_routers WHERE id=?', id);
+    }
   }
   const refreshes = new Map();
   function transaction(fn) {
@@ -396,9 +401,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all('SELECT id,name,url,models,provider,limits,capabilities ' + connections).map(
-        ({ limits, capabilities, ...c }) => ({
+      connections: all('SELECT id,name,url,models,provider,limits,capabilities,router ' + connections).map(
+        ({ limits, capabilities, router, ...c }) => ({
           ...(capabilities && { capabilities: JSON.parse(capabilities) }),
+          ...(router && { router }),
           ...c,
           ...(limits && { limits: JSON.parse(limits) }),
           provider: c.provider ?? 'custom',
@@ -478,10 +484,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const supported = Object.hasOwn(capabilities, selection.model)
       ? capabilities[selection.model]
       : undefined;
+    const requested = selection.reserve ?? 0;
+    ensure(Number.isSafeInteger(requested) && requested >= 0, 'Invalid token budget.');
     const reserve = naming
-      ? Math.min(selection.reserve, 512, Math.floor(selection.context / 4))
-      : selection.reserve;
-    const values = { ...selection.params, max_tokens: reserve };
+      ? Math.min(requested || 512, 512, Math.floor(selection.context / 4))
+      : requested;
+    const values = { ...selection.params };
+    if (reserve > 0) values.max_tokens = reserve;
+    else delete values.max_tokens;
     // A chat grammar or custom template can force a title or summary into the
     // wrong format. Leave the helper's own instructions in control.
     if (auxiliary) {
@@ -526,8 +536,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(
           Number.isSafeInteger(report.context) &&
             Number.isSafeInteger(report.reserve) &&
-            report.reserve > 0 &&
-            report.input + report.reserve <= report.context,
+            report.reserve >= 0 &&
+            (report.reserve ? report.input + report.reserve <= report.context : report.input < report.context),
           'The selected dialogue and reply exceed the context limit. Adjust the limits before trying again.',
         );
         return {
@@ -564,7 +574,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
       const report = assemble(card, scope, path, profile, mode, options.instruction);
       ensure(
-        report.input + report.reserve <= report.context,
+        report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
         'Increase context or reduce the reply limit.',
       );
       const messages = providerMessages(report, picture);
@@ -700,6 +710,31 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         transaction(checkpoint);
         if (!auxiliary) changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
       }
+      async function syncLlamaSwapLimit(target = profile.model, announce = true) {
+        if (conn.router !== 'llama-swap' || !target) return false;
+        const liveLimit = await probeLlamaSwapModel(fetcher, conn, target).catch(() => {});
+        if (!liveLimit) return false;
+        let updated = false;
+        try {
+          transaction(() => {
+            if (!one('SELECT 1 FROM connections WHERE id=?', conn.id)) return;
+            const row = one('SELECT limits FROM connection_limits WHERE id=?', conn.id);
+            const current = JSON.parse(row?.limits || '{}');
+            if (current[target] !== liveLimit) {
+              current[target] = liveLimit;
+              run(
+                'INSERT OR REPLACE INTO connection_limits VALUES(?,?)',
+                conn.id,
+                JSON.stringify(current),
+              );
+              updated = true;
+            }
+          });
+        } catch {}
+        if (updated && announce) changed();
+        return updated;
+      }
+      let probed = false;
       try {
         await complete(
           fetcher,
@@ -711,7 +746,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           (fragment, thinking, tokens, model) => {
             controller.signal.throwIfAborted();
             if (typeof model === 'string' && model.trim()) reported = model;
-            if ((fragment || thinking) && firstMs === null) firstMs = Date.now() - started;
+            if ((fragment || thinking) && firstMs === null) {
+              firstMs = Date.now() - started;
+              if (conn.router === 'llama-swap' && !probed) {
+                probed = true;
+                void syncLlamaSwapLimit(profile.model, true);
+              }
+            }
             text += fragment;
             thought += thinking;
             if (tokens) usage = { ...usage, ...tokens };
@@ -754,6 +795,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           finishJob(job, status, error, controller.signal.reason === shutdown);
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
+        if (status === 'done' && conn.router === 'llama-swap') {
+          await syncLlamaSwapLimit(profile.model, false);
+        }
         live.delete(chat.id);
         // A finished helper request has no new chat reply to announce.
         changed(chat.id, auxiliary ? 'change' : status);
@@ -768,12 +812,40 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   async function action(type, p = {}) {
     if (type === 'plan-comment') return plan.write(p);
+    if (type === 'probe') {
+      const c = one('SELECT * ' + connections + ' WHERE id=?', p.id);
+      if (c && c.router === 'llama-swap' && typeof p.model === 'string' && p.model) {
+        const liveLimit = await probeLlamaSwapModel(fetcher, c, p.model).catch(() => {});
+        if (liveLimit) {
+          let updated = false;
+          try {
+            transaction(() => {
+              if (!one('SELECT 1 FROM connections WHERE id=?', c.id)) return;
+              const row = one('SELECT limits FROM connection_limits WHERE id=?', c.id);
+              const current = JSON.parse(row?.limits || '{}');
+              if (current[p.model] !== liveLimit) {
+                current[p.model] = liveLimit;
+                run(
+                  'INSERT OR REPLACE INTO connection_limits VALUES(?,?)',
+                  c.id,
+                  JSON.stringify(current),
+                );
+                updated = true;
+              }
+            });
+          } catch {}
+          if (updated) changed();
+          return { limit: liveLimit };
+        }
+      }
+      return {};
+    }
     let result = {};
     if (type === 'connect') {
       const engine = p.provider ?? 'compatible';
       provider(engine);
       const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const { models, limits, capabilities } = await discover(fetcher, { ...c, provider: engine });
+      const { models, limits, capabilities, router } = await discover(fetcher, { ...c, provider: engine });
       transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
@@ -784,7 +856,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(models),
         );
         run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
-        saveCatalog(c.id, limits, capabilities);
+        saveCatalog(c.id, limits, capabilities, router);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
     } else if (type === 'provider') {
@@ -805,11 +877,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const request = discover(fetcher, c, true);
       refreshes.set(c.id, request);
       try {
-        const { models, limits, capabilities } = await request;
+        const { models, limits, capabilities, router } = await request;
         if (refreshes.get(c.id) !== request) return {};
         transaction(() => {
+          const previous =
+            router === 'llama-swap'
+              ? JSON.parse(one('SELECT limits FROM connection_limits WHERE id=?', c.id)?.limits || '{}')
+              : {};
+          const merged =
+            router === 'llama-swap'
+              ? {
+                  ...Object.fromEntries(Object.entries(previous).filter(([id]) => models.includes(id))),
+                  ...limits,
+                }
+              : limits;
           run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
-          saveCatalog(c.id, limits, capabilities);
+          saveCatalog(c.id, merged, capabilities, router);
         });
         const engine = one('SELECT provider FROM connection_providers WHERE id=?', c.id)?.provider;
         result = {
