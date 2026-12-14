@@ -419,7 +419,7 @@ async function checkLimits() {
   const settings = async () => {
     await click('Chat menu');
     await click('Samplers');
-    await dialog.getByRole('button', { name: 'Limits' }).click();
+    await dialog.getByRole('button', { name: 'Token limits' }).click();
     await toggle.scrollIntoViewIfNeeded();
   };
   const swap = async (id) => {
@@ -1006,7 +1006,7 @@ async function checkMenus() {
   assert.equal(await p.locator('.gallery .cover').count(), 1);
   await click('Favorite Traveler 125');
   await click('Open Traveler 125');
-  await p.getByPlaceholder('Message Traveler 125…').waitFor();
+  await p.getByPlaceholder('Message Traveler 125 · Qwen-27B…').waitFor();
   await click('Recents');
   await p.getByText('No open apps').waitFor();
   await click('Dismiss');
@@ -1336,7 +1336,7 @@ async function checkDefault() {
   await click('Chat menu');
   await click('Appearance');
   assert.equal(await p.getByLabel('Accent').inputValue(), '#82edcb');
-  assert.equal(await p.getByRole('slider', { name: /Phone glass/ }).inputValue(), '31');
+  assert.equal(await p.getByRole('slider', { name: /Sheet opacity/ }).inputValue(), '31');
 }
 // Firefox can mark a page active while the track is still scrolling toward it.
 const waitForPage = (name) =>
@@ -1460,7 +1460,7 @@ async function checkFeatures() {
   await app('Characters');
   await click('Edit Sakura');
   await p.getByLabel('Name', { exact: true }).fill('Spring');
-  await go('Chat');
+  await go('Greetings');
   await click('Add Alternate greeting');
   await p.getByLabel('Alternate greeting 1', { exact: true }).fill('Afternoon!');
   const checkCardScroll = async (label) => {
@@ -1486,9 +1486,9 @@ async function checkFeatures() {
     assert.equal(metrics.up, 0);
     assert.equal(metrics.wide, false);
   };
-  await checkCardScroll('Chat');
+  await checkCardScroll('Greetings');
   await p.setViewportSize({ width: 1366, height: 820 });
-  await checkCardScroll('Chat');
+  await checkCardScroll('Greetings');
   await p.setViewportSize({ width: 390, height: 844 });
   await go('Lore');
   await click('Add lore entry');
@@ -1813,7 +1813,7 @@ async function checkProviders() {
   await target('Remote').tap();
   assert.equal(await chat.inputValue(), 'Draft on the phone');
   await tap('Chat menu');
-  assert.equal(await dialog.getByRole('switch', { name: 'Thinking' }).count(), 0);
+  assert.equal(await dialog.getByRole('group', { name: 'Thinking' }).count(), 0);
   const modelRow = dialog.getByRole('button', { name: 'Switch model' });
   assert.equal((await modelRow.boundingBox()).height, 32);
   assert.ok(await modelRow.evaluate((el) => el.scrollWidth <= el.clientWidth));
@@ -1944,9 +1944,10 @@ async function checkProviders() {
   assert.deepEqual(await reasoning(), { enabled: false });
   await tap('Chat');
   await tap('Chat menu');
-  const toggle = dialog.getByRole('switch', { name: 'Thinking' });
-  assert.equal(await toggle.getAttribute('aria-checked'), 'false');
-  await toggle.tap();
+  const thinkingGroup = dialog.getByRole('group', { name: 'Thinking' });
+  assert.equal(await thinkingGroup.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed'), 'true');
+  assert.equal(await thinkingGroup.getByRole('button', { name: 'On' }).getAttribute('aria-pressed'), 'false');
+  await thinkingGroup.getByRole('button', { name: 'On' }).tap();
   await tap('Samplers');
   await tap('Open as app');
   await tap('Thinking');

@@ -912,7 +912,7 @@ export function ChatPane(p: ChatProps) {
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onEnd);
-      panel.style.height = '';
+      if (pull?.mode === 'sheet' && panel.closest('.phone')) panel.style.height = '';
       panel.classList.remove('moving');
     };
   }, [mobile]);
