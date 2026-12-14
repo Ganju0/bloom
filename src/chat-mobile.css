@@ -1,0 +1,357 @@
+/* Mobile-first chat layout, prose typography, composer morph, and menu controls */
+
+/* Richer prose formatting (safe React nodes, no raw HTML) */
+.chat .prose blockquote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--edge);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--soft) 65%, transparent);
+  border-radius: 0 8px 8px 0;
+}
+.chat .prose .proseList {
+  margin: 4px 0;
+  padding-left: 18px;
+  white-space: normal;
+}
+.chat .prose .proseList li {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.chat .prose .proseCode {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #090b1275;
+  border: 1px solid var(--line);
+  font: 12px/1.45 monospace;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.chat .prose code {
+  font-family: monospace;
+  font-size: 0.9em;
+  background: #090b1255;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.chat .prose .proseCode code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+main .chat .prose .dialogue {
+  font-weight: 450;
+}
+main:not([data-glass='openbloom']) .chat .prose .dialogue {
+  color: #ffffff;
+}
+
+/* Quiet, compact Thinking disclosure inside messages */
+.chat .body details.thinkingBlock {
+  margin: 0 0 2px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+.chat .body details.thinkingBlock > summary {
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 2px 4px 2px 0;
+  margin-bottom: 0;
+  font-size: 11.5px;
+  color: var(--muted);
+  opacity: 0.88;
+}
+.chat .body details.thinkingBlock > summary:hover {
+  opacity: 1;
+}
+.chat .body details.thinkingBlock[open] > summary {
+  margin-bottom: 4px;
+}
+.chat .body details.thinkingBlock > .prose {
+  border-left: 2px solid var(--line);
+  padding-left: 8px;
+  margin: 2px 0 6px;
+  font-size: 0.92em;
+  color: var(--muted);
+}
+
+/* Stream wrapper + floating jump-to-bottom pill */
+.chat .streamWrap {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.chat .jumpBottom {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 3;
+  width: 38px;
+  height: 38px;
+  min-width: 38px;
+  min-height: 38px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--chrome) 92%, #0d0f17);
+  border: 1px solid var(--edge);
+  box-shadow: 0 4px 14px #0000007a;
+  backdrop-filter: blur(12px);
+}
+.phone .chat .jumpBottom {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  min-height: 42px;
+}
+.chat .jumpBottom:hover {
+  background: color-mix(in srgb, var(--accent) 22%, var(--chrome));
+  color: #ffffff;
+}
+
+/* Morphed Send -> Stop button + slim status label */
+.chat .status.runningBar {
+  padding: 3px 10px;
+  min-height: 22px;
+  gap: 6px;
+}
+.chat .status.runningBar small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat .composer button.stopCompose {
+  width: auto;
+  padding-inline: 11px;
+  background: #d1394838;
+  border-color: #ff677377;
+  color: #ffb8bd;
+  font-weight: 600;
+}
+.chat .composer button.stopCompose:hover {
+  background: #d139485c;
+  color: #ffffff;
+}
+
+/* 3-way Thinking segmented control in Chat menu */
+.pop .interior .menuRows .settingRow.thinkingRow {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr) auto;
+  align-items: center;
+  min-height: calc(32px * var(--ui, 1));
+  gap: calc(8px * var(--ui, 1));
+  padding: 0 calc(8px * var(--ui, 1));
+  font-size: calc(12.5px * var(--ui, 1));
+}
+.desktop .pop .interior .menuRows .settingRow.thinkingRow {
+  min-height: calc(26px * var(--ui, 1));
+  gap: calc(6px * var(--ui, 1));
+  padding: 0 calc(5px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
+}
+.menuRows .thinkingRow > span {
+  display: block;
+}
+.menuRows .thinkingSeg {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 8px;
+  background: #090b1255;
+  border: 1px solid var(--line);
+}
+.pop .interior .menuRows .thinkingSeg button {
+  min-height: calc(28px * var(--ui, 1));
+  padding: 0 calc(8px * var(--ui, 1));
+  border-radius: 6px;
+  font-size: calc(11.5px * var(--ui, 1));
+  font-weight: 500;
+  color: var(--muted);
+  border: 1px solid transparent;
+  background: transparent;
+}
+.phone .pop .interior .menuRows .thinkingSeg button {
+  min-height: calc(32px * var(--ui, 1));
+}
+.desktop .pop .interior .menuRows .thinkingSeg button {
+  min-height: calc(24px * var(--ui, 1));
+  padding: 0 calc(6px * var(--ui, 1));
+  font-size: calc(11px * var(--ui, 1));
+}
+.pop .interior .menuRows .thinkingSeg button[aria-pressed='true'] {
+  color: var(--accent);
+  background: var(--tint);
+  border-color: var(--edge);
+  font-weight: 620;
+}
+
+/* Mobile inline-header Cards layout & well-spaced bottom actions */
+@media (max-width: 820px) {
+  .phone .chat .stream > article.card {
+    flex-direction: column;
+    gap: 5px;
+    padding: 8px 11px;
+  }
+  .phone .chat .cardHead {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .phone .chat article.card .identity {
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    align-self: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 30px;
+    gap: 7px;
+    padding: 0 4px 0 0;
+    text-align: left;
+  }
+  .phone .chat article.card .identity :is(img, b) {
+    width: 24px;
+    height: 24px;
+    margin-bottom: 0;
+    font-size: 12px;
+    flex: none;
+  }
+  .phone .chat article.card .identity .idText {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 6px;
+    row-gap: 1px;
+    min-width: 0;
+    flex: 1;
+  }
+  .phone .chat article.card .identity .idText strong {
+    font-size: 13px;
+    color: #f6f6fa;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+  .phone .chat article.card .identity .idMeta {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    white-space: nowrap;
+    flex: none;
+  }
+  .phone .chat article.card .identity .replyTokens {
+    gap: 2px;
+  }
+  .phone .chat .alternates:not([data-multiple]) {
+    opacity: 0.72;
+  }
+
+  /* Bottom alternative pager on latest assistant turn when n > 1 */
+  .phone .chat .altFoot {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 4px;
+  }
+  .phone .chat .alternatesBottom {
+    display: inline-flex;
+    align-items: center;
+    gap: 0;
+    font-size: 11px;
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    background: var(--soft);
+  }
+  .phone .chat .alternatesBottom button {
+    min-height: 44px;
+    min-width: 44px;
+    padding: 0 4px;
+  }
+  .phone .chat .alternatesBottom svg {
+    width: 12px;
+    height: 12px;
+  }
+
+  /* Well-spaced bottom actions row; Delete pushed safely to the right */
+  .phone .chat .stream .actions {
+    gap: 6px;
+    margin-top: 3px;
+    padding-top: 5px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+    align-items: center;
+  }
+  .phone .chat .stream .actions button:has(svg) {
+    min-width: 30px;
+    width: 30px;
+    min-height: 30px;
+    height: 30px;
+    padding: 4px;
+    border-radius: 8px;
+  }
+  .phone .chat .stream article[data-latest='true'] .actions button:has(svg) {
+    min-width: 34px;
+    width: 34px;
+    min-height: 34px;
+    height: 34px;
+    color: #f3f3fa;
+    background: color-mix(in srgb, var(--soft) 55%, transparent);
+  }
+  .phone .chat .stream .actions svg {
+    width: 15px;
+    height: 15px;
+  }
+  .phone .chat .stream article:not([data-latest='true']) .actions button:has(svg) {
+    color: var(--muted);
+  }
+  .phone .chat .stream .actions button[aria-label='Delete message'] {
+    margin-left: auto;
+  }
+  .phone .chat .stream .actions button[aria-label='Delete message']:hover,
+  .phone .chat .stream .actions button[aria-label='Delete message']:focus-visible {
+    color: #ff9999;
+    background: #d1394838;
+    border-color: #ff677377;
+  }
+
+  .phone .chat .composer button.primary,
+  .phone .chat .composer button.stopCompose {
+    min-height: 38px;
+    height: 38px;
+  }
+}
+
+@media (max-width: 820px) and (max-height: 500px) {
+  .phone .chat .stream > article.card {
+    padding: 6px 10px;
+    gap: 4px;
+  }
+  .phone .chat .stream .actions {
+    margin-top: 2px;
+    padding-top: 4px;
+  }
+}
+
+@media (max-width: 340px) {
+  .phone .chat .stream .actions {
+    gap: 3px;
+  }
+  .phone .chat .stream .actions button:has(svg) {
+    min-width: 32px;
+    width: 32px;
+    min-height: 32px;
+    height: 32px;
+  }
+}

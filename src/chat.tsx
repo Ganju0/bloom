@@ -17,29 +17,125 @@ import {
   type Look,
   type Room,
 } from './api';
-import { ChatContext, FindList, LinkRow, Switch } from './menus';
+import { ChatContext, FindList, LinkRow } from './menus';
 import { Btn, Icon, Pop } from './ui';
+import './chat-mobile.css';
 
 export const htmlOf = (text: string) => text.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
-function prose(text: string) {
-  return text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|\[[^\]]+\]\(https?:\/\/[^)]+\))/g).map((s, i) => {
+
+function inlineProse(text: string, allowDialogue = true): React.ReactNode[] {
+  const pattern = allowDialogue
+    ? /(\*\*\*[^*\n]+(?:\*[^*\n]+)*?\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|"(?:[^\s"\n][^"\n]*?[^\s"\n]|[^\s"\n])"|“(?:[^\s”\n][^”\n]*?[^\s”\n]|[^\s”\n])”)/g
+    : /(\*\*\*[^*\n]+(?:\*[^*\n]+)*?\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
+  return text.split(pattern).map((s, i) => {
+    if (!s) return null;
     const link = s.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
-    return (
-      <Fragment key={i}>
-        {link ? (
-          <a target="_blank" rel="noreferrer" href={link[2]}>
-            {link[1]}
-          </a>
-        ) : s.startsWith('**') && s.endsWith('**') ? (
-          <strong>{s.slice(2, -2)}</strong>
-        ) : s.startsWith('*') && s.endsWith('*') ? (
-          <em>{s.slice(1, -1)}</em>
-        ) : (
-          s
-        )}
-      </Fragment>
-    );
+    if (link)
+      return (
+        <a key={i} target="_blank" rel="noreferrer" href={link[2]}>
+          {link[1]}
+        </a>
+      );
+    if (s.startsWith('***') && s.endsWith('***') && s.length > 6)
+      return (
+        <strong key={i}>
+          <em>{s.slice(3, -3)}</em>
+        </strong>
+      );
+    if (s.startsWith('**') && s.endsWith('**') && s.length > 4)
+      return <strong key={i}>{s.slice(2, -2)}</strong>;
+    if (s.startsWith('*') && s.endsWith('*') && s.length > 2)
+      return <em key={i}>{s.slice(1, -1)}</em>;
+    if (s.startsWith('`') && s.endsWith('`') && s.length > 2)
+      return <code key={i}>{s.slice(1, -1)}</code>;
+    if (
+      allowDialogue &&
+      ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith('“') && s.endsWith('”')))
+    )
+      return (
+        <span key={i} className="dialogue">
+          {s[0]}
+          {inlineProse(s.slice(1, -1), false)}
+          {s[s.length - 1]}
+        </span>
+      );
+    return <Fragment key={i}>{s}</Fragment>;
   });
+}
+
+function proseBlocks(text: string, keyPrefix: string) {
+  const lines = text.split('\n');
+  const out: React.ReactNode[] = [];
+  let i = 0;
+  let plain: string[] = [];
+  const flushPlain = () => {
+    if (!plain.length) return;
+    const joined = plain.join('\n');
+    plain = [];
+    if (joined) out.push(<Fragment key={keyPrefix + 'p' + out.length}>{inlineProse(joined)}</Fragment>);
+  };
+  while (i < lines.length) {
+    const line = lines[i];
+    if (/^>\s?/.test(line)) {
+      flushPlain();
+      const quoted: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) {
+        quoted.push(lines[i].replace(/^>\s?/, ''));
+        i++;
+      }
+      out.push(
+        <blockquote key={keyPrefix + 'q' + out.length}>{inlineProse(quoted.join('\n'))}</blockquote>,
+      );
+      continue;
+    }
+    if (/^[-*+]\s+/.test(line)) {
+      flushPlain();
+      const items: string[] = [];
+      while (i < lines.length && /^[-*+]\s+/.test(lines[i])) {
+        items.push(lines[i].replace(/^[-*+]\s+/, ''));
+        i++;
+      }
+      out.push(
+        <ul key={keyPrefix + 'u' + out.length} className="proseList">
+          {items.map((item, j) => (
+            <li key={j}>{inlineProse(item)}</li>
+          ))}
+        </ul>,
+      );
+      continue;
+    }
+    plain.push(line);
+    i++;
+  }
+  flushPlain();
+  return out;
+}
+
+function prose(text: string) {
+  const blocks: React.ReactNode[] = [];
+  const fence = /(?:^|\n)```(?!html(?:\s|$))([^\n`]*)\n([\s\S]*?)\n?```(?=\n|$)/gi;
+  let last = 0;
+  for (const match of text.matchAll(fence)) {
+    const idx = match.index ?? 0;
+    const leading = match[0].startsWith('\n') ? 1 : 0;
+    const start = idx + leading;
+    if (start > last) {
+      const before = text.slice(last, start).replace(/\n$/, '');
+      if (before) blocks.push(...proseBlocks(before, 'b' + blocks.length + '-'));
+    }
+    blocks.push(
+      <pre key={'c' + blocks.length} className="proseCode">
+        <code>{match[2]}</code>
+      </pre>,
+    );
+    last = idx + match[0].length;
+    if (text[last] === '\n') last++;
+  }
+  if (last < text.length) {
+    const tail = text.slice(last);
+    if (tail) blocks.push(...proseBlocks(tail, 't' + blocks.length + '-'));
+  }
+  return blocks;
 }
 
 function Game({ turn, act }: { turn: Turn; act: Action }) {
@@ -328,12 +424,14 @@ function MessageEditor({
 function Message({
   turn,
   index,
+  latest,
   p,
   records,
   siblings,
 }: {
   turn: Turn;
   index: number;
+  latest: boolean;
   p: ChatProps;
   records: Map<string, Run[]>;
   siblings: Turn[];
@@ -393,17 +491,8 @@ function Message({
         }}
       />
       <Btn label="Branch from here" icon="GitBranch" run={() => change('branch')} />
-      {!opening && (
-        <Btn
-          label="Delete message"
-          icon="Trash2"
-          run={() => {
-            if (confirm('Delete this message?')) void change('remove');
-          }}
-        />
-      )}
       {!user && !recovery && (
-        <Btn label="Continue" icon="CornerDownRight" run={() => send('continue', turn.id)} />
+        <Btn label="Continue" icon="Play" run={() => send('continue', turn.id)} />
       )}
       {!opening && (!user || (turn.id === chat.leaf && !recovery)) && (
         <Btn
@@ -415,53 +504,97 @@ function Message({
       {!user && !opening && (
         <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
       )}
+      {!opening && (
+        <Btn
+          label="Delete message"
+          icon="Trash2"
+          run={() => {
+            if (confirm('Delete this message?')) void change('remove');
+          }}
+        />
+      )}
     </div>
   );
+  const mobileCards = p.mobile && p.look.cards;
+  const tokenText =
+    counts.output != null
+      ? (counts.estimatedOutput ? '~' : '') + counts.output
+      : '~' + Math.ceil(turn.content.length / 3);
+  const avatar = !user && room.art ? <img src={art(room)} alt="" /> : <b>{author[0]}</b>;
+  const identityButton = (
+    <button
+      className="identity"
+      aria-label={'Message details #' + (index + 1)}
+      title={runs.length ? 'Message details and sent prompt' : 'Message details'}
+      onClick={() => show('Message details')}
+    >
+      {mobileCards ? (
+        <>
+          {avatar}
+          <span className="idText">
+            <strong>{author}</strong>
+            <small className="idMeta">
+              <span>#{index + 1}</span>
+              <span>·</span>
+              <span className={runs.length ? 'replyTokens' : ''}>
+                {tokenText}t{!!runs.length && <Icon name="ChevronDown" size={11} />}
+              </span>
+            </small>
+          </span>
+        </>
+      ) : (
+        <>
+          {avatar}
+          <small>#{index + 1}</small>
+          <small className={runs.length ? 'replyTokens' : ''}>
+            {tokenText}t{!!runs.length && <Icon name="ChevronDown" size={11} />}
+          </small>
+        </>
+      )}
+    </button>
+  );
+  const renderAlternates = (cls: string) =>
+    !user && (
+      <div className={cls} data-multiple={n > 1 || undefined}>
+        <Btn
+          label="Previous alternative"
+          icon="ChevronLeft"
+          disabled={n < 2}
+          run={() => select(position - 1)}
+        />
+        <button title="Alternatives" onClick={() => show('Alternatives')}>
+          {position + 1}/{n}
+        </button>
+        <Btn
+          label="Next alternative"
+          disabled={n < 2}
+          icon="ChevronRight"
+          run={() => select(position + 1)}
+        />
+      </div>
+    );
   return (
-    <article className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}>
-      <button
-        className="identity"
-        aria-label={'Message details #' + (index + 1)}
-        title={runs.length ? 'Message details and sent prompt' : 'Message details'}
-        onClick={() => show('Message details')}
-      >
-        {!user && room.art ? <img src={art(room)} alt="" /> : <b>{author[0]}</b>}
-        <small>#{index + 1}</small>
-        <small className={runs.length ? 'replyTokens' : ''}>
-          {counts.output != null
-            ? (counts.estimatedOutput ? '~' : '') + counts.output
-            : '~' + Math.ceil(turn.content.length / 3)}
-          t{!!runs.length && <Icon name="ChevronDown" size={11} />}
-        </small>
-      </button>
+    <article
+      className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}
+      data-latest={latest || undefined}
+    >
+      {!mobileCards && identityButton}
       <div className="body">
-        <div className="row">
-          <strong>{author}</strong>
-          <i />
-          {!user && (
-            <div className="alternates" data-multiple={n > 1 || undefined}>
-              <Btn
-                label="Previous alternative"
-                icon="ChevronLeft"
-                disabled={n < 2}
-                run={() => select(position - 1)}
-              />
-              <button title="Alternatives" onClick={() => show('Alternatives')}>
-                {position + 1}/{n}
-              </button>
-              <Btn
-                label="Next alternative"
-                disabled={n < 2}
-                icon="ChevronRight"
-                run={() => select(position + 1)}
-              />
-            </div>
+        <div className={mobileCards ? 'row cardHead' : 'row'}>
+          {mobileCards ? (
+            identityButton
+          ) : (
+            <>
+              <strong>{author}</strong>
+              <i />
+            </>
           )}
+          {renderAlternates('alternates')}
         </div>
         {annotation && <small className="messageChange">{annotation}</small>}
-        {p.look.cards && !pending && actions}
+        {!p.mobile && p.look.cards && !pending && actions}
         {thought && (
-          <details>
+          <details className="thinkingBlock">
             <summary>Thinking · ~{Math.ceil(thought.length / 3)} tokens</summary>
             <div className="prose">{thought}</div>
           </details>
@@ -507,7 +640,10 @@ function Message({
             </button>
           </div>
         )}
-        {!p.look.cards && !pending && actions}
+        {p.mobile && !user && latest && n > 1 && !pending && (
+          <div className="altFoot">{renderAlternates('alternatesBottom')}</div>
+        )}
+        {(p.mobile || !p.look.cards) && !pending && actions}
       </div>
       {panel && (
         <Pop
@@ -599,6 +735,11 @@ export function ChatPane(p: ChatProps) {
   const stream = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
+  const [stuck, setStuck] = useState(true);
+  const sheetRef = useRef(p.sheet);
+  const setSheetRef = useRef(p.setSheet);
+  sheetRef.current = p.sheet;
+  setSheetRef.current = p.setSheet;
   // Clip Home at the moving sheet edge so icons never show through translucent chat.
   useLayoutEffect(() => {
     if (!mobile) return;
@@ -656,25 +797,125 @@ export function ChatPane(p: ChatProps) {
   // this same path must not pull a reader away from earlier messages.
   const lastLeaf = useRef(thread.chat.leaf);
   const readingTop = useRef(0);
+  const lastSize = useRef({ w: 0, h: 0 });
   useLayoutEffect(() => {
     const el = stream.current;
     if (lastLeaf.current !== thread.chat.leaf) {
-      if (sending || !path.some((turn) => turn.id === lastLeaf.current)) stick.current = true;
+      if (sending || !path.some((turn) => turn.id === lastLeaf.current)) {
+        stick.current = true;
+        setStuck(true);
+      }
       lastLeaf.current = thread.chat.leaf;
     }
-    if (el && stick.current) el.scrollTop = el.scrollHeight;
+    if (el && stick.current) {
+      el.scrollTop = el.scrollHeight;
+      setStuck(true);
+    } else if (el && el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70) {
+      stick.current = true;
+      setStuck(true);
+    }
   }, [thread, path, p.sheet, job, sending, draft, imageURL]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
+    lastSize.current = { w: el.clientWidth, h: el.clientHeight };
     const observe = new ResizeObserver(() => {
       if (!el.clientHeight) return;
       // Also covers visualViewport changes, the keyboard and the phone sheet.
+      lastSize.current = { w: el.clientWidth, h: el.clientHeight };
       el.scrollTop = stick.current ? el.scrollHeight : readingTop.current;
+      if (el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70 && !stick.current) {
+        stick.current = true;
+        setStuck(true);
+      }
     });
     observe.observe(el);
     return () => observe.disconnect();
   }, []);
+  useEffect(() => {
+    const el = stream.current;
+    if (!mobile || !el) return;
+    const panel = el.closest<HTMLElement>('.chat');
+    if (!panel) return;
+    type PullState = {
+      x: number;
+      y: number;
+      anchorY: number;
+      scrollTop: number;
+      startHeight: number;
+      time: number;
+      mode: 'pending' | 'scroll' | 'sheet';
+    };
+    let pull: PullState | null = null;
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1 || sheetRef.current === 'peek') return;
+      const target = e.target as Element | null;
+      if (target?.closest('textarea, input, select, iframe')) return;
+      pull = {
+        x: e.touches[0].clientX,
+        y: e.touches[0].clientY,
+        anchorY: e.touches[0].clientY,
+        scrollTop: el.scrollTop,
+        startHeight: panel.offsetHeight,
+        time: performance.now(),
+        mode: 'pending',
+      };
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!pull || e.touches.length !== 1) return;
+      const touch = e.touches[0];
+      if (pull.mode === 'scroll') return;
+      if (pull.mode === 'pending') {
+        const dx = touch.clientX - pull.x;
+        const dy = touch.clientY - pull.y;
+        if (Math.hypot(dx, dy) < 6) return;
+        if (Math.abs(dx) > Math.abs(dy) || dy < 0 || pull.scrollTop > 1 || el.scrollTop > 1) {
+          pull.mode = 'scroll';
+          return;
+        }
+        if (dy < 8) return;
+        pull.mode = 'sheet';
+        pull.anchorY = pull.y;
+        pull.time = performance.now();
+        panel.classList.add('moving');
+      }
+      if (e.cancelable) e.preventDefault();
+      const available = innerHeight - 34;
+      const dragDown = touch.clientY - pull.anchorY;
+      panel.style.height = Math.min(available, Math.max(24, pull.startHeight - dragDown)) + 'px';
+    };
+    const onEnd = (e: TouchEvent) => {
+      if (!pull) return;
+      const current = pull;
+      pull = null;
+      if (current.mode !== 'sheet') return;
+      panel.style.height = '';
+      panel.classList.remove('moving');
+      if (e.type === 'touchcancel') return;
+      const available = innerHeight - 34;
+      const endY = e.changedTouches[0]?.clientY ?? current.anchorY;
+      const dist = current.anchorY - endY;
+      const ratio = (current.startHeight + dist) / available;
+      const elapsed = performance.now() - current.time;
+      const curSheet = sheetRef.current;
+      if (dist < -28 && elapsed < 320) setSheetRef.current(curSheet === 'full' ? 'half' : 'peek');
+      else if (dist > 28 && elapsed < 320)
+        setSheetRef.current(curSheet === 'peek' ? 'half' : 'full');
+      else setSheetRef.current(ratio < 0.24 ? 'peek' : ratio < 0.75 ? 'half' : 'full');
+    };
+    el.addEventListener('touchstart', onStart, { passive: true });
+    el.addEventListener('touchmove', onMove, { passive: false });
+    el.addEventListener('touchend', onEnd, { passive: true });
+    el.addEventListener('touchcancel', onEnd, { passive: true });
+    return () => {
+      el.removeEventListener('touchstart', onStart);
+      el.removeEventListener('touchmove', onMove);
+      el.removeEventListener('touchend', onEnd);
+      el.removeEventListener('touchcancel', onEnd);
+      panel.style.height = '';
+      panel.classList.remove('moving');
+    };
+  }, [mobile]);
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
   const imagePending = !!p.image;
@@ -726,6 +967,12 @@ export function ChatPane(p: ChatProps) {
   const summaryLabel = preview ? 'Review summary' : 'Summarize first half';
   const startSummary = () => setMenu('Summarize first half');
   const tooLarge = budget?.warning === 'over';
+  const stopLabel =
+    job?.mode === 'summary'
+      ? 'Stop summary'
+      : job?.mode === 'title'
+        ? 'Stop title suggestion'
+        : 'Stop reply';
   const submit = async () => {
     if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
     wait(true);
@@ -856,36 +1103,69 @@ export function ChatPane(p: ChatProps) {
           <Btn label="New chat" icon="Plus" size={13} run={() => act('new', { room: room.id })} />
         </div>
       )}
-      <div
-        className="stream"
-        ref={stream}
-        onScroll={(e) => {
-          const el = e.currentTarget;
-          if (el.clientHeight > 60) {
-            readingTop.current = el.scrollTop;
-            stick.current = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
-          }
-        }}
-      >
-        {path.map((turn, index) => (
-          <Fragment key={turn.id}>
-            <Message
-              records={records}
-              siblings={families.get(turn.parent)!}
-              turn={turn}
-              index={index}
-              p={p}
-            />
-            {turn.id === divider && (
-              <button className="summaryDivider" onClick={() => setMenu('Branch summaries')}>
-                {covered.size} {covered.size === 1 ? 'message' : 'messages'} summarized · View
-              </button>
-            )}
-          </Fragment>
-        ))}
+      <div className="streamWrap">
+        <div
+          className="stream"
+          ref={stream}
+          onScroll={(e) => {
+            const el = e.currentTarget;
+            if (
+              el.clientHeight > 60 &&
+              el.clientWidth === lastSize.current.w &&
+              el.clientHeight === lastSize.current.h
+            ) {
+              readingTop.current = el.scrollTop;
+              const nextStick = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
+              stick.current = nextStick;
+              setStuck((prev) => (prev === nextStick ? prev : nextStick));
+            }
+          }}
+        >
+          {path.map((turn, index) => (
+            <Fragment key={turn.id}>
+              <Message
+                records={records}
+                siblings={families.get(turn.parent)!}
+                turn={turn}
+                index={index}
+                latest={index === path.length - 1}
+                p={p}
+              />
+              {turn.id === divider && (
+                <button className="summaryDivider" onClick={() => setMenu('Branch summaries')}>
+                  {covered.size} {covered.size === 1 ? 'message' : 'messages'} summarized · View
+                </button>
+              )}
+            </Fragment>
+          ))}
+        </div>
+        {!stuck && (
+          <button
+            type="button"
+            className="jumpBottom"
+            aria-label="Scroll to bottom"
+            title="Scroll to bottom"
+            onClick={() => {
+              const el = stream.current;
+              if (!el) return;
+              stick.current = true;
+              setStuck(true);
+              el.scrollTo({
+                top: el.scrollHeight,
+                behavior:
+                  el.closest('[data-reduced=true]') ||
+                  matchMedia('(prefers-reduced-motion: reduce)').matches
+                    ? 'instant'
+                    : 'smooth',
+              });
+            }}
+          >
+            <span aria-hidden="true">↓</span>
+          </button>
+        )}
       </div>
       {running && !summaryOpen && (
-        <div className="status">
+        <div className="status runningBar" role="status">
           <span className="dot live" />
           <small>
             {job.mode === 'summary'
@@ -895,18 +1175,6 @@ export function ChatPane(p: ChatProps) {
                 : 'Generating'}{' '}
             · {job.model}
           </small>
-          <i />
-          <Btn
-            label={
-              job.mode === 'summary'
-                ? 'Stop summary'
-                : job.mode === 'title'
-                  ? 'Stop title suggestion'
-                  : 'Stop reply'
-            }
-            icon="Square"
-            run={() => act('stop', { job: job.id })}
-          />
         </div>
       )}
       {job?.error &&
@@ -953,7 +1221,7 @@ export function ChatPane(p: ChatProps) {
           <button onClick={startSummary}>Review summary</button>
         </div>
       )}
-      {budget?.warning && (
+      {budget?.warning && !summaryOpen && (
         <div className="status contextWarning" data-level={budget.warning}>
           <span role="status">
             {tooLarge
@@ -1000,7 +1268,11 @@ export function ChatPane(p: ChatProps) {
             }
           }}
           rows={1}
-          placeholder={'Message ' + room.card.name + '…'}
+          placeholder={
+            mobile && model
+              ? 'Message ' + room.card.name + ' · ' + model + '…'
+              : 'Message ' + room.card.name + '…'
+          }
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -1010,13 +1282,26 @@ export function ChatPane(p: ChatProps) {
             }
           }}
         />
-        <button
-          className="primary"
-          disabled={running || sending || tooLarge || (!draft.trim() && !p.image)}
-          onClick={submit}
-        >
-          Send
-        </button>
+        {running ? (
+          <button
+            type="button"
+            className="stop stopCompose"
+            aria-label={stopLabel}
+            title={stopLabel}
+            onClick={() => act('stop', { job: job.id })}
+          >
+            <Icon name="Square" size={13} />
+            Stop
+          </button>
+        ) : (
+          <button
+            className="primary"
+            disabled={sending || tooLarge || (!draft.trim() && !p.image)}
+            onClick={submit}
+          >
+            Send
+          </button>
+        )}
       </div>
       {menu && (
         <Pop
@@ -1050,13 +1335,28 @@ export function ChatPane(p: ChatProps) {
                 run={() => go(modelAction)}
               />
               {p.thinking && (
-                <Switch
-                  icon="Brain"
-                  label="Thinking"
-                  checked={p.thinking === 'on'}
-                  detail={p.thinking === 'auto' ? 'Model default' : undefined}
-                  change={(v) => p.changeThinking(v ? 'on' : 'off')}
-                />
+                <div className="settingRow thinkingRow" role="group" aria-label="Thinking">
+                  <Icon name="Brain" size={18} />
+                  <span>Thinking</span>
+                  <div className="thinkingSeg">
+                    {(
+                      [
+                        ['auto', 'Auto'],
+                        ['on', 'On'],
+                        ['off', 'Off'],
+                      ] as const
+                    ).map(([val, label]) => (
+                      <button
+                        key={val}
+                        type="button"
+                        aria-pressed={p.thinking === val}
+                        onClick={() => p.changeThinking(val)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
               )}
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
               <LinkRow
