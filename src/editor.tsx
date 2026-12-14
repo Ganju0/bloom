@@ -193,17 +193,23 @@ export function CardEditor({
   error: string;
 }) {
   const [format, setFormat] = useState(0),
+    [initialFormat, setInitialFormat] = useState(0),
     [issue, warn] = useState(''),
     [saving, save] = useState(false);
   useEffect(() => {
     let active = true;
     if (!room) {
       setFormat(3);
+      setInitialFormat(3);
       return;
     }
     api<{ spec?: string }>('card?id=' + room.id)
       .then((c) => {
-        if (active) setFormat(c.spec === 'chara_card_v2' ? 2 : 3);
+        if (active) {
+          const next = c.spec === 'chara_card_v2' ? 2 : 3;
+          setFormat(next);
+          setInitialFormat(next);
+        }
       })
       .catch(() => warn('Cannot load the original card.'));
     return () => {
@@ -212,6 +218,7 @@ export function CardEditor({
   }, [room?.id]);
   const d: Fields = room?.card || {};
   const [draft, edit] = useState<Fields>({});
+  const dirty = Object.keys(draft).length > 0 || !room || (!!initialFormat && format !== initialFormat);
   const value = (key: string) => (Object.hasOwn(draft, key) ? draft[key] : d[key]);
   const update = (key: string, v: unknown) => edit((prev) => ({ ...prev, [key]: v }));
   const text = (key: string, label: string, rows = 0) => {
@@ -285,18 +292,23 @@ export function CardEditor({
     <div className="cardEditor">
       <div className="row">
         <Btn label="Back" icon="ArrowLeft" run={close} />
-        <select aria-label="Card format" value={format} onChange={(e) => setFormat(+e.target.value)}>
-          {!format && <option value={0}>Loading…</option>}
-          <option value={2}>Card V2</option>
-          <option value={3}>Card V3</option>
-        </select>
-        {room && <Btn icon="RotateCcw" label="History" run={versions} />}
-        <button disabled={!format || saving} onClick={submit} className="primary">
+        <strong className="editorTitle">{room?.card.name || 'New character'}</strong>
+        {room && (
+          <button type="button" onClick={versions}>
+            History
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={!format || saving}
+          onClick={submit}
+          className={dirty ? 'primary' : undefined}
+        >
           Save
         </button>
       </div>
       {(issue || error) && <p role="alert">{issue || error}</p>}
-      <Pages labels={['Profile', 'Chat', 'Lore', 'Creator', 'Data']}>
+      <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Data']}>
         <div className="stack">
           {text('name', 'Name')}
           {format === 3 && text('nickname', 'Nickname')}
@@ -332,6 +344,14 @@ export function CardEditor({
           )}
         </div>
         <div className="stack">
+          <label>
+            Card format
+            <select aria-label="Card format" value={format} onChange={(e) => setFormat(+e.target.value)}>
+              {!format && <option value={0}>Loading…</option>}
+              <option value={2}>Card V2</option>
+              <option value={3}>Card V3</option>
+            </select>
+          </label>
           {format === 3 &&
             json(
               'assets',

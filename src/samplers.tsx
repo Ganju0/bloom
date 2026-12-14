@@ -104,6 +104,7 @@ export function Samplers({
               <span>{label}</span>
               <input
                 aria-label={label}
+                data-auto={value === '' ? 'true' : undefined}
                 style={trackFill(sliderValue, sliderMin, sliderMax)}
                 type="range"
                 min={sliderMin}
@@ -256,7 +257,7 @@ export function Samplers({
       <div className="row">
         {modelLine}
         <i />
-        {sheetMode && <button onClick={() => setLimits(true)}>Limits</button>}
+        {sheetMode && <button onClick={() => setLimits(true)}>Token limits</button>}
       </div>
       {fields(sampling)}
       {fields(penalties.filter(([key]) => key.startsWith('dry_')))}
@@ -266,7 +267,6 @@ export function Samplers({
         <button onClick={() => reset(false)}>Reset defaults</button>
         <button
           disabled={!model}
-          className="primary"
           onClick={() => {
             setDefaults(tune);
             notify('Saved on this device for ' + server + ' · ' + current.model);
@@ -281,7 +281,7 @@ export function Samplers({
   if (sheetMode)
     return (
       <div className="pages samplerQuick">
-        <section className="page" aria-label={limitsOpen ? 'Limits' : 'Core'}>
+        <section className="page" aria-label={limitsOpen ? 'Token limits' : 'Core'}>
           {limitsOpen ? (
             <div className="stack">
               <div className="row">

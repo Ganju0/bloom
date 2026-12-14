@@ -393,6 +393,7 @@ main .top .pop:has(.pages) {
   height: 32px;
 }
 .modelNote {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -565,6 +566,37 @@ main[data-reduced='true'] * {
   background: var(--accent);
   box-shadow: 0 1px 5px #0006;
 }
+.pages input[type='range'][data-auto='true'] {
+  background-image: linear-gradient(#ffffff20, #ffffff20), linear-gradient(#ffffff1a, #ffffff1a);
+}
+.pages input[type='range'][data-auto='true']::-moz-range-thumb {
+  background: #8b8e9b;
+  opacity: 0.52;
+  box-shadow: none;
+}
+.pages input[type='range'][data-auto='true']::-webkit-slider-thumb {
+  background: #8b8e9b;
+  opacity: 0.52;
+  box-shadow: none;
+}
+.page .glass-options button {
+  flex: 1;
+}
+.page .accentRow {
+  gap: 8px;
+  min-height: calc(32px * var(--ui, 1));
+}
+.page .accentRow span {
+  font-size: calc(12px * var(--ui, 1));
+  font-weight: 500;
+  color: var(--muted);
+}
+.page .accentRow input[type='color'] {
+  flex: none;
+  width: 38px;
+  height: calc(32px * var(--ui, 1));
+  cursor: pointer;
+}
 .adjust {
   grid-template-columns: 1.1fr 1fr 68px 32px;
 }
@@ -664,6 +696,19 @@ main[data-reduced='true'] * {
 .cardEditor > p {
   flex: none;
   padding: 8px 10px;
+}
+.editorTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.phone .cardEditor > .row button {
+  min-height: calc(34px * var(--ui, 1));
+}
+.phone .cardEditor > .row button:has(> svg:only-child) {
+  min-width: calc(34px * var(--ui, 1));
 }
 .json {
   font: 12px/1.5 monospace;

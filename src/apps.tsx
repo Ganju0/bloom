@@ -548,7 +548,7 @@ export function Appearance({
       : '';
   const fields = {
     opacity: 'Desktop glass',
-    mobile: 'Phone glass',
+    mobile: 'Sheet opacity',
     blur: 'Background blur',
     bubble: 'Bubble opacity',
     frost: 'Bubble blur',
@@ -599,26 +599,30 @@ export function Appearance({
         </div>
         <div className="row glass-options" role="group" aria-label="Glass">
           {original !== undefined && (
-            <button aria-pressed={original} onClick={() => switchGlass('openbloom')}>
+            <button type="button" aria-pressed={original} onClick={() => switchGlass('openbloom')}>
               OpenBloom
             </button>
           )}
-          <button aria-pressed={!original && look.adaptive} onClick={() => switchGlass('room')}>
+          <button
+            type="button"
+            aria-pressed={!original && look.adaptive}
+            onClick={() => switchGlass('room')}
+          >
             Room glass
           </button>
-          <button aria-pressed={!original && !look.adaptive} onClick={() => switchGlass('classic')}>
+          <button
+            type="button"
+            aria-pressed={!original && !look.adaptive}
+            onClick={() => switchGlass('classic')}
+          >
             Classic
           </button>
-          <i />
-          <input
-            type="color"
-            aria-label="Accent"
-            value={accent}
-            onChange={(e) => set({ ...look, accent: e.target.value, autoTint: false })}
-          />
         </div>
-        {
+        <div className="row accentRow">
+          <span>Accent</span>
+          <i />
           <button
+            type="button"
             aria-pressed={look.autoTint}
             onClick={() =>
               set({ ...look, autoTint: !look.autoTint, accent: look.autoTint ? accent : look.accent })
@@ -626,7 +630,13 @@ export function Appearance({
           >
             Auto tint
           </button>
-        }
+          <input
+            type="color"
+            aria-label="Accent"
+            value={accent}
+            onChange={(e) => set({ ...look, accent: e.target.value, autoTint: false })}
+          />
+        </div>
         {sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
       </div>
       <div className="stack compact">
