@@ -788,10 +788,13 @@ export function ChatPane(p: ChatProps) {
   const running = job?.status === 'running';
   useLayoutEffect(() => {
     const el = input.current;
-    if (el) {
-      el.style.height = 'auto';
-      el.style.height = el.scrollHeight + 2 + 'px';
+    if (!el) return;
+    if (!draft) {
+      el.style.height = '';
+      return;
     }
+    el.style.height = 'auto';
+    el.style.height = el.scrollHeight + 2 + 'px';
   }, [draft, p.sheet]);
   // A new chat or a different branch starts at its end. An incoming turn on
   // this same path must not pull a reader away from earlier messages.

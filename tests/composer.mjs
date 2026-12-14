@@ -58,6 +58,29 @@ export async function checkComposer(p, core, story, requests, shot) {
   await viewport(390, 844);
   await p.goto(url);
   await input.waitFor();
+  await p.getByPlaceholder('Message Sakura · Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP…').waitFor();
+  assert.equal(
+    (await p.locator('nav.mobile').boundingBox()).height,
+    34,
+    'Mobile bottom nav bar must stay 34px tall',
+  );
+  const emptyHeight = (await input.boundingBox()).height;
+  assert.ok(
+    emptyHeight <= 38,
+    `Empty composer with long model ID must stay single-line (<= 38px), got ${emptyHeight}px`,
+  );
+  await input.fill('Line one\nLine two\nLine three');
+  const multiHeight = (await input.boundingBox()).height;
+  assert.ok(
+    multiHeight > emptyHeight + 16,
+    `Composer must expand on multi-line text (${emptyHeight}px -> ${multiHeight}px)`,
+  );
+  await input.fill('');
+  assert.equal(
+    (await input.boundingBox()).height,
+    emptyHeight,
+    'Clearing draft must reset composer back to compact single-line height',
+  );
   await core.action('generate', {
     chat,
     leaf: core.thread(chat).chat.leaf,

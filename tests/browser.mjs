@@ -60,7 +60,9 @@ const service = app({
       return Response.json({
         data: process.env.CHECK_FEATURES
           ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
-          : [{ id: 'Qwen-27B' }],
+          : process.env.CHECK_COMPOSER
+            ? [{ id: 'Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP' }]
+            : [{ id: 'Qwen-27B' }],
       });
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
@@ -1007,6 +1009,8 @@ async function checkMenus() {
   await click('Favorite Traveler 125');
   await click('Open Traveler 125');
   await p.getByPlaceholder('Message Traveler 125 · Qwen-27B…').waitFor();
+  assert.equal((await p.locator('nav.mobile').boundingBox()).height, 34);
+  assert.ok((await p.locator('.composer textarea').boundingBox()).height <= 38);
   await click('Recents');
   await p.getByText('No open apps').waitFor();
   await click('Dismiss');
