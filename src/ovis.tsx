@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePref } from './api';
+import { prose } from './prose';
 import { Btn, Icon } from './ui';
 
 type OvisWorkspace = {
@@ -229,7 +230,11 @@ function PartView({
   machineId: string;
 }) {
   if (part.kind === 'text')
-    return <div className="ovisText">{String(part.text ?? '')}</div>;
+    return (
+      <div className="ovisText prose">
+        {prose(String(part.text ?? ''), { allowHtmlCode: true })}
+      </div>
+    );
   if (part.kind === 'thinking')
     return (
       <details className="ovisPart">
@@ -997,8 +1002,8 @@ export function Ovis() {
                     <div className="ovisBubble">
                       {turn.parts.map((part, index) =>
                         part.kind === 'text' ? (
-                          <div className="ovisText" key={index}>
-                            {part.text}
+                          <div className="ovisText prose" key={index}>
+                            {prose(String(part.text ?? ''), { allowHtmlCode: true })}
                           </div>
                         ) : null,
                       )}

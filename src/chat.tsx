@@ -18,125 +18,12 @@ import {
   type Room,
 } from './api';
 import { ChatContext, FindList, LinkRow } from './menus';
+import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
 import './chat-mobile.css';
 
 export const htmlOf = (text: string) => text.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
 
-function inlineProse(text: string, allowDialogue = true): React.ReactNode[] {
-  const pattern = allowDialogue
-    ? /(\*\*\*[^*\n]+(?:\*[^*\n]+)*?\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)]+\)|"(?:[^\s"\n][^"\n]*?[^\s"\n]|[^\s"\n])"|“(?:[^\s”\n][^”\n]*?[^\s”\n]|[^\s”\n])”)/g
-    : /(\*\*\*[^*\n]+(?:\*[^*\n]+)*?\*\*\*|\*\*[^*]+\*\*|\*[^*]+\*|`[^`\n]+`|\[[^\]]+\]\(https?:\/\/[^)]+\))/g;
-  return text.split(pattern).map((s, i) => {
-    if (!s) return null;
-    const link = s.match(/^\[([^\]]+)\]\((https?:\/\/[^)]+)\)$/);
-    if (link)
-      return (
-        <a key={i} target="_blank" rel="noreferrer" href={link[2]}>
-          {link[1]}
-        </a>
-      );
-    if (s.startsWith('***') && s.endsWith('***') && s.length > 6)
-      return (
-        <strong key={i}>
-          <em>{s.slice(3, -3)}</em>
-        </strong>
-      );
-    if (s.startsWith('**') && s.endsWith('**') && s.length > 4)
-      return <strong key={i}>{s.slice(2, -2)}</strong>;
-    if (s.startsWith('*') && s.endsWith('*') && s.length > 2)
-      return <em key={i}>{s.slice(1, -1)}</em>;
-    if (s.startsWith('`') && s.endsWith('`') && s.length > 2)
-      return <code key={i}>{s.slice(1, -1)}</code>;
-    if (
-      allowDialogue &&
-      ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith('“') && s.endsWith('”')))
-    )
-      return (
-        <span key={i} className="dialogue">
-          {s[0]}
-          {inlineProse(s.slice(1, -1), false)}
-          {s[s.length - 1]}
-        </span>
-      );
-    return <Fragment key={i}>{s}</Fragment>;
-  });
-}
-
-function proseBlocks(text: string, keyPrefix: string) {
-  const lines = text.split('\n');
-  const out: React.ReactNode[] = [];
-  let i = 0;
-  let plain: string[] = [];
-  const flushPlain = () => {
-    if (!plain.length) return;
-    const joined = plain.join('\n');
-    plain = [];
-    if (joined) out.push(<Fragment key={keyPrefix + 'p' + out.length}>{inlineProse(joined)}</Fragment>);
-  };
-  while (i < lines.length) {
-    const line = lines[i];
-    if (/^>\s?/.test(line)) {
-      flushPlain();
-      const quoted: string[] = [];
-      while (i < lines.length && /^>\s?/.test(lines[i])) {
-        quoted.push(lines[i].replace(/^>\s?/, ''));
-        i++;
-      }
-      out.push(
-        <blockquote key={keyPrefix + 'q' + out.length}>{inlineProse(quoted.join('\n'))}</blockquote>,
-      );
-      continue;
-    }
-    if (/^[-*+]\s+/.test(line)) {
-      flushPlain();
-      const items: string[] = [];
-      while (i < lines.length && /^[-*+]\s+/.test(lines[i])) {
-        items.push(lines[i].replace(/^[-*+]\s+/, ''));
-        i++;
-      }
-      out.push(
-        <ul key={keyPrefix + 'u' + out.length} className="proseList">
-          {items.map((item, j) => (
-            <li key={j}>{inlineProse(item)}</li>
-          ))}
-        </ul>,
-      );
-      continue;
-    }
-    plain.push(line);
-    i++;
-  }
-  flushPlain();
-  return out;
-}
-
-function prose(text: string) {
-  const blocks: React.ReactNode[] = [];
-  const fence = /(?:^|\n)```(?!html(?:\s|$))([^\n`]*)\n([\s\S]*?)\n?```(?=\n|$)/gi;
-  let last = 0;
-  for (const match of text.matchAll(fence)) {
-    const idx = match.index ?? 0;
-    const leading = match[0].startsWith('\n') ? 1 : 0;
-    const start = idx + leading;
-    if (start > last) {
-      const before = text.slice(last, start).replace(/\n$/, '');
-      if (before) blocks.push(...proseBlocks(before, 'b' + blocks.length + '-'));
-    }
-    blocks.push(
-      <pre key={'c' + blocks.length} className="proseCode">
-        <code>{match[2]}</code>
-      </pre>,
-    );
-    last = idx + match[0].length;
-    if (text[last] === '\n') last++;
-  }
-  if (last < text.length) {
-    const tail = text.slice(last);
-    if (tail) blocks.push(...proseBlocks(tail, 't' + blocks.length + '-'));
-  }
-  return blocks;
-}
 
 function Game({ turn, act }: { turn: Turn; act: Action }) {
   const frame = useRef<HTMLIFrameElement>(null);

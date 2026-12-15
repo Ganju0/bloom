@@ -528,6 +528,94 @@ nav,
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.ovisText.prose {
+  font-size: inherit;
+  line-height: 1.5;
+}
+.ovisText a {
+  color: var(--accent);
+}
+.ovisText .proseHeading {
+  margin: 10px 0 4px;
+  font-size: 1.05em;
+  line-height: 1.3;
+  white-space: normal;
+}
+.ovisText h1.proseHeading {
+  font-size: 1.2em;
+}
+.ovisText h2.proseHeading {
+  font-size: 1.12em;
+}
+.ovisText blockquote {
+  margin: 6px 0;
+  padding: 4px 10px;
+  border-left: 2px solid var(--edge);
+  color: var(--muted);
+  background: color-mix(in srgb, var(--soft) 65%, transparent);
+  border-radius: 0 8px 8px 0;
+  white-space: normal;
+}
+.ovisText .proseList {
+  margin: 4px 0;
+  padding-left: 18px;
+  white-space: normal;
+}
+.ovisText .proseList li {
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.ovisText .proseCode {
+  margin: 6px 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #090b1275;
+  border: 1px solid var(--line);
+  font: 12px/1.45 monospace;
+  overflow-x: auto;
+  white-space: pre;
+  max-width: 100%;
+}
+.ovisText code {
+  font-family: monospace;
+  font-size: 0.9em;
+  background: #090b1255;
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+.ovisText .proseCode code {
+  background: none;
+  padding: 0;
+  font-size: inherit;
+}
+.ovisText hr {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 8px 0;
+}
+.ovisText del {
+  opacity: 0.7;
+}
+.ovisText .proseTableWrap {
+  overflow-x: auto;
+  margin: 6px 0;
+}
+.ovisText table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.95em;
+  white-space: normal;
+}
+.ovisText th,
+.ovisText td {
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+}
+.ovisText th {
+  background: var(--soft);
+}
 .ovisPart {
   padding: 6px 8px;
   border: 1px solid var(--line);

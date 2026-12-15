@@ -112,6 +112,16 @@ const ovisConversations = {
         ts: null,
         parts: [{ kind: 'text', text: 'Conversation line ' + index + '\nsecond line' }],
       })),
+      {
+        role: 'assistant',
+        ts: null,
+        parts: [
+          {
+            kind: 'text',
+            text: '## Result\n\nDone **already** with `code`.\n\n- one\n- two\n\n1. first\n2. second\n\n> quoted\n\n```js\nconst x = 1;\n```\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n[link](https://example.com)',
+          },
+        ],
+      },
       { role: 'user', ts: null, parts: [{ kind: 'text', text: 'Build it' }] },
       { role: 'assistant', ts: null, parts: [{ kind: 'text', text: 'Done already.' }] },
     ],
@@ -1374,6 +1384,16 @@ async function checkDefault() {
   await click('Dismiss');
   await click('Ovis');
   await p.getByText('Done already.').waitFor();
+  assert.equal(await p.locator('.ovisChat h2.proseHeading').innerText(), 'Result');
+  assert.equal(await p.locator('.ovisChat strong').first().innerText(), 'already');
+  assert.equal(await p.locator('.ovisChat code').first().innerText(), 'code');
+  assert.equal(await p.locator('.ovisChat ul.proseList li').count(), 2);
+  assert.equal(await p.locator('.ovisChat ol.proseList li').count(), 2);
+  assert.equal(await p.locator('.ovisChat blockquote').count(), 1);
+  assert.equal(await p.locator('.ovisChat .proseCode code').innerText(), 'const x = 1;');
+  assert.equal(await p.locator('.ovisChat table td').count(), 2);
+  assert.equal(await p.locator('.ovisChat a[href="https://example.com"]').count(), 1);
+  await shot('ovis-markdown');
   assert.equal(await p.locator('.ovisPaneBar').count(), 0);
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Refresh Ovis' }).waitFor();
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Show terminal' }).waitFor();
