@@ -790,43 +790,6 @@ export function Monitor({ info, jobs }: { info?: SystemInfo; jobs: Data['jobs'] 
     </div>
   );
 }
-export function Ovis() {
-  const [url, set] = usePref('ovis', 'http://127.0.0.1:7317/');
-  return (
-    <div className="stack">
-      <div className="row">
-        <Badge id="ovis" large />
-        <div>
-          <strong>Ovis launcher</strong>
-          <p>Opens your Herdr workspace in another tab or window.</p>
-        </div>
-      </div>
-      <form
-        className="stack"
-        onSubmit={(e) => {
-          const { url } = form(e);
-          const u = new URL(String(url));
-          if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password) return;
-          set(u.href);
-          window.open(u.href, '_blank', 'noopener,noreferrer,popup,width=980,height=800');
-        }}
-      >
-        <label>
-          Ovis address
-          <input required name="url" type="url" pattern="https?://.+" defaultValue={url} />
-        </label>
-        <small>
-          On your phone, use the Ovis address you normally open on that device. The loopback address
-          points to the phone itself.
-        </small>
-        <button className="primary">
-          <Icon name="ExternalLink" />
-          Open Ovis
-        </button>
-      </form>
-    </div>
-  );
-}
 function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; close: () => void }) {
   const { chat, backups = [] } = thread;
   const [busy, setBusy] = useState(false);

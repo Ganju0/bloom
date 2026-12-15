@@ -232,6 +232,408 @@ nav,
   background: white;
   border-radius: 8px;
 }
+.ovisPages {
+  height: 100%;
+}
+.ovisMain {
+  min-height: 0;
+}
+.page:has(> .ovisMain) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.page:has(> .ovisMain) > .ovisMain {
+  flex: 1;
+}
+.ovisPage {
+  min-height: 0;
+}
+.ovisSection {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ovisTopActions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+}
+.interior .pageNames .ovisTopActions button,
+.interior .pageNames .ovisTopActions button[aria-pressed] {
+  flex: none;
+  width: calc(38px * var(--ui, 1));
+  min-height: calc(42px * var(--ui, 1));
+  padding: 0;
+}
+.ovisDeviceList,
+.ovisWorkspaceList,
+.ovisChatList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ovisDevice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+.ovisDevice[data-selected='true'] {
+  border-color: var(--edge);
+  background: var(--tint);
+}
+.ovisDeviceOpen {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  height: auto;
+  min-height: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  text-align: left;
+  white-space: normal;
+}
+.ovisDeviceName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisDevice small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ovisDeviceOpen small {
+  flex-basis: 100%;
+  padding-left: 15px;
+}
+.ovisDevice button {
+  min-height: 30px;
+}
+.ovisError {
+  flex-basis: 100%;
+  color: #ff9999;
+}
+.ovisWorkspaceCard {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.ovisWorkspaceRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 42px;
+  padding: 4px;
+}
+.ovisExpand {
+  flex: none;
+  min-width: 30px;
+  min-height: 34px;
+  padding: 4px;
+}
+.ovisWorkspaceOpen {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 7px;
+  height: auto;
+  min-height: 34px;
+  padding: 5px 6px;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+.ovisWorkspaceOpen strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisWorkspaceOpen small {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ovisPaneList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 2px 6px 6px 28px;
+}
+.ovisPaneItem {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 7px;
+  height: auto;
+  min-height: 36px;
+  padding: 6px 8px;
+  text-align: left;
+  white-space: normal;
+  border-color: transparent;
+  background: transparent;
+}
+.ovisPaneItem[aria-current='true'] {
+  background: var(--tint);
+  border-color: var(--edge);
+  color: var(--accent);
+}
+.ovisPaneAgent {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 1px 4px;
+}
+.ovisPaneTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisStatusDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #aaa8b1;
+  display: inline-block;
+  flex: none;
+}
+.ovisStatusDot[data-status='working'] {
+  background: var(--accent);
+}
+.ovisStatusDot[data-status='blocked'] {
+  background: #ff9999;
+}
+.ovisStatusDot[data-status='done'] {
+  background: #6de6b1;
+}
+.ovisStatusDot[data-status='waiting'] {
+  background: #e6d9cf;
+}
+.ovisRename,
+.ovisNewWorkspace,
+.ovisConfirm {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px;
+}
+.ovisRename input,
+.ovisNewWorkspace input {
+  flex: 1;
+  min-width: 120px;
+}
+.ovisConfirm {
+  border-top: 1px solid var(--line);
+  font-size: calc(12px * var(--ui, 1));
+}
+.ovisConfirm span {
+  flex: 1;
+  min-width: 140px;
+}
+.ovisChatRow {
+  width: 100%;
+  justify-content: flex-start;
+  gap: 8px;
+  height: auto;
+  min-height: 42px;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  border-color: var(--line);
+  background: var(--soft);
+}
+.ovisChatRow[aria-current='true'] {
+  background: var(--tint);
+  border-color: var(--edge);
+  color: var(--accent);
+}
+.ovisChatRow .ovisStatusDot {
+  width: 9px;
+  height: 9px;
+}
+.ovisChatName {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisChatRow small {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--muted);
+}
+.ovisStatus {
+  flex: none;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ovisChat {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 2px 8px;
+  overscroll-behavior-y: contain;
+}
+.ovisTurn {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.ovisTurn.user {
+  align-items: flex-end;
+}
+.ovisBubble {
+  max-width: 92%;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ovisText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ovisPart {
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: calc(12px * var(--ui, 1));
+  overflow-wrap: anywhere;
+}
+.ovisPart summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.ovisPart pre,
+.ovisPromptCard pre {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}
+.ovisTerminal {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: clip;
+  margin: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #0006;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+  overscroll-behavior-y: contain;
+}
+.ovisNotice {
+  color: var(--muted);
+  font-size: calc(12px * var(--ui, 1));
+  overflow-wrap: anywhere;
+}
+.ovisPromptCard {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: var(--soft);
+}
+.ovisPromptCard p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ovisPromptOptions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ovisPromptOptions button {
+  height: auto;
+  padding: 8px 10px;
+  text-align: left;
+  white-space: normal;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ovisPromptOptions small {
+  color: var(--muted);
+}
+.ovisComposer {
+  flex: none;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.ovisComposer textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  max-height: 130px;
+  resize: vertical;
+}
+.ovisComposer button {
+  flex: none;
+}
+.ovisKeys {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.ovisKeys button {
+  flex: none;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 8px;
+}
+.ovisImage {
+  max-width: 100%;
+  border-radius: 8px;
+}
 .boot {
   display: grid;
   place-content: center;

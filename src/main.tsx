@@ -24,7 +24,8 @@ import {
   type Tuning,
   type Look,
 } from './api';
-import { Appearance, Characters, History, Models, Monitor, Notes, Ovis, ModelList } from './apps';
+import { Appearance, Characters, History, Models, Monitor, Notes, ModelList } from './apps';
+import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';

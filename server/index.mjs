@@ -10,6 +10,7 @@ import { execFile } from 'node:child_process';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
 import { eventStream } from './events.mjs';
+import { createOvisBridge } from './ovis.mjs';
 
 export function systemInfo() {
   return new Promise((resolve) => {
@@ -45,6 +46,7 @@ export function app({
   starters,
   fetcher,
   reports,
+  ovis,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const events = eventStream();
@@ -55,6 +57,7 @@ export function app({
   });
   const documents = planDocuments(directory, events.changed, reports);
   const fonts = fontLibrary(directory, events.changed);
+  const ovisBridge = ovis || createOvisBridge();
   async function handle(req, res) {
     const json = (data, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -75,6 +78,8 @@ export function app({
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
+        if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, body)))
+          return;
         if (path === '/api/plan-upload')
           return json(documents.save(url.searchParams.get('name'), body));
         if (path === '/api/plan-remove') {
@@ -111,6 +116,7 @@ export function app({
       }
       if (path === '/api/thread') return json(core.thread(id));
       if (path === '/api/system') return json(await systemInfo());
+      if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
       if (path === '/api/events')
         return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res);
       if (path === '/canvas') {

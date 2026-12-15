@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { snapshot } from '../server/openbloom.mjs';
 import { app } from '../server/index.mjs';
+import { createOvisBridge } from '../server/ovis.mjs';
 import { readPlan } from '../server/plan.mjs';
 import { branchReply, checkBranches } from './branches.mjs';
 import assert from 'node:assert/strict';
@@ -25,8 +26,278 @@ let seq = 0;
 const fixture = JSON.parse(readFileSync(new URL('../server/starters.json', import.meta.url)))[0];
 const reports = directory + '/reports';
 mkdirSync(reports);
+const ovisLog = [];
+let ovisWorkspaceSeq = 1;
+let ovisPaneSeq = 2;
+const ovisSnapshot = {
+  workspaces: [
+    {
+      workspace_id: 'w1',
+      label: 'Project',
+      number: 1,
+      focused: true,
+      active_tab_id: 'w1:t1',
+      agent_status: 'done',
+      pane_count: 2,
+      tab_count: 1,
+    },
+  ],
+  tabs: [
+    {
+      tab_id: 'w1:t1',
+      workspace_id: 'w1',
+      label: 'main',
+      number: 1,
+      agent_status: 'done',
+    },
+  ],
+  panes: [
+    {
+      pane_id: 'p1',
+      workspace_id: 'w1',
+      tab_id: 'w1:t1',
+      agent: 'omp',
+      agent_status: 'done',
+      cwd: '/work',
+      terminal_title_stripped: 'omp > Project',
+      focused: true,
+    },
+      {
+        pane_id: 'p2',
+        workspace_id: 'w1',
+        tab_id: 'w1:t1',
+        agent: null,
+        agent_status: 'unknown',
+        cwd: '/work/project',
+        terminal_title_stripped: 'vi@ai: /work/project',
+        focused: false,
+      },
+  ],
+};
+const ovisMachines = [
+  {
+    id: 'local',
+    name: 'ai',
+    kind: 'local',
+    enabled: true,
+    state: 'connected',
+    error: null,
+    snapshot: { workspaces: [{}] },
+  },
+  {
+    id: 'remote-1',
+    name: 'n100',
+    kind: 'ssh',
+    enabled: true,
+    state: 'connected',
+    error: null,
+    snapshot: { workspaces: [{}] },
+  },
+  {
+    id: 'remote-2',
+    name: 'storm10x',
+    kind: 'ssh',
+    enabled: false,
+    state: 'disconnected',
+    error: null,
+    snapshot: { workspaces: [] },
+  },
+];
+const ovisConversations = {
+  p1: {
+    source: 'omp-transcript',
+    turns: [
+      ...Array.from({ length: 24 }, (_, index) => ({
+        role: index % 2 ? 'assistant' : 'user',
+        ts: null,
+        parts: [{ kind: 'text', text: 'Conversation line ' + index + '\nsecond line' }],
+      })),
+      { role: 'user', ts: null, parts: [{ kind: 'text', text: 'Build it' }] },
+      { role: 'assistant', ts: null, parts: [{ kind: 'text', text: 'Done already.' }] },
+    ],
+    metadata: { model: 'test', reasoning_effort: null },
+  },
+  p2: { source: 'scrollback', turns: [] },
+};
+const ovisTerminal = Array.from({ length: 80 }, (_, index) => 'terminal line ' + index).join('\n') + '\n$ ready';
+const ovisRemoteSnapshot = {
+  workspaces: [
+    {
+      workspace_id: 'rw1',
+      label: 'Remote project',
+      number: 1,
+      focused: true,
+      active_tab_id: 'rw1:t1',
+      agent_status: 'working',
+      pane_count: 1,
+      tab_count: 1,
+    },
+  ],
+  tabs: [
+    {
+      tab_id: 'rw1:t1',
+      workspace_id: 'rw1',
+      label: 'main',
+      number: 1,
+      agent_status: 'working',
+    },
+  ],
+  panes: [
+    {
+      pane_id: 'rp1',
+      workspace_id: 'rw1',
+      tab_id: 'rw1:t1',
+      agent: 'omp',
+      agent_status: 'working',
+      cwd: '/srv/app',
+      terminal_title_stripped: 'π > Remote task',
+      focused: true,
+    },
+  ],
+};
+const ovisBridge = createOvisBridge({
+  settings: () => ({ url: 'http://ovis.test', token: 'test-token', herdrSocket: '/tmp/ovis-test.sock' }),
+  fetch: async (url, init) => {
+    const parsed = new URL(url);
+    const path = parsed.pathname;
+    if (path === '/api/session') return Response.json({ snapshot: ovisSnapshot });
+    if (path === '/api/pane/conversation') {
+      const pane = parsed.searchParams.get('pane_id') || '';
+      return Response.json(ovisConversations[pane] || { source: 'scrollback', turns: [] }, {
+        headers: { ETag: 'W/"' + JSON.stringify(ovisConversations[pane] || {}).length + '"' },
+      });
+    }
+    if (path === '/api/pane/prompt')
+      return Response.json({ prompt: null, suggestion: null, restored: null, outcomes: [] });
+    if (path === '/api/machines' && init?.method !== 'PATCH')
+      return Response.json({ machines: ovisMachines });
+    if (path.startsWith('/api/machines/') && init?.method === 'PATCH') {
+      const id = decodeURIComponent(path.split('/').pop() || '');
+      const body = JSON.parse(init?.body || '{}');
+      ovisLog.push({ path, body });
+      const machine = ovisMachines.find((item) => item.id === id);
+      if (machine && typeof body.enabled === 'boolean') {
+        machine.enabled = body.enabled;
+        machine.state = body.enabled ? 'connected' : 'disconnected';
+      }
+      return Response.json({ ok: true });
+    }
+    if (path === '/api/machines/remote-1/session')
+      return Response.json({ snapshot: ovisRemoteSnapshot });
+    if (path === '/api/machines/remote-1/pane/conversation')
+      return Response.json(
+        {
+          source: 'omp-transcript',
+          turns: [
+            {
+              role: 'assistant',
+              ts: null,
+              parts: [{ kind: 'text', text: 'Remote reply.' }],
+            },
+          ],
+          metadata: { model: 'remote-model', reasoning_effort: null },
+        },
+        { headers: { ETag: 'W/"remote"' } },
+      );
+    if (path === '/api/machines/remote-1/pane/prompt')
+      return Response.json({ prompt: null, suggestion: null, restored: null, outcomes: [] });
+    if (path === '/api/machines/remote-1/pane/read')
+      return Response.json({ read: { text: 'remote terminal' } });
+    if (
+      path === '/api/machines/remote-1/pane/input' ||
+      path === '/api/machines/remote-1/pane/keys' ||
+      path === '/api/machines/remote-1/pane/prompt/answer'
+    ) {
+      ovisLog.push({ path, body: JSON.parse(init?.body || '{}') });
+      return Response.json({ ok: true });
+    }
+    if (path === '/api/workspace/create' && init?.method === 'POST') {
+      const body = JSON.parse(init?.body || '{}');
+      ovisLog.push({ path, body });
+      const workspaceId = 'w' + ++ovisWorkspaceSeq;
+      const paneId = 'p' + ++ovisPaneSeq;
+      const label = body.label || 'New workspace';
+      ovisSnapshot.workspaces.push({
+        workspace_id: workspaceId,
+        label,
+        number: ovisSnapshot.workspaces.length + 1,
+        focused: false,
+        active_tab_id: workspaceId + ':t1',
+        agent_status: 'idle',
+        pane_count: 1,
+        tab_count: 1,
+      });
+      ovisSnapshot.tabs.push({
+        tab_id: workspaceId + ':t1',
+        workspace_id: workspaceId,
+        label: 'main',
+        number: 1,
+        agent_status: 'idle',
+      });
+      ovisSnapshot.panes.push({
+        pane_id: paneId,
+        workspace_id: workspaceId,
+        tab_id: workspaceId + ':t1',
+        agent: 'omp',
+        agent_status: 'idle',
+        cwd: body.cwd || '/work',
+        terminal_title_stripped: label,
+        focused: false,
+      });
+      ovisConversations[paneId] = { source: 'scrollback', turns: [] };
+      return Response.json({ workspace_id: workspaceId, pane_id: paneId });
+    }
+    if (path === '/api/workspace/rename' && init?.method === 'POST') {
+      const body = JSON.parse(init?.body || '{}');
+      ovisLog.push({ path, body });
+      const target = ovisSnapshot.workspaces.find(
+        (item) => item.workspace_id === body.workspace_id,
+      );
+      if (target) target.label = body.label;
+      return Response.json({ ok: true });
+    }
+    if (path === '/api/workspace/close' && init?.method === 'POST') {
+      const body = JSON.parse(init?.body || '{}');
+      ovisLog.push({ path, body });
+      ovisSnapshot.workspaces = ovisSnapshot.workspaces.filter(
+        (item) => item.workspace_id !== body.workspace_id,
+      );
+      ovisSnapshot.tabs = ovisSnapshot.tabs.filter(
+        (item) => item.workspace_id !== body.workspace_id,
+      );
+      ovisSnapshot.panes = ovisSnapshot.panes.filter(
+        (item) => item.workspace_id !== body.workspace_id,
+      );
+      return Response.json({ ok: true });
+    }
+    if (path === '/api/pane/read')
+      return Response.json({
+        read: { text: parsed.searchParams.get('pane_id') === 'p2' ? ovisTerminal : 'agent terminal' },
+      });
+    if (path === '/api/pane/input' || path === '/api/pane/keys' || path === '/api/pane/prompt/answer') {
+      ovisLog.push({ path, body: JSON.parse(init?.body || '{}') });
+      return Response.json({ ok: true });
+    }
+    if (path === '/api/health') return Response.json({ ok: true });
+    return Response.json({ error: { code: 'not_found', message: 'unknown' } }, { status: 404 });
+  },
+  herdrCall: async (method, params) => {
+    ovisLog.push({ method, params });
+    if (method === 'agent.prompt' && params.target === 'p1')
+      ovisConversations.p1 = {
+        ...ovisConversations.p1,
+        turns: [
+          ...ovisConversations.p1.turns,
+          { role: 'user', ts: null, parts: [{ kind: 'text', text: params.text }] },
+          { role: 'assistant', ts: null, parts: [{ kind: 'text', text: 'Working on it.' }] },
+        ],
+      };
+    return { ok: true };
+  },
+});
 const service = app({
   reports,
+  ovis: ovisBridge,
   starters: process.env.CHECK_OPENBLOOM
     ? JSON.parse(readFileSync(snapshot)).sort((a, b) => a.source.localeCompare(b.source))
     : [
@@ -160,7 +431,12 @@ await p.addInitScript(() => {
 await p.context().route('**/*', async (route) => {
   const r = route.request(),
     url = new URL(r.url());
-  if (url.port === '7317') return route.fulfill({ body: 'Ovis test window' });
+  if (url.port === '7318')
+    return route.fulfill({
+      contentType: 'text/html',
+      headers: { 'content-security-policy': "frame-ancestors 'self' https://127.0.0.1:3003" },
+      body: 'Ovis test window',
+    });
   if (url.pathname === '/api/events')
     return route.fulfill({
       contentType: 'text/event-stream',
@@ -1097,13 +1373,138 @@ async function checkDefault() {
   await shot('apps');
   await click('Dismiss');
   await click('Ovis');
+  await p.getByText('Done already.').waitFor();
+  assert.equal(await p.locator('.ovisPaneBar').count(), 0);
+  await p.locator('.ovisTopActions').getByRole('button', { name: 'Refresh Ovis' }).waitFor();
+  await p.locator('.ovisTopActions').getByRole('button', { name: 'Show terminal' }).waitFor();
+  assert.ok(
+    await p.locator('.ovisChat').evaluate(
+      (el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 40,
+    ),
+    'Ovis chat should start scrolled to the bottom',
+  );
+  await p.locator('.ovisComposer textarea').fill('Next step');
+  await p.locator('.ovisComposer button.primary').click();
+  await p.getByText('Working on it.').waitFor();
+  assert.deepEqual(
+    ovisLog.find((entry) => entry.method === 'agent.prompt')?.params,
+    { target: 'p1', text: 'Next step' },
+  );
+  const ovisTabs = p.locator('.ovisPages .pageNames button');
+  const settled = (index) =>
+    p.waitForFunction((expected) => {
+      const el = document.querySelector('.ovisPages .pageTrack');
+      return el && Math.abs(el.scrollLeft - expected * el.clientWidth) < 2;
+    }, index);
+  const track = p.locator('.ovisPages .pageTrack');
+  const beforeSwipe = await track.evaluate((el) => el.scrollLeft);
+  const chatBox = await p.locator('.ovisChat').boundingBox();
+  await p.mouse.move(chatBox.x + chatBox.width / 2, chatBox.y + chatBox.height / 2);
+  await p.mouse.wheel(300, 0);
+  await p.waitForFunction((before) => {
+    const el = document.querySelector('.ovisPages .pageTrack');
+    return !!el && el.scrollLeft > before;
+  }, beforeSwipe);
+  await ovisTabs.filter({ hasText: 'Ovis' }).click();
+  await settled(1);
+  await ovisTabs.filter({ hasText: 'Chats' }).click();
+  await settled(2);
+  await p.getByRole('heading', { name: 'Active chats' }).waitFor();
+  assert.equal(await p.locator('.ovisChatRow').count(), 1);
+  assert.equal(await p.locator('.ovisChatRow .ovisStatusDot[data-status="done"]').count(), 1);
+  await shot('ovis-chats');
+  await p.locator('.ovisChatRow').first().click();
+  await settled(1);
+  await ovisTabs.filter({ hasText: 'Workspaces' }).click();
+  await settled(0);
+  await p.getByRole('heading', { name: 'Devices' }).waitFor();
+  await p.getByText('n100').waitFor();
+  await p.getByText('storm10x').waitFor();
+  await shot('ovis-workspaces');
+  const shellRow = p.locator('.ovisPaneItem', { hasText: 'shell' });
+  assert.ok((await shellRow.innerText()).includes('project'));
+  assert.ok(!(await shellRow.innerText()).includes('/work/project'));
+  assert.equal(await shellRow.locator('.ovisStatusDot').count(), 0);
+  await p.getByRole('button', { name: 'Disable' }).first().click();
+  await p.waitForTimeout(150);
+  assert.deepEqual(
+    ovisLog.find((entry) => entry.path === '/api/machines/remote-1')?.body,
+    { enabled: false },
+  );
+  await p.getByRole('button', { name: 'Rename Project' }).click();
+  await p.getByLabel('Workspace name for Project').fill('Renamed');
+  await p.getByRole('button', { name: 'Save' }).click();
+  await p.getByText('Renamed').first().waitFor();
+  await p.getByLabel('New workspace name').fill('Scratch');
+  await p.getByRole('button', { name: 'New workspace' }).click();
+  await p.waitForFunction(
+    () =>
+      document.querySelector('.ovisPages .pageNames button[aria-pressed="true"]')?.textContent ===
+        'Ovis' &&
+      document.querySelector('.ovisStatus')?.textContent?.includes('Scratch'),
+  );
+  await ovisTabs.filter({ hasText: 'Workspaces' }).click();
+  await settled(0);
+  await p.getByRole('button', { name: 'Close Scratch' }).click();
+  await p.locator('.ovisConfirm button.primary').waitFor();
+  await p.waitForTimeout(250);
+  await p.getByRole('button', { name: 'Close workspace' }).click();
+  await p.waitForTimeout(150);
+  assert.ok(
+    ovisLog.some(
+      (entry) => entry.path === '/api/workspace/close' && entry.body.workspace_id === 'w2',
+    ),
+  );
+  const n100Row = p.locator('.ovisDevice', { hasText: 'n100' });
+  await n100Row.getByRole('button', { name: 'Enable' }).click();
+  await p.waitForFunction(
+    () =>
+      [...document.querySelectorAll('.ovisDeviceOpen')].some(
+        (el) => el.getAttribute('aria-label') === 'Open n100' && !el.hasAttribute('disabled'),
+      ),
+  );
+  await p.getByRole('button', { name: 'Open n100' }).click();
+  await p.getByRole('heading', { name: 'Workspaces · n100' }).waitFor();
+  await p.locator('.ovisWorkspaceOpen', { hasText: 'Remote project' }).waitFor();
+  await p.locator('.ovisWorkspaceOpen', { hasText: 'Remote project' }).click();
+  await settled(1);
+  await p.getByText('Remote reply.').waitFor();
+  assert.ok((await p.locator('.ovisStatus').innerText()).includes('Remote project'));
+  await p.locator('.ovisComposer textarea').fill('Remote next');
+  await p.locator('.ovisComposer button.primary').click();
+  await p.waitForTimeout(150);
+  assert.deepEqual(
+    ovisLog.find((entry) => entry.path === '/api/machines/remote-1/pane/input')?.body,
+    { pane_id: 'rp1', text: 'Remote next\r' },
+  );
+  await shot('ovis-remote');
+  await ovisTabs.filter({ hasText: 'Workspaces' }).click();
+  await settled(0);
+  await p.getByRole('button', { name: 'Open ai' }).click();
+  await p.getByRole('heading', { name: 'Workspaces · ai' }).waitFor();
+  await p.getByText('Renamed').first().waitFor();
+  await p.getByRole('button', { name: /shell/ }).first().click();
+  await settled(1);
+  await p.getByText('$ ready').waitFor();
+  await p.waitForFunction(
+    () =>
+      document.querySelector('.ovisPages .pageNames button[aria-pressed="true"]')?.textContent ===
+      'Ovis',
+  );
+  assert.ok(
+    await p.locator('.ovisTerminal').evaluate(
+      (el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 40,
+    ),
+    'Ovis terminal should start scrolled to the bottom',
+  );
+  await p.locator('.ovisComposer textarea').fill('ls');
+  await p.locator('.ovisComposer button.primary').click();
+  await p.waitForTimeout(200);
+  assert.equal(
+    ovisLog.find((entry) => entry.path === '/api/pane/input')?.body.text,
+    'ls\r',
+  );
   await shot('ovis');
-  const popup = p.context().waitForEvent('page', { timeout: 3000 });
-  await click('Open Ovis');
-  const ovis = await popup;
-  await ovis.waitForLoadState();
-  assert.equal(ovis.url(), 'http://127.0.0.1:7317/');
-  await ovis.close();
   await click('Minimize Ovis');
   await chat.fill('A coffee, please.');
   await chat.press('Enter');

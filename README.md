@@ -26,7 +26,7 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
 3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
 4. Use **Characters** to load a PNG or JSON card. Use **Chats** to select a branch. Change the persona name or author’s note from the composer menu.
-5. Open **Ovis** and set the address where your existing Ovis client runs. Press **Open Ovis**, then select the Herdr workspace and agent pane. This is a launcher that opens a separate tab or window. Bloom never reads terminal sessions or submits messages to them.
+5. Open **Ovis**. [omp] Bloom now provides a native Ovis app backed by the local Ovis herdr plugin bridge, with three swipe pages: **Workspaces** (tap a connected device to open its workspaces/panes, enable/disable devices, create/rename/close workspaces), **Ovis** (agent conversation or terminal scrollback, approval/question prompts, replies and terminal keys; refresh and terminal controls are in the top bar) and **Chats** (open agent chats only, with Herdr status dots). Swipe left-to-right from Ovis for Workspaces, right-to-left for Chats, or use the page tabs. Pane names show the folder name instead of long paths. The Bloom server reads the Ovis token from the plugin config (or `OVIS_TOKEN`/`OVIS_URL`) and calls local or machine-scoped Ovis endpoints on `127.0.0.1:7317`; the browser never sees the token. No Ovis certificate or browser login is needed. The Herdr socket is discovered from `HERDR_SOCKET`, `HERDR_SOCKET_PATH`, `$XDG_CONFIG_HOME/herdr/herdr.sock`, `~/.config-herdr-top/herdr/herdr.sock` (herdr-top) or `~/.config/herdr/herdr.sock` (stock Herdr), so the same code works with either. Because Bloom has no password on the LAN, anyone who can open Bloom can operate Ovis panes; keep Bloom on trusted networks.
 
 ## Switching models and providers
 
@@ -76,7 +76,7 @@ For a device outside the LAN, open `https://<tailscale-ip>:3003`. To print the t
 
 If the host has several interfaces, select the address printed in the URL and used on the certificate with `BLOOM_LAN_IP=192.168.1.194 ./start.sh`. The bind address stays `0.0.0.0`.
 
-Ovis has a separate address and login. Bloom does not expose Herdr to the network.
+[omp] The native Ovis app talks to the local Ovis bridge from Bloom's server and uses Herdr's unix socket for `agent.prompt`. It does not expose Herdr directly to the network beyond Bloom's existing LAN listener, but it does give every Bloom client on the trusted LAN the ability to operate Ovis panes through the host's Ovis token. Keep Bloom on private networks until owner authentication is added.
 
 ## A first game
 
@@ -88,7 +88,7 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 
 - Default database: `~/.bloom-a/bloom.db`. Override the directory with `BLOOM_A_DATA`. Stop the server before copying the entire directory for backup.
 - SQLite stores card originals and edits, chat trees, job checkpoints, notes, game saves and API connections. API keys are stored in plaintext in the local database and excluded from client state. Only connect models you trust with character and chat text.
-- Look, pins, tabs, preset selection and Ovis address are local browser preferences. This browser keeps unsent text and one attached image per chat in IndexedDB for this Bloom address. Branches share the draft. Reloading restores it without sending it. Clear the text and remove the attachment to discard it. Clearing site data also removes saved drafts. Minimized applications stay mounted within the room.
+- Look, pins, tabs, preset selection and the selected Ovis pane are local browser preferences. This browser keeps unsent text and one attached image per chat in IndexedDB for this Bloom address. Branches share the draft. Reloading restores it without sending it. Clear the text and remove the attachment to discard it. Clearing site data also removes saved drafts. Minimized applications stay mounted within the room.
 - A running generation belongs to the server. Closing the browser leaves it running. A page that reconnects can replay missed updates. The server keeps up to 256 events or 2 MiB in memory. Opening a fresh page, missing more than that or reconnecting after a restart loads current state from SQLite.
 - Stop reply cancels one generation. Hard Stop cancels all current generations, including title and summary requests. Bloom releases the chat and ignores late data even if a provider keeps computing.
 - For a stopped or interrupted reply, tap Retry on the unanswered prompt or Continue on the saved text. An empty regeneration returns to the previous branch. These actions use the currently selected model. Continue uses the provider’s text completions endpoint. Nothing resubmits automatically. A server shutdown saves the partial reply. After a crash, Bloom recovers the last SQLite checkpoint.
@@ -144,7 +144,7 @@ Tap a reply’s avatar or token count to see the prompt sent for that generation
 
 The browser client uses React and TypeScript. The backend uses Node HTTP and node:sqlite. Production startup requires only Node and the supplied public files. Lucide icon licensing is in public/icons-license.txt.
 
-For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and Ovis test page. It uses a disposable database.
+For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and a simulated Ovis bridge. It uses a disposable database.
 
 `npm run test:reconnect` uses two Firefox sessions, a temporary LAN HTTPS port, a disposable database and a simulated model. It exercises native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Test screen lock and wake on the physical phone separately.
 
