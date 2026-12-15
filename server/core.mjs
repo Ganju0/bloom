@@ -72,7 +72,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const run = (s, ...v) => db.prepare(s).run(...v);
   const tree = trees({ one, all, run });
   const memory = createMemoryStore({ one, all, run });
-  const media = createMediaSystem({ one, all, run, transaction, directory, fetcher, changed });
+  const media = createMediaSystem({
+    one,
+    all,
+    run,
+    transaction,
+    directory,
+    fetcher,
+    changed,
+    applyWallpaper: (room, view, mime, bytes) => {
+      run(
+        'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
+        room,
+        view,
+        uid(),
+        mime,
+        bytes,
+      );
+    },
+  });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id)';
@@ -411,6 +429,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         url: media.getConfig().url,
         workflows: media.listWorkflows(),
         jobs: media.listJobs(),
+        studioDrafts: media.listStudioDrafts(),
         stabilityMatrix: media.getStabilityMatrix(),
       },
       media: media.listMedia(),
@@ -539,16 +558,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
     const memProfile = !auxiliary && !continuing ? memory.profile(chat.room) : null;
     const comfyGrant = !auxiliary && !continuing ? media.grant(chat.room) : null;
+    const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
     const toolsSupported = !supported || supported.includes('tools');
     const memoryForPrompt = memProfile?.enabled
       ? { ...memProfile, toolsUnsupported: !toolsSupported }
       : null;
-    const comfyForPrompt = comfyGrant?.enabled
+    const comfyForPrompt = comfyActive
       ? { ...comfyGrant, toolsUnsupported: !toolsSupported }
       : null;
     const combinedTools = [
       ...(memProfile?.enabled && toolsSupported ? memoryTools : []),
-      ...(comfyGrant?.enabled && toolsSupported ? comfyTools : []),
+      ...(comfyActive && toolsSupported ? comfyTools : []),
     ];
     const activeTools = combinedTools.length ? combinedTools : null;
     const before = chat.leaf;
@@ -995,7 +1015,86 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     summary: found.configured ? found.count + ' models' : 'Stability Matrix not configured',
                     at: Date.now(),
                   };
+                } else if (fn === 'comfy_list_media') {
+                  const items = media.listRoomMedia(chat.room, args.limit).map((a) => ({
+                    id: a.id,
+                    kind: a.kind,
+                    prompt: a.prompt,
+                    workflowName: a.workflowName,
+                    createdAt: a.createdAt,
+                  }));
+                  payload = { count: items.length, media: items };
+                  entryLog = { tool: fn, status: 'ok', summary: items.length + ' items', at: Date.now() };
+                } else if (fn === 'comfy_send_to_studio') {
+                  const draft = media.saveStudioDraft({
+                    room: chat.room,
+                    workflowId: args.workflowId,
+                    values: args.values || {},
+                    preset: args.preset,
+                    chat: chat.id,
+                    turn: answer,
+                    openStudio: !!args.openStudio,
+                  });
+                  payload = {
+                    sent: true,
+                    draftId: draft.id,
+                    workflow: draft.workflowName,
+                    values: draft.values,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: draft.workflowName,
+                    status: 'ok',
+                    summary: 'Sent to Media Studio',
+                    prompt: draft.promptText,
+                    at: Date.now(),
+                  };
+                } else if (fn === 'comfy_set_wallpaper') {
+                  const viewArg = ['desktop', 'mobile', 'both'].includes(args.view) ? args.view : 'both';
+                  const views = viewArg === 'both' ? ['desktop', 'mobile'] : [viewArg];
+                  if (args.reset) {
+                    transaction(() => {
+                      for (const v of views) run('DELETE FROM wallpapers WHERE room=? AND view=?', chat.room, v);
+                    });
+                    mutatedMemory = true;
+                    payload = { reset: true, views };
+                    entryLog = { tool: fn, status: 'ok', summary: 'Reset wallpaper (' + viewArg + ')', at: Date.now() };
+                  } else {
+                    const targetId =
+                      args.mediaId ||
+                      media.listRoomMedia(chat.room, 20).find((a) => a.kind === 'image')?.id;
+                    ensure(targetId, 'No image available in this room’s Gallery.');
+                    const found = ensure(media.readMedia(targetId), 'Image not found in Gallery.');
+                    ensure(
+                      found.asset.room === chat.room || found.asset.sharedGlobal,
+                      'Choose an image from this room or shared Gallery.',
+                    );
+                    ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
+                    transaction(() => {
+                      for (const v of views) {
+                        run(
+                          'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
+                          chat.room,
+                          v,
+                          uid(),
+                          found.asset.mime,
+                          found.bytes,
+                        );
+                      }
+                    });
+                    mutatedMemory = true;
+                    payload = { applied: true, mediaId: targetId, views };
+                    entryLog = {
+                      tool: fn,
+                      status: 'ok',
+                      summary: 'Wallpaper set (' + viewArg + ')',
+                      at: Date.now(),
+                    };
+                  }
                 } else if (fn === 'comfy_generate') {
+                  const wp = ['both', 'desktop', 'mobile'].includes(args.setWallpaper)
+                    ? args.setWallpaper
+                    : null;
                   const created = media.createJob({
                     room: chat.room,
                     workflowId: args.workflowId,
@@ -1005,18 +1104,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     chat: chat.id,
                     turn: answer,
                     awaitApproval: liveComfy.confirm,
+                    setWallpaper: wp,
                   });
                   payload = {
                     jobId: created.id,
                     status: created.status,
                     workflow: created.workflowName,
                     applied: created.values,
+                    ...(wp ? { setWallpaper: wp } : {}),
                   };
                   entryLog = {
                     tool: fn,
                     workflow: created.workflowName,
                     status: 'ok',
-                    summary: created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued',
+                    summary:
+                      (created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued') +
+                      (wp ? ' · wallpaper' : ''),
                     prompt: created.promptText,
                     at: Date.now(),
                   };
@@ -1391,6 +1494,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = { job: media.dismissJob(p.id) };
     } else if (type === 'comfyStop') {
       result = await media.stopJob(p.id);
+    } else if (type === 'comfyClearDraft') {
+      result = media.clearStudioDraft(p.room);
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'mediaDelete') {
@@ -1438,6 +1543,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.summaries = validSummaries(chat, edits, chat.revisions);
           chat.edits = edits;
         }
+        const cg = media.grant(chat.room);
         return draftPrompt(
           getRoom(chat.room).card,
           chat,
@@ -1446,7 +1552,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.text?.trim() ? clean(p.text) : '',
           !!p.image,
           memory.profile(chat.room),
-          media.grant(chat.room),
+          cg.enabled && (media.isReady() || cg.explicit) ? cg : null,
         );
       }
       if (type === 'game') {

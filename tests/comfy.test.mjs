@@ -461,10 +461,11 @@ test('scans Stability Matrix Data folder, syncs workflows, reads Civitai metadat
   assert.equal(synced.count, 1);
   assert.equal(core.state().comfy.workflows[0].source, 'stability-matrix');
 
-  // Verify AI can query Stability Matrix models & trigger words via comfy_list_models
+  // Verify AI can query Stability Matrix models & trigger words via comfy_list_models WITHOUT manually enabling comfyGrant (enabled by default!)
   const room = core.state().rooms[0];
+  assert.equal(room.comfy.enabled, true);
+  assert.equal(room.comfy.confirm, false);
   const chat = core.state().chats.find((c) => c.room === room.id);
-  await core.action('comfyGrant', { room: room.id, enabled: true, confirm: false });
   const conn = await core.action('connect', {
     name: 'LLM',
     provider: 'compatible',
@@ -487,4 +488,164 @@ test('scans Stability Matrix Data folder, syncs workflows, reads Civitai metadat
   });
   await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
   assert.match(core.thread(chat.id).turns.at(-1).content, /Dark Brush Sketch/);
+});
+
+test('AI can send prompts to Media Studio, autonomously generate and auto-set/reset room wallpaper', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-comfy-wp-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+
+  let step = 0;
+  let pidSeq = 0;
+  const core = createCore(join(dir, 'bloom.db'), {
+    directory: dir,
+    fetcher: async (url, opts) => {
+      const u = String(url);
+      if (u.includes('comfy.invalid')) {
+        if (u.endsWith('/system_stats'))
+          return Response.json({ system: { comfyui_version: '0.48.0' }, devices: [] });
+        if (u.endsWith('/object_info')) return Response.json(sampleObjectInfo);
+        if (u.endsWith('/prompt')) return Response.json({ prompt_id: 'wpid-' + ++pidSeq });
+        if (u.includes('/history/wpid-')) {
+          const pid = u.split('/history/')[1];
+          return Response.json({
+            [pid]: {
+              status: { completed: true, status_str: 'success' },
+              outputs: { '5': { images: [{ filename: 'bg.png', subfolder: '', type: 'output' }] } },
+            },
+          });
+        }
+        if (u.includes('/view?')) return new Response(tinyPng, { headers: { 'Content-Type': 'image/png' } });
+        return Response.json({ ok: true });
+      }
+      if (u.endsWith('/models')) return Response.json({ data: [{ id: 'wp-llm' }] });
+      if (u.endsWith('/props') || u.endsWith('/api/ps')) return new Response(null, { status: 404 });
+      const body = JSON.parse(opts.body);
+      step++;
+      const wfId = core.state().comfy.workflows[0].id;
+      if (step === 1) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_studio',
+                    type: 'function',
+                    function: {
+                      name: 'comfy_send_to_studio',
+                      arguments: JSON.stringify({
+                        workflowId: wfId,
+                        values: { prompt: 'Autumn shrine courtyard' },
+                        openStudio: true,
+                      }),
+                    },
+                  },
+                  {
+                    id: 'call_gen_wp',
+                    type: 'function',
+                    function: {
+                      name: 'comfy_generate',
+                      arguments: JSON.stringify({
+                        workflowId: wfId,
+                        values: { prompt: 'Rainy neon alley wallpaper' },
+                        setWallpaper: 'both',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        });
+      }
+      if (step === 2) {
+        const results = body.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+        assert.equal(results[0].sent, true);
+        assert.equal(results[1].status, 'running');
+        assert.equal(results[1].setWallpaper, 'both');
+        return Response.json({
+          choices: [{ message: { content: 'Sent your draft to Media Studio and generating your new wallpaper.' }, finish_reason: 'stop' }],
+        });
+      }
+      if (step === 3) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_list_m',
+                    type: 'function',
+                    function: { name: 'comfy_list_media', arguments: '{}' },
+                  },
+                  {
+                    id: 'call_reset_wp',
+                    type: 'function',
+                    function: { name: 'comfy_set_wallpaper', arguments: JSON.stringify({ reset: true, view: 'both' }) },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        });
+      }
+      const results = body.messages.filter((m) => m.role === 'tool').map((m) => JSON.parse(m.content));
+      assert.equal(results[0].count, 1);
+      assert.equal(results[1].reset, true);
+      return Response.json({
+        choices: [{ message: { content: 'Wallpaper reset to default.' }, finish_reason: 'stop' }],
+      });
+    },
+  });
+  t.after(() => core.close());
+
+  await core.action('comfyConfig', { url: 'http://comfy.invalid:8189' });
+  await core.action('comfyImport', { name: 'Wallpaper Flow', workflowJson: JSON.stringify(apiWorkflow) });
+  const room = core.state().rooms[0];
+  const chat = core.state().chats.find((c) => c.room === room.id);
+  const conn = await core.action('connect', {
+    name: 'LLM',
+    provider: 'compatible',
+    url: 'https://llm.invalid/v1',
+    key: '',
+  });
+  const profile = {
+    connection: conn.connection,
+    provider: 'compatible',
+    model: 'wp-llm',
+    context: 16384,
+    reserve: 512,
+    params: {},
+  };
+
+  // Turn 1: AI sends draft to Media Studio AND generates + auto-sets both wallpapers (no manual grant needed!).
+  await core.action('generate', {
+    chat: chat.id,
+    leaf: core.thread(chat.id).chat.leaf,
+    mode: 'send',
+    text: 'Send a shrine draft to Media Studio and make me a neon alley wallpaper.',
+    profile,
+  });
+  await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
+  await waitFor(() =>
+    core.state().comfy.jobs.some((j) => j.status === 'done' && j.promptText === 'Rainy neon alley wallpaper'),
+  );
+  assert.equal(core.state().comfy.studioDrafts[room.id].promptText, 'Autumn shrine courtyard');
+  assert.ok(core.thread(chat.id).comfyJobs.some((j) => j.status === 'studio_draft'));
+  assert.equal(core.state().wallpapers.filter((w) => w.room === room.id).length, 2);
+
+  // Turn 2: AI lists Gallery media and resets wallpaper back to default.
+  await core.action('generate', {
+    chat: chat.id,
+    leaf: core.thread(chat.id).chat.leaf,
+    mode: 'send',
+    text: 'Reset my wallpaper.',
+    profile,
+  });
+  await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
+  assert.equal(core.state().wallpapers.filter((w) => w.room === room.id).length, 0);
 });

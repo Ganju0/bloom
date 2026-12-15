@@ -1190,6 +1190,75 @@ export const comfyTools = [
   {
     type: 'function',
     function: {
+      name: 'comfy_list_media',
+      description:
+        'List recent images and videos saved in this room’s Gallery (with their IDs, prompts, and workflows) so you can reference them as input images (using "media:<id>") or set one as the room wallpaper.',
+      parameters: {
+        type: 'object',
+        properties: {
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 30,
+            description: 'Maximum number of recent items to return (default 12).',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'comfy_send_to_studio',
+      description:
+        'Send a workflow selection and drafted prompt/settings to the Media Studio Create UI so the user can review, tweak, and generate manually. Does not run the GPU.',
+      parameters: {
+        type: 'object',
+        properties: {
+          workflowId: { type: 'string', description: 'Workflow ID to open in Media Studio.' },
+          values: {
+            type: 'object',
+            description: 'Map of binding keys or standard slots (prompt, negative, seed, width, height, image, etc.) to pre-fill in Media Studio.',
+          },
+          preset: { type: 'string', description: 'Optional preset name defined on this workflow.' },
+          openStudio: {
+            type: 'boolean',
+            description: 'If true, automatically open the Media Studio app window on the user’s screen.',
+          },
+        },
+        required: ['workflowId'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'comfy_set_wallpaper',
+      description:
+        'Set a Gallery image as this room’s wallpaper (desktop, mobile, or both), or reset back to the room’s default artwork.',
+      parameters: {
+        type: 'object',
+        properties: {
+          mediaId: {
+            type: 'string',
+            description: 'Gallery image asset ID to apply. If omitted (and reset is false), uses this room’s most recent generated image.',
+          },
+          view: {
+            type: 'string',
+            enum: ['both', 'desktop', 'mobile'],
+            description: 'Which display(s) to update (default "both").',
+          },
+          reset: {
+            type: 'boolean',
+            description: 'If true, reset the room’s custom wallpaper back to its default scene.',
+          },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'comfy_generate',
       description:
         'Queue an image or video generation on ComfyUI using a workflow ID and parameter values (mapped binding keys, standard slots like prompt/seed/width/height/image, or raw "nodeId.input" overrides). Result renders inline in chat and saves to the Gallery.',
@@ -1205,6 +1274,11 @@ export const comfyTools = [
           rawOverrides: {
             type: 'object',
             description: 'Optional direct node input overrides keyed by "nodeId.input".',
+          },
+          setWallpaper: {
+            type: 'string',
+            enum: ['both', 'desktop', 'mobile'],
+            description: 'Optional: automatically set the generated image as this room’s wallpaper once finished.',
           },
         },
         required: ['workflowId'],

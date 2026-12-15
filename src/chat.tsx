@@ -523,6 +523,25 @@ function Message({
           .filter((cj) => cj.turn === turn.id && cj.status !== 'dismissed')
           .map((cj) => (
             <div className="chatMediaJob" key={cj.id}>
+              {cj.status === 'studio_draft' && (
+                <>
+                  <div className="row">
+                    <strong>{cj.workflowName}</strong>
+                    <i />
+                    <small>Sent to Media Studio</small>
+                  </div>
+                  {cj.promptText && <small>{cj.promptText.slice(0, 140)}</small>}
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => p.open('media')}
+                    >
+                      Open in Media Studio
+                    </button>
+                  </div>
+                </>
+              )}
               {cj.status === 'awaiting_approval' && (
                 <>
                   <div className="row">

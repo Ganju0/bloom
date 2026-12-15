@@ -322,6 +322,12 @@ function PromptView({
                     ? 'Listed workflows'
                     : call.tool === 'comfy_list_models'
                       ? 'Searched models'
+                    : call.tool === 'comfy_list_media'
+                      ? 'Listed Gallery media'
+                    : call.tool === 'comfy_send_to_studio'
+                      ? 'Sent to Media Studio · ' + (call.workflow || 'workflow')
+                    : call.tool === 'comfy_set_wallpaper'
+                      ? 'Updated wallpaper'
                     : call.tool === 'comfy_inspect_workflow'
                       ? 'Inspected ' + (call.workflow || 'workflow')
                       : call.tool === 'comfy_import_workflow'

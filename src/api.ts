@@ -118,6 +118,17 @@ export type ComfyNodeInput = {
   max?: number;
   step?: number;
 };
+export type ComfyStudioDraft = {
+  id: string;
+  room: string;
+  workflowId: string;
+  workflowName: string;
+  values: Record<string, unknown>;
+  promptText: string;
+  chat: string | null;
+  turn: string | null;
+  updatedAt: number;
+};
 export type ComfyJob = {
   id: string;
   room: string;
@@ -125,7 +136,16 @@ export type ComfyJob = {
   turn: string | null;
   workflowId: string;
   workflowName: string;
-  status: 'queued' | 'running' | 'awaiting_approval' | 'done' | 'failed' | 'stopped' | 'dismissed' | 'interrupted';
+  status:
+    | 'queued'
+    | 'running'
+    | 'awaiting_approval'
+    | 'studio_draft'
+    | 'done'
+    | 'failed'
+    | 'stopped'
+    | 'dismissed'
+    | 'interrupted';
   promptId: string | null;
   stage: string;
   progress: number | null;
@@ -297,6 +317,7 @@ export type Data = {
     url: string;
     workflows: ComfyWorkflow[];
     jobs: ComfyJob[];
+    studioDrafts?: Record<string, ComfyStudioDraft>;
     stabilityMatrix?: StabilityMatrixState;
   };
   media?: MediaAsset[];

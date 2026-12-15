@@ -328,6 +328,9 @@ function Bloom() {
               : 'Deleted a saved memory';
         notify({ text });
       },
+      studio(_chat, patch) {
+        if (patch?.openStudio) window.dispatchEvent(new Event('bloom-open-media'));
+      },
       checkpoint(chat, patch) {
         const read = reads.current.get(chat);
         if (read) read.patch = patch;
@@ -372,12 +375,15 @@ function Bloom() {
     monitor();
     const tick = setInterval(() => clock(new Date()), 15000),
       meter = setInterval(monitor, 10000);
+    const openMedia = () => open('media');
+    window.addEventListener('bloom-open-media', openMedia);
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', keyboard);
     return () => {
       unsubscribe();
       clearInterval(tick);
       clearInterval(meter);
+      window.removeEventListener('bloom-open-media', openMedia);
       window.removeEventListener('resize', resize);
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', keyboard);

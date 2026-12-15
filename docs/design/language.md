@@ -49,6 +49,8 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 
 ## Evidence and changes
 
+- 2026-12-15 · Owner request. Default **ComfyUI tools** On per profile (auto-active once ComfyUI, Stability Matrix, or any workflow is configured, with optional **Ask before running** off by default), allow autonomous in-chat generation, add AI wallpaper control (`comfy_set_wallpaper`, `comfy_list_media`, and `setWallpaper` on `comfy_generate`), and add `comfy_send_to_studio` to pre-fill Media Studio’s Create UI from chat with an inline **Open in Media Studio** card.
+
 - 2026-12-15 · Owner request. Added read-only **Stability Matrix** Data folder integration (`server/stability-matrix.mjs`, `server/media.mjs`, `server/comfy.mjs`, `src/media.tsx`): reads `settings.json` to detect installed ComfyUI packages/ports, syncs workflows from `Data/Workflows` and `Packages/*/user/default/workflows`, indexes `Data/Models` plus Civitai sidecar metadata (`*.cm-info.json` / `*.civitai.info`) for base model, recommended weights, and trigger words, surfaces 1-tap trigger word pills on Media Studio's Create page, and exposes `comfy_list_models` to the AI.
 
 - 2026-12-15 · Owner request. Added ComfyUI support and **Media Studio** (`server/comfy.mjs`, `server/media.mjs`, `src/media.tsx`, `src/media.css`):

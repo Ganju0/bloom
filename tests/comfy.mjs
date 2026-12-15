@@ -100,11 +100,23 @@ export function comfyFetch(url, options) {
             content: null,
             tool_calls: [
               {
+                id: 'call_studio',
+                type: 'function',
+                function: {
+                  name: 'comfy_send_to_studio',
+                  arguments: JSON.stringify({ workflowId: wf.id, values: { prompt: 'Studio drafted lantern' } }),
+                },
+              },
+              {
                 id: 'call_gen',
                 type: 'function',
                 function: {
                   name: 'comfy_generate',
-                  arguments: JSON.stringify({ workflowId: wf.id, values: { prompt: 'Moonlit torii gate' } }),
+                  arguments: JSON.stringify({
+                    workflowId: wf.id,
+                    values: { prompt: 'Moonlit torii gate' },
+                    setWallpaper: 'mobile',
+                  }),
                 },
               },
             ],
@@ -189,21 +201,33 @@ export async function checkComfy(p, core, shot, waitForPage) {
   }
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
 
-  // Enable ComfyUI tools + Ask before running for Sakura in Characters -> Edit -> Memory.
+  // Verify ComfyUI tools start ON by default for Sakura in Characters -> Edit -> Memory, then toggle Ask before running.
   await p.getByRole('button', { name: 'Characters', exact: true }).tap();
   await p.getByRole('button', { name: 'Edit Sakura' }).tap();
   await p.getByRole('button', { name: 'Memory', exact: true }).tap();
   await waitForPage('Memory');
-  await p.getByRole('switch', { name: 'ComfyUI tools' }).tap();
+  assert.equal(
+    await p.getByRole('switch', { name: 'ComfyUI tools' }).getAttribute('aria-checked'),
+    'true',
+  );
   await p.getByRole('switch', { name: 'Ask before running' }).tap();
 
-  // Ask Sakura in Chat to generate an image -> approval card appears -> Approve & run -> inline image renders!
+  // Ask Sakura in Chat -> inline Studio draft card + approval card appear -> Approve & run -> inline image renders & wallpaper set -> Open in Media Studio pre-fills prompt!
   await p.getByRole('button', { name: 'Chat', exact: true }).tap();
   await p.locator('.composer textarea').fill('Draw a moonlit torii gate');
   await p.getByRole('button', { name: 'Send', exact: true }).tap();
+  await p.getByRole('button', { name: 'Open in Media Studio' }).waitFor();
   await p.getByRole('button', { name: 'Approve & run' }).waitFor();
   await shot('comfy-chat-approve');
   await p.getByRole('button', { name: 'Approve & run' }).tap();
   await p.locator('.chatMediaItem img').waitFor();
+  assert.ok(core.state().wallpapers.some((w) => w.view === 'mobile'));
   await shot('comfy-chat-done');
+
+  await p.getByRole('button', { name: 'Open in Media Studio' }).tap();
+  await p.getByText(/Draft sent from Sakura/).waitFor();
+  assert.equal(
+    await p.getByRole('region', { name: 'Create' }).getByLabel('Prompt').inputValue(),
+    'Studio drafted lantern',
+  );
 }

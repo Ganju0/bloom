@@ -23,16 +23,23 @@ export type MemoryNotice = {
   content?: string;
 };
 
+export type StudioNotice = {
+  room: string;
+  draftId: string;
+  openStudio?: boolean;
+};
+
 type Handlers = {
   connected: (online: boolean) => void;
   checkpoint: (chat: string, patch: Checkpoint) => void;
   memory?: (chat: string, patch: MemoryNotice) => void;
+  studio?: (chat: string, patch: StudioNotice) => void;
   update: (changes?: ReadonlyMap<string, string>) => Promise<void>;
 };
 
 // EventSource sends Last-Event-ID on automatic retries. After phone sleep a socket can
 // look open but stop delivering data. Start a new one at the last event this page saw.
-export function listen({ connected, checkpoint, memory, update }: Handlers) {
+export function listen({ connected, checkpoint, memory, studio, update }: Handlers) {
   let stream: EventSource;
   let lastId = '';
   let batch: number | undefined;
@@ -81,6 +88,9 @@ export function listen({ connected, checkpoint, memory, update }: Handlers) {
         memoryChanged = true;
       } else if (event === 'comfy') {
         changes.set(chat || '', 'comfy');
+      } else if (event === 'studio') {
+        studio?.(chat, patch);
+        changes.set(chat || '', 'studio');
       } else if (event === 'sync') sync = true;
       else if (event === 'plan') plan = true;
       else {

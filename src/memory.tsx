@@ -20,7 +20,7 @@ function sourceLabel(entry: MemoryEntry) {
 
 export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
   const profile = room?.memory || fallbackProfile;
-  const comfy = room?.comfy || { enabled: false, confirm: false };
+  const comfy = room?.comfy || { enabled: true, confirm: false };
   const [items, setItems] = useState<MemoryEntry[]>();
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);

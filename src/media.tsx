@@ -5,6 +5,7 @@ import {
   type ComfyBinding,
   type ComfyJob,
   type ComfyNodeInput,
+  type ComfyStudioDraft,
   type ComfyWorkflow,
   type MediaAsset,
   type Room,
@@ -541,13 +542,16 @@ export function MediaStudio({
     url: string;
     workflows: ComfyWorkflow[];
     jobs: ComfyJob[];
+    studioDrafts?: Record<string, ComfyStudioDraft>;
     stabilityMatrix?: StabilityMatrixState;
   };
   media: MediaAsset[];
   act: Action;
 }) {
   const workflows = comfy.workflows || [];
-  const jobs = comfy.jobs || [];
+  const jobs = (comfy.jobs || []).filter((j) => j.status !== 'studio_draft');
+  const studioDraft = comfy.studioDrafts?.[room.id];
+  const appliedDraftId = useRef('');
   const sm = comfy.stabilityMatrix || { path: '', detectedPath: '', packages: [], workflowCount: 0, models: [] };
   const [selectedId, setSelectedId] = useState(workflows[0]?.id || '');
   const workflow = workflows.find((w) => w.id === selectedId) || workflows[0];
@@ -584,6 +588,16 @@ export function MediaStudio({
   useEffect(() => {
     if (!selectedId && workflows[0]?.id) setSelectedId(workflows[0].id);
   }, [selectedId, workflows]);
+
+  useEffect(() => {
+    if (!studioDraft || studioDraft.id === appliedDraftId.current) return;
+    appliedDraftId.current = studioDraft.id;
+    setSelectedId(studioDraft.workflowId);
+    setFormValues((prev) => ({
+      ...prev,
+      [studioDraft.workflowId]: { ...(prev[studioDraft.workflowId] || {}), ...studioDraft.values },
+    }));
+  }, [studioDraft?.id]);
 
   const currentValues = useMemo(() => {
     if (!workflow) return {};
@@ -720,6 +734,17 @@ export function MediaStudio({
             </div>
           ) : (
             <>
+              {studioDraft && studioDraft.workflowId === workflow.id && (
+                <div className="row memoryForm">
+                  <small>Draft sent from {room.card.name}</small>
+                  <i />
+                  <Btn
+                    icon="X"
+                    label="Dismiss studio draft"
+                    run={() => act('comfyClearDraft', { room: room.id })}
+                  />
+                </div>
+              )}
               <div className="row">
                 <select
                   aria-label="Workflow"

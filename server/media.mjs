@@ -69,6 +69,21 @@ CREATE TABLE IF NOT EXISTS comfy_jobs(
 );
 CREATE INDEX IF NOT EXISTS comfy_jobs_room ON comfy_jobs(room, created_at DESC);
 CREATE INDEX IF NOT EXISTS comfy_jobs_chat ON comfy_jobs(chat, created_at DESC);
+CREATE TABLE IF NOT EXISTS comfy_job_options(
+  job TEXT PRIMARY KEY REFERENCES comfy_jobs ON DELETE CASCADE,
+  set_wallpaper TEXT
+);
+CREATE TABLE IF NOT EXISTS comfy_studio_drafts(
+  room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  workflow_id TEXT NOT NULL,
+  workflow_name TEXT NOT NULL,
+  values_json TEXT NOT NULL DEFAULT '{}',
+  prompt_text TEXT NOT NULL DEFAULT '',
+  chat TEXT,
+  turn TEXT,
+  updated_at INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS media_assets(
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
@@ -151,6 +166,7 @@ export function createMediaSystem({
   directory,
   fetcher = fetch,
   changed = () => {},
+  applyWallpaper = () => {},
 }) {
   const mediaDir = directory ? join(directory, 'media') : null;
   if (mediaDir) mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
@@ -356,15 +372,22 @@ export function createMediaSystem({
 
   function grant(room) {
     const row = one('SELECT enabled, confirm FROM comfy_grants WHERE room=?', room);
-    return { enabled: !!row?.enabled, confirm: !!row?.confirm };
+    if (!row) return { enabled: true, confirm: false, explicit: false };
+    return { enabled: !!row.enabled, confirm: !!row.confirm, explicit: true };
   }
 
   function grants() {
     const map = new Map();
     for (const row of all('SELECT room, enabled, confirm FROM comfy_grants')) {
-      map.set(row.room, { enabled: !!row.enabled, confirm: !!row.confirm });
+      map.set(row.room, { enabled: !!row.enabled, confirm: !!row.confirm, explicit: true });
     }
     return map;
+  }
+
+  function isReady() {
+    if (getConfig().url) return true;
+    if (getSmConfig().path) return true;
+    return !!one('SELECT id FROM comfy_workflows LIMIT 1');
   }
 
   function setGrant(room, patch = {}) {
@@ -571,6 +594,103 @@ export function createMediaSystem({
     return all('SELECT * FROM media_assets ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).map(
       formatAsset,
     );
+  }
+
+  function listRoomMedia(room, limit = 12) {
+    const bounded = Math.max(1, Math.min(30, Number(limit) || 12));
+    return all(
+      'SELECT * FROM media_assets WHERE room=? OR shared_global=1 ORDER BY created_at DESC, rowid DESC LIMIT ?',
+      room,
+      bounded,
+    ).map(formatAsset);
+  }
+
+  function formatStudioDraft(row) {
+    if (!row) return null;
+    return {
+      id: row.id,
+      room: row.room,
+      workflowId: row.workflow_id,
+      workflowName: row.workflow_name,
+      values: JSON.parse(row.values_json || '{}'),
+      promptText: row.prompt_text || '',
+      chat: row.chat || null,
+      turn: row.turn || null,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function listStudioDrafts() {
+    const out = {};
+    for (const row of all('SELECT * FROM comfy_studio_drafts')) {
+      out[row.room] = formatStudioDraft(row);
+    }
+    return out;
+  }
+
+  function saveStudioDraft({ room, workflowId, values = {}, preset, chat = null, turn = null, openStudio = false }) {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    const wfRow = ensure(one('SELECT * FROM comfy_workflows WHERE id=?', workflowId), 'Workflow not found.');
+    const bindings = JSON.parse(wfRow.bindings_json || '[]');
+    const presets = JSON.parse(wfRow.presets_json || '[]');
+    let merged = {};
+    if (preset) {
+      const found = presets.find((p) => p.name.toLowerCase() === String(preset).toLowerCase());
+      if (found?.values) merged = { ...found.values };
+    }
+    // Map slot aliases (e.g. "prompt") to the workflow's actual binding keys.
+    const bySlot = new Map();
+    for (const b of bindings) if (!bySlot.has(b.slot)) bySlot.set(b.slot, b.key);
+    for (const [k, v] of Object.entries(values || {})) {
+      const key = bindings.some((b) => b.key === k) ? k : bySlot.get(k) || k;
+      merged[key] = v;
+    }
+    const promptBinding = bindings.find((b) => b.slot === 'prompt');
+    const promptText = String(
+      merged[promptBinding?.key] ?? merged.prompt ?? promptBinding?.default ?? '',
+    ).slice(0, 4000);
+    const id = uid();
+    const now = Date.now();
+    transaction(() => {
+      run(
+        `INSERT OR REPLACE INTO comfy_studio_drafts(room, id, workflow_id, workflow_name, values_json, prompt_text, chat, turn, updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?)`,
+        room,
+        id,
+        wfRow.id,
+        wfRow.name,
+        JSON.stringify(merged),
+        promptText,
+        chat,
+        turn,
+        now,
+      );
+      if (chat && turn) {
+        run(
+          `INSERT INTO comfy_jobs(id, room, chat, turn, workflow_id, workflow_name, status, prompt_id, stage, progress, prompt_text, values_json, raw_overrides_json, media_ids_json, error, created_at, updated_at)
+           VALUES(?,?,?,?,?,?,'studio_draft',NULL,'Sent to Media Studio',NULL,?,?,?,'[]',NULL,?,?)`,
+          id,
+          room,
+          chat,
+          turn,
+          wfRow.id,
+          wfRow.name,
+          promptText,
+          JSON.stringify(merged),
+          '{}',
+          now,
+          now,
+        );
+      }
+    });
+    const draft = formatStudioDraft(one('SELECT * FROM comfy_studio_drafts WHERE room=?', room));
+    changed(chat || '', 'studio', { room, draftId: id, openStudio: !!openStudio });
+    return draft;
+  }
+
+  function clearStudioDraft(room) {
+    run('DELETE FROM comfy_studio_drafts WHERE room=?', room);
+    return { room };
   }
 
   function readMedia(id) {
@@ -796,6 +916,18 @@ export function createMediaSystem({
           Date.now(),
           jobId,
         );
+        const wpOpt = one('SELECT set_wallpaper FROM comfy_job_options WHERE job=?', jobId)?.set_wallpaper;
+        if (wpOpt && mediaIds.length) {
+          const firstImg = mediaIds.map((mid) => readMedia(mid)).find((m) => m?.asset.kind === 'image');
+          if (firstImg) {
+            const views = wpOpt === 'both' ? ['desktop', 'mobile'] : [wpOpt];
+            for (const view of views) {
+              if (view === 'desktop' || view === 'mobile') {
+                applyWallpaper(jobRow.room, view, firstImg.asset.mime, firstImg.bytes);
+              }
+            }
+          }
+        }
       } catch (e) {
         const aborted = controller.signal.aborted;
         const msg = aborted ? null : sanitizeComfyError(e);
@@ -825,6 +957,7 @@ export function createMediaSystem({
     chat = null,
     turn = null,
     awaitApproval = false,
+    setWallpaper = null,
   }) {
     ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
     const wfRow = ensure(one('SELECT * FROM comfy_workflows WHERE id=?', workflowId), 'Workflow not found.');
@@ -864,6 +997,9 @@ export function createMediaSystem({
       now,
       now,
     );
+    if (setWallpaper && ['both', 'desktop', 'mobile'].includes(setWallpaper)) {
+      run('INSERT OR REPLACE INTO comfy_job_options VALUES(?,?)', id, setWallpaper);
+    }
 
     if (awaitApproval) {
       changed(chat || '');
@@ -913,6 +1049,7 @@ export function createMediaSystem({
     getConfig,
     setConfig,
     status,
+    isReady,
     getStabilityMatrix,
     setStabilityMatrixPath,
     syncStabilityMatrixWorkflows,
@@ -927,6 +1064,10 @@ export function createMediaSystem({
     configureWorkflow,
     deleteWorkflow,
     listMedia,
+    listRoomMedia,
+    listStudioDrafts,
+    saveStudioDraft,
+    clearStudioDraft,
     readMedia,
     saveUploadedMedia,
     shareMedia,
