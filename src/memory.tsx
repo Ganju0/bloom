@@ -20,6 +20,7 @@ function sourceLabel(entry: MemoryEntry) {
 
 export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
   const profile = room?.memory || fallbackProfile;
+  const comfy = room?.comfy || { enabled: false, confirm: false };
   const [items, setItems] = useState<MemoryEntry[]>();
   const [loadError, setLoadError] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -73,6 +74,15 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
     setBusy(true);
     try {
       await act('memoryProfile', { room: room.id, ...patch });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const updateComfy = async (patch: { enabled?: boolean; confirm?: boolean }) => {
+    setBusy(true);
+    try {
+      await act('comfyGrant', { room: room.id, ...patch });
     } finally {
       setBusy(false);
     }
@@ -168,6 +178,20 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
             detail="Show a brief notice when a memory is saved"
             checked={profile.notices}
             change={(notices) => updateProfile({ notices })}
+          />
+        )}
+        <Switch
+          label="ComfyUI tools"
+          detail={'Inspect workflows, configure UI and generate media'}
+          checked={comfy.enabled}
+          change={(enabled) => updateComfy({ enabled })}
+        />
+        {comfy.enabled && (
+          <Switch
+            label="Ask before running"
+            detail="Require 1-tap approval before starting a GPU job"
+            checked={comfy.confirm}
+            change={(confirm) => updateComfy({ confirm })}
           />
         )}
       </div>

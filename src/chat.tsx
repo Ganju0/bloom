@@ -12,6 +12,7 @@ import {
   type Chat,
   type Thread,
   type Job,
+  type MediaAsset,
   type Run,
   type Turn,
   type Look,
@@ -110,6 +111,7 @@ export type ChatProps = {
   room: Room;
   thread: Thread;
   chats: Chat[];
+  media?: MediaAsset[];
   job?: Job;
   thinking?: string;
   canSwitch: boolean;
@@ -517,6 +519,78 @@ function Message({
             {inline && <Game turn={turn} act={act} />}
           </div>
         )}
+        {(thread.comfyJobs || [])
+          .filter((cj) => cj.turn === turn.id && cj.status !== 'dismissed')
+          .map((cj) => (
+            <div className="chatMediaJob" key={cj.id}>
+              {cj.status === 'awaiting_approval' && (
+                <>
+                  <div className="row">
+                    <strong>{cj.workflowName}</strong>
+                    <i />
+                    <small>Approval needed</small>
+                  </div>
+                  {cj.promptText && <small>{cj.promptText.slice(0, 140)}</small>}
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => act('comfyApprove', { id: cj.id })}
+                    >
+                      Approve & run
+                    </button>
+                    <button type="button" onClick={() => act('comfyDismiss', { id: cj.id })}>
+                      Dismiss
+                    </button>
+                  </div>
+                </>
+              )}
+              {(cj.status === 'running' || cj.status === 'queued') && (
+                <>
+                  <div className="row">
+                    <strong>
+                      {cj.workflowName} · {cj.stage || 'Running'}
+                      {cj.progress != null ? ' (' + cj.progress + '%)' : ''}
+                    </strong>
+                    <i />
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => act('comfyStop', { id: cj.id })}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                  <progress max={100} value={cj.progress ?? undefined} />
+                </>
+              )}
+              {cj.status === 'failed' && (
+                <small role="alert">
+                  {cj.workflowName}: {cj.error || 'Generation failed.'}
+                </small>
+              )}
+              {cj.status === 'stopped' && <small>{cj.workflowName} · Stopped</small>}
+              {cj.status === 'done' && !!cj.mediaIds.length && (
+                <div className="chatMediaGrid">
+                  {cj.mediaIds.map((mid) => {
+                    const asset = p.media?.find((m) => m.id === mid);
+                    const url = '/api/media?id=' + encodeURIComponent(mid);
+                    return (
+                      <div className="chatMediaItem" key={mid}>
+                        {asset?.kind === 'video' ? (
+                          <video src={url} controls playsInline loop />
+                        ) : (
+                          <a href={url} target="_blank" rel="noreferrer">
+                            <img src={url} alt={cj.promptText || cj.workflowName} loading="lazy" />
+                          </a>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
         {recovery && (
           <div className="row recovery">
             <small role="status">

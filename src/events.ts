@@ -79,6 +79,8 @@ export function listen({ connected, checkpoint, memory, update }: Handlers) {
       if (event === 'memory') {
         memory?.(chat, patch);
         memoryChanged = true;
+      } else if (event === 'comfy') {
+        changes.set(chat || '', 'comfy');
       } else if (event === 'sync') sync = true;
       else if (event === 'plan') plan = true;
       else {

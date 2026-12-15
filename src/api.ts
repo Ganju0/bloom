@@ -44,9 +44,129 @@ export type MemoryCall = {
   }[];
   at: number;
 };
+export type ComfyGrant = {
+  enabled: boolean;
+  confirm: boolean;
+};
+export type ComfyBinding = {
+  key: string;
+  label: string;
+  slot: 'prompt' | 'negative' | 'seed' | 'width' | 'height' | 'steps' | 'cfg' | 'image' | 'video' | 'custom';
+  nodeId: string;
+  input: string;
+  type: 'textarea' | 'text' | 'number' | 'slider' | 'select' | 'toggle' | 'image';
+  default?: unknown;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: string[];
+  section: 'main' | 'advanced';
+};
+export type ComfyPreset = {
+  name: string;
+  values: Record<string, unknown>;
+};
+export type StabilityMatrixPackage = {
+  id: string;
+  displayName: string;
+  packageName: string;
+  version: string;
+  libraryPath: string;
+  isComfy: boolean;
+  port?: number;
+  url?: string;
+};
+export type StabilityMatrixModel = {
+  filename: string;
+  basename: string;
+  category: string;
+  displayName: string;
+  versionName?: string;
+  baseModel?: string;
+  trainedWords: string[];
+  tags?: string[];
+  defaultWeight?: number;
+  description?: string;
+};
+export type StabilityMatrixState = {
+  path: string;
+  detectedPath: string;
+  packages: StabilityMatrixPackage[];
+  workflowCount: number;
+  models: StabilityMatrixModel[];
+};
+export type ComfyWorkflow = {
+  id: string;
+  name: string;
+  source: 'comfy' | 'import' | 'stability-matrix';
+  sourceFile: string | null;
+  kind: 'image' | 'video' | 'mixed';
+  notes: { title: string; text: string }[];
+  bindings: ComfyBinding[];
+  presets: ComfyPreset[];
+  updatedAt: number;
+};
+export type ComfyNodeInput = {
+  nodeId: string;
+  classType: string;
+  nodeTitle: string;
+  input: string;
+  value: unknown;
+  rawType: string;
+  options?: string[];
+  min?: number;
+  max?: number;
+  step?: number;
+};
+export type ComfyJob = {
+  id: string;
+  room: string;
+  chat: string | null;
+  turn: string | null;
+  workflowId: string;
+  workflowName: string;
+  status: 'queued' | 'running' | 'awaiting_approval' | 'done' | 'failed' | 'stopped' | 'dismissed' | 'interrupted';
+  promptId: string | null;
+  stage: string;
+  progress: number | null;
+  promptText: string;
+  values: Record<string, unknown>;
+  rawOverrides: Record<string, unknown>;
+  mediaIds: string[];
+  error: string | null;
+  createdAt: number;
+  updatedAt: number;
+};
+export type ComfyCall = {
+  tool: string;
+  workflow?: string;
+  summary?: string;
+  prompt?: string;
+  status: 'ok' | 'blocked' | 'error';
+  error?: string;
+  at: number;
+};
+export type MediaAsset = {
+  id: string;
+  room: string;
+  sharedGlobal: boolean;
+  kind: 'image' | 'video';
+  mime: string;
+  filename: string;
+  sizeBytes: number;
+  prompt: string;
+  workflowId: string | null;
+  workflowName: string | null;
+  params: Record<string, unknown>;
+  jobId: string | null;
+  chatId: string | null;
+  turnId: string | null;
+  createdAt: number;
+};
 export interface Room {
   original?: Original;
   memory?: MemoryProfile;
+  comfy?: ComfyGrant;
   id: string;
   art: number;
   png?: number;
@@ -125,6 +245,7 @@ export type Thread = {
   summaryPreview?: { job: string; model: string; text: string };
   backups?: { id: string; at: number; size: number }[];
   runs?: Run[];
+  comfyJobs?: ComfyJob[];
   chat: Chat;
   turns: Turn[];
 };
@@ -172,6 +293,13 @@ export type Data = {
   wallpapers?: { room: string; view: string; revision: string }[];
   modelStats?: ModelStats[];
   personas?: Persona[];
+  comfy?: {
+    url: string;
+    workflows: ComfyWorkflow[];
+    jobs: ComfyJob[];
+    stabilityMatrix?: StabilityMatrixState;
+  };
+  media?: MediaAsset[];
   rooms: Room[];
   chats: Chat[];
   connections: Connection[];
@@ -197,6 +325,13 @@ export type Result = {
   id?: string;
   memory?: MemoryProfile;
   entry?: MemoryEntry;
+  comfy?: ComfyGrant;
+  workflow?: ComfyWorkflow;
+  job?: ComfyJob;
+  asset?: MediaAsset;
+  count?: number;
+  url?: string;
+  stabilityMatrix?: StabilityMatrixState;
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {
@@ -345,6 +480,7 @@ export const appList = {
   models: ['Models', 'Cpu', '#61cafa'],
   tuning: ['Samplers', 'SlidersHorizontal', '#c2a4ff'],
   chats: ['Chats', 'GitBranch', '#ce8dfc'],
+  media: ['Media Studio', 'Images', '#f0a868'],
   canvas: ['Canvas', 'PanelsTopLeft', '#50c9ef'],
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],

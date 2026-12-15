@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
+import { fetchAgyUsage, fetchCodexUsage } from './usage.mjs';
 
 export class OvisError extends Error {
   constructor(status, code, message) {
@@ -171,6 +172,42 @@ export function createOvisBridge(options = {}) {
   const doFetch = options.fetch || ((input, init) => fetch(input, init));
   const callHerdr = options.herdrCall || herdrCall;
   const settings = options.settings || ovisSettings;
+  const readAgyUsage = options.agyUsage || fetchAgyUsage;
+  const readCodexUsage = options.codexUsage || fetchCodexUsage;
+  let agyCache = null;
+  let agyInflight = null;
+  let codexCache = null;
+  let codexInflight = null;
+
+  async function agyUsage(force = false) {
+    if (!force && agyCache && Date.now() - agyCache.at < 120000) return agyCache.value;
+    if (!agyInflight) {
+      agyInflight = Promise.resolve(readAgyUsage())
+        .then((value) => {
+          if (value?.available) agyCache = { at: Date.now(), value };
+          return value;
+        })
+        .finally(() => {
+          agyInflight = null;
+        });
+    }
+    return await agyInflight;
+  }
+
+  async function codexUsage(force = false) {
+    if (!force && codexCache) return codexCache;
+    if (!codexInflight) {
+      codexInflight = Promise.resolve(readCodexUsage())
+        .then((value) => {
+          if (value?.available) codexCache = value;
+          return value;
+        })
+        .finally(() => {
+          codexInflight = null;
+        });
+    }
+    return await codexInflight;
+  }
 
   async function request(path, init = {}, allow304 = false) {
     const { url, token } = settings();
@@ -531,6 +568,14 @@ export function createOvisBridge(options = {}) {
         }
         if (path === '/api/ovis/health') {
           json(res, 200, await getJson('/api/health'));
+          return true;
+        }
+        if (path === '/api/ovis/agy-usage') {
+          json(res, 200, await agyUsage(url.searchParams.get('refresh') === '1'));
+          return true;
+        }
+        if (path === '/api/ovis/codex-usage') {
+          json(res, 200, await codexUsage(url.searchParams.get('refresh') === '1'));
           return true;
         }
         return false;

@@ -1,0 +1,209 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const tinyPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+);
+
+const mockObjectInfo = {
+  CLIPTextEncode: { input: { required: { text: ['STRING', { multiline: true }] } } },
+  EmptyLatentImage: {
+    input: { required: { width: ['INT', { default: 1024, min: 256, max: 2048, step: 64 }], height: ['INT', { default: 1024, min: 256, max: 2048, step: 64 }] } },
+  },
+  KSampler: {
+    input: {
+      required: {
+        seed: ['INT', { default: 0, min: 0, max: 9999999, control_after_generate: true }],
+        steps: ['INT', { default: 12, min: 1, max: 50 }],
+        cfg: ['FLOAT', { default: 6, min: 1, max: 20, step: 0.5 }],
+        sampler_name: [['euler', 'dpmpp_2m']],
+      },
+    },
+  },
+  LoraLoaderModelOnly: {
+    input: {
+      required: {
+        lora_name: [['darkbrush.safetensors', 'none']],
+        strength_model: ['FLOAT', { default: 0.8, min: 0, max: 2, step: 0.05 }],
+      },
+    },
+  },
+  SaveImage: { input: { required: { images: ['IMAGE'], filename_prefix: ['STRING', { default: 'Bloom' }] } } },
+};
+
+const mockWorkflow = {
+  '1': { class_type: 'CLIPTextEncode', _meta: { title: 'Positive Prompt' }, inputs: { text: 'Cherry blossoms at dusk' } },
+  '2': { class_type: 'EmptyLatentImage', inputs: { width: 832, height: 1216 } },
+  '3': { class_type: 'KSampler', inputs: { seed: 99, steps: 12, cfg: 6, sampler_name: 'euler', positive: ['1', 0], latent_image: ['2', 0] } },
+  '4': { class_type: 'SaveImage', inputs: { images: ['3', 0], filename_prefix: 'Sakura' } },
+  '5': { class_type: 'LoraLoaderModelOnly', inputs: { lora_name: 'darkbrush.safetensors', strength_model: 0.8 } },
+};
+
+let comfySeq = 0;
+
+export function comfyFetch(url, options) {
+  const u = String(url);
+  if (u.includes('comfy-browser.invalid')) {
+    if (u.endsWith('/system_stats'))
+      return Response.json({ system: { comfyui_version: '0.48.0' }, devices: [{ name: 'RTX 5090', vram_total: 32e9, vram_free: 28e9 }] });
+    if (u.endsWith('/object_info')) return Response.json(mockObjectInfo);
+    if (u.includes('/api/userdata?dir=workflows')) return Response.json(['sakura_t2i.json']);
+    if (u.includes('/api/userdata/workflows%2Fsakura_t2i.json')) return Response.json(mockWorkflow);
+    if (u.endsWith('/prompt')) return Response.json({ prompt_id: 'bpid-' + ++comfySeq });
+    if (u.includes('/history/bpid-')) {
+      const pid = u.split('/history/')[1];
+      return Response.json({
+        [pid]: {
+          status: { completed: true, status_str: 'success' },
+          outputs: { '4': { images: [{ filename: 'sakura.png', subfolder: '', type: 'output' }] } },
+        },
+      });
+    }
+    if (u.includes('/view?')) return new Response(tinyPng, { headers: { 'Content-Type': 'image/png' } });
+    return Response.json({ ok: true });
+  }
+  const body = JSON.parse(options.body);
+  const hasTool = body.messages?.some((m) => m.role === 'tool');
+  if (!hasTool && Array.isArray(body.tools)) {
+    const tool = body.tools.find((t) => t.function.name === 'comfy_list_workflows');
+    if (tool) {
+      return Response.json({
+        choices: [
+          {
+            message: {
+              content: null,
+              tool_calls: [
+                {
+                  id: 'call_list',
+                  type: 'function',
+                  function: { name: 'comfy_list_workflows', arguments: '{}' },
+                },
+              ],
+            },
+            finish_reason: 'tool_calls',
+          },
+        ],
+      });
+    }
+  }
+  const toolMsgs = body.messages.filter((m) => m.role === 'tool');
+  if (toolMsgs.length === 1) {
+    const list = JSON.parse(toolMsgs[0].content);
+    const wf = list.workflows[0];
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: null,
+            tool_calls: [
+              {
+                id: 'call_gen',
+                type: 'function',
+                function: {
+                  name: 'comfy_generate',
+                  arguments: JSON.stringify({ workflowId: wf.id, values: { prompt: 'Moonlit torii gate' } }),
+                },
+              },
+            ],
+          },
+          finish_reason: 'tool_calls',
+        },
+      ],
+    });
+  }
+  return Response.json({
+    choices: [{ message: { content: 'Prepared your moonlit torii gate render — tap Approve & run!' }, finish_reason: 'stop' }],
+  });
+}
+
+export async function checkComfy(p, core, shot, waitForPage) {
+  await core.action('connect', {
+    name: 'Comfy LLM',
+    provider: 'compatible',
+    url: 'https://llm.invalid/v1',
+    key: '',
+  });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await p.locator('.phone').waitFor();
+
+  // Open Media Studio from Home and connect + sync ComfyUI.
+  await p.getByRole('button', { name: 'Home', exact: true }).tap();
+  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  const createPage = p.getByRole('region', { name: 'Create' });
+  await createPage.getByLabel('ComfyUI URL').fill('http://comfy-browser.invalid:8189');
+  await createPage.getByRole('button', { name: 'Connect & sync workflows' }).tap();
+  await createPage.getByLabel('Workflow', { exact: true }).waitFor();
+  await shot('comfy-create');
+
+  // Verify zero horizontal overflow at 390 and 320.
+  assert.equal(await p.locator('.mediaStudio').evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.waitForTimeout(150);
+  assert.equal(await p.locator('.mediaStudio').evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
+  await p.setViewportSize({ width: 390, height: 844 });
+
+  // Run Generate from Create and check output lands in Gallery.
+  await p.getByRole('button', { name: 'Generate', exact: true }).tap();
+  await p.locator('.mediaPreviewGrid .mediaTile').first().waitFor();
+
+  await p.getByRole('button', { name: 'Gallery', exact: true }).tap();
+  await waitForPage('Gallery');
+  await p.locator('.mediaMasonry .mediaTile').first().waitFor();
+  await shot('comfy-gallery');
+
+  // Open Workflows -> Edit UI and verify visual node mapper renders cleanly, plus Stability Matrix sync & trigger pills.
+  const smDir = mkdtempSync(join(tmpdir(), 'bloom-sm-ui-'));
+  try {
+    mkdirSync(join(smDir, 'Workflows'), { recursive: true });
+    mkdirSync(join(smDir, 'Models', 'Lora'), { recursive: true });
+    writeFileSync(
+      join(smDir, 'settings.json'),
+      JSON.stringify({
+        InstalledPackages: [
+          { Id: 'sm-c', DisplayName: 'ComfyUI', PackageName: 'ComfyUI', Version: { InstalledReleaseVersion: 'v0.47.0' }, LibraryPath: 'Packages/ComfyUI' },
+        ],
+      }),
+    );
+    writeFileSync(join(smDir, 'Workflows', 'sm_sketch.json'), JSON.stringify(mockWorkflow));
+    writeFileSync(join(smDir, 'Models', 'Lora', 'darkbrush.safetensors'), 'fake');
+    writeFileSync(
+      join(smDir, 'Models', 'Lora', 'darkbrush.cm-info.json'),
+      JSON.stringify({ ModelName: 'Dark Brush', BaseModel: 'SDXL 1.0', TrainedWords: ['darkbrush ink'] }),
+    );
+    await p.getByRole('button', { name: 'Workflows', exact: true }).tap();
+    await waitForPage('Workflows');
+    const wfPage = p.getByRole('region', { name: 'Workflows' });
+    await wfPage.getByLabel('Stability Matrix Data folder').fill(smDir);
+    await wfPage.getByRole('button', { name: 'Connect & sync' }).tap();
+    await wfPage.getByText(/1 models|1 workflows/).first().waitFor();
+    await wfPage.getByRole('button', { name: 'Edit UI' }).first().tap();
+    await p.getByText(/Mapped controls/).waitFor();
+    await shot('comfy-mapper');
+    await p.getByRole('button', { name: 'Back to workflows' }).tap();
+  } finally {
+    rmSync(smDir, { recursive: true, force: true });
+  }
+  await p.getByRole('button', { name: 'Close app', exact: true }).tap();
+
+  // Enable ComfyUI tools + Ask before running for Sakura in Characters -> Edit -> Memory.
+  await p.getByRole('button', { name: 'Characters', exact: true }).tap();
+  await p.getByRole('button', { name: 'Edit Sakura' }).tap();
+  await p.getByRole('button', { name: 'Memory', exact: true }).tap();
+  await waitForPage('Memory');
+  await p.getByRole('switch', { name: 'ComfyUI tools' }).tap();
+  await p.getByRole('switch', { name: 'Ask before running' }).tap();
+
+  // Ask Sakura in Chat to generate an image -> approval card appears -> Approve & run -> inline image renders!
+  await p.getByRole('button', { name: 'Chat', exact: true }).tap();
+  await p.locator('.composer textarea').fill('Draw a moonlit torii gate');
+  await p.getByRole('button', { name: 'Send', exact: true }).tap();
+  await p.getByRole('button', { name: 'Approve & run' }).waitFor();
+  await shot('comfy-chat-approve');
+  await p.getByRole('button', { name: 'Approve & run' }).tap();
+  await p.locator('.chatMediaItem img').waitFor();
+  await shot('comfy-chat-done');
+}

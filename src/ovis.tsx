@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePref } from './api';
 import { prose } from './prose';
-import { Btn, Icon } from './ui';
+import { Btn, Icon, Pop } from './ui';
 
 type OvisWorkspace = {
   id: string;
@@ -98,6 +98,51 @@ type PromptState = {
   suggestion?: string | null;
   restored?: string | null;
 };
+type AgyBucket = {
+  id: string;
+  name: string;
+  window: string;
+  percent: number;
+  resetTime: string | null;
+  description?: string;
+};
+type AgyGroup = {
+  name: string;
+  description?: string;
+  buckets: AgyBucket[];
+};
+type AgySummary = { weekly: number | null; fiveHour: number | null };
+type AgyUsage = {
+  available: boolean;
+  fetchedAt?: number;
+  error?: string;
+  summary: AgySummary | null;
+  groups: AgyGroup[];
+};
+type CodexWindow = {
+  label: string;
+  windowMins: number | null;
+  usedPercent: number;
+  remainingPercent: number;
+  resetsAt: number | null;
+};
+type CodexLimit = {
+  id: string;
+  name: string;
+  model: string | null;
+  planType: string | null;
+  rateLimitReached: string | null;
+  windows: CodexWindow[];
+};
+type CodexUsage = {
+  available: boolean;
+  fetchedAt?: number;
+  error?: string;
+  planType?: string | null;
+  ordinaryUsageAllowed?: boolean;
+  credits?: { hasCredits: boolean; unlimited: boolean; balance: string } | null;
+  limits: CodexLimit[];
+};
 
 async function readError(res: Response) {
   try {
@@ -124,9 +169,77 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   return (await res.json()) as T;
 }
 
+function quotaTone(percent: number): 'ok' | 'warn' | 'low' {
+  if (percent >= 50) return 'ok';
+  if (percent >= 20) return 'warn';
+  return 'low';
+}
+
+function formatReset(value: string | number | null | undefined) {
+  if (value == null || value === '') return '';
+  const target = typeof value === 'number' ? value : Date.parse(value);
+  if (!Number.isFinite(target)) return '';
+  const mins = Math.max(0, Math.round((target - Date.now()) / 60000));
+  if (mins <= 1) return 'Resets soon';
+  const days = Math.floor(mins / 1440);
+  const hours = Math.floor((mins % 1440) / 60);
+  const remMins = mins % 60;
+  if (days > 0) return `Resets in ${days}d ${hours}h`;
+  if (hours > 0) return `Resets in ${hours}h ${remMins}m`;
+  return `Resets in ${remMins}m`;
+}
+
+function QuotaBar({
+  label,
+  percent,
+  valueText,
+  detail,
+}: {
+  label: string;
+  percent: number;
+  valueText?: string;
+  detail?: string;
+}) {
+  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
+  return (
+    <div className="ovisQuotaRow">
+      <div className="ovisQuotaLabels">
+        <span>{label}</span>
+        <span className="ovisQuotaValue">{valueText ?? `${clamped}%`}</span>
+      </div>
+      <div className="ovisBarTrack full">
+        <div
+          className="ovisBarFill"
+          data-tone={quotaTone(clamped)}
+          style={{ width: `${clamped}%` }}
+        />
+      </div>
+      {detail && <small className="ovisQuotaReset">{detail}</small>}
+    </div>
+  );
+}
+
 function pathFolder(path: string) {
   const trimmed = path.replace(/[\\/]+$/, '');
   return trimmed.split(/[\\/]/).pop() || path || 'folder';
+}
+
+function paneFolder(pane: OvisPane) {
+  if (pane.cwd) {
+    const folder = pathFolder(pane.cwd);
+    return folder.startsWith('/') ? folder : '/' + folder;
+  }
+  const match = (pane.title || '').trim().match(/(?:^|[\s:])(\/[^\s]+)$/);
+  if (!match) return '';
+  const folder = pathFolder(match[1]);
+  return folder.startsWith('/') ? folder : '/' + folder;
+}
+
+function workspacePaneLabel(pane: OvisPane, tab?: OvisTab) {
+  const folder = paneFolder(pane);
+  const tabName =
+    tab?.label || pane.label || (folder ? (pane.title || '').trim() || pane.id : paneName(pane));
+  return folder ? `${tabName} • ${folder}` : tabName;
 }
 
 function paneName(pane: OvisPane) {
@@ -304,7 +417,13 @@ function PartView({
   return null;
 }
 
-export function Ovis() {
+export function Ovis({
+  onClose,
+  onQuota,
+}: {
+  onClose?: () => void;
+  onQuota?: (summary: AgySummary | null) => void;
+}) {
   const [session, setSession] = useState<OvisSession>();
   const [sessionError, setSessionError] = useState('');
   const [machines, setMachines] = useState<OvisMachine[]>([]);
@@ -327,15 +446,23 @@ export function Ovis() {
   const [promptState, setPromptState] = useState<PromptState>();
   const [read, setRead] = useState('');
   const [draft, setDraft] = useState('');
+  const [expandedDraft, setExpandedDraft] = useState(false);
   const [customAnswer, setCustomAnswer] = useState('');
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [agyUsage, setAgyUsage] = useState<AgyUsage>();
+  const [agyOpen, setAgyOpen] = useState(false);
+  const [agyBusy, setAgyBusy] = useState(false);
+  const [codexUsage, setCodexUsage] = useState<CodexUsage>();
+  const [codexOpen, setCodexOpen] = useState(false);
+  const [codexBusy, setCodexBusy] = useState(false);
   const etag = useRef('');
   const tickRef = useRef<(fresh?: boolean) => void>(() => {});
   const chatRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<HTMLPreElement>(null);
+  const popDraftRef = useRef<HTMLTextAreaElement>(null);
   const chatStick = useRef(true);
   const termStick = useRef(true);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -356,6 +483,7 @@ export function Ovis() {
     setRead('');
     setNotice('');
     setMode('chat');
+    setExpandedDraft(false);
     setExpandedWorkspaces([]);
     expandedInit.current = false;
     pendingPane.current = '';
@@ -430,6 +558,57 @@ export function Ovis() {
     };
   }, [refresh]);
 
+  const loadAgyUsage = useCallback(
+    async (force = false) => {
+      setAgyBusy(true);
+      try {
+        const data = await getJson<AgyUsage>(
+          '/api/ovis/agy-usage' + (force ? '?refresh=1' : ''),
+        );
+        setAgyUsage(data);
+        onQuota?.(data.available ? data.summary : null);
+      } catch (error) {
+        setAgyUsage({
+          available: false,
+          error: (error as Error).message,
+          summary: null,
+          groups: [],
+        });
+        onQuota?.(null);
+      } finally {
+        setAgyBusy(false);
+      }
+    },
+    [onQuota],
+  );
+
+  const loadCodexUsage = useCallback(async (force = false) => {
+    setCodexBusy(true);
+    try {
+      const data = await getJson<CodexUsage>(
+        '/api/ovis/codex-usage' + (force ? '?refresh=1' : ''),
+      );
+      setCodexUsage(data);
+    } catch (error) {
+      setCodexUsage({
+        available: false,
+        error: (error as Error).message,
+        limits: [],
+      });
+    } finally {
+      setCodexBusy(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAgyUsage(false);
+    const timer = setInterval(() => void loadAgyUsage(false), 120000);
+    return () => {
+      clearInterval(timer);
+      onQuota?.(null);
+    };
+  }, [loadAgyUsage, onQuota]);
+
   useEffect(() => {
     if (!session || expandedInit.current) return;
     const id =
@@ -471,6 +650,7 @@ export function Ovis() {
     setRead('');
     setNotice('');
     setMode('chat');
+    setExpandedDraft(false);
     chatStick.current = true;
     termStick.current = true;
     const tick = async (fresh = false) => {
@@ -539,6 +719,14 @@ export function Ovis() {
     if (element && termStick.current) element.scrollTop = element.scrollHeight;
   }, [read, showTerminal, paneId]);
 
+  useEffect(() => {
+    if (!expandedDraft) return;
+    const element = popDraftRef.current;
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    element.setSelectionRange(element.value.length, element.value.length);
+  }, [expandedDraft]);
+
   const send = async () => {
     if (!pane || !draft.trim() || busy) return;
     setBusy(true);
@@ -559,6 +747,7 @@ export function Ovis() {
           machine_id: machineId,
         });
       setDraft('');
+      setExpandedDraft(false);
       tickRef.current(true);
     } catch (error) {
       setNotice((error as Error).message);
@@ -819,25 +1008,32 @@ export function Ovis() {
                 )}
                 {open && (
                   <div className="ovisPaneList">
-                    {panes.map((candidate) => (
-                      <button
-                        type="button"
-                        key={candidate.id}
-                        className="ovisPaneItem"
-                        aria-current={candidate.id === paneId ? 'true' : undefined}
-                        onClick={() => selectPane(candidate.id)}
-                      >
-                        <span className="ovisPaneAgent">{candidate.agent || 'shell'}</span>
-                        <span className="ovisPaneTitle">{paneName(candidate)}</span>
-                        {candidate.agent && (
-                          <i
-                            className="ovisStatusDot"
-                            data-status={candidate.status}
-                            title={candidate.status}
-                          />
-                        )}
-                      </button>
-                    ))}
+                    {panes.map((candidate) => {
+                      const candidateTab = session.tabs.find(
+                        (entry) => entry.id === candidate.tabId,
+                      );
+                      return (
+                        <button
+                          type="button"
+                          key={candidate.id}
+                          className="ovisPaneItem"
+                          aria-current={candidate.id === paneId ? 'true' : undefined}
+                          onClick={() => selectPane(candidate.id)}
+                        >
+                          <span className="ovisPaneAgent">{candidate.agent || 'shell'}</span>
+                          <span className="ovisPaneTitle">
+                            {workspacePaneLabel(candidate, candidateTab)}
+                          </span>
+                          {candidate.agent && (
+                            <i
+                              className="ovisStatusDot"
+                              data-status={candidate.status}
+                              title={candidate.status}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
                     {!panes.length && <small className="ovisNotice">No panes</small>}
                   </div>
                 )}
@@ -883,11 +1079,23 @@ export function Ovis() {
       {pane && (
         <>
           <div className="ovisStatus">
-            {workspace?.label || pane.workspaceId} / {tab?.label || pane.tabId} ·{' '}
-            {pane.agent || 'shell'} · {pane.status}
-            {pane.cwd ? ` · ${pathFolder(pane.cwd)}` : ''}
-            {pane.plan ? ` · plan ${pane.plan.done}/${pane.plan.total}` : ''}
-            {pane.backgroundTasks ? ` · ${pane.backgroundTasks} background` : ''}
+            <span className="ovisStatusText">
+              {workspace?.label || pane.workspaceId} / {tab?.label || pane.tabId} ·{' '}
+              {pane.agent || 'shell'} · {pane.status}
+              {pane.cwd ? ` · ${pathFolder(pane.cwd)}` : ''}
+              {pane.plan ? ` · plan ${pane.plan.done}/${pane.plan.total}` : ''}
+              {pane.backgroundTasks ? ` · ${pane.backgroundTasks} background` : ''}
+            </span>
+            {agyUsage?.available &&
+              agyUsage.summary &&
+              (agyUsage.summary.weekly !== null || agyUsage.summary.fiveHour !== null) && (
+                <span className="ovisStatusQuota" aria-label="Antigravity usage">
+                  {agyUsage.summary.weekly !== null && <span>w: {agyUsage.summary.weekly}%</span>}
+                  {agyUsage.summary.fiveHour !== null && (
+                    <span>5h: {agyUsage.summary.fiveHour}%</span>
+                  )}
+                </span>
+              )}
           </div>
           {notice && (
             <div className="ovisNotice" role="alert">
@@ -1053,25 +1261,98 @@ export function Ovis() {
               void send();
             }}
           >
-            <textarea
-              value={draft}
-              onChange={(event) => setDraft(event.target.value)}
-              placeholder={
-                showTerminal
-                  ? 'Type a command and press Send…'
-                  : `Reply to ${pane.agent || 'agent'}…`
-              }
-              rows={2}
-            />
-            <button className="primary" disabled={busy || !draft.trim()}>
+            <div className="ovisDraftWrap">
+              <textarea
+                value={draft}
+                onChange={(event) => setDraft(event.target.value)}
+                placeholder={
+                  showTerminal
+                    ? 'Type a command and press Send…'
+                    : `Reply to ${pane.agent || 'agent'}…`
+                }
+                rows={2}
+              />
+              <Btn
+                label="Expand prompt"
+                icon="Maximize2"
+                size={13}
+                cls="ovisDraftExpand"
+                run={() => setExpandedDraft(true)}
+              />
+            </div>
+            <button
+              type="submit"
+              className="primary"
+              aria-label={busy ? 'Sending…' : 'Send'}
+              title={busy ? 'Sending…' : 'Send'}
+              disabled={busy || !draft.trim()}
+            >
               <Icon name="Send" />
-              {busy ? 'Sending…' : 'Send'}
             </button>
           </form>
+          {expandedDraft && (
+            <Pop
+              title={`${workspace?.label || pane.workspaceId} / ${tab?.label || pane.tabId}`}
+              position="ovisDraftPop"
+              close={() => setExpandedDraft(false)}
+            >
+              <form
+                className="ovisExpandedComposer"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void send();
+                }}
+              >
+                {notice && (
+                  <div className="ovisNotice" role="alert">
+                    {notice}
+                  </div>
+                )}
+                <textarea
+                  ref={popDraftRef}
+                  aria-label="Prompt editor"
+                  value={draft}
+                  onChange={(event) => setDraft(event.target.value)}
+                  onKeyDown={(event) => {
+                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                      event.preventDefault();
+                      void send();
+                    }
+                  }}
+                  placeholder={
+                    showTerminal
+                      ? 'Type a command and press Send…'
+                      : `Reply to ${pane.agent || 'agent'}…`
+                  }
+                />
+                <div className="row ovisExpandedFooter">
+                  <small>{draft.length ? `${draft.length.toLocaleString()} chars` : ''}</small>
+                  <i />
+                  <button
+                    type="submit"
+                    className="primary"
+                    aria-label={busy ? 'Sending…' : 'Send'}
+                    title={busy ? 'Sending…' : 'Send'}
+                    disabled={busy || !draft.trim()}
+                  >
+                    <Icon name="Send" />
+                  </button>
+                </div>
+              </form>
+            </Pop>
+          )}
         </>
       )}
     </div>
   );
+
+  const agySummary = agyUsage?.available ? agyUsage.summary : null;
+  const codexPrimary = codexUsage?.available ? codexUsage.limits[0] : null;
+  const codexBrief = codexPrimary
+    ? codexPrimary.windows
+        .map((w) => `${w.label === 'Weekly' ? 'w' : w.label.toLowerCase()} ${w.remainingPercent}%`)
+        .join(' · ')
+    : '';
 
   const chatsPage = (
     <div className="ovisPage stack">
@@ -1081,7 +1362,98 @@ export function Ovis() {
         </div>
       )}
       <section className="ovisSection">
-        <h3>Active chats{selectedMachine ? ` · ${selectedMachine.name}` : ''}</h3>
+        <div className="ovisChatsHead">
+          <h3>Active chats{selectedMachine ? ` · ${selectedMachine.name}` : ''}</h3>
+          {agySummary && (agySummary.weekly !== null || agySummary.fiveHour !== null) ? (
+            <button
+              type="button"
+              className="ovisQuotaPills"
+              aria-expanded={agyOpen}
+              aria-label={`Antigravity quota: ${agySummary.weekly !== null ? `weekly ${agySummary.weekly}% ` : ''}${agySummary.fiveHour !== null ? `5h ${agySummary.fiveHour}%` : ''}`.trim()}
+              onClick={() => setAgyOpen((value) => !value)}
+            >
+              {agySummary.weekly !== null && (
+                <span className="ovisMiniBar">
+                  <span>w</span>
+                  <span className="ovisBarTrack">
+                    <span
+                      className="ovisBarFill"
+                      data-tone={quotaTone(agySummary.weekly)}
+                      style={{ width: `${agySummary.weekly}%` }}
+                    />
+                  </span>
+                  <span>{agySummary.weekly}%</span>
+                </span>
+              )}
+              {agySummary.fiveHour !== null && (
+                <span className="ovisMiniBar">
+                  <span>5h</span>
+                  <span className="ovisBarTrack">
+                    <span
+                      className="ovisBarFill"
+                      data-tone={quotaTone(agySummary.fiveHour)}
+                      style={{ width: `${agySummary.fiveHour}%` }}
+                    />
+                  </span>
+                  <span>{agySummary.fiveHour}%</span>
+                </span>
+              )}
+              <Icon name={agyOpen ? 'ChevronDown' : 'ChevronRight'} size={13} />
+            </button>
+          ) : (
+            agyUsage && (
+              <button
+                type="button"
+                className="ovisQuotaPills"
+                aria-expanded={agyOpen}
+                onClick={() => setAgyOpen((value) => !value)}
+              >
+                <small>Antigravity</small>
+                <Icon name={agyOpen ? 'ChevronDown' : 'ChevronRight'} size={13} />
+              </button>
+            )
+          )}
+        </div>
+        {agyOpen && (
+          <div className="ovisQuotaPanel">
+            <div className="ovisQuotaPanelHead">
+              <strong>Antigravity usage</strong>
+              <Btn
+                label="Refresh Antigravity usage"
+                icon="RefreshCw"
+                size={13}
+                disabled={agyBusy}
+                run={() => void loadAgyUsage(true)}
+              />
+            </div>
+            {agyUsage?.available ? (
+              agyUsage.groups.map((group) => (
+                <div className="ovisQuotaGroup" key={group.name}>
+                  <small className="ovisQuotaGroupName">{group.name}</small>
+                  {group.buckets.map((bucket) => (
+                    <QuotaBar
+                      key={bucket.id || bucket.name}
+                      label={
+                        bucket.window === 'weekly'
+                          ? 'Weekly'
+                          : bucket.window === '5h'
+                            ? '5 hour'
+                            : bucket.name
+                      }
+                      percent={bucket.percent}
+                      valueText={`${bucket.percent}% remaining`}
+                      detail={formatReset(bucket.resetTime)}
+                    />
+                  ))}
+                </div>
+              ))
+            ) : (
+              <small className="ovisNotice">
+                {agyUsage?.error || 'Antigravity usage unavailable.'}
+              </small>
+            )}
+          </div>
+        )}
         <div className="ovisChatList">
           {chatPanes.map((item) => {
             const itemWorkspace = session?.workspaces.find(
@@ -1112,6 +1484,75 @@ export function Ovis() {
           })}
           {!chatPanes.length && <p className="ovisNotice">No active agent chats.</p>}
         </div>
+        <div className="ovisCodexCard">
+          <div className="ovisCodexHead">
+            <button
+              type="button"
+              className="ovisCodexToggle"
+              aria-expanded={codexOpen}
+              onClick={() => {
+                const next = !codexOpen;
+                setCodexOpen(next);
+                if (next && !codexUsage && !codexBusy) void loadCodexUsage(false);
+              }}
+            >
+              <Icon name={codexOpen ? 'ChevronDown' : 'ChevronRight'} size={14} />
+              <strong>Codex usage</strong>
+              {codexBrief && <small>{codexBrief}</small>}
+            </button>
+            <Btn
+              label="Refresh Codex usage"
+              icon="RefreshCw"
+              size={13}
+              disabled={codexBusy}
+              run={() => {
+                setCodexOpen(true);
+                void loadCodexUsage(true);
+              }}
+            />
+          </div>
+          {codexOpen && (
+            <div className="ovisQuotaPanel">
+              {codexBusy && !codexUsage && <small className="ovisNotice">Checking Codex…</small>}
+              {codexUsage && !codexUsage.available && (
+                <div className="ovisNotice" role="alert">
+                  {codexUsage.error || 'Codex usage unavailable.'}
+                </div>
+              )}
+              {codexUsage?.available && (
+                <>
+                  {codexUsage.planType && (
+                    <small className="ovisQuotaGroupName">
+                      Plan · {codexUsage.planType}
+                      {codexUsage.credits?.hasCredits &&
+                        !codexUsage.credits.unlimited &&
+                        ` · Credits ${codexUsage.credits.balance}`}
+                    </small>
+                  )}
+                  {codexUsage.limits.map((limit) => (
+                    <div className="ovisQuotaGroup" key={limit.id}>
+                      {codexUsage.limits.length > 1 && (
+                        <small className="ovisQuotaGroupName">
+                          {limit.name}
+                          {limit.model ? ` · ${limit.model}` : ''}
+                        </small>
+                      )}
+                      {limit.windows.map((w) => (
+                        <QuotaBar
+                          key={w.label}
+                          label={w.label}
+                          percent={w.remainingPercent}
+                          valueText={`${w.remainingPercent}% left · ${w.usedPercent}% used`}
+                          detail={formatReset(w.resetsAt)}
+                        />
+                      ))}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          )}
+        </div>
       </section>
     </div>
   );
@@ -1130,6 +1571,7 @@ export function Ovis() {
             run={() => {
               setRefresh((value) => value + 1);
               tickRef.current(true);
+              void loadAgyUsage(true);
             }}
           />
           {pane?.agent && (
@@ -1143,6 +1585,7 @@ export function Ovis() {
               }}
             />
           )}
+          {onClose && <Btn label="Close Ovis" icon="X" cls="danger" run={onClose} />}
         </>
       }
     >

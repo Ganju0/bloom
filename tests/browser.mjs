@@ -13,6 +13,7 @@ import { checkSamplers } from './samplers.mjs';
 import { checkRecovery } from './recovery.mjs';
 import { checkComposer, storyProvider } from './composer.mjs';
 import { checkMemory, memoryReply } from './memory.mjs';
+import { checkComfy, comfyFetch } from './comfy.mjs';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
@@ -28,6 +29,8 @@ const fixture = JSON.parse(readFileSync(new URL('../server/starters.json', impor
 const reports = directory + '/reports';
 mkdirSync(reports);
 const ovisLog = [];
+let ovisAgyCalls = 0;
+let ovisCodexCalls = 0;
 let ovisWorkspaceSeq = 1;
 let ovisPaneSeq = 2;
 const ovisSnapshot = {
@@ -168,6 +171,90 @@ const ovisRemoteSnapshot = {
 };
 const ovisBridge = createOvisBridge({
   settings: () => ({ url: 'http://ovis.test', token: 'test-token', herdrSocket: '/tmp/ovis-test.sock' }),
+  agyUsage: async () => {
+    ovisAgyCalls += 1;
+    return {
+      available: true,
+      fetchedAt: Date.now(),
+      summary: { weekly: 42, fiveHour: 80 },
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            {
+              id: 'gemini-weekly',
+              name: 'Weekly Limit Remaining',
+              window: 'weekly',
+              percent: 42,
+              resetTime: new Date(Date.now() + 5 * 86400000).toISOString(),
+            },
+            {
+              id: 'gemini-5h',
+              name: 'Five Hour Limit Remaining',
+              window: '5h',
+              percent: 80,
+              resetTime: new Date(Date.now() + 3 * 3600000).toISOString(),
+            },
+          ],
+        },
+        {
+          name: 'Claude and GPT models',
+          buckets: [
+            {
+              id: '3p-weekly',
+              name: 'Weekly Limit Remaining',
+              window: 'weekly',
+              percent: 50,
+              resetTime: new Date(Date.now() + 2 * 86400000).toISOString(),
+            },
+            {
+              id: '3p-5h',
+              name: 'Five Hour Limit Remaining',
+              window: '5h',
+              percent: 100,
+              resetTime: null,
+            },
+          ],
+        },
+      ],
+    };
+  },
+  codexUsage: async () => {
+    ovisCodexCalls += 1;
+    const used = ovisCodexCalls === 1 ? 0 : 12;
+    return {
+      available: true,
+      fetchedAt: Date.now(),
+      planType: 'plus',
+      ordinaryUsageAllowed: true,
+      credits: { hasCredits: false, unlimited: false, balance: '0' },
+      limits: [
+        {
+          id: 'codex',
+          name: 'Codex',
+          model: null,
+          planType: 'plus',
+          rateLimitReached: null,
+          windows: [
+            {
+              label: '5h',
+              windowMins: 300,
+              usedPercent: used,
+              remainingPercent: 100 - used,
+              resetsAt: Date.now() + 4 * 3600000,
+            },
+            {
+              label: 'Weekly',
+              windowMins: 10080,
+              usedPercent: 95,
+              remainingPercent: 5,
+              resetsAt: Date.now() + 3 * 86400000,
+            },
+          ],
+        },
+      ],
+    };
+  },
   fetch: async (url, init) => {
     const parsed = new URL(url);
     const path = parsed.pathname;
@@ -321,6 +408,8 @@ const service = app({
       ],
   directory,
   fetcher: async (url, options) => {
+    if (process.env.CHECK_COMFY && url.includes('comfy-browser.invalid'))
+      return comfyFetch(url, options);
     if (process.env.CHECK_SAMPLERS && url.endsWith('/models'))
       return Response.json({
         data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported }],
@@ -348,6 +437,7 @@ const service = app({
       });
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     if (process.env.CHECK_MEMORY) return memoryReply(JSON.parse(options.body));
+    if (process.env.CHECK_COMFY) return comfyFetch(url, options);
     const body = JSON.parse(options.body);
     requests.push(body);
     if (process.env.CHECK_RECOVERY) {
@@ -404,7 +494,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
-    process.env.CHECK_MEMORY
+    process.env.CHECK_MEMORY ||
+    process.env.CHECK_COMFY
   ),
 });
 const p = await browserContext.newPage();
@@ -1405,14 +1496,33 @@ async function checkDefault() {
   assert.equal(await p.locator('.ovisPaneBar').count(), 0);
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Refresh Ovis' }).waitFor();
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Show terminal' }).waitFor();
+  await p.locator('.ovisHeaderQuota').getByText('w: 42%').waitFor();
+  await p.locator('.ovisHeaderQuota').getByText('5h: 80%').waitFor();
+  assert.equal(ovisCodexCalls, 0);
   assert.ok(
     await p.locator('.ovisChat').evaluate(
       (el) => el.scrollHeight > el.clientHeight && el.scrollHeight - el.scrollTop - el.clientHeight < 40,
     ),
     'Ovis chat should start scrolled to the bottom',
   );
-  await p.locator('.ovisComposer textarea').fill('Next step');
-  await p.locator('.ovisComposer button.primary').click();
+  const ovisSend = p.locator('.ovisComposer button.primary');
+  assert.equal((await ovisSend.textContent()).trim(), '');
+  assert.equal(await ovisSend.getAttribute('aria-label'), 'Send');
+  await p.locator('.ovisComposer .ovisDraftExpand').click();
+  const ovisPop = p.locator('.ovisDraftPop');
+  await ovisPop.waitFor();
+  const popEditor = ovisPop.getByLabel('Prompt editor');
+  assert.ok((await popEditor.boundingBox()).height > 180);
+  await popEditor.fill('Line one\nLine two');
+  await shot('ovis-composer-pop');
+  await ovisPop.getByRole('button', { name: 'Dismiss' }).click();
+  await ovisPop.waitFor({ state: 'hidden' });
+  assert.equal(await p.locator('.ovisComposer textarea').inputValue(), 'Line one\nLine two');
+  await p.locator('.ovisComposer .ovisDraftExpand').click();
+  await popEditor.fill('Next step');
+  assert.equal((await ovisPop.locator('button.primary').textContent()).trim(), '');
+  await ovisPop.locator('button.primary').click();
+  await ovisPop.waitFor({ state: 'hidden' });
   await p.getByText('Working on it.').waitFor();
   assert.deepEqual(
     ovisLog.find((entry) => entry.method === 'agent.prompt')?.params,
@@ -1440,7 +1550,21 @@ async function checkDefault() {
   await p.getByRole('heading', { name: 'Active chats' }).waitFor();
   assert.equal(await p.locator('.ovisChatRow').count(), 1);
   assert.equal(await p.locator('.ovisChatRow .ovisStatusDot[data-status="done"]').count(), 1);
+  assert.equal(await p.locator('.ovisQuotaPills .ovisBarFill').count(), 2);
+  await p.locator('.ovisQuotaPills').click();
+  await p.getByText('Claude and GPT models').waitFor();
+  await p.getByText('50% remaining').waitFor();
+  assert.equal(ovisCodexCalls, 0);
+  await p.locator('.ovisCodexToggle').click();
+  await p.getByText('100% left · 0% used').waitFor();
+  await p.getByText('5% left · 95% used').waitFor();
+  assert.equal(ovisCodexCalls, 1);
+  await p.getByRole('button', { name: 'Refresh Codex usage' }).click();
+  await p.getByText('88% left · 12% used').waitFor();
+  assert.equal(ovisCodexCalls, 2);
   await shot('ovis-chats');
+  await p.locator('.ovisQuotaPills').click();
+  await p.locator('.ovisCodexToggle').click();
   await p.locator('.ovisChatRow').first().click();
   await settled(1);
   await ovisTabs.filter({ hasText: 'Workspaces' }).click();
@@ -1449,8 +1573,10 @@ async function checkDefault() {
   await p.getByText('n100').waitFor();
   await p.getByText('storm10x').waitFor();
   await shot('ovis-workspaces');
+  const agentRow = p.locator('.ovisPaneItem', { hasText: 'omp' });
+  assert.ok((await agentRow.innerText()).includes('main • /work'));
   const shellRow = p.locator('.ovisPaneItem', { hasText: 'shell' });
-  assert.ok((await shellRow.innerText()).includes('project'));
+  assert.ok((await shellRow.innerText()).includes('main • /project'));
   assert.ok(!(await shellRow.innerText()).includes('/work/project'));
   assert.equal(await shellRow.locator('.ovisStatusDot').count(), 0);
   await p.getByRole('button', { name: 'Disable' }).first().click();
@@ -1533,7 +1659,38 @@ async function checkDefault() {
     'ls\r',
   );
   await shot('ovis');
-  await click('Minimize Ovis');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click('Chat');
+  await p.locator('.ovisPages .pageNames').waitFor();
+  assert.equal(await p.locator('.window:has(.ovisPages) > header').isVisible(), false);
+  const mobileOvisBar = await p.locator('.ovisPages .pageNames').boundingBox();
+  assert.equal(Math.round(mobileOvisBar.height), 40);
+  await ovisTabs.filter({ hasText: 'Chats' }).click();
+  await settled(2);
+  await p.locator('.ovisChatRow').first().click();
+  await settled(1);
+  await p.locator('.ovisStatusQuota').getByText('w: 42%').waitFor();
+  await p.locator('.ovisStatusQuota').getByText('5h: 80%').waitFor();
+  await shot('ovis-mobile');
+  await ovisTabs.filter({ hasText: 'Chats' }).click();
+  await settled(2);
+  await p.setViewportSize({ width: 320, height: 568 });
+  await p.waitForTimeout(100);
+  assert.ok(
+    await p.locator('.ovisChatsHead').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    'Mobile Chats header with quota bars overflowed at 320 px',
+  );
+  await ovisTabs.filter({ hasText: 'Ovis' }).click();
+  await settled(1);
+  assert.ok(
+    await p.locator('.ovisPages .pageNames').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    'Mobile Ovis unified header overflowed at 320 px',
+  );
+  assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), 320);
+  await p.locator('.ovisTopActions').getByRole('button', { name: 'Close Ovis' }).click();
+  await p.locator('.ovisPages').waitFor({ state: 'hidden' });
+  await click('Chat');
+  await p.setViewportSize({ width: 1280, height: 720 });
   await chat.fill('A coffee, please.');
   await chat.press('Enter');
   await p.getByPlaceholder('http://127.0.0.1:8888/v1').fill('http://example.invalid/v1');
@@ -2413,6 +2570,7 @@ try {
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

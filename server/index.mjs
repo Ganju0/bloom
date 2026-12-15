@@ -54,6 +54,7 @@ export function app({
     starters,
     fetcher,
     changed: events.changed,
+    directory,
   });
   const documents = planDocuments(directory, events.changed, reports);
   const fonts = fontLibrary(directory, events.changed);
@@ -92,6 +93,12 @@ export function app({
           const { id } = JSON.parse(body.toString());
           return json(fonts.remove(id));
         }
+        if (path === '/api/media-upload') {
+          const room = url.searchParams.get('room');
+          const name = url.searchParams.get('name') || 'upload.png';
+          const mime = req.headers?.['content-type'] || '';
+          return json(core.uploadMedia(room, name, body, mime));
+        }
         return json(
           await core.action(
             path.slice(5),
@@ -105,6 +112,39 @@ export function app({
       if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
       if (path === '/api/memories') return json(core.memories(id, url.searchParams.get('q') || ''));
+      if (path === '/api/comfy-status') return json(await core.comfyStatus());
+      if (path === '/api/comfy-workflow') return json(await core.comfyWorkflow(id));
+      if (path === '/api/media') {
+        const found = core.readMedia(id);
+        if (!found) return json({ error: 'Media unavailable.' }, 404);
+        const { asset, bytes } = found;
+        const range = req.headers?.range;
+        if (range) {
+          const match = /^bytes=(\d+)-(\d*)$/.exec(range);
+          if (match) {
+            const start = Number(match[1]);
+            const end = match[2] ? Math.min(Number(match[2]), bytes.length - 1) : bytes.length - 1;
+            if (start < bytes.length && start <= end) {
+              const slice = bytes.subarray(start, end + 1);
+              res.writeHead(206, {
+                'Content-Type': asset.mime,
+                'Accept-Ranges': 'bytes',
+                'Content-Range': `bytes ${start}-${end}/${bytes.length}`,
+                'Content-Length': String(slice.length),
+                'Cache-Control': 'private,max-age=86400',
+              });
+              return res.end(slice);
+            }
+          }
+        }
+        res.writeHead(200, {
+          'Content-Type': asset.mime,
+          'Accept-Ranges': 'bytes',
+          'Content-Length': String(bytes.length),
+          'Cache-Control': 'private,max-age=86400',
+        });
+        return res.end(bytes);
+      }
       if (path === '/api/state') return json({ ...core.state(), fonts: fonts.list() });
       if (path === '/api/font') {
         const font = fonts.read(id);

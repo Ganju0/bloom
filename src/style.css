@@ -488,12 +488,177 @@ nav,
 }
 .ovisStatus {
   flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.ovisStatusText {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+}
+.ovisHeaderQuota,
+.ovisStatusQuota {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
   color: var(--muted);
+  white-space: nowrap;
+}
+.desktop .ovisStatusQuota {
+  display: none;
+}
+.ovisChatsHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+.ovisChatsHead h3 {
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisQuotaPills {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  min-height: 28px;
+  border-radius: 8px;
+  border-color: var(--line);
+  background: var(--soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.ovisMiniBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.ovisMiniBar > span:first-child {
+  color: var(--muted);
+}
+.ovisBarTrack {
+  width: 28px;
+  height: 6px;
+  border-radius: 4px;
+  background: #ffffff1c;
+  overflow: hidden;
+  flex: none;
+}
+.ovisBarTrack.full {
+  width: 100%;
+  height: 7px;
+}
+.ovisBarFill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  transition: width 0.2s;
+}
+.ovisBarFill[data-tone='ok'] {
+  background: #6de6b1;
+}
+.ovisBarFill[data-tone='warn'] {
+  background: #ffb951;
+}
+.ovisBarFill[data-tone='low'] {
+  background: #ff8a8a;
+}
+.ovisQuotaPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+.ovisQuotaPanelHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.ovisQuotaGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ovisQuotaGroupName {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.ovisQuotaRow {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ovisQuotaLabels {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+.ovisQuotaValue {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+  font-size: 11px;
+}
+.ovisQuotaReset {
+  font-size: 11px;
+  color: var(--muted);
+}
+.ovisCodexCard {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ovisCodexHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ovisCodexToggle {
+  flex: 1;
+  min-width: 0;
+  justify-content: flex-start;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-color: var(--line);
+  background: var(--soft);
+  text-align: left;
+}
+.ovisCodexToggle strong {
+  font-size: 12.5px;
+}
+.ovisCodexToggle small {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.ovisCodexHead > button:last-child {
+  min-width: 36px;
+  min-height: 36px;
 }
 .ovisChat {
   flex: 1;
@@ -695,14 +860,75 @@ nav,
   align-items: flex-end;
   gap: 6px;
 }
-.ovisComposer textarea {
+.ovisDraftWrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.ovisDraftWrap textarea {
   flex: 1;
   min-width: 0;
   min-height: 42px;
   max-height: 130px;
+  padding-right: 34px;
   resize: vertical;
 }
+.ovisDraftWrap .ovisDraftExpand {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.ovisDraftWrap .ovisDraftExpand:hover {
+  background: var(--soft);
+  color: var(--text);
+}
 .ovisComposer button {
+  flex: none;
+}
+.ovisComposer button.primary,
+.ovisComposer button.primary:hover,
+.ovisExpandedFooter button.primary,
+.ovisExpandedFooter button.primary:hover {
+  width: calc(42px * var(--ui, 1));
+  height: calc(42px * var(--ui, 1));
+  min-width: calc(42px * var(--ui, 1));
+  padding: 0;
+}
+.ovisDraftPop .pop {
+  width: min(680px, 100%);
+  height: min(520px, calc(var(--phone-height, 100dvh) - 70px));
+  display: flex;
+  flex-direction: column;
+}
+.ovisDraftPop .pop .interior {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ovisExpandedComposer {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.ovisExpandedComposer textarea {
+  flex: 1;
+  min-height: 0;
+  resize: none;
+}
+.ovisExpandedFooter {
   flex: none;
 }
 .ovisKeys {
@@ -1636,6 +1862,41 @@ article.card.user,
   }
   .phone .top .pop {
     max-height: min(46dvh, calc(var(--phone-height, 100dvh) - 70px));
+  }
+  .phone .window:has(> .interior > .ovisPages) > header {
+    display: none;
+  }
+  .phone .interior .ovisPages .pageNames button,
+  .phone .interior .ovisPages .pageNames button[aria-pressed] {
+    min-height: calc(39px * var(--ui, 1));
+    font-size: calc(12.5px * var(--ui, 1));
+    padding: 0 4px;
+  }
+  .phone .interior .ovisPages .pageNames > button:first-child {
+    flex: 1.35;
+  }
+  .phone .interior .ovisPages .ovisTopActions button,
+  .phone .interior .ovisPages .ovisTopActions button[aria-pressed] {
+    width: calc(34px * var(--ui, 1));
+    min-height: calc(39px * var(--ui, 1));
+    padding: 0;
+  }
+  .phone .ovisPages .page {
+    padding: calc(6px * var(--ui, 1)) calc(8px * var(--ui, 1));
+  }
+  .phone .ovisMain {
+    gap: calc(6px * var(--ui, 1));
+  }
+  .phone .ovisStatus {
+    font-size: 11px;
+    line-height: 1.25;
+  }
+  .phone .ovisBarTrack {
+    width: 20px;
+  }
+  .phone .ovisQuotaPills {
+    gap: 6px;
+    padding: 4px 6px;
   }
   .phone :is(.window, .pop) > header {
     height: 40px;

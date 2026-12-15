@@ -1,0 +1,1395 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  api,
+  type Action,
+  type ComfyBinding,
+  type ComfyJob,
+  type ComfyNodeInput,
+  type ComfyWorkflow,
+  type MediaAsset,
+  type Room,
+  type StabilityMatrixModel,
+  type StabilityMatrixState,
+} from './api';
+import { Pages, Switch } from './menus';
+import { Btn, Icon, Pop } from './ui';
+import './media.css';
+
+type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: number };
+
+const mediaUrl = (id: string) => '/api/media?id=' + encodeURIComponent(id);
+
+function findModelMeta(value: unknown, models: StabilityMatrixModel[]) {
+  const s = String(value || '').trim();
+  if (!s || !models.length) return undefined;
+  const norm = s.replaceAll('\\', '/');
+  return models.find((m) => m.filename === norm || m.basename === norm || norm.endsWith('/' + m.basename));
+}
+
+function ControlField({
+  binding,
+  value,
+  onChange,
+  room,
+  galleryImages,
+  smModels,
+  onAddTrigger,
+  onUpload,
+}: {
+  binding: ComfyBinding;
+  value: unknown;
+  onChange: (v: unknown) => void;
+  room: Room;
+  galleryImages: MediaAsset[];
+  smModels: StabilityMatrixModel[];
+  onAddTrigger: (word: string) => void;
+  onUpload: (file: File) => Promise<MediaAsset | undefined>;
+}) {
+  const [picking, setPicking] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  if (binding.type === 'toggle') {
+    return (
+      <Switch
+        label={binding.label}
+        checked={Boolean(value)}
+        change={(v) => onChange(v)}
+      />
+    );
+  }
+
+  if (binding.type === 'image') {
+    const str = String(value ?? '');
+    const assetId = str.startsWith('media:') ? str.slice(6) : '';
+    const previewSrc = assetId ? mediaUrl(assetId) : str.startsWith('data:image/') ? str : '';
+    return (
+      <div className="stack compact mediaSlot">
+        <div className="row">
+          <strong>{binding.label}</strong>
+          <i />
+          <input
+            hidden
+            ref={fileRef}
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              if (!file) return;
+              setUploading(true);
+              try {
+                const saved = await onUpload(file);
+                if (saved) onChange('media:' + saved.id);
+              } finally {
+                setUploading(false);
+              }
+            }}
+          />
+          <Btn
+            icon="Upload"
+            label={'Upload ' + binding.label}
+            disabled={uploading}
+            run={() => fileRef.current?.click()}
+          >
+            {uploading ? 'Uploading…' : 'Upload'}
+          </Btn>
+          {!!galleryImages.length && (
+            <button type="button" onClick={() => setPicking((v) => !v)}>
+              {picking ? 'Hide gallery' : 'Gallery'}
+            </button>
+          )}
+          {str && (
+            <Btn icon="X" label={'Clear ' + binding.label} run={() => onChange('')} />
+          )}
+        </div>
+        {previewSrc ? (
+          <img className="slotThumb" src={previewSrc} alt={binding.label} />
+        ) : (
+          <small>{str || 'Using workflow default (' + room.card.name + ')'}</small>
+        )}
+        {picking && (
+          <div className="slotPicker">
+            {galleryImages.slice(0, 24).map((img) => (
+              <button
+                type="button"
+                key={img.id}
+                className="slotPick"
+                aria-pressed={assetId === img.id}
+                onClick={() => {
+                  onChange('media:' + img.id);
+                  setPicking(false);
+                }}
+              >
+                <img src={mediaUrl(img.id)} alt={img.prompt || 'Gallery image'} loading="lazy" />
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (binding.slot === 'seed') {
+    const isRandom = value === -1 || value === '' || value === 'random' || value == null;
+    return (
+      <div className="stack compact">
+        <div className="row">
+          <label style={{ flex: 1 }}>
+            {binding.label}
+            <input
+              type="number"
+              value={isRandom ? '' : Number(value)}
+              placeholder="Random"
+              onChange={(e) => onChange(e.target.value === '' ? -1 : Number(e.target.value))}
+            />
+          </label>
+          <button
+            type="button"
+            aria-pressed={isRandom}
+            onClick={() =>
+              onChange(isRandom ? Math.floor(Math.random() * 0xffffffffffff) : -1)
+            }
+          >
+            {isRandom ? 'Random' : 'Fixed'}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (binding.type === 'textarea') {
+    return (
+      <label>
+        {binding.label}
+        <textarea
+          rows={binding.slot === 'prompt' ? 4 : 2}
+          value={String(value ?? '')}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </label>
+    );
+  }
+
+  if (binding.type === 'select' && binding.options?.length) {
+    const meta = findModelMeta(value, smModels);
+    return (
+      <div className="stack compact">
+        <label>
+          {binding.label}
+          <select value={String(value ?? '')} onChange={(e) => onChange(e.target.value)}>
+            {!binding.options.includes(String(value ?? '')) && value != null && value !== '' && (
+              <option value={String(value)}>{String(value)}</option>
+            )}
+            {binding.options.map((opt) => (
+              <option key={opt} value={opt}>
+                {opt}
+              </option>
+            ))}
+          </select>
+        </label>
+        {meta && (meta.baseModel || meta.trainedWords.length > 0 || meta.defaultWeight != null) && (
+          <div className="modelHint">
+            <small>
+              {[
+                meta.displayName !== meta.basename ? meta.displayName : '',
+                meta.baseModel,
+                meta.defaultWeight != null ? 'weight ' + meta.defaultWeight : '',
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </small>
+            {!!meta.trainedWords.length && (
+              <div className="triggerPills">
+                {meta.trainedWords.slice(0, 10).map((word) => (
+                  <button
+                    type="button"
+                    key={word}
+                    className="triggerPill"
+                    onClick={() => onAddTrigger(word)}
+                  >
+                    + {word}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  if (binding.type === 'slider' && typeof binding.min === 'number' && typeof binding.max === 'number') {
+    const num = Number(value ?? binding.default ?? binding.min);
+    const step = binding.step ?? (binding.max - binding.min <= 10 ? 0.05 : 1);
+    return (
+      <div className="mediaSlider">
+        <span>{binding.label}</span>
+        <input
+          type="range"
+          min={binding.min}
+          max={binding.max}
+          step={step}
+          value={Number.isFinite(num) ? num : binding.min}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+        <input
+          type="number"
+          aria-label={binding.label + ' value'}
+          min={binding.min}
+          max={binding.max}
+          step={step}
+          value={Number.isFinite(num) ? num : binding.min}
+          onChange={(e) => onChange(Number(e.target.value))}
+        />
+      </div>
+    );
+  }
+
+  if (binding.type === 'number') {
+    return (
+      <label>
+        {binding.label}
+        <input
+          type="number"
+          min={binding.min}
+          max={binding.max}
+          step={binding.step}
+          value={value === '' || value == null ? '' : Number(value)}
+          onChange={(e) => onChange(e.target.value === '' ? '' : Number(e.target.value))}
+        />
+      </label>
+    );
+  }
+
+  return (
+    <label>
+      {binding.label}
+      <input value={String(value ?? '')} onChange={(e) => onChange(e.target.value)} />
+    </label>
+  );
+}
+
+function WorkflowMapper({
+  workflowId,
+  act,
+  close,
+}: {
+  workflowId: string;
+  act: Action;
+  close: () => void;
+}) {
+  const [detail, setDetail] = useState<DetailedWorkflow>();
+  const [error, setError] = useState('');
+  const [name, setName] = useState('');
+  const [bindings, setBindings] = useState<ComfyBinding[]>([]);
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [nodeFilter, setNodeFilter] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    api<DetailedWorkflow>('comfy-workflow?id=' + encodeURIComponent(workflowId)).then(
+      (wf) => {
+        if (!active) return;
+        setDetail(wf);
+        setName(wf.name);
+        setBindings(wf.bindings);
+        setDirty(false);
+      },
+      (e) => active && setError(e instanceof Error ? e.message : 'Could not load workflow.'),
+    );
+    return () => {
+      active = false;
+    };
+  }, [workflowId]);
+
+  if (error) return <p role="alert">{error}</p>;
+  if (!detail) return <p role="status">Loading workflow…</p>;
+
+  const mappedTargets = new Set(bindings.map((b) => b.nodeId + ':' + b.input));
+  const availableInputs = detail.nodes.filter(
+    (n) =>
+      !mappedTargets.has(n.nodeId + ':' + n.input) &&
+      (!nodeFilter.trim() ||
+        (n.nodeTitle + ' ' + n.classType + ' ' + n.input)
+          .toLowerCase()
+          .includes(nodeFilter.trim().toLowerCase())),
+  );
+
+  const patchBinding = (index: number, patch: Partial<ComfyBinding>) => {
+    setBindings((prev) => prev.map((b, i) => (i === index ? { ...b, ...patch } : b)));
+    setDirty(true);
+  };
+
+  const move = (index: number, delta: number) => {
+    const next = index + delta;
+    if (next < 0 || next >= bindings.length) return;
+    setBindings((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(index, 1);
+      copy.splice(next, 0, item);
+      return copy;
+    });
+    setDirty(true);
+  };
+
+  const addNodeInput = (node: ComfyNodeInput) => {
+    const isImage = node.classType === 'LoadImage' && node.input === 'image';
+    const type: ComfyBinding['type'] = isImage
+      ? 'image'
+      : node.options?.length
+        ? 'select'
+        : node.rawType === 'BOOLEAN' || typeof node.value === 'boolean'
+          ? 'toggle'
+          : node.rawType === 'INT' || node.rawType === 'FLOAT' || typeof node.value === 'number'
+            ? typeof node.min === 'number' && typeof node.max === 'number' && node.max - node.min <= 100
+              ? 'slider'
+              : 'number'
+            : typeof node.value === 'string' && node.value.length > 60
+              ? 'textarea'
+              : 'text';
+    const next: ComfyBinding = {
+      key: node.input.toLowerCase().replace(/[^a-z0-9]+/g, '_'),
+      label: node.input.replace(/[_-]+/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase()),
+      slot: isImage ? 'image' : 'custom',
+      nodeId: node.nodeId,
+      input: node.input,
+      type,
+      default: node.value,
+      ...(typeof node.min === 'number' ? { min: node.min } : {}),
+      ...(typeof node.max === 'number' ? { max: node.max } : {}),
+      ...(typeof node.step === 'number' ? { step: node.step } : {}),
+      ...(node.options?.length ? { options: node.options } : {}),
+      section: 'main',
+    };
+    setBindings((prev) => [...prev, next]);
+    setDirty(true);
+    setPickerOpen(false);
+  };
+
+  const save = async () => {
+    setSaving(true);
+    try {
+      const res = await act('comfyConfigure', { id: detail.id, name, bindings });
+      if (res?.workflow) {
+        setBindings(res.workflow.bindings);
+        setName(res.workflow.name);
+        setDirty(false);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="stack">
+      <div className="row">
+        <Btn icon="ArrowLeft" label="Back to workflows" run={close} />
+        <strong className="editorTitle">Edit UI · {detail.name}</strong>
+        <button
+          type="button"
+          className={dirty ? 'primary' : undefined}
+          disabled={saving || !dirty}
+          onClick={save}
+        >
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+      <label>
+        Workflow name
+        <input
+          value={name}
+          onChange={(e) => {
+            setName(e.target.value);
+            setDirty(true);
+          }}
+        />
+      </label>
+      <div className="row">
+        <strong>Mapped controls · {bindings.length}</strong>
+        <i />
+        <button
+          type="button"
+          disabled={saving}
+          onClick={async () => {
+            setSaving(true);
+            try {
+              const res = await act('comfyConfigure', { id: detail.id, autoMap: true });
+              if (res?.workflow) {
+                setBindings(res.workflow.bindings);
+                setDirty(false);
+              }
+            } finally {
+              setSaving(false);
+            }
+          }}
+        >
+          Auto-map
+        </button>
+        <Btn icon="Plus" label="Map node input" run={() => setPickerOpen((v) => !v)}>
+          Add field
+        </Btn>
+      </div>
+
+      {pickerOpen && (
+        <div className="stack compact memoryForm">
+          <input
+            type="search"
+            placeholder="Filter node inputs (e.g. lora, seed, cfg)"
+            value={nodeFilter}
+            onChange={(e) => setNodeFilter(e.target.value)}
+          />
+          <div className="nodePickerList">
+            {availableInputs.slice(0, 40).map((n) => (
+              <button
+                type="button"
+                className="settingRow"
+                key={n.nodeId + ':' + n.input}
+                onClick={() => addNodeInput(n)}
+              >
+                <span>
+                  {n.nodeTitle} · {n.input}
+                  <small>
+                    #{n.nodeId} ({n.classType}) · {String(n.value ?? '').slice(0, 42)}
+                  </small>
+                </span>
+                <i />
+                <Icon name="Plus" size={15} />
+              </button>
+            ))}
+            {!availableInputs.length && <small>No unmapped literal inputs match.</small>}
+          </div>
+        </div>
+      )}
+
+      <div className="stack compact">
+        {bindings.map((b, i) => (
+          <div className="memoryItem" key={b.nodeId + ':' + b.input + ':' + i}>
+            <div className="mapperRow">
+              <input
+                aria-label="Field label"
+                value={b.label}
+                onChange={(e) => patchBinding(i, { label: e.target.value })}
+              />
+              <select
+                aria-label="Field section"
+                value={b.section}
+                onChange={(e) =>
+                  patchBinding(i, { section: e.target.value === 'advanced' ? 'advanced' : 'main' })
+                }
+              >
+                <option value="main">Main</option>
+                <option value="advanced">More</option>
+              </select>
+            </div>
+            <div className="row memoryMeta">
+              <small>
+                #{b.nodeId}.{b.input} · {b.type}
+              </small>
+              <i />
+              <button type="button" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={i === bindings.length - 1}
+                onClick={() => move(i, 1)}
+                aria-label="Move down"
+              >
+                ↓
+              </button>
+              <Btn
+                icon="Trash2"
+                label={'Remove ' + b.label}
+                run={() => {
+                  setBindings((prev) => prev.filter((_, idx) => idx !== i));
+                  setDirty(true);
+                }}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {!!detail.notes.length && (
+        <details className="group samplerSection">
+          <summary>Workflow notes · {detail.notes.length}</summary>
+          <div className="stack compact">
+            {detail.notes.map((n, i) => (
+              <div key={i} className="memoryItem">
+                <strong>{n.title}</strong>
+                <div className="memoryText">{n.text}</div>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function MediaStudio({
+  room,
+  comfy,
+  media,
+  act,
+}: {
+  room: Room;
+  comfy: {
+    url: string;
+    workflows: ComfyWorkflow[];
+    jobs: ComfyJob[];
+    stabilityMatrix?: StabilityMatrixState;
+  };
+  media: MediaAsset[];
+  act: Action;
+}) {
+  const workflows = comfy.workflows || [];
+  const jobs = comfy.jobs || [];
+  const sm = comfy.stabilityMatrix || { path: '', detectedPath: '', packages: [], workflowCount: 0, models: [] };
+  const [selectedId, setSelectedId] = useState(workflows[0]?.id || '');
+  const workflow = workflows.find((w) => w.id === selectedId) || workflows[0];
+  const [formValues, setFormValues] = useState<Record<string, Record<string, unknown>>>({});
+  const [urlInput, setUrlInput] = useState(comfy.url || 'http://127.0.0.1:8189');
+  const [smInput, setSmInput] = useState(sm.path || sm.detectedPath || '');
+  const [smStatus, setSmStatus] = useState('');
+  const [modelFilter, setModelFilter] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [editingWf, setEditingWf] = useState('');
+  const [mapperPop, setMapperPop] = useState('');
+  const [importing, setImporting] = useState(false);
+  const [importName, setImportName] = useState('');
+  const [importJson, setImportJson] = useState('');
+  const [presetName, setPresetName] = useState('');
+  const [savingPreset, setSavingPreset] = useState(false);
+  const [roomOnly, setRoomOnly] = useState(true);
+  const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
+  const [inspectAsset, setInspectAsset] = useState<MediaAsset>();
+  const [confirmDeleteMedia, setConfirmDeleteMedia] = useState(false);
+  const [confirmDeleteWf, setConfirmDeleteWf] = useState('');
+  const importFileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (comfy.url) setUrlInput(comfy.url);
+  }, [comfy.url]);
+
+  useEffect(() => {
+    if (sm.path) setSmInput(sm.path);
+    else if (!smInput && sm.detectedPath) setSmInput(sm.detectedPath);
+  }, [sm.path, sm.detectedPath]);
+
+  useEffect(() => {
+    if (!selectedId && workflows[0]?.id) setSelectedId(workflows[0].id);
+  }, [selectedId, workflows]);
+
+  const currentValues = useMemo(() => {
+    if (!workflow) return {};
+    const defaults: Record<string, unknown> = {};
+    for (const b of workflow.bindings) defaults[b.key] = b.slot === 'seed' ? -1 : b.default;
+    return { ...defaults, ...(formValues[workflow.id] || {}) };
+  }, [workflow, formValues]);
+
+  const setField = (key: string, val: unknown) => {
+    if (!workflow) return;
+    setFormValues((prev) => ({
+      ...prev,
+      [workflow.id]: { ...(prev[workflow.id] || {}), [key]: val },
+    }));
+  };
+
+  const appendTriggerWord = (word: string) => {
+    if (!workflow) return;
+    const target =
+      workflow.bindings.find((b) => /trigger/i.test(b.key) || /trigger/i.test(b.label)) ||
+      workflow.bindings.find((b) => b.slot === 'prompt');
+    if (!target) return;
+    const cur = String(currentValues[target.key] ?? '').trim();
+    if (cur.toLowerCase().includes(word.toLowerCase())) return;
+    setField(target.key, cur ? cur + ', ' + word : word);
+  };
+
+  const connectStabilityMatrix = async () => {
+    setBusy(true);
+    setSmStatus('');
+    try {
+      const cfg = await act('smConfig', { path: smInput });
+      if (!cfg) return;
+      const synced = await act('smSyncWorkflows', {});
+      if (synced) {
+        setSmStatus(
+          'Synced ' +
+            (synced.count ?? 0) +
+            ' workflows · ' +
+            (cfg.stabilityMatrix?.models.length ?? sm.models.length) +
+            ' models indexed.',
+        );
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const uploadToGallery = async (file: File): Promise<MediaAsset | undefined> => {
+    try {
+      const asset = await api<MediaAsset>(
+        'media-upload?room=' + encodeURIComponent(room.id) + '&name=' + encodeURIComponent(file.name),
+        file,
+      );
+      return asset;
+    } catch {
+      return undefined;
+    }
+  };
+
+  const connectAndSync = async () => {
+    setBusy(true);
+    setStatusMsg('');
+    try {
+      const cfg = await act('comfyConfig', { url: urlInput });
+      if (!cfg) return;
+      const synced = await act('comfySync', {});
+      if (synced) setStatusMsg('Synced ' + (synced.count ?? 0) + ' workflows from ComfyUI.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const activeJob = jobs.find((j) => j.status === 'running' || j.status === 'queued');
+  const latestDone = jobs.find((j) => j.status === 'done' && j.mediaIds.length > 0);
+  const latestAssets = useMemo(
+    () =>
+      (latestDone?.mediaIds || [])
+        .map((id) => media.find((m) => m.id === id))
+        .filter((m): m is MediaAsset => !!m),
+    [latestDone, media],
+  );
+
+  const visibleGallery = useMemo(
+    () =>
+      media.filter((m) => {
+        if (roomOnly && m.room !== room.id && !m.sharedGlobal) return false;
+        if (kindFilter !== 'all' && m.kind !== kindFilter) return false;
+        return true;
+      }),
+    [media, roomOnly, room.id, kindFilter],
+  );
+
+  const galleryImages = useMemo(
+    () => media.filter((m) => m.kind === 'image' && (m.room === room.id || m.sharedGlobal)),
+    [media, room.id],
+  );
+
+  const mainBindings = workflow?.bindings.filter((b) => b.section === 'main') || [];
+  const advBindings = workflow?.bindings.filter((b) => b.section === 'advanced') || [];
+
+  return (
+    <div className="mediaStudio">
+      <Pages labels={['Create', 'Gallery', 'Workflows', 'Queue']}>
+        <div className="stack">
+          {!comfy.url ? (
+            <div className="stack memoryForm">
+              <strong>Connect ComfyUI</strong>
+              <small>Enter your local ComfyUI server URL to sync workflows and generate media.</small>
+              <label>
+                ComfyUI URL
+                <input
+                  value={urlInput}
+                  placeholder="http://127.0.0.1:8189"
+                  onChange={(e) => setUrlInput(e.target.value)}
+                />
+              </label>
+              <button
+                type="button"
+                className="primary"
+                disabled={busy || !urlInput.trim()}
+                onClick={connectAndSync}
+              >
+                {busy ? 'Connecting…' : 'Connect & sync workflows'}
+              </button>
+            </div>
+          ) : !workflow ? (
+            <div className="stack memoryForm">
+              <strong>No workflows yet</strong>
+              <small>Sync your saved workflows from ComfyUI or import a workflow JSON.</small>
+              <button type="button" className="primary" disabled={busy} onClick={() => act('comfySync', {})}>
+                Sync from ComfyUI
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="row">
+                <select
+                  aria-label="Workflow"
+                  style={{ flex: 1 }}
+                  value={workflow.id}
+                  onChange={(e) => setSelectedId(e.target.value)}
+                >
+                  {workflows.map((w) => (
+                    <option key={w.id} value={w.id}>
+                      {w.name} · {w.kind}
+                    </option>
+                  ))}
+                </select>
+                <Btn
+                  icon="SlidersHorizontal"
+                  label="Edit workflow UI"
+                  run={() => setMapperPop(workflow.id)}
+                />
+              </div>
+
+              <div className="row">
+                {!!workflow.presets.length && (
+                  <select
+                    aria-label="Preset"
+                    defaultValue=""
+                    onChange={(e) => {
+                      const found = workflow.presets.find((pr) => pr.name === e.target.value);
+                      if (found) {
+                        setFormValues((prev) => ({
+                          ...prev,
+                          [workflow.id]: { ...(prev[workflow.id] || {}), ...found.values },
+                        }));
+                      }
+                      e.target.value = '';
+                    }}
+                  >
+                    <option value="">Apply preset…</option>
+                    {workflow.presets.map((pr) => (
+                      <option key={pr.name} value={pr.name}>
+                        {pr.name}
+                      </option>
+                    ))}
+                  </select>
+                )}
+                <i />
+                <button type="button" onClick={() => setSavingPreset((v) => !v)}>
+                  Save preset
+                </button>
+              </div>
+
+              {savingPreset && (
+                <div className="row memoryForm">
+                  <input
+                    style={{ flex: 1 }}
+                    placeholder="Preset name"
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    disabled={!presetName.trim() || busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const next = [
+                          ...workflow.presets.filter(
+                            (pr) => pr.name.toLowerCase() !== presetName.trim().toLowerCase(),
+                          ),
+                          { name: presetName.trim(), values: currentValues },
+                        ];
+                        if (await act('comfyConfigure', { id: workflow.id, presets: next })) {
+                          setPresetName('');
+                          setSavingPreset(false);
+                        }
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Save
+                  </button>
+                </div>
+              )}
+
+              <div className="stack compact">
+                {mainBindings.map((b) => (
+                  <ControlField
+                    key={b.key}
+                    binding={b}
+                    value={currentValues[b.key]}
+                    onChange={(v) => setField(b.key, v)}
+                    room={room}
+                    galleryImages={galleryImages}
+                    smModels={sm.models}
+                    onAddTrigger={appendTriggerWord}
+                    onUpload={uploadToGallery}
+                  />
+                ))}
+              </div>
+
+              {!!advBindings.length && (
+                <details className="group samplerSection">
+                  <summary>More settings · {advBindings.length}</summary>
+                  <div className="stack compact">
+                    {advBindings.map((b) => (
+                      <ControlField
+                        key={b.key}
+                        binding={b}
+                        value={currentValues[b.key]}
+                        onChange={(v) => setField(b.key, v)}
+                        room={room}
+                        galleryImages={galleryImages}
+                        smModels={sm.models}
+                        onAddTrigger={appendTriggerWord}
+                        onUpload={uploadToGallery}
+                      />
+                    ))}
+                  </div>
+                </details>
+              )}
+
+              {activeJob ? (
+                <div className="stack compact memoryForm">
+                  <div className="row">
+                    <strong>
+                      {activeJob.workflowName} · {activeJob.stage || 'Running'}
+                      {activeJob.progress != null ? ' (' + activeJob.progress + '%)' : ''}
+                    </strong>
+                    <i />
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => act('comfyStop', { id: activeJob.id })}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                  <progress max={100} value={activeJob.progress ?? undefined} />
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await act('comfyRun', {
+                        room: room.id,
+                        workflowId: workflow.id,
+                        values: currentValues,
+                      });
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Generate
+                </button>
+              )}
+
+              {!!latestAssets.length && (
+                <div className="stack compact">
+                  <small>Latest output · {latestDone?.workflowName}</small>
+                  <div className="mediaPreviewGrid">
+                    {latestAssets.map((a) => (
+                      <button
+                        type="button"
+                        key={a.id}
+                        className="mediaTile"
+                        onClick={() => {
+                          setInspectAsset(a);
+                          setConfirmDeleteMedia(false);
+                        }}
+                      >
+                        {a.kind === 'video' ? (
+                          <video src={mediaUrl(a.id)} muted playsInline loop autoPlay />
+                        ) : (
+                          <img src={mediaUrl(a.id)} alt={a.prompt || 'Generated image'} />
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="stack">
+          <div className="row libraryActions">
+            <button type="button" aria-pressed={roomOnly} onClick={() => setRoomOnly(true)}>
+              {room.card.name}
+            </button>
+            <button type="button" aria-pressed={!roomOnly} onClick={() => setRoomOnly(false)}>
+              All rooms
+            </button>
+            <i />
+            {(['all', 'image', 'video'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                aria-pressed={kindFilter === k}
+                onClick={() => setKindFilter(k)}
+              >
+                {k === 'all' ? 'All' : k === 'image' ? 'Images' : 'Videos'}
+              </button>
+            ))}
+          </div>
+          {!visibleGallery.length ? (
+            <p>No saved media yet.</p>
+          ) : (
+            <div className="mediaMasonry">
+              {visibleGallery.map((a) => (
+                <button
+                  type="button"
+                  key={a.id}
+                  className="mediaTile"
+                  onClick={() => {
+                    setInspectAsset(a);
+                    setConfirmDeleteMedia(false);
+                  }}
+                >
+                  {a.kind === 'video' ? (
+                    <video src={mediaUrl(a.id)} muted playsInline preload="metadata" />
+                  ) : (
+                    <img src={mediaUrl(a.id)} alt={a.prompt || 'Media asset'} loading="lazy" />
+                  )}
+                  <small className="mediaTileCap">
+                    {a.kind === 'video' ? 'Video · ' : ''}
+                    {a.workflowName || 'Upload'}
+                  </small>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="stack">
+          {editingWf ? (
+            <WorkflowMapper workflowId={editingWf} act={act} close={() => setEditingWf('')} />
+          ) : (
+            <>
+              <div className="stack compact memoryForm">
+                <label>
+                  ComfyUI URL
+                  <input
+                    value={urlInput}
+                    placeholder="http://127.0.0.1:8189"
+                    onChange={(e) => setUrlInput(e.target.value)}
+                  />
+                </label>
+                <div className="row">
+                  <button
+                    type="button"
+                    className={!comfy.url ? 'primary' : undefined}
+                    disabled={busy || !urlInput.trim()}
+                    onClick={connectAndSync}
+                  >
+                    {busy ? 'Syncing…' : comfy.url ? 'Sync workflows' : 'Connect & sync'}
+                  </button>
+                  <button type="button" onClick={() => setImporting((v) => !v)}>
+                    {importing ? 'Cancel import' : 'Import JSON'}
+                  </button>
+                </div>
+                {statusMsg && <small role="status">{statusMsg}</small>}
+              </div>
+
+              <div className="stack compact memoryForm">
+                <div className="row">
+                  <strong>Stability Matrix</strong>
+                  <i />
+                  {sm.path && <small>{sm.models.length} models</small>}
+                </div>
+                <label>
+                  Stability Matrix Data folder
+                  <input
+                    value={smInput}
+                    placeholder="Path to StabilityMatrix or Data folder"
+                    onChange={(e) => setSmInput(e.target.value)}
+                  />
+                </label>
+                <div className="row">
+                  <button
+                    type="button"
+                    disabled={busy || !smInput.trim()}
+                    onClick={connectStabilityMatrix}
+                  >
+                    {sm.path ? 'Sync from Stability Matrix' : 'Connect & sync'}
+                  </button>
+                  {sm.path && (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => {
+                        setSmInput('');
+                        setSmStatus('');
+                        void act('smConfig', { path: '' });
+                      }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {smStatus && <small role="status">{smStatus}</small>}
+                {!!sm.packages.length && (
+                  <div className="stack compact">
+                    {sm.packages.map((pkg) => (
+                      <div className="row" key={pkg.id || pkg.displayName}>
+                        <small>
+                          {pkg.displayName}
+                          {pkg.version ? ' ' + pkg.version : ''}
+                        </small>
+                        <i />
+                        {pkg.isComfy && pkg.url && pkg.url !== comfy.url && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setUrlInput(pkg.url!);
+                              void act('comfyConfig', { url: pkg.url });
+                            }}
+                          >
+                            Use {pkg.port}
+                          </button>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {!!sm.models.length && (
+                  <details className="group samplerSection">
+                    <summary>Models & LoRAs · {sm.models.length}</summary>
+                    <div className="stack compact">
+                      <input
+                        type="search"
+                        aria-label="Filter Stability Matrix models"
+                        placeholder="Filter models, LoRAs or trigger words"
+                        value={modelFilter}
+                        onChange={(e) => setModelFilter(e.target.value)}
+                      />
+                      <div className="nodePickerList">
+                        {sm.models
+                          .filter((m) => {
+                            const q = modelFilter.trim().toLowerCase();
+                            if (!q) return true;
+                            return (
+                              m.displayName +
+                              ' ' +
+                              m.filename +
+                              ' ' +
+                              m.category +
+                              ' ' +
+                              (m.baseModel || '') +
+                              ' ' +
+                              m.trainedWords.join(' ')
+                            )
+                              .toLowerCase()
+                              .includes(q);
+                          })
+                          .slice(0, 40)
+                          .map((m) => (
+                            <div className="memoryItem" key={m.category + '/' + m.filename}>
+                              <div className="row">
+                                <strong>{m.displayName}</strong>
+                                <i />
+                                <small>{m.baseModel || m.category}</small>
+                              </div>
+                              <small>{m.category}/{m.filename}</small>
+                              {!!m.trainedWords.length && (
+                                <small>Triggers: {m.trainedWords.join(', ')}</small>
+                              )}
+                            </div>
+                          ))}
+                      </div>
+                    </div>
+                  </details>
+                )}
+              </div>
+
+              {importing && (
+                <div className="stack compact memoryForm">
+                  <div className="row">
+                    <strong>Import workflow JSON</strong>
+                    <i />
+                    <input
+                      hidden
+                      ref={importFileRef}
+                      type="file"
+                      accept=".json,application/json"
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!file) return;
+                        if (!importName) setImportName(file.name.replace(/\.json$/i, ''));
+                        setImportJson(await file.text());
+                      }}
+                    />
+                    <Btn icon="Upload" label="Load JSON file" run={() => importFileRef.current?.click()}>
+                      File
+                    </Btn>
+                  </div>
+                  <label>
+                    Name
+                    <input
+                      value={importName}
+                      placeholder="My workflow"
+                      onChange={(e) => setImportName(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Workflow JSON (UI or API export)
+                    <textarea
+                      rows={5}
+                      className="json"
+                      value={importJson}
+                      placeholder='Paste ComfyUI workflow JSON here…'
+                      onChange={(e) => setImportJson(e.target.value)}
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busy || !importName.trim() || !importJson.trim()}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const res = await act('comfyImport', {
+                          name: importName.trim(),
+                          workflowJson: importJson,
+                        });
+                        if (res?.workflow) {
+                          setSelectedId(res.workflow.id);
+                          setImportName('');
+                          setImportJson('');
+                          setImporting(false);
+                        }
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Import & map UI
+                  </button>
+                </div>
+              )}
+
+              {!workflows.length ? (
+                <p>No workflows loaded yet.</p>
+              ) : (
+                <div className="stack compact">
+                  {workflows.map((w) => (
+                    <div className="memoryItem" key={w.id}>
+                      <div className="row">
+                        <strong>{w.name}</strong>
+                        <i />
+                        <small>{w.kind}</small>
+                      </div>
+                      <div className="row memoryMeta">
+                        <small>
+                          {w.bindings.length} fields ·{' '}
+                          {w.source === 'comfy'
+                            ? 'ComfyUI'
+                            : w.source === 'stability-matrix'
+                              ? 'Stability Matrix'
+                              : 'Imported'}
+                        </small>
+                        <i />
+                        {confirmDeleteWf === w.id ? (
+                          <>
+                            <button type="button" onClick={() => setConfirmDeleteWf('')}>
+                              Keep
+                            </button>
+                            <button
+                              type="button"
+                              className="danger"
+                              onClick={async () => {
+                                await act('comfyDeleteWorkflow', { id: w.id });
+                                setConfirmDeleteWf('');
+                              }}
+                            >
+                              Delete
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button type="button" onClick={() => setEditingWf(w.id)}>
+                              Edit UI
+                            </button>
+                            <Btn
+                              icon="Trash2"
+                              label={'Delete ' + w.name}
+                              run={() => setConfirmDeleteWf(w.id)}
+                            />
+                          </>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="stack">
+          {!jobs.length ? (
+            <p>No ComfyUI jobs yet.</p>
+          ) : (
+            jobs.map((j) => (
+              <div className="memoryItem" key={j.id}>
+                <div className="row">
+                  <strong>{j.workflowName}</strong>
+                  <i />
+                  <small>{j.status.replace('_', ' ')}</small>
+                </div>
+                {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}</div>}
+                {j.status === 'running' && (
+                  <div className="stack compact">
+                    <small>
+                      {j.stage}
+                      {j.progress != null ? ' · ' + j.progress + '%' : ''}
+                    </small>
+                    <progress max={100} value={j.progress ?? undefined} />
+                    <button
+                      type="button"
+                      className="danger"
+                      onClick={() => act('comfyStop', { id: j.id })}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+                {j.status === 'awaiting_approval' && (
+                  <div className="row">
+                    <button
+                      type="button"
+                      className="primary"
+                      onClick={() => act('comfyApprove', { id: j.id })}
+                    >
+                      Approve & run
+                    </button>
+                    <button type="button" onClick={() => act('comfyDismiss', { id: j.id })}>
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                {j.error && <small role="alert">{j.error}</small>}
+                {!!j.mediaIds.length && (
+                  <div className="mediaPreviewGrid">
+                    {j.mediaIds.map((mid) => {
+                      const asset = media.find((m) => m.id === mid);
+                      if (!asset) return null;
+                      return (
+                        <button
+                          type="button"
+                          key={mid}
+                          className="mediaTile"
+                          onClick={() => setInspectAsset(asset)}
+                        >
+                          {asset.kind === 'video' ? (
+                            <video src={mediaUrl(mid)} muted playsInline preload="metadata" />
+                          ) : (
+                            <img src={mediaUrl(mid)} alt={asset.prompt || 'Output'} />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))
+          )}
+        </div>
+      </Pages>
+
+      {mapperPop && (
+        <Pop title="Workflow UI" close={() => setMapperPop('')}>
+          <WorkflowMapper workflowId={mapperPop} act={act} close={() => setMapperPop('')} />
+        </Pop>
+      )}
+      {inspectAsset && (
+        <Pop title={inspectAsset.workflowName || 'Media'} close={() => setInspectAsset(undefined)}>
+          <div className="stack">
+            {inspectAsset.kind === 'video' ? (
+              <video className="mediaFull" src={mediaUrl(inspectAsset.id)} controls playsInline loop />
+            ) : (
+              <img
+                className="mediaFull"
+                src={mediaUrl(inspectAsset.id)}
+                alt={inspectAsset.prompt || 'Media asset'}
+              />
+            )}
+            {inspectAsset.prompt && <div className="memoryText">{inspectAsset.prompt}</div>}
+            <small>
+              {inspectAsset.kind} · {Math.round(inspectAsset.sizeBytes / 1024).toLocaleString()} KB ·{' '}
+              {new Date(inspectAsset.createdAt).toLocaleString()}
+            </small>
+            <div className="group">
+              <Switch
+                label="Share across all rooms"
+                checked={inspectAsset.sharedGlobal}
+                change={async (shared) => {
+                  const res = await act('mediaShare', { id: inspectAsset.id, shared });
+                  if (res?.asset) setInspectAsset(res.asset);
+                }}
+              />
+            </div>
+            <div className="row mediaActions">
+              {inspectAsset.kind === 'image' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      act('mediaUseWallpaper', {
+                        id: inspectAsset.id,
+                        room: room.id,
+                        view: innerWidth <= 820 ? 'mobile' : 'desktop',
+                      })
+                    }
+                  >
+                    Use as wallpaper
+                  </button>
+                  {workflow?.bindings.some((b) => b.slot === 'image' || b.type === 'image') && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const slot = workflow.bindings.find(
+                          (b) => b.slot === 'image' || b.type === 'image',
+                        );
+                        if (slot) setField(slot.key, 'media:' + inspectAsset.id);
+                        setInspectAsset(undefined);
+                      }}
+                    >
+                      Use as input
+                    </button>
+                  )}
+                </>
+              )}
+              <a className="button" href={mediaUrl(inspectAsset.id)} download={inspectAsset.filename}>
+                <Icon name="Download" size={14} />
+                Download
+              </a>
+            </div>
+            {confirmDeleteMedia ? (
+              <div className="row">
+                <button type="button" onClick={() => setConfirmDeleteMedia(false)}>
+                  Keep
+                </button>
+                <button
+                  type="button"
+                  className="danger"
+                  onClick={async () => {
+                    if (await act('mediaDelete', { id: inspectAsset.id })) setInspectAsset(undefined);
+                  }}
+                >
+                  Delete permanently
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="danger"
+                onClick={() => setConfirmDeleteMedia(true)}
+              >
+                Delete
+              </button>
+            )}
+          </div>
+        </Pop>
+      )}
+    </div>
+  );
+}

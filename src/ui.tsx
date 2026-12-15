@@ -185,6 +185,7 @@ export function Window({
   close,
   wide,
   mobile,
+  headerExtra,
 }: {
   win: Win;
   children: ReactNode;
@@ -193,6 +194,7 @@ export function Window({
   close: () => void;
   wide: number;
   mobile: boolean;
+  headerExtra?: ReactNode;
 }) {
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
@@ -275,6 +277,7 @@ export function Window({
           <Badge id={win.id} />
           <strong>{title}</strong>
           <i />
+          {headerExtra}
           {!mobile && (
             <>
               <Btn label={'Minimize ' + title} icon="Minus" run={() => patch({ hidden: true })} />

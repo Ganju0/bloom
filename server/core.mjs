@@ -1,4 +1,6 @@
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
+import { comfyTools } from './comfy.mjs';
+import { createMediaSystem, mediaSchema } from './media.mjs';
 import { createMemoryStore, memorySchema, memoryTools } from './memory.mjs';
 import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
@@ -57,9 +59,10 @@ CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
 ${memorySchema}
+${mediaSchema}
 `;
 
-export function createCore(file, { starters, fetcher = fetch, changed = () => {} } = {}) {
+export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
   const db = new DatabaseSync(file);
   db.exec(schema);
   const plan = planStorage(db, changed);
@@ -69,6 +72,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const run = (s, ...v) => db.prepare(s).run(...v);
   const tree = trees({ one, all, run });
   const memory = createMemoryStore({ one, all, run });
+  const media = createMediaSystem({ one, all, run, transaction, directory, fetcher, changed });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id)';
@@ -391,6 +395,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   function state() {
     const memProfiles = memory.profiles();
+    const comfyGrants = media.grants();
     return {
       modelStats: all(modelStats),
       wallpapers: all('SELECT room,view,revision FROM wallpapers'),
@@ -399,8 +404,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ).map((r) => ({
         ...getRoom(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
+        comfy: comfyGrants.get(r.id) || media.grant(r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
+      comfy: {
+        url: media.getConfig().url,
+        workflows: media.listWorkflows(),
+        jobs: media.listJobs(),
+        stabilityMatrix: media.getStabilityMatrix(),
+      },
+      media: media.listMedia(),
       chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,
         coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
@@ -453,6 +466,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(preview && { summaryPreview: preview }),
       runs: tree.runs(id),
       backups: tree.list(id),
+      comfyJobs: media.jobsForChat(id),
       turns: tree.transcript(chat),
     };
   }
@@ -524,11 +538,19 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     };
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
     const memProfile = !auxiliary && !continuing ? memory.profile(chat.room) : null;
+    const comfyGrant = !auxiliary && !continuing ? media.grant(chat.room) : null;
     const toolsSupported = !supported || supported.includes('tools');
     const memoryForPrompt = memProfile?.enabled
       ? { ...memProfile, toolsUnsupported: !toolsSupported }
       : null;
-    const activeTools = memProfile?.enabled && toolsSupported ? memoryTools : null;
+    const comfyForPrompt = comfyGrant?.enabled
+      ? { ...comfyGrant, toolsUnsupported: !toolsSupported }
+      : null;
+    const combinedTools = [
+      ...(memProfile?.enabled && toolsSupported ? memoryTools : []),
+      ...(comfyGrant?.enabled && toolsSupported ? comfyTools : []),
+    ];
+    const activeTools = combinedTools.length ? combinedTools : null;
     const before = chat.leaf;
     function prepare() {
       if (auxiliary) {
@@ -583,7 +605,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
       const scope = mode === 'send' ? chat : scopeFor(chat, id);
       const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
-      const report = assemble(card, scope, path, profile, mode, options.instruction, memoryForPrompt);
+      const report = assemble(
+        card,
+        scope,
+        path,
+        profile,
+        mode,
+        options.instruction,
+        memoryForPrompt,
+        comfyForPrompt,
+      );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
         'Increase context or reduce the reply limit.',
@@ -750,6 +781,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const MAX_TOOL_CALLS = 8;
       const conversation = [...messages];
       const memoryCalls = [];
+      const comfyCalls = [];
       let totalCalls = 0;
       let roundTools = activeTools;
       let round = 0;
@@ -825,9 +857,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools = null;
             info.report.omissions = [
               ...(info.report.omissions || []),
-              'Memory tools were not accepted by this provider and were omitted.',
+              'Model tools were not accepted by this provider and were omitted.',
             ];
-            if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls });
+            if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls });
           }
           const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
           if (!calls.length) break;
@@ -849,21 +881,146 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } catch {
               parseError = 'Invalid JSON tool arguments.';
             }
+            const isComfyTool = fn.startsWith('comfy_');
             const liveProfile = memory.profile(chat.room);
+            const liveComfy = media.grant(chat.room);
             let payload;
             let entryLog;
             if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
-            } else if (!liveProfile.enabled) {
+            } else if (isComfyTool && !liveComfy.enabled) {
+              payload = { error: 'ComfyUI tools are turned off for this profile.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+            } else if (!isComfyTool && !liveProfile.enabled) {
               payload = { error: 'Memory is turned off for this profile.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (totalCalls > MAX_TOOL_CALLS) {
-              payload = { error: 'Memory tool call limit reached for this turn.' };
+              payload = { error: 'Tool call limit reached for this turn.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else {
               try {
-                if (fn === 'memory_search') {
+                if (fn === 'comfy_list_workflows') {
+                  const workflows = media.listWorkflows().map((w) => ({
+                    id: w.id,
+                    name: w.name,
+                    kind: w.kind,
+                    source: w.source,
+                    notes: w.notes,
+                    presets: w.presets.map((pr) => pr.name),
+                    bindings: w.bindings.map((b) => ({
+                      key: b.key,
+                      label: b.label,
+                      slot: b.slot,
+                      type: b.type,
+                      section: b.section,
+                      default: b.default,
+                      ...(b.options ? { options: b.options.slice(0, 30) } : {}),
+                    })),
+                  }));
+                  payload = { configured: !!media.getConfig().url, count: workflows.length, workflows };
+                  entryLog = { tool: fn, status: 'ok', summary: workflows.length + ' workflows', at: Date.now() };
+                } else if (fn === 'comfy_inspect_workflow') {
+                  const inspected = await media.inspectWorkflow(args.workflowId);
+                  payload = {
+                    id: inspected.id,
+                    name: inspected.name,
+                    kind: inspected.kind,
+                    notes: inspected.notes,
+                    bindings: inspected.bindings,
+                    presets: inspected.presets,
+                    nodes: inspected.nodes.slice(0, 120),
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: inspected.name,
+                    status: 'ok',
+                    summary: inspected.nodes.length + ' inputs',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'comfy_import_workflow') {
+                  const imported = await media.importWorkflow({
+                    name: args.name,
+                    workflowJson: args.workflowJson,
+                    bindings: args.bindings,
+                    source: 'import',
+                  });
+                  mutatedMemory = true;
+                  payload = {
+                    imported: true,
+                    workflowId: imported.id,
+                    name: imported.name,
+                    kind: imported.kind,
+                    bindings: imported.bindings,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: imported.name,
+                    status: 'ok',
+                    summary: imported.bindings.length + ' UI fields mapped',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'comfy_configure_ui') {
+                  const updated = await media.configureWorkflow({
+                    id: args.workflowId,
+                    name: args.name,
+                    bindings: args.bindings,
+                    presets: args.presets,
+                  });
+                  mutatedMemory = true;
+                  payload = {
+                    configured: true,
+                    workflowId: updated.id,
+                    name: updated.name,
+                    bindings: updated.bindings,
+                    presets: updated.presets,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: updated.name,
+                    status: 'ok',
+                    summary: updated.bindings.length + ' UI fields',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'comfy_list_models') {
+                  const found = media.searchModels({
+                    query: args.query,
+                    category: args.category,
+                    limit: 30,
+                  });
+                  payload = found;
+                  entryLog = {
+                    tool: fn,
+                    status: 'ok',
+                    summary: found.configured ? found.count + ' models' : 'Stability Matrix not configured',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'comfy_generate') {
+                  const created = media.createJob({
+                    room: chat.room,
+                    workflowId: args.workflowId,
+                    values: args.values || {},
+                    preset: args.preset,
+                    rawOverrides: args.rawOverrides || {},
+                    chat: chat.id,
+                    turn: answer,
+                    awaitApproval: liveComfy.confirm,
+                  });
+                  payload = {
+                    jobId: created.id,
+                    status: created.status,
+                    workflow: created.workflowName,
+                    applied: created.values,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: created.workflowName,
+                    status: 'ok',
+                    summary: created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued',
+                    prompt: created.promptText,
+                    at: Date.now(),
+                  };
+                } else if (fn === 'memory_search') {
                   const query = typeof args.query === 'string' ? args.query : '';
                   const matches = memory.search(chat.room, query, {
                     limit: args.limit,
@@ -967,7 +1124,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
               }
             }
-            memoryCalls.push(entryLog);
+            if (isComfyTool) comfyCalls.push(entryLog);
+            else memoryCalls.push(entryLog);
             conversation.push({
               role: 'tool',
               tool_call_id: call.id,
@@ -975,7 +1133,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               content: JSON.stringify(payload),
             });
           }
-          if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls });
+          if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls });
           for (const notice of notices) changed(chat.id, 'memory', notice);
           if (mutatedMemory) changed('');
           round++;
@@ -1125,6 +1283,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
       const tasks = [...live.values()].filter((t) => allJobs || t.job === p.job);
       await cancel(tasks);
+      if (allJobs) await media.stopJob();
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
     else if (type === 'importChat') result = transaction(() => importChat(p));
     else if (type === 'saveCard') {
@@ -1208,6 +1367,48 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = { entry: transaction(() => memory.update(p.room, p.id, p.content)) };
     } else if (type === 'memoryDelete') {
       result = transaction(() => memory.remove(p.room, p.id));
+    } else if (type === 'comfyConfig') {
+      result = await media.setConfig(p.url);
+    } else if (type === 'comfySync') {
+      result = await media.syncFromComfy();
+    } else if (type === 'smConfig') {
+      result = { stabilityMatrix: media.setStabilityMatrixPath(p.path) };
+    } else if (type === 'smSyncWorkflows') {
+      result = await media.syncStabilityMatrixWorkflows();
+    } else if (type === 'comfyImport') {
+      result = { workflow: await media.importWorkflow(p) };
+    } else if (type === 'comfyConfigure') {
+      result = { workflow: await media.configureWorkflow(p) };
+    } else if (type === 'comfyDeleteWorkflow') {
+      result = media.deleteWorkflow(p.id);
+    } else if (type === 'comfyGrant') {
+      result = { comfy: transaction(() => media.setGrant(p.room, p)) };
+    } else if (type === 'comfyRun') {
+      result = { job: media.createJob(p) };
+    } else if (type === 'comfyApprove') {
+      result = { job: media.approveJob(p.id) };
+    } else if (type === 'comfyDismiss') {
+      result = { job: media.dismissJob(p.id) };
+    } else if (type === 'comfyStop') {
+      result = await media.stopJob(p.id);
+    } else if (type === 'mediaShare') {
+      result = { asset: media.shareMedia(p.id, p.shared) };
+    } else if (type === 'mediaDelete') {
+      result = media.deleteMedia(p.id);
+    } else if (type === 'mediaUseWallpaper') {
+      getRoom(p.room);
+      ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
+      const found = ensure(media.readMedia(p.id), 'Media asset not found.');
+      ensure(found.asset.kind === 'image', 'Choose an image for the wallpaper.');
+      run(
+        'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
+        p.room,
+        p.view,
+        uid(),
+        found.asset.mime,
+        found.bytes,
+      );
+      result = { ok: true };
     } else if (type === 'new') result = transaction(() => newChat(p.room));
     else if (type === 'note') {
       const id = p.id || uid();
@@ -1245,6 +1446,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.text?.trim() ? clean(p.text) : '',
           !!p.image,
           memory.profile(chat.room),
+          media.grant(chat.room),
         );
       }
       if (type === 'game') {
@@ -1282,6 +1484,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const turnIds = all('SELECT id FROM turns WHERE chat=?', chat.id).map((t) => t.id);
         const deleted = transaction(() => {
           memory.onChatDeleted(chat.id);
+          media.onChatDeleted(chat.id);
           run('DELETE FROM reply_recovery WHERE chat=?', chat.id);
           run('DELETE FROM pending_replies WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
           run('DELETE FROM continuation_forks WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
@@ -1460,6 +1663,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     action,
     planComments: plan.list,
     memories: (room, query) => memory.list(room, query),
+    comfyStatus: () => media.status(),
+    comfyWorkflow: (id) => media.inspectWorkflow(id),
+    readMedia: (id) => media.readMedia(id),
+    uploadMedia: (room, name, bytes, mime) => media.saveUploadedMedia(room, name, bytes, mime),
     state,
     thread,
     canvas: (id) => {
@@ -1494,6 +1701,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       await cancel([...live.values()], shutdown);
+      await media.close();
       db.close();
     },
   };

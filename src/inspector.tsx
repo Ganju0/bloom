@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ContextEditor } from './context-editor';
-import { api, type Action, type MemoryCall, type Thread, type Chat, type Room, type Run } from './api';
+import {
+  api,
+  type Action,
+  type ComfyCall,
+  type MemoryCall,
+  type Thread,
+  type Chat,
+  type Room,
+  type Run,
+} from './api';
 import { RunInfo } from './history';
 import { MemoryPanel } from './memory';
 import { Btn } from './ui';
@@ -25,6 +34,8 @@ export type Prompt = {
   omissions: string[];
   memoryEnabled?: boolean;
   memoryCalls?: MemoryCall[];
+  comfyEnabled?: boolean;
+  comfyCalls?: ComfyCall[];
   messages: {
     role: string;
     tokens: number;
@@ -201,7 +212,7 @@ function PromptView({
   memoryLabel?: string;
   changes?: number;
 }) {
-  const { input, messages, omissions, mode, memoryCalls, memoryEnabled } = result;
+  const { input, messages, omissions, mode, memoryCalls, memoryEnabled, comfyCalls } = result;
   const left = result.context - input - result.reserve;
   const over = result.reserve ? left < 0 : left <= 0;
   return (
@@ -294,6 +305,37 @@ function PromptView({
                   )}
                 </div>
               )}
+            </div>
+          ))}
+        </section>
+      )}
+      {!!comfyCalls?.length && (
+        <section className="memoryActivity" aria-label="ComfyUI activity">
+          <strong>
+            ComfyUI activity · {comfyCalls.length} {comfyCalls.length === 1 ? 'call' : 'calls'}
+          </strong>
+          {comfyCalls.map((call, i) => (
+            <div className="memoryCall" key={i} data-status={call.status}>
+              <div className="row">
+                <strong>
+                  {call.tool === 'comfy_list_workflows'
+                    ? 'Listed workflows'
+                    : call.tool === 'comfy_list_models'
+                      ? 'Searched models'
+                    : call.tool === 'comfy_inspect_workflow'
+                      ? 'Inspected ' + (call.workflow || 'workflow')
+                      : call.tool === 'comfy_import_workflow'
+                        ? 'Imported ' + (call.workflow || 'workflow')
+                        : call.tool === 'comfy_configure_ui'
+                          ? 'Configured UI · ' + (call.workflow || 'workflow')
+                          : call.tool === 'comfy_generate'
+                            ? 'Generated · ' + (call.workflow || 'workflow')
+                            : call.tool}
+                </strong>
+                {call.summary && <small>{call.summary}</small>}
+              </div>
+              {call.error && <small role="alert">{call.error}</small>}
+              {call.prompt && <div className="promptText">{call.prompt}</div>}
             </div>
           ))}
         </section>

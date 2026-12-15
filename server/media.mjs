@@ -1,0 +1,946 @@
+import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  applyWorkflowValues,
+  autoMapWorkflow,
+  comfyEndpoint,
+  compileWorkflow,
+  createComfyClient,
+  listNodeInputs,
+  sanitizeComfyError,
+  validateBindings,
+} from './comfy.mjs';
+import {
+  detectStabilityMatrixDir,
+  resolveStabilityMatrixDir,
+  scanStabilityMatrix,
+  searchStabilityMatrixModels,
+} from './stability-matrix.mjs';
+
+const uid = () => globalThis.crypto.randomUUID();
+
+export const mediaSchema = `
+CREATE TABLE IF NOT EXISTS comfy_config(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  url TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sm_config(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  path TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS comfy_grants(
+  room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 0,
+  confirm INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS comfy_workflows(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT 'import',
+  source_file TEXT,
+  kind TEXT NOT NULL DEFAULT 'image',
+  raw_json TEXT NOT NULL,
+  api_json TEXT NOT NULL,
+  notes_json TEXT NOT NULL DEFAULT '[]',
+  bindings_json TEXT NOT NULL DEFAULT '[]',
+  presets_json TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS comfy_jobs(
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  chat TEXT,
+  turn TEXT,
+  workflow_id TEXT NOT NULL,
+  workflow_name TEXT NOT NULL,
+  status TEXT NOT NULL,
+  prompt_id TEXT,
+  stage TEXT NOT NULL DEFAULT '',
+  progress INTEGER,
+  prompt_text TEXT NOT NULL DEFAULT '',
+  values_json TEXT NOT NULL DEFAULT '{}',
+  raw_overrides_json TEXT NOT NULL DEFAULT '{}',
+  media_ids_json TEXT NOT NULL DEFAULT '[]',
+  error TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS comfy_jobs_room ON comfy_jobs(room, created_at DESC);
+CREATE INDEX IF NOT EXISTS comfy_jobs_chat ON comfy_jobs(chat, created_at DESC);
+CREATE TABLE IF NOT EXISTS media_assets(
+  id TEXT PRIMARY KEY,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  shared_global INTEGER NOT NULL DEFAULT 0,
+  kind TEXT NOT NULL DEFAULT 'image',
+  mime TEXT NOT NULL,
+  filename TEXT NOT NULL,
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  prompt TEXT NOT NULL DEFAULT '',
+  workflow_id TEXT,
+  workflow_name TEXT,
+  params_json TEXT NOT NULL DEFAULT '{}',
+  job_id TEXT,
+  chat_id TEXT,
+  turn_id TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS media_room ON media_assets(room, created_at DESC);
+CREATE INDEX IF NOT EXISTS media_turn ON media_assets(turn_id);
+`;
+
+const MIME_EXT = {
+  'image/png': '.png',
+  'image/jpeg': '.jpg',
+  'image/webp': '.webp',
+  'image/gif': '.gif',
+  'video/mp4': '.mp4',
+  'video/webm': '.webm',
+  'video/quicktime': '.mov',
+};
+
+function ensure(v, message) {
+  if (!v) throw Error(message);
+  return v;
+}
+
+function extFor(mime, filename = '') {
+  const lower = String(filename || '').toLowerCase();
+  for (const ext of ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.mp4', '.webm', '.mov']) {
+    if (lower.endsWith(ext)) return ext === '.jpeg' ? '.jpg' : ext;
+  }
+  return MIME_EXT[String(mime || '').split(';')[0].trim().toLowerCase()] || '.bin';
+}
+
+function kindFor(mime, filename = '') {
+  const m = String(mime || '').toLowerCase();
+  const f = String(filename || '').toLowerCase();
+  if (m.startsWith('video/') || /\.(mp4|webm|mov)$/.test(f)) return 'video';
+  return 'image';
+}
+
+function niceWorkflowName(filename) {
+  return String(filename || '')
+    .replace(/\.json$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .trim();
+}
+
+function parsePresets(presets) {
+  if (!Array.isArray(presets)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const item of presets.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const name = String(item.name || '').trim().slice(0, 80);
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const values = item.values && typeof item.values === 'object' && !Array.isArray(item.values) ? item.values : {};
+    out.push({ name, values });
+  }
+  return out;
+}
+
+export function createMediaSystem({
+  one,
+  all,
+  run,
+  transaction,
+  directory,
+  fetcher = fetch,
+  changed = () => {},
+}) {
+  const mediaDir = directory ? join(directory, 'media') : null;
+  if (mediaDir) mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
+  const memoryBlobs = new Map();
+  const client = createComfyClient({ fetcher });
+  const liveJobs = new Map();
+  let cachedObjectInfo = { url: '', at: 0, data: {} };
+  let cachedSm = { path: '', at: 0, data: null };
+
+  // Mark any previously running comfy jobs interrupted after server restart.
+  run("UPDATE comfy_jobs SET status='interrupted', error='Server restarted before completion.' WHERE status='running'");
+
+  function saveBlob(filename, bytes) {
+    if (mediaDir) writeFileSync(join(mediaDir, filename), bytes);
+    else memoryBlobs.set(filename, Buffer.from(bytes));
+  }
+
+  function readBlob(filename) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return null;
+    if (mediaDir) {
+      const full = join(mediaDir, filename);
+      return existsSync(full) ? readFileSync(full) : null;
+    }
+    return memoryBlobs.get(filename) || null;
+  }
+
+  function deleteBlob(filename) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(filename)) return;
+    if (mediaDir) {
+      const full = join(mediaDir, filename);
+      if (existsSync(full)) unlinkSync(full);
+    } else memoryBlobs.delete(filename);
+  }
+
+  function getSmConfig() {
+    const row = one('SELECT path, updated_at FROM sm_config WHERE id=1');
+    return { path: row?.path || '', updatedAt: row?.updated_at || 0 };
+  }
+
+  function scanSmCached(force = false) {
+    const { path } = getSmConfig();
+    if (!path) return null;
+    if (!force && cachedSm.path === path && cachedSm.data && Date.now() - cachedSm.at < 15000) {
+      return cachedSm.data;
+    }
+    try {
+      const data = scanStabilityMatrix(path);
+      cachedSm = { path, at: Date.now(), data };
+      return data;
+    } catch {
+      return null;
+    }
+  }
+
+  function getStabilityMatrix() {
+    const { path } = getSmConfig();
+    const detectedPath = path ? '' : detectStabilityMatrixDir();
+    const scanned = scanSmCached();
+    if (!scanned) {
+      return {
+        path,
+        detectedPath,
+        packages: [],
+        workflowCount: 0,
+        models: [],
+      };
+    }
+    return {
+      path: scanned.path,
+      detectedPath: '',
+      packages: scanned.packages,
+      workflowCount: scanned.workflowFiles.length,
+      models: scanned.models.slice(0, 400),
+    };
+  }
+
+  function setStabilityMatrixPath(inputPath) {
+    const trimmed = String(inputPath || '').trim();
+    if (!trimmed) {
+      run('INSERT OR REPLACE INTO sm_config VALUES(1,?,?)', '', Date.now());
+      cachedSm = { path: '', at: 0, data: null };
+      return getStabilityMatrix();
+    }
+    const resolved = resolveStabilityMatrixDir(trimmed);
+    run('INSERT OR REPLACE INTO sm_config VALUES(1,?,?)', resolved, Date.now());
+    cachedSm = { path: '', at: 0, data: null };
+    return getStabilityMatrix();
+  }
+
+  async function syncStabilityMatrixWorkflows() {
+    const scanned = scanSmCached(true);
+    ensure(scanned, 'Configure a Stability Matrix Data folder first.');
+    const objectInfo = await getObjectInfo();
+    const synced = [];
+    const skipped = [];
+    for (const wf of scanned.workflowFiles) {
+      try {
+        const raw = JSON.parse(readFileSync(wf.fullPath, 'utf8'));
+        const compiled = compileWorkflow(raw, objectInfo);
+        const existing = one('SELECT * FROM comfy_workflows WHERE source_file=?', wf.key);
+        const now = Date.now();
+        if (existing) {
+          let nextBindings;
+          try {
+            const prev = JSON.parse(existing.bindings_json || '[]');
+            nextBindings = prev.length
+              ? validateBindings(prev, compiled.api, objectInfo)
+              : validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          } catch {
+            nextBindings = validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          }
+          transaction(() => {
+            run(
+              `UPDATE comfy_workflows
+               SET kind=?, raw_json=?, api_json=?, notes_json=?, bindings_json=?, updated_at=?
+               WHERE id=?`,
+              compiled.kind,
+              JSON.stringify(raw),
+              JSON.stringify(compiled.api),
+              JSON.stringify(compiled.notes),
+              JSON.stringify(nextBindings),
+              now,
+              existing.id,
+            );
+          });
+          synced.push(formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', existing.id)));
+        } else {
+          const id = uid();
+          const mapped = validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          transaction(() => {
+            run(
+              `INSERT INTO comfy_workflows(id, name, source, source_file, kind, raw_json, api_json, notes_json, bindings_json, presets_json, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+              id,
+              niceWorkflowName(wf.name),
+              'stability-matrix',
+              wf.key,
+              compiled.kind,
+              JSON.stringify(raw),
+              JSON.stringify(compiled.api),
+              JSON.stringify(compiled.notes),
+              JSON.stringify(mapped),
+              '[]',
+              now,
+            );
+          });
+          synced.push(formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', id)));
+        }
+      } catch (e) {
+        skipped.push({ file: wf.relPath, error: sanitizeComfyError(e) });
+      }
+    }
+    return { count: synced.length, workflows: synced, skipped };
+  }
+
+  function searchModels(opts = {}) {
+    const scanned = scanSmCached();
+    if (!scanned) return { configured: false, count: 0, models: [] };
+    const found = searchStabilityMatrixModels(scanned.models, opts);
+    return { configured: true, count: found.length, total: scanned.models.length, models: found };
+  }
+
+  function getConfig() {
+    const row = one('SELECT url, updated_at FROM comfy_config WHERE id=1');
+    return { url: row?.url || '', updatedAt: row?.updated_at || 0 };
+  }
+
+  async function setConfig(urlInput) {
+    const trimmed = String(urlInput || '').trim();
+    if (!trimmed) {
+      run('INSERT OR REPLACE INTO comfy_config VALUES(1,?,?)', '', Date.now());
+      cachedObjectInfo = { url: '', at: 0, data: {} };
+      return { url: '', status: null };
+    }
+    const url = comfyEndpoint(trimmed);
+    const st = await client.status(url);
+    run('INSERT OR REPLACE INTO comfy_config VALUES(1,?,?)', url, Date.now());
+    cachedObjectInfo = { url: '', at: 0, data: {} };
+    return { url, status: st };
+  }
+
+  async function status() {
+    const { url } = getConfig();
+    if (!url) return { configured: false, ok: false };
+    try {
+      const st = await client.status(url);
+      return { configured: true, url, ...st };
+    } catch (e) {
+      return { configured: true, url, ok: false, error: sanitizeComfyError(e) };
+    }
+  }
+
+  async function getObjectInfo(force = false) {
+    const { url } = getConfig();
+    if (!url) return {};
+    if (!force && cachedObjectInfo.url === url && Date.now() - cachedObjectInfo.at < 60000) {
+      return cachedObjectInfo.data;
+    }
+    const data = await client.objectInfo(url);
+    cachedObjectInfo = { url, at: Date.now(), data };
+    return data;
+  }
+
+  function grant(room) {
+    const row = one('SELECT enabled, confirm FROM comfy_grants WHERE room=?', room);
+    return { enabled: !!row?.enabled, confirm: !!row?.confirm };
+  }
+
+  function grants() {
+    const map = new Map();
+    for (const row of all('SELECT room, enabled, confirm FROM comfy_grants')) {
+      map.set(row.room, { enabled: !!row.enabled, confirm: !!row.confirm });
+    }
+    return map;
+  }
+
+  function setGrant(room, patch = {}) {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    const cur = grant(room);
+    const enabled = typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled;
+    const confirm = typeof patch.confirm === 'boolean' ? patch.confirm : cur.confirm;
+    run(
+      `INSERT INTO comfy_grants(room, enabled, confirm) VALUES(?,?,?)
+       ON CONFLICT(room) DO UPDATE SET enabled=excluded.enabled, confirm=excluded.confirm`,
+      room,
+      Number(enabled),
+      Number(confirm),
+    );
+    return grant(room);
+  }
+
+  function formatWorkflowSummary(row) {
+    return {
+      id: row.id,
+      name: row.name,
+      source: row.source,
+      sourceFile: row.source_file || null,
+      kind: row.kind,
+      notes: JSON.parse(row.notes_json || '[]'),
+      bindings: JSON.parse(row.bindings_json || '[]'),
+      presets: JSON.parse(row.presets_json || '[]'),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function listWorkflows() {
+    return all(
+      'SELECT id, name, source, source_file, kind, notes_json, bindings_json, presets_json, updated_at FROM comfy_workflows ORDER BY updated_at DESC, name COLLATE NOCASE',
+    ).map(formatWorkflowSummary);
+  }
+
+  async function inspectWorkflow(id) {
+    const row = ensure(one('SELECT * FROM comfy_workflows WHERE id=?', id), 'Workflow not found.');
+    const api = JSON.parse(row.api_json);
+    const objectInfo = await getObjectInfo();
+    const nodes = listNodeInputs(api, {}, objectInfo);
+    return {
+      ...formatWorkflowSummary(row),
+      nodes,
+      nodeCount: Object.keys(api).length,
+      api,
+    };
+  }
+
+  async function importWorkflow({ name, workflowJson, bindings, source = 'import', sourceFile = null }) {
+    const raw = typeof workflowJson === 'string' ? JSON.parse(workflowJson) : workflowJson;
+    const objectInfo = await getObjectInfo();
+    const compiled = compileWorkflow(raw, objectInfo);
+    const cleanName = String(name || niceWorkflowName(sourceFile) || 'Untitled workflow').trim().slice(0, 120);
+    ensure(cleanName, 'Enter a workflow name.');
+    const mapped =
+      Array.isArray(bindings) && bindings.length
+        ? validateBindings(bindings, compiled.api, objectInfo)
+        : validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+    const id = uid();
+    const now = Date.now();
+    transaction(() => {
+      run(
+        `INSERT INTO comfy_workflows(id, name, source, source_file, kind, raw_json, api_json, notes_json, bindings_json, presets_json, updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+        id,
+        cleanName,
+        source,
+        sourceFile,
+        compiled.kind,
+        JSON.stringify(raw),
+        JSON.stringify(compiled.api),
+        JSON.stringify(compiled.notes),
+        JSON.stringify(mapped),
+        '[]',
+        now,
+      );
+    });
+    return formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', id));
+  }
+
+  async function syncFromComfy() {
+    const { url } = getConfig();
+    ensure(url, 'Configure a ComfyUI URL first.');
+    const objectInfo = await getObjectInfo(true);
+    const files = await client.listUserWorkflows(url);
+    const synced = [];
+    const skipped = [];
+    for (const file of files) {
+      try {
+        const raw = await client.readUserWorkflow(url, file);
+        const compiled = compileWorkflow(raw, objectInfo);
+        const existing = one('SELECT * FROM comfy_workflows WHERE source_file=?', file);
+        const now = Date.now();
+        if (existing) {
+          let nextBindings;
+          try {
+            const prev = JSON.parse(existing.bindings_json || '[]');
+            nextBindings = prev.length
+              ? validateBindings(prev, compiled.api, objectInfo)
+              : validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          } catch {
+            nextBindings = validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          }
+          transaction(() => {
+            run(
+              `UPDATE comfy_workflows
+               SET kind=?, raw_json=?, api_json=?, notes_json=?, bindings_json=?, updated_at=?
+               WHERE id=?`,
+              compiled.kind,
+              JSON.stringify(raw),
+              JSON.stringify(compiled.api),
+              JSON.stringify(compiled.notes),
+              JSON.stringify(nextBindings),
+              now,
+              existing.id,
+            );
+          });
+          synced.push(formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', existing.id)));
+        } else {
+          const id = uid();
+          const mapped = validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+          transaction(() => {
+            run(
+              `INSERT INTO comfy_workflows(id, name, source, source_file, kind, raw_json, api_json, notes_json, bindings_json, presets_json, updated_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+              id,
+              niceWorkflowName(file),
+              'comfy',
+              file,
+              compiled.kind,
+              JSON.stringify(raw),
+              JSON.stringify(compiled.api),
+              JSON.stringify(compiled.notes),
+              JSON.stringify(mapped),
+              '[]',
+              now,
+            );
+          });
+          synced.push(formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', id)));
+        }
+      } catch (e) {
+        skipped.push({ file, error: sanitizeComfyError(e) });
+      }
+    }
+    return { count: synced.length, workflows: synced, skipped };
+  }
+
+  async function configureWorkflow({ id, name, bindings, presets, autoMap }) {
+    const row = ensure(one('SELECT * FROM comfy_workflows WHERE id=?', id), 'Workflow not found.');
+    const api = JSON.parse(row.api_json);
+    const raw = JSON.parse(row.raw_json);
+    const objectInfo = await getObjectInfo();
+    const nextName = name !== undefined ? String(name).trim().slice(0, 120) || row.name : row.name;
+    let nextBindings = JSON.parse(row.bindings_json || '[]');
+    if (autoMap) {
+      const compiled = compileWorkflow(raw, objectInfo);
+      nextBindings = validateBindings(autoMapWorkflow(compiled, objectInfo), compiled.api, objectInfo);
+    } else if (bindings !== undefined) {
+      nextBindings = validateBindings(bindings, api, objectInfo);
+    }
+    const nextPresets = presets !== undefined ? parsePresets(presets) : JSON.parse(row.presets_json || '[]');
+    transaction(() => {
+      run(
+        'UPDATE comfy_workflows SET name=?, bindings_json=?, presets_json=?, updated_at=? WHERE id=?',
+        nextName,
+        JSON.stringify(nextBindings),
+        JSON.stringify(nextPresets),
+        Date.now(),
+        id,
+      );
+    });
+    return formatWorkflowSummary(one('SELECT * FROM comfy_workflows WHERE id=?', id));
+  }
+
+  function deleteWorkflow(id) {
+    const res = run('DELETE FROM comfy_workflows WHERE id=?', id);
+    ensure(res.changes > 0, 'Workflow not found.');
+    return { id };
+  }
+
+  function formatAsset(row) {
+    return {
+      id: row.id,
+      room: row.room,
+      sharedGlobal: !!row.shared_global,
+      kind: row.kind,
+      mime: row.mime,
+      filename: row.filename,
+      sizeBytes: row.size_bytes,
+      prompt: row.prompt || '',
+      workflowId: row.workflow_id || null,
+      workflowName: row.workflow_name || null,
+      params: JSON.parse(row.params_json || '{}'),
+      jobId: row.job_id || null,
+      chatId: row.chat_id || null,
+      turnId: row.turn_id || null,
+      createdAt: row.created_at,
+    };
+  }
+
+  function listMedia(limit = 200) {
+    return all('SELECT * FROM media_assets ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).map(
+      formatAsset,
+    );
+  }
+
+  function readMedia(id) {
+    const row = one('SELECT * FROM media_assets WHERE id=?', id);
+    if (!row) return null;
+    const bytes = readBlob(row.filename);
+    if (!bytes) return null;
+    return { asset: formatAsset(row), bytes };
+  }
+
+  function saveUploadedMedia(room, name, bytes, mimeHint = '') {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    ensure(bytes && bytes.length > 0 && bytes.length <= 24 * 1024 * 1024, 'Upload a file up to 24 MB.');
+    const ext = extFor(mimeHint, name);
+    const mime =
+      mimeHint ||
+      Object.entries(MIME_EXT).find(([, e]) => e === ext)?.[0] ||
+      (bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : 'image/png');
+    const id = uid();
+    const filename = id + ext;
+    saveBlob(filename, bytes);
+    const now = Date.now();
+    transaction(() => {
+      run(
+        `INSERT INTO media_assets(id, room, shared_global, kind, mime, filename, size_bytes, prompt, workflow_id, workflow_name, params_json, job_id, chat_id, turn_id, created_at)
+         VALUES(?,?,0,?,?,?,?,'',NULL,'Upload','{}',NULL,NULL,NULL,?)`,
+        id,
+        room,
+        kindFor(mime, filename),
+        mime,
+        filename,
+        bytes.length,
+        now,
+      );
+    });
+    changed('');
+    return formatAsset(one('SELECT * FROM media_assets WHERE id=?', id));
+  }
+
+  function shareMedia(id, shared) {
+    const res = run('UPDATE media_assets SET shared_global=? WHERE id=?', Number(!!shared), id);
+    ensure(res.changes > 0, 'Media asset not found.');
+    return formatAsset(one('SELECT * FROM media_assets WHERE id=?', id));
+  }
+
+  function deleteMedia(id) {
+    const row = ensure(one('SELECT * FROM media_assets WHERE id=?', id), 'Media asset not found.');
+    run('DELETE FROM media_assets WHERE id=?', id);
+    deleteBlob(row.filename);
+    return { id };
+  }
+
+  function formatJob(row) {
+    return {
+      id: row.id,
+      room: row.room,
+      chat: row.chat || null,
+      turn: row.turn || null,
+      workflowId: row.workflow_id,
+      workflowName: row.workflow_name,
+      status: row.status,
+      promptId: row.prompt_id || null,
+      stage: row.stage || '',
+      progress: row.progress ?? null,
+      promptText: row.prompt_text || '',
+      values: JSON.parse(row.values_json || '{}'),
+      rawOverrides: JSON.parse(row.raw_overrides_json || '{}'),
+      mediaIds: JSON.parse(row.media_ids_json || '[]'),
+      error: row.error || null,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function listJobs(limit = 40) {
+    return all('SELECT * FROM comfy_jobs ORDER BY created_at DESC, rowid DESC LIMIT ?', limit).map(
+      formatJob,
+    );
+  }
+
+  function jobsForChat(chatId) {
+    return all('SELECT * FROM comfy_jobs WHERE chat=? ORDER BY created_at ASC, rowid ASC', chatId).map(
+      formatJob,
+    );
+  }
+
+  async function resolveInputImages(baseUrl, prompt, bindings) {
+    const imageBindings = (bindings || []).filter((b) => b.slot === 'image' || b.type === 'image');
+    for (const b of imageBindings) {
+      const val = prompt[b.nodeId]?.inputs?.[b.input];
+      if (typeof val !== 'string' || !val) continue;
+      if (val.startsWith('media:')) {
+        const assetId = val.slice(6);
+        const found = readMedia(assetId);
+        ensure(found, 'Referenced input image was not found in Gallery.');
+        const uploaded = await client.uploadImage(
+          baseUrl,
+          found.asset.filename,
+          found.asset.mime,
+          found.bytes,
+        );
+        prompt[b.nodeId].inputs[b.input] = uploaded;
+      } else if (val.startsWith('data:image/')) {
+        const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(val);
+        ensure(m, 'Choose a PNG, JPEG or WebP input image.');
+        const bytes = Buffer.from(m[2], 'base64');
+        const ext = extFor(m[1]);
+        const uploaded = await client.uploadImage(baseUrl, 'bloom-' + uid().slice(0, 8) + ext, m[1], bytes);
+        prompt[b.nodeId].inputs[b.input] = uploaded;
+      }
+    }
+  }
+
+  function startJobExecution(jobId) {
+    const jobRow = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', jobId), 'Job not found.');
+    const wfRow = ensure(
+      one('SELECT * FROM comfy_workflows WHERE id=?', jobRow.workflow_id),
+      'Workflow not found.',
+    );
+    const { url } = getConfig();
+    ensure(url, 'Configure a ComfyUI URL first.');
+
+    const controller = new AbortController();
+    const clientId = 'bloom-' + uid().slice(0, 12);
+    const task = { id: jobId, controller, promptId: null, url };
+    liveJobs.set(jobId, task);
+
+    run(
+      "UPDATE comfy_jobs SET status='running', stage='Submitting to ComfyUI', progress=NULL, error=NULL, updated_at=? WHERE id=?",
+      Date.now(),
+      jobId,
+    );
+    changed(jobRow.chat || '');
+
+    task.done = (async () => {
+      try {
+        const api = JSON.parse(wfRow.api_json);
+        const bindings = JSON.parse(wfRow.bindings_json || '[]');
+        const values = JSON.parse(jobRow.values_json || '{}');
+        const rawOverrides = JSON.parse(jobRow.raw_overrides_json || '{}');
+        const { prompt, applied } = applyWorkflowValues(api, bindings, values, rawOverrides);
+        await resolveInputImages(url, prompt, bindings);
+        controller.signal.throwIfAborted();
+
+        const promptId = await client.submitPrompt(url, prompt, clientId);
+        task.promptId = promptId;
+        run(
+          "UPDATE comfy_jobs SET prompt_id=?, stage='Queued in ComfyUI', updated_at=? WHERE id=?",
+          promptId,
+          Date.now(),
+          jobId,
+        );
+        changed(jobRow.chat || '');
+
+        let lastEmit = 0;
+        const entry = await client.waitForPrompt(url, promptId, clientId, controller.signal, (prog) => {
+          const now = Date.now();
+          run(
+            'UPDATE comfy_jobs SET stage=?, progress=?, updated_at=? WHERE id=?',
+            prog.stage || 'Running',
+            prog.percent ?? null,
+            now,
+            jobId,
+          );
+          if (now - lastEmit > 250) {
+            lastEmit = now;
+            changed(jobRow.chat || '', 'comfy', {
+              jobId,
+              status: 'running',
+              stage: prog.stage || 'Running',
+              progress: prog.percent ?? null,
+            });
+          }
+        });
+        controller.signal.throwIfAborted();
+
+        const outputs = client.extractOutputs(entry);
+        ensure(outputs.length, 'ComfyUI finished without producing an image or video output.');
+
+        const mediaIds = [];
+        const promptBinding = bindings.find((b) => b.slot === 'prompt');
+        const promptText =
+          (promptBinding && applied[promptBinding.key] ? String(applied[promptBinding.key]) : '') ||
+          jobRow.prompt_text ||
+          '';
+
+        for (const out of outputs) {
+          controller.signal.throwIfAborted();
+          const file = await client.downloadOutput(url, out);
+          const assetId = uid();
+          const ext = extFor(file.mime, file.filename);
+          const filename = assetId + ext;
+          saveBlob(filename, file.bytes);
+          const kind = out.kind || kindFor(file.mime, filename);
+          const now = Date.now();
+          transaction(() => {
+            run(
+              `INSERT INTO media_assets(id, room, shared_global, kind, mime, filename, size_bytes, prompt, workflow_id, workflow_name, params_json, job_id, chat_id, turn_id, created_at)
+               VALUES(?,?,0,?,?,?,?,?,?,?,?,?,?,?,?)`,
+              assetId,
+              jobRow.room,
+              kind,
+              file.mime,
+              filename,
+              file.bytes.length,
+              promptText.slice(0, 4000),
+              wfRow.id,
+              wfRow.name,
+              JSON.stringify(applied),
+              jobId,
+              jobRow.chat || null,
+              jobRow.turn || null,
+              now,
+            );
+          });
+          mediaIds.push(assetId);
+        }
+
+        run(
+          "UPDATE comfy_jobs SET status='done', stage='Completed', progress=100, media_ids_json=?, values_json=?, updated_at=? WHERE id=?",
+          JSON.stringify(mediaIds),
+          JSON.stringify(applied),
+          Date.now(),
+          jobId,
+        );
+      } catch (e) {
+        const aborted = controller.signal.aborted;
+        const msg = aborted ? null : sanitizeComfyError(e);
+        run(
+          'UPDATE comfy_jobs SET status=?, stage=?, error=?, updated_at=? WHERE id=?',
+          aborted ? 'stopped' : 'failed',
+          aborted ? 'Stopped' : 'Failed',
+          msg,
+          Date.now(),
+          jobId,
+        );
+      } finally {
+        liveJobs.delete(jobId);
+        changed(jobRow.chat || '');
+      }
+    })();
+
+    return formatJob(one('SELECT * FROM comfy_jobs WHERE id=?', jobId));
+  }
+
+  function createJob({
+    room,
+    workflowId,
+    values = {},
+    preset,
+    rawOverrides = {},
+    chat = null,
+    turn = null,
+    awaitApproval = false,
+  }) {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    const wfRow = ensure(one('SELECT * FROM comfy_workflows WHERE id=?', workflowId), 'Workflow not found.');
+    const { url } = getConfig();
+    ensure(url, 'Configure a ComfyUI URL in Media Studio first.');
+
+    const bindings = JSON.parse(wfRow.bindings_json || '[]');
+    const presets = JSON.parse(wfRow.presets_json || '[]');
+    let mergedValues = {};
+    if (preset) {
+      const found = presets.find((p) => p.name.toLowerCase() === String(preset).toLowerCase());
+      if (found?.values) mergedValues = { ...found.values };
+    }
+    mergedValues = { ...mergedValues, ...(values || {}) };
+
+    const promptBinding = bindings.find((b) => b.slot === 'prompt');
+    const promptText = String(
+      mergedValues[promptBinding?.key] ?? mergedValues.prompt ?? promptBinding?.default ?? '',
+    ).slice(0, 4000);
+
+    const id = uid();
+    const now = Date.now();
+    run(
+      `INSERT INTO comfy_jobs(id, room, chat, turn, workflow_id, workflow_name, status, prompt_id, stage, progress, prompt_text, values_json, raw_overrides_json, media_ids_json, error, created_at, updated_at)
+       VALUES(?,?,?,?,?,?,?,NULL,?,NULL,?,?,?,'[]',NULL,?,?)`,
+      id,
+      room,
+      chat,
+      turn,
+      wfRow.id,
+      wfRow.name,
+      awaitApproval ? 'awaiting_approval' : 'queued',
+      awaitApproval ? 'Waiting for approval' : 'Queued',
+      promptText,
+      JSON.stringify(mergedValues),
+      JSON.stringify(rawOverrides || {}),
+      now,
+      now,
+    );
+
+    if (awaitApproval) {
+      changed(chat || '');
+      return formatJob(one('SELECT * FROM comfy_jobs WHERE id=?', id));
+    }
+    return startJobExecution(id);
+  }
+
+  function approveJob(id) {
+    const row = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', id), 'Job not found.');
+    ensure(row.status === 'awaiting_approval', 'This job is not waiting for approval.');
+    return startJobExecution(id);
+  }
+
+  function dismissJob(id) {
+    const row = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', id), 'Job not found.');
+    ensure(row.status === 'awaiting_approval', 'This job is not waiting for approval.');
+    run(
+      "UPDATE comfy_jobs SET status='dismissed', stage='Dismissed', updated_at=? WHERE id=?",
+      Date.now(),
+      id,
+    );
+    changed(row.chat || '');
+    return formatJob(one('SELECT * FROM comfy_jobs WHERE id=?', id));
+  }
+
+  async function stopJob(id) {
+    const targets = id ? [liveJobs.get(id)].filter(Boolean) : [...liveJobs.values()];
+    for (const task of targets) {
+      task.controller.abort(new Error('Stopped by user.'));
+      if (task.url) void client.interrupt(task.url, task.promptId);
+    }
+    await Promise.all(targets.map((t) => t.done.catch(() => {})));
+    if (id) {
+      const row = one('SELECT * FROM comfy_jobs WHERE id=?', id);
+      if (row && row.status === 'awaiting_approval') dismissJob(id);
+    }
+    return { stopped: targets.length };
+  }
+
+  function onChatDeleted(chatId) {
+    run('UPDATE comfy_jobs SET chat=NULL, turn=NULL WHERE chat=?', chatId);
+    run('UPDATE media_assets SET chat_id=NULL, turn_id=NULL WHERE chat_id=?', chatId);
+  }
+
+  return {
+    getConfig,
+    setConfig,
+    status,
+    getStabilityMatrix,
+    setStabilityMatrixPath,
+    syncStabilityMatrixWorkflows,
+    searchModels,
+    grant,
+    grants,
+    setGrant,
+    listWorkflows,
+    inspectWorkflow,
+    importWorkflow,
+    syncFromComfy,
+    configureWorkflow,
+    deleteWorkflow,
+    listMedia,
+    readMedia,
+    saveUploadedMedia,
+    shareMedia,
+    deleteMedia,
+    listJobs,
+    jobsForChat,
+    createJob,
+    approveJob,
+    dismissJob,
+    stopJob,
+    onChatDeleted,
+    hasRunning: () => liveJobs.size > 0,
+    close: async () => {
+      await stopJob();
+    },
+  };
+}

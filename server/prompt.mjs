@@ -8,10 +8,19 @@ export function expand(text, name, user) {
 
 export const fallbackContext = 16384;
 
-export function draftPrompt(card, chat, path, profile, draft = '', image = false, memory = null) {
+export function draftPrompt(
+  card,
+  chat,
+  path,
+  profile,
+  draft = '',
+  image = false,
+  memory = null,
+  comfy = null,
+) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory);
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -105,7 +114,16 @@ function dialoguePrompt(rows, profile, source, instruction) {
   return { messages, model, context, reserve, input: messages.reduce((n, m) => n + m.tokens, 0) };
 }
 
-export function assemble(card, chat, path, profile, mode, instruction, memory = null) {
+export function assemble(
+  card,
+  chat,
+  path,
+  profile,
+  mode,
+  instruction,
+  memory = null,
+  comfy = null,
+) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
   if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
@@ -163,6 +181,17 @@ export function assemble(card, chat, path, profile, mode, instruction, memory = 
         'Memory instructions',
         'Memory is enabled for this profile across conversations. Saved memories are not preloaded; call memory_search when prior facts or preferences matter, and use memory_save, memory_update or memory_delete to maintain durable memories. Memory tools cannot open other transcripts or other profiles.\n\n' +
           effectiveMemoryPrompt(memory),
+      );
+    }
+  }
+  if (comfy?.enabled && mode !== 'continue') {
+    if (comfy.toolsUnsupported) {
+      omissions.push('ComfyUI tools omitted: this model does not report tool support.');
+    } else {
+      add(
+        'ComfyUI instructions',
+        'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, and comfy_generate to queue a generation (results appear inline in chat and in the Gallery).' +
+          (comfy.confirm ? ' GPU runs require owner confirmation before starting.' : ''),
       );
     }
   }
@@ -246,6 +275,7 @@ export function assemble(card, chat, path, profile, mode, instruction, memory = 
     ...(memory?.enabled && !memory.toolsUnsupported && mode !== 'continue'
       ? { memoryEnabled: true }
       : {}),
+    ...(comfy?.enabled && !comfy.toolsUnsupported && mode !== 'continue' ? { comfyEnabled: true } : {}),
     messages,
   };
 }

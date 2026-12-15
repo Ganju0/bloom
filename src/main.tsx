@@ -25,6 +25,7 @@ import {
   type Look,
 } from './api';
 import { Appearance, Characters, History, Models, Monitor, Notes, ModelList } from './apps';
+import { MediaStudio } from './media';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { Badge, Btn, Pop, Window, type Win } from './ui';
@@ -83,6 +84,10 @@ function Bloom() {
     [canvas, setCanvas] = useState('');
   const [toast, notify] = useState<{ id?: string; text: string }>();
   const [info, system] = useState<SystemInfo>();
+  const [ovisQuota, setOvisQuota] = useState<{
+    weekly: number | null;
+    fiveHour: number | null;
+  } | null>(null);
   const [time, clock] = useState(new Date());
   const [online, connected] = useState(true);
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
@@ -537,12 +542,26 @@ function Bloom() {
             act={second ? secondAct : act}
           />
         );
+      case 'media':
+        return (
+          <MediaStudio
+            room={room}
+            comfy={data.comfy || { url: '', workflows: [], jobs: [] }}
+            media={data.media || []}
+            act={act}
+          />
+        );
       case 'system':
         return <Monitor info={info} jobs={data.jobs} />;
       case 'plan':
         return <ProjectPlan />;
       case 'ovis':
-        return <Ovis />;
+        return (
+          <Ovis
+            onClose={mobile ? () => close('ovis') : undefined}
+            onQuota={setOvisQuota}
+          />
+        );
       case 'canvas':
         return <Canvas selected={canvas} thread={canvasThread} act={act} />;
       case 'notes':
@@ -629,6 +648,7 @@ function Bloom() {
         room={room!}
         thread={t}
         chats={chats}
+        media={data!.media || []}
         job={data!.jobs.find((j) => j.chat === key)}
         thinking={
           Object.hasOwn(availableFields(engine, choice?.supported), 'chat_template_kwargs')
@@ -725,7 +745,9 @@ function Bloom() {
     </div>
   );
   const gpu = info?.gpu[0],
-    busy = data.jobs.some((j) => j.status === 'running');
+    busy =
+      data.jobs.some((j) => j.status === 'running') ||
+      (data.comfy?.jobs || []).some((j) => j.status === 'running');
   const stop = (
     <Btn label="Hard Stop" icon="Square" size={14} active={busy} cls="stop" run={() => act('stop')} />
   );
@@ -816,6 +838,16 @@ function Bloom() {
             }}
             close={() => close(w.id)}
             patch={(v) => patch(w.id, v)}
+            headerExtra={
+              w.id === 'ovis' &&
+              ovisQuota &&
+              (ovisQuota.weekly !== null || ovisQuota.fiveHour !== null) ? (
+                <span className="ovisHeaderQuota" aria-label="Antigravity usage">
+                  {ovisQuota.weekly !== null && <span>w: {ovisQuota.weekly}%</span>}
+                  {ovisQuota.fiveHour !== null && <span>5h: {ovisQuota.fiveHour}%</span>}
+                </span>
+              ) : undefined
+            }
           >
             {app(w.id)}
           </Window>
