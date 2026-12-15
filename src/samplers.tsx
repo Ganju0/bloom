@@ -74,85 +74,135 @@ export function Samplers({
   const [defaults, setDefaults] = usePref<Tuning>('default.' + model, tuningDefaults);
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
+  const budgetVisible =
+    (!supports('chat_template_kwargs') || tune.thinking !== 'off') &&
+    !(supports('reasoning_effort') && tune.reasoning_effort);
+  const dryFields = penalties.filter(([key]) => key.startsWith('dry_'));
+  const hasDry = dryFields.some(([key]) => supports(key));
+  const hasReasoning =
+    budgetVisible && (supports('reasoning_budget') || supports('reasoning_budget_message'));
+  const drySummary =
+    tune.dry_multiplier !== ''
+      ? String(tune.dry_multiplier)
+      : dryFields.some(([k]) => tune[k] !== '')
+        ? 'Custom'
+        : 'Auto';
+  const budgetText =
+    tune.reasoning_budget === ''
+      ? ''
+      : Number(tune.reasoning_budget) === -1
+        ? 'Unlimited'
+        : Number(tune.reasoning_budget).toLocaleString();
+  const reasoningSummary =
+    [budgetText, tune.reasoning_budget_message.trim() ? 'Message' : '']
+      .filter(Boolean)
+      .join(' · ') || 'Auto';
+  const fieldRows = (group: Field[]) =>
+    group.map(([key, label, lower, max, step]) => {
+      if (!supports(key)) return null;
+      const min = minimum(engine, key, lower);
+      const value = tune[key];
+      // Give small local windows as much thumb travel as large hosted windows.
+      const windowSize = key === 'context' || key === 'max_tokens';
+      const sliderMin = windowSize ? Math.log2(min) : min;
+      const sliderMax = windowSize ? Math.log2(max) : max;
+      const sliderValue = windowSize
+        ? Math.log2(Math.max(min, Number(value === '' ? min : value)))
+        : Number(value === '' ? min : value);
+      const update = (s: string) => {
+        if (key === 'context' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1)) return;
+        if (key === 'max_tokens' && s !== '' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1))
+          return;
+        save({
+          ...tune,
+          [key]: s === '' ? '' : Number(s),
+          ...(key === 'max_tokens' && { autoReply: s === '' }),
+        });
+        notify('');
+      };
+      return (
+        <div className="adjust" key={key}>
+          <span>{label}</span>
+          <input
+            aria-label={label}
+            data-auto={value === '' ? 'true' : undefined}
+            style={trackFill(sliderValue, sliderMin, sliderMax)}
+            type="range"
+            min={sliderMin}
+            max={sliderMax}
+            step={windowSize ? 0.125 : step}
+            value={sliderValue}
+            aria-valuetext={
+              windowSize
+                ? value === ''
+                  ? 'Auto'
+                  : Number(value).toLocaleString() + ' tokens'
+                : undefined
+            }
+            onChange={(e) =>
+              update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
+            }
+          />
+          <input
+            aria-label={label + ' value'}
+            type="number"
+            placeholder="Auto"
+            min={min}
+            max={max}
+            step={step}
+            value={value}
+            onChange={(e) => update(e.target.value)}
+            onBlur={(e) => {
+              if (e.target.value && !e.target.validity.valid)
+                update(String(Math.min(max, Math.max(min, +e.target.value))));
+            }}
+          />
+          <Btn
+            label={'Reset ' + label}
+            icon="RotateCcw"
+            size={13}
+            run={() =>
+              save({
+                ...tune,
+                [key]: tuningDefaults[key],
+                ...(key === 'max_tokens' && { autoReply: true }),
+              })
+            }
+          />
+        </div>
+      );
+    });
   const fields = (group: Field[]) =>
-    group.some(([key]) => supports(key)) && (
-      <div className="group">
-        {group.map(([key, label, lower, max, step]) => {
-          if (!supports(key)) return null;
-          const min = minimum(engine, key, lower);
-          const value = tune[key];
-          // Give small local windows as much thumb travel as large hosted windows.
-          const windowSize = key === 'context' || key === 'max_tokens';
-          const sliderMin = windowSize ? Math.log2(min) : min;
-          const sliderMax = windowSize ? Math.log2(max) : max;
-          const sliderValue = windowSize
-            ? Math.log2(Math.max(min, Number(value === '' ? min : value)))
-            : Number(value === '' ? min : value);
-          const update = (s: string) => {
-            if (key === 'context' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1)) return;
-            if (key === 'max_tokens' && s !== '' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1))
-              return;
-            save({
-              ...tune,
-              [key]: s === '' ? '' : Number(s),
-              ...(key === 'max_tokens' && { autoReply: s === '' }),
-            });
-            notify('');
-          };
-          return (
-            <div className="adjust" key={key}>
-              <span>{label}</span>
-              <input
-                aria-label={label}
-                data-auto={value === '' ? 'true' : undefined}
-                style={trackFill(sliderValue, sliderMin, sliderMax)}
-                type="range"
-                min={sliderMin}
-                max={sliderMax}
-                step={windowSize ? 0.125 : step}
-                value={sliderValue}
-                aria-valuetext={
-                  windowSize
-                    ? value === ''
-                      ? 'Auto'
-                      : Number(value).toLocaleString() + ' tokens'
-                    : undefined
-                }
-                onChange={(e) =>
-                  update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
-                }
-              />
-              <input
-                aria-label={label + ' value'}
-                type="number"
-                placeholder="Auto"
-                min={min}
-                max={max}
-                step={step}
-                value={value}
-                onChange={(e) => update(e.target.value)}
-                onBlur={(e) => {
-                  if (e.target.value && !e.target.validity.valid)
-                    update(String(Math.min(max, Math.max(min, +e.target.value))));
-                }}
-              />
-              <Btn
-                label={'Reset ' + label}
-                icon="RotateCcw"
-                size={13}
-                run={() =>
-                  save({
-                    ...tune,
-                    [key]: tuningDefaults[key],
-                    ...(key === 'max_tokens' && { autoReply: true }),
-                  })
-                }
-              />
-            </div>
-          );
-        })}
-      </div>
-    );
+    group.some(([key]) => supports(key)) && <div className="group">{fieldRows(group)}</div>;
+  const reasoningMessageRow = supports('reasoning_budget_message') && (
+    <div className="adjust adjustText">
+      <span>Reasoning message</span>
+      <input
+        aria-label="Reasoning message"
+        value={tune.reasoning_budget_message}
+        placeholder="Model default"
+        onChange={(e) => {
+          save({ ...tune, reasoning_budget_message: e.target.value });
+          notify('');
+        }}
+      />
+      <Btn
+        label="Reset Reasoning message"
+        icon="RotateCcw"
+        size={13}
+        run={() => {
+          save({ ...tune, reasoning_budget_message: tuningDefaults.reasoning_budget_message });
+          notify('');
+        }}
+      />
+    </div>
+  );
+  const reasoningRows = (
+    <>
+      {fieldRows([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
+      {reasoningMessageRow}
+    </>
+  );
   const reset = (neutral: boolean) => {
     if (neutral) {
       const next = { ...tune };
@@ -186,9 +236,6 @@ export function Samplers({
     notify(neutral ? 'Neutral sampling applied' : 'Model defaults restored');
   };
 
-  const budgetVisible =
-    (!supports('chat_template_kwargs') || tune.thinking !== 'off') &&
-    !(supports('reasoning_effort') && tune.reasoning_effort);
   const modelLine = (
     <div className="modelNote" title={server + ' · ' + current.model}>
       {api.name} · {server} · {current.model}
@@ -260,8 +307,24 @@ export function Samplers({
         {sheetMode && <button onClick={() => setLimits(true)}>Token limits</button>}
       </div>
       {fields(sampling)}
-      {fields(penalties.filter(([key]) => key.startsWith('dry_')))}
-      {budgetVisible && fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
+      {hasDry && (
+        <details className="group samplerSection">
+          <summary>
+            <span>DRY</span>
+            <small>{drySummary}</small>
+          </summary>
+          <div className="samplerSectionBody">{fieldRows(dryFields)}</div>
+        </details>
+      )}
+      {hasReasoning && (
+        <details className="group samplerSection">
+          <summary>
+            <span>Reasoning tokens</span>
+            <small>{reasoningSummary}</small>
+          </summary>
+          <div className="samplerSectionBody">{reasoningRows}</div>
+        </details>
+      )}
       <div className="row samplerFooter">
         <button onClick={() => reset(true)}>Neutralize</button>
         <button onClick={() => reset(false)}>Reset defaults</button>
@@ -369,19 +432,7 @@ export function Samplers({
             </select>
           </label>
         )}
-        {budgetVisible &&
-          supports('reasoning_budget') &&
-          fields([['reasoning_budget', 'Reasoning budget', -1, 32768, 1]])}
-        {budgetVisible && supports('reasoning_budget_message') && (
-          <label>
-            Reasoning budget message
-            <input
-              value={tune.reasoning_budget_message}
-              placeholder="Model default"
-              onChange={(e) => save({ ...tune, reasoning_budget_message: e.target.value })}
-            />
-          </label>
-        )}
+        {hasReasoning && <div className="group">{reasoningRows}</div>}
 
         {(engine !== 'openrouter' || (tune.thinking !== 'off' && tune.reasoning_budget === '')) &&
           fieldChoice('reasoning_effort', 'Reasoning effort', [

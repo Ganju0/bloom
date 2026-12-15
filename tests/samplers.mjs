@@ -50,29 +50,63 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
       ),
     'Footer clipped at 390 px',
   );
-  await quick.getByLabel('Temperature value').fill('0.43');
+  assert.equal(await quick.getByLabel('DRY multiplier value', { exact: true }).isVisible(), false);
+  assert.equal(await quick.getByLabel('Reasoning budget value', { exact: true }).isVisible(), false);
+  assert.equal(await quick.getByLabel('Reasoning message', { exact: true }).isVisible(), false);
+  await quick.locator('summary', { hasText: 'Reasoning tokens' }).tap();
+  await quick.getByLabel('Reasoning budget value', { exact: true }).fill('512');
+  await quick.getByLabel('Reasoning message', { exact: true }).fill('Wrap up');
+  assert.match(
+    await quick.locator('summary', { hasText: 'Reasoning tokens' }).textContent(),
+    /512.*Message/,
+  );
   assert.ok(
     (await quick
-      .getByLabel('Temperature value')
+      .getByLabel('Reasoning message', { exact: true })
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) < 16,
+    'Non-iOS sampler text input should stay compact by default',
+  );
+  await quick.locator('summary', { hasText: 'DRY' }).tap();
+  await quick.getByLabel('DRY multiplier value', { exact: true }).waitFor();
+  await check();
+  await quick.getByLabel('Temperature value', { exact: true }).fill('0.43');
+  assert.ok(
+    (await quick
+      .getByLabel('Temperature value', { exact: true })
       .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) < 16,
     'Non-iOS sampler numeric input should stay compact by default',
   );
   await p.evaluate(() => document.querySelector('main').setAttribute('data-ios-inputs', 'true'));
   assert.ok(
     (await quick
-      .getByLabel('Temperature value')
+      .getByLabel('Temperature value', { exact: true })
       .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
     'Phone sampler numeric input below 16px when Prevent iOS input zoom is enabled',
   );
+  assert.ok(
+    (await quick
+      .getByLabel('Reasoning message', { exact: true })
+      .evaluate((el) => parseFloat(getComputedStyle(el).fontSize))) >= 16,
+    'Phone sampler text input below 16px when Prevent iOS input zoom is enabled',
+  );
   await check();
   await p.evaluate(() => document.querySelector('main').removeAttribute('data-ios-inputs'));
+  await shot('tuning-quick-open');
+  await tap('Reset Reasoning budget');
+  await tap('Reset Reasoning message');
+  await quick.locator('summary', { hasText: 'Reasoning tokens' }).tap();
+  await quick.locator('summary', { hasText: 'DRY' }).tap();
   await check();
   await shot('tuning-quick');
   await tap('Open as app');
   await waitForPage('Core');
   assert.equal(await p.locator('.window .pageNames button').count(), 5);
   const field = (name, label) => page(name).getByLabel(label, { exact: true });
+  await page('Core').locator('summary', { hasText: 'DRY' }).tap();
   await field('Core', 'DRY multiplier value').fill('0.6');
+  await page('Core').locator('summary', { hasText: 'Reasoning tokens' }).tap();
+  await field('Core', 'Reasoning budget value').fill('512');
+  await field('Core', 'Reasoning message').fill('Wrap up');
   await page('Core').getByText('Temperature', { exact: true }).hover();
   await p.mouse.wheel(390, 0);
   await waitForPage('Penalties');
@@ -83,8 +117,18 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await tap('Set order');
   await tap('Move dry up');
   await shot('tuning-order');
+  const read = async () => JSON.parse(await page('JSON').locator('pre').textContent());
   await tab('Thinking');
+  assert.equal(await field('Thinking', 'Reasoning budget value').inputValue(), '512');
+  assert.equal(await field('Thinking', 'Reasoning message').inputValue(), 'Wrap up');
+  await tab('JSON');
+  assert.equal((await read()).reasoning_budget_tokens, 512);
+  assert.equal((await read()).reasoning_budget_message, 'Wrap up');
+  await tab('Thinking');
+  await tap('Reset Reasoning budget', page('Thinking'));
+  await tap('Reset Reasoning message', page('Thinking'));
   await field('Thinking', 'Inference thinking').selectOption('off');
+  assert.equal(await field('Thinking', 'Reasoning message').count(), 0);
   await field('Thinking', 'Variable name').fill('style');
   await field('Thinking', 'Variable value').fill('brief');
   await tap('Add', page('Thinking'));
@@ -107,7 +151,6 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   assert.equal(await field('Core', 'Adaptive target value').inputValue(), '');
   await field('Core', 'Preset').selectOption('Railway');
   await tab('JSON');
-  const read = async () => JSON.parse(await page('JSON').locator('pre').textContent());
   const hidden = await read();
   assert.ok(!hidden.messages);
   assert.equal(hidden.max_tokens, 4096);

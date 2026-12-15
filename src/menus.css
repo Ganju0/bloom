@@ -1101,6 +1101,78 @@ main.desktop[data-glass='room'] .panes .chat:after {
   min-height: calc(30px * var(--ui, 1));
   min-width: 0;
 }
+:is(.samplerQuick,.samplerFull) .adjust.adjustText {
+  grid-template-columns: minmax(76px, 0.85fr) minmax(0, 1.35fr) 28px;
+  padding-block: calc(4px * var(--ui, 1));
+}
+:is(.samplerQuick,.samplerFull) .adjust.adjustText input {
+  min-width: 0;
+  min-height: calc(25px * var(--ui, 1));
+  padding: calc(3px * var(--ui, 1)) calc(6px * var(--ui, 1));
+  font-size: calc(12px * var(--ui, 1));
+  border: 0;
+  border-radius: 5px;
+  background: #0002;
+}
+.samplerSection {
+  margin: 0;
+  flex: none;
+  color: inherit;
+  font-size: calc(12px * var(--ui, 1));
+}
+.samplerSection > summary {
+  display: flex;
+  align-items: center;
+  gap: calc(8px * var(--ui, 1));
+  width: 100%;
+  min-height: calc(34px * var(--ui, 1));
+  margin: 0;
+  padding: calc(6px * var(--ui, 1)) calc(10px * var(--ui, 1));
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font-weight: 550;
+  list-style: none;
+}
+.samplerSection > summary::-webkit-details-marker {
+  display: none;
+}
+.samplerSection > summary::before {
+  content: '';
+  width: 5px;
+  height: 5px;
+  flex: none;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 0.14s;
+}
+.samplerSection[open] > summary::before {
+  transform: rotate(45deg);
+}
+.samplerSection > summary:hover {
+  background: #ffffff0e;
+}
+.samplerSection > summary:focus-visible {
+  outline-offset: -2px;
+}
+.samplerSection > summary span {
+  flex: 1;
+  min-width: 0;
+}
+.samplerSection > summary small {
+  color: var(--muted);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 52%;
+}
+.samplerSectionBody {
+  border-top: 1px solid var(--line);
+}
 .samplerQuick .page, .page:has(> .samplerFull) {
   padding: calc(9px * var(--ui, 1));
 }
@@ -1158,10 +1230,17 @@ main.phone[data-ios-inputs='true']
 main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust {
   grid-template-columns: minmax(76px, 1fr) minmax(36px, 34%) 66px 28px;
 }
-main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText {
+  grid-template-columns: minmax(76px, 0.85fr) minmax(0, 1.35fr) 28px;
+}
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'],
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText input {
   font-size: max(16px, calc(12px * var(--ui, 1)));
   line-height: 1.15;
   padding: 2px 3px;
+}
+main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText input {
+  padding: 2px 6px;
 }
 main.phone[data-ios-inputs='true'] .paginator select {
   max-width: 192px;
@@ -1170,6 +1249,9 @@ main.phone[data-ios-inputs='true'] .paginator select {
   main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust {
     grid-template-columns: 82px 1fr 62px 28px;
     gap: 4px;
+  }
+  main.phone[data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText {
+    grid-template-columns: 82px minmax(0, 1fr) 28px;
   }
 }
 @media (hover: none) and (pointer: coarse) and (max-height: 520px) {
@@ -1181,9 +1263,13 @@ main.phone[data-ios-inputs='true'] .paginator select {
     ) {
     font-size: max(16px, calc(13px * var(--ui, 1)));
   }
-  main[data-glass][data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'] {
+  main[data-glass][data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust input[type='number'],
+  main[data-glass][data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText input {
     font-size: max(16px, calc(12px * var(--ui, 1)));
     line-height: 1.15;
     padding: 2px 3px;
+  }
+  main[data-glass][data-ios-inputs='true'] :is(.samplerQuick, .samplerFull) .adjust.adjustText input {
+    padding: 2px 6px;
   }
 }
