@@ -1,4 +1,5 @@
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
+import { createMemoryStore, memorySchema, memoryTools } from './memory.mjs';
 import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
@@ -55,6 +56,7 @@ CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revis
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
+${memorySchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {} } = {}) {
@@ -66,6 +68,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
   const tree = trees({ one, all, run });
+  const memory = createMemoryStore({ one, all, run });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id)';
@@ -387,6 +390,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
   }
   function state() {
+    const memProfiles = memory.profiles();
     return {
       modelStats: all(modelStats),
       wallpapers: all('SELECT room,view,revision FROM wallpapers'),
@@ -394,6 +398,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'SELECT rooms.id,openbloom.style FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room ORDER BY rooms.rowid',
       ).map((r) => ({
         ...getRoom(r.id),
+        memory: memProfiles.get(r.id) || memory.profile(r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
       chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,
@@ -518,6 +523,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       params: parameters(engine, values, continuing, supported),
     };
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
+    const memProfile = !auxiliary && !continuing ? memory.profile(chat.room) : null;
+    const toolsSupported = !supported || supported.includes('tools');
+    const memoryForPrompt = memProfile?.enabled
+      ? { ...memProfile, toolsUnsupported: !toolsSupported }
+      : null;
+    const activeTools = memProfile?.enabled && toolsSupported ? memoryTools : null;
     const before = chat.leaf;
     function prepare() {
       if (auxiliary) {
@@ -572,7 +583,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
       const scope = mode === 'send' ? chat : scopeFor(chat, id);
       const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
-      const report = assemble(card, scope, path, profile, mode, options.instruction);
+      const report = assemble(card, scope, path, profile, mode, options.instruction, memoryForPrompt);
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
         'Increase context or reduce the reply limit.',
@@ -735,39 +746,241 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return updated;
       }
       let probed = false;
+      const MAX_TOOL_ROUNDS = 4;
+      const MAX_TOOL_CALLS = 8;
+      const conversation = [...messages];
+      const memoryCalls = [];
+      let totalCalls = 0;
+      let roundTools = activeTools;
+      let round = 0;
+      const sumUsage = (base, next) => {
+        if (!next) return base;
+        if (!base) return { ...next };
+        const add = (k) =>
+          typeof base[k] === 'number' || typeof next[k] === 'number'
+            ? (base[k] || 0) + (next[k] || 0)
+            : undefined;
+        const merged = { ...base, ...next };
+        for (const key of ['prompt_tokens', 'completion_tokens', 'total_tokens', 'input_tokens', 'output_tokens']) {
+          const v = add(key);
+          if (v !== undefined) merged[key] = v;
+        }
+        return merged;
+      };
+      let committedUsage;
       try {
-        await complete(
-          fetcher,
-          conn,
-          profile,
-          messages,
-          continuing,
-          controller.signal,
-          (fragment, thinking, tokens, model) => {
+        while (true) {
+          let roundText = '';
+          let roundUsage;
+          let needBreak = text.length > 0 && !text.endsWith('\n');
+          const outcome = await complete(
+            fetcher,
+            conn,
+            profile,
+            conversation,
+            continuing,
+            controller.signal,
+            (fragment, thinking, tokens, model) => {
+              controller.signal.throwIfAborted();
+              if (typeof model === 'string' && model.trim()) reported = model;
+              if ((fragment || thinking) && firstMs === null) {
+                firstMs = Date.now() - started;
+                if (conn.router === 'llama-swap' && !probed) {
+                  probed = true;
+                  void syncLlamaSwapLimit(profile.model, true);
+                }
+              }
+              if (fragment) {
+                if (needBreak) {
+                  text += '\n\n';
+                  needBreak = false;
+                }
+                roundText += fragment;
+                text += fragment;
+              }
+              thought += thinking;
+              if (tokens) {
+                roundUsage = { ...roundUsage, ...tokens };
+                usage = sumUsage(committedUsage, roundUsage);
+              }
+              const remaining = 100 - (Date.now() - last);
+              if (remaining <= 0) flush();
+              else
+                timer ??= setTimeout(() => {
+                  try {
+                    flush();
+                  } catch (e) {
+                    controller.abort(e);
+                  }
+                }, remaining);
+            },
+            { tools: roundTools },
+          );
+          if (roundUsage) {
+            committedUsage = sumUsage(committedUsage, roundUsage);
+            usage = committedUsage;
+          }
+          controller.signal.throwIfAborted();
+          if (outcome?.toolsRejected) {
+            roundTools = null;
+            info.report.omissions = [
+              ...(info.report.omissions || []),
+              'Memory tools were not accepted by this provider and were omitted.',
+            ];
+            if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls });
+          }
+          const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
+          if (!calls.length) break;
+          conversation.push({
+            role: 'assistant',
+            content: roundText || null,
+            tool_calls: calls,
+          });
+          const notices = [];
+          let mutatedMemory = false;
+          for (const call of calls) {
             controller.signal.throwIfAborted();
-            if (typeof model === 'string' && model.trim()) reported = model;
-            if ((fragment || thinking) && firstMs === null) {
-              firstMs = Date.now() - started;
-              if (conn.router === 'llama-swap' && !probed) {
-                probed = true;
-                void syncLlamaSwapLimit(profile.model, true);
+            totalCalls++;
+            const fn = call.function?.name || '';
+            let args = {};
+            let parseError = '';
+            try {
+              args = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+            } catch {
+              parseError = 'Invalid JSON tool arguments.';
+            }
+            const liveProfile = memory.profile(chat.room);
+            let payload;
+            let entryLog;
+            if (parseError) {
+              payload = { error: parseError };
+              entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+            } else if (!liveProfile.enabled) {
+              payload = { error: 'Memory is turned off for this profile.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+            } else if (totalCalls > MAX_TOOL_CALLS) {
+              payload = { error: 'Memory tool call limit reached for this turn.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+            } else {
+              try {
+                if (fn === 'memory_search') {
+                  const query = typeof args.query === 'string' ? args.query : '';
+                  const matches = memory.search(chat.room, query, {
+                    limit: args.limit,
+                    requireEnabled: true,
+                  });
+                  payload = {
+                    count: matches.length,
+                    memories: matches.map((m) => ({
+                      id: m.id,
+                      content: m.content,
+                      source: m.sourceAvailable
+                        ? m.sourceTitle || 'Added manually'
+                        : 'Original chat deleted',
+                      updatedAt: m.updatedAt,
+                    })),
+                  };
+                  entryLog = {
+                    tool: fn,
+                    query,
+                    status: 'ok',
+                    results: matches.map((m) => ({
+                      id: m.id,
+                      content: m.content,
+                      sourceTitle: m.sourceTitle,
+                      sourceAvailable: m.sourceAvailable,
+                    })),
+                    at: Date.now(),
+                  };
+                } else if (fn === 'memory_save') {
+                  const saved = transaction(() =>
+                    memory.save(chat.room, {
+                      content: args.content,
+                      chatId: chat.id,
+                      chatTitle: chat.title,
+                      requireEnabled: true,
+                    }),
+                  );
+                  mutatedMemory = true;
+                  payload = {
+                    saved: true,
+                    duplicate: saved.duplicate,
+                    id: saved.entry.id,
+                    content: saved.entry.content,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    id: saved.entry.id,
+                    content: saved.entry.content,
+                    duplicate: saved.duplicate,
+                    status: 'ok',
+                    at: Date.now(),
+                  };
+                  if (liveProfile.notices && !saved.duplicate)
+                    notices.push({
+                      room: chat.room,
+                      action: 'save',
+                      id: saved.entry.id,
+                      content: saved.entry.content,
+                    });
+                } else if (fn === 'memory_update') {
+                  const updated = transaction(() =>
+                    memory.update(chat.room, args.id, args.content, { requireEnabled: true }),
+                  );
+                  mutatedMemory = true;
+                  payload = { updated: true, id: updated.id, content: updated.content };
+                  entryLog = {
+                    tool: fn,
+                    id: updated.id,
+                    content: updated.content,
+                    status: 'ok',
+                    at: Date.now(),
+                  };
+                  if (liveProfile.notices)
+                    notices.push({
+                      room: chat.room,
+                      action: 'update',
+                      id: updated.id,
+                      content: updated.content,
+                    });
+                } else if (fn === 'memory_delete') {
+                  const removed = transaction(() =>
+                    memory.remove(chat.room, args.id, { requireEnabled: true }),
+                  );
+                  mutatedMemory = true;
+                  payload = { deleted: true, id: removed.id };
+                  entryLog = {
+                    tool: fn,
+                    id: removed.id,
+                    status: 'ok',
+                    at: Date.now(),
+                  };
+                  if (liveProfile.notices)
+                    notices.push({ room: chat.room, action: 'delete', id: removed.id });
+                } else {
+                  payload = { error: 'Unknown tool: ' + fn };
+                  entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
+                }
+              } catch (toolError) {
+                const msg = toolError instanceof Error ? toolError.message : String(toolError);
+                payload = { error: msg };
+                entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
               }
             }
-            text += fragment;
-            thought += thinking;
-            if (tokens) usage = { ...usage, ...tokens };
-            const remaining = 100 - (Date.now() - last);
-            if (remaining <= 0) flush();
-            else
-              timer ??= setTimeout(() => {
-                try {
-                  flush();
-                } catch (e) {
-                  controller.abort(e);
-                }
-              }, remaining);
-          },
-        );
+            memoryCalls.push(entryLog);
+            conversation.push({
+              role: 'tool',
+              tool_call_id: call.id,
+              name: fn,
+              content: JSON.stringify(payload),
+            });
+          }
+          if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls });
+          for (const notice of notices) changed(chat.id, 'memory', notice);
+          if (mutatedMemory) changed('');
+          round++;
+          if (round >= MAX_TOOL_ROUNDS || totalCalls >= MAX_TOOL_CALLS) roundTools = null;
+        }
         controller.signal.throwIfAborted();
         ensure(text.trim(), 'No visible answer returned. Check the reasoning and output limits.');
         if (summarizing) clean(text);
@@ -987,6 +1200,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
         run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(old), p.room);
       });
+    } else if (type === 'memoryProfile') {
+      result = { memory: transaction(() => memory.setProfile(p.room, p)) };
+    } else if (type === 'memoryAdd') {
+      result = { entry: transaction(() => memory.save(p.room, { content: p.content })).entry };
+    } else if (type === 'memoryUpdate') {
+      result = { entry: transaction(() => memory.update(p.room, p.id, p.content)) };
+    } else if (type === 'memoryDelete') {
+      result = transaction(() => memory.remove(p.room, p.id));
     } else if (type === 'new') result = transaction(() => newChat(p.room));
     else if (type === 'note') {
       const id = p.id || uid();
@@ -1023,6 +1244,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.profile,
           p.text?.trim() ? clean(p.text) : '',
           !!p.image,
+          memory.profile(chat.room),
         );
       }
       if (type === 'game') {
@@ -1056,6 +1278,41 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
       }
       if (type === 'generate') return generate(chat, p);
+      if (type === 'deleteChat') {
+        const turnIds = all('SELECT id FROM turns WHERE chat=?', chat.id).map((t) => t.id);
+        const deleted = transaction(() => {
+          memory.onChatDeleted(chat.id);
+          run('DELETE FROM reply_recovery WHERE chat=?', chat.id);
+          run('DELETE FROM pending_replies WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
+          run('DELETE FROM continuation_forks WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
+          run('DELETE FROM summary_previews WHERE leaf IN (SELECT id FROM turns WHERE chat=?)', chat.id);
+          run('DELETE FROM restored_runs WHERE chat=?', chat.id);
+          run('DELETE FROM tree_backups WHERE chat=?', chat.id);
+          run('DELETE FROM turn_context WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
+          run('DELETE FROM context_versions WHERE chat=?', chat.id);
+          run('DELETE FROM message_revisions WHERE chat=?', chat.id);
+          run('DELETE FROM branch_labels WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
+          run('DELETE FROM games WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
+          run('DELETE FROM pictures WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
+          run('UPDATE jobs SET chat=NULL, target=NULL WHERE chat=?', chat.id);
+          run('UPDATE chats SET leaf=NULL WHERE id=?', chat.id);
+          run('UPDATE turns SET parent=NULL WHERE chat=?', chat.id);
+          run('DELETE FROM turns WHERE chat=?', chat.id);
+          run('DELETE FROM instructions WHERE chat=?', chat.id);
+          run('DELETE FROM persona_details WHERE chat=?', chat.id);
+          run('DELETE FROM chats WHERE id=?', chat.id);
+          const next = one(
+            'SELECT id FROM chats WHERE room=? ORDER BY updated DESC, rowid DESC LIMIT 1',
+            chat.room,
+          );
+          return next
+            ? { room: chat.room, chat: next.id, deleted: chat.id }
+            : { ...newChat(chat.room), deleted: chat.id };
+        });
+        for (const tid of turnIds) prompts.forget(tid);
+        changed(deleted.chat || '');
+        return deleted;
+      }
       if (['applySummary', 'discardSummary', 'undoSummary'].includes(type)) {
         checkBranchVersion(chat, p);
         const summaries = chat.summaries || [];
@@ -1202,6 +1459,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   return {
     action,
     planComments: plan.list,
+    memories: (room, query) => memory.list(room, query),
     state,
     thread,
     canvas: (id) => {

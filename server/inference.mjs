@@ -152,10 +152,14 @@ export async function discover(fetcher, connection, allowEmpty = false) {
 
 // The preview and the first provider request use this exact shape. A server
 // rejecting stream_options gets the existing retry without that one field.
-export function completionBody(model, params, messages, continuing = false) {
+export function completionBody(model, params, messages, continuing = false, tools = null) {
   const body = { ...params, model, stream: true, stream_options: { include_usage: true } };
   if (continuing) body.prompt = messages.map((m) => m.role + ': ' + m.content).join('\n\n');
   else if (messages) body.messages = messages;
+  if (!continuing && Array.isArray(tools) && tools.length) {
+    body.tools = tools;
+    body.tool_choice = 'auto';
+  }
   return body;
 }
 
@@ -167,7 +171,16 @@ export class StreamInterrupted extends Error {
 
 // A transport can hang before headers, while reading, or during cancellation.
 // Release Bloom immediately and ignore any later output from that request.
-export async function complete(fetcher, connection, profile, messages, continuing, signal, onChunk) {
+export async function complete(
+  fetcher,
+  connection,
+  profile,
+  messages,
+  continuing,
+  signal,
+  onChunk,
+  options = {},
+) {
   signal.throwIfAborted();
   let cancel;
   const stopped = new Promise((_, reject) => {
@@ -175,8 +188,8 @@ export async function complete(fetcher, connection, profile, messages, continuin
     signal.addEventListener('abort', cancel, { once: true });
   });
   try {
-    await Promise.race([
-      receive(fetcher, connection, profile, messages, continuing, signal, onChunk),
+    return await Promise.race([
+      receive(fetcher, connection, profile, messages, continuing, signal, onChunk, options),
       stopped,
     ]);
   } finally {
@@ -184,8 +197,18 @@ export async function complete(fetcher, connection, profile, messages, continuin
   }
 }
 
-async function receive(fetcher, connection, profile, messages, continuing, signal, onChunk) {
-  const params = completionBody(profile.model, profile.params, messages, continuing);
+async function receive(
+  fetcher,
+  connection,
+  profile,
+  messages,
+  continuing,
+  signal,
+  onChunk,
+  options = {},
+) {
+  const params = completionBody(profile.model, profile.params, messages, continuing, options.tools);
+  let toolsRejected = false;
   const request = async () => {
     signal.throwIfAborted();
     const response = await fetcher(
@@ -204,33 +227,73 @@ async function receive(fetcher, connection, profile, messages, continuing, signa
     return response;
   };
   let response = await request();
-  if (
-    [400, 422].includes(response.status) &&
-    /stream.options|include.usage/i.test(await response.clone().text())
-  ) {
-    delete params.stream_options;
-    response = await request();
+  for (let attempt = 0; attempt < 2 && [400, 422].includes(response.status); attempt++) {
+    const bodyText = await response.clone().text();
+    if (params.stream_options && /stream.options|include.usage/i.test(bodyText)) {
+      delete params.stream_options;
+      response = await request();
+      continue;
+    }
+    if (params.tools && /tool|function/i.test(bodyText)) {
+      delete params.tools;
+      delete params.tool_choice;
+      toolsRejected = true;
+      response = await request();
+      continue;
+    }
+    break;
   }
   if (!response.ok)
     throw Error(
       'Model returned HTTP ' + response.status + ': ' + (await response.text()).slice(0, 220),
     );
+  const calls = new Map();
+  let finishReason = null;
+  function collectCalls(list) {
+    if (!Array.isArray(list)) return;
+    for (let i = 0; i < list.length; i++) {
+      const tc = list[i];
+      if (!tc || typeof tc !== 'object') continue;
+      const idx = Number.isInteger(tc.index) ? tc.index : i;
+      const entry = calls.get(idx) || {
+        id: tc.id || 'call_' + idx,
+        type: tc.type || 'function',
+        function: { name: '', arguments: '' },
+      };
+      if (tc.id) entry.id = tc.id;
+      if (tc.type) entry.type = tc.type;
+      if (typeof tc.function?.name === 'string') entry.function.name += tc.function.name;
+      if (typeof tc.function?.arguments === 'string')
+        entry.function.arguments += tc.function.arguments;
+      calls.set(idx, entry);
+    }
+  }
   function consume(data) {
     signal.throwIfAborted();
     if (data.error) throw Error(data.error.message || 'Generation failed');
     const choice = data.choices?.[0],
       delta = choice?.delta || choice?.message;
+    collectCalls(delta?.tool_calls);
     onChunk(
       delta?.content ?? choice?.text ?? '',
       delta?.reasoning_content ?? delta?.reasoning ?? '',
       data.usage,
       data.model,
     );
+    if (choice?.finish_reason) finishReason = choice.finish_reason;
     return !!choice?.finish_reason;
   }
+  const result = () => ({
+    finishReason,
+    toolCalls: [...calls.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([, call]) => call)
+      .filter((call) => call.function.name),
+    toolsRejected,
+  });
   if (response.headers.get('content-type')?.includes('application/json')) {
     consume(await response.json());
-    return;
+    return result();
   }
   const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
   const cancel = () => {
@@ -249,7 +312,7 @@ async function receive(fetcher, connection, profile, messages, continuing, signa
       for (const line of lines) {
         if (!line.startsWith('data:')) continue;
         const data = line.slice(5).trim();
-        if (data === '[DONE]') return;
+        if (data === '[DONE]') return result();
         if (!data) continue;
         let chunk;
         try {
@@ -264,6 +327,7 @@ async function receive(fetcher, connection, profile, messages, continuing, signa
       if (done) break;
     }
     if (!finished) throw new StreamInterrupted();
+    return result();
   } finally {
     signal.removeEventListener('abort', cancel);
     cancel();

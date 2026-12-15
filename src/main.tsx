@@ -81,7 +81,7 @@ function Bloom() {
   const [pop, popup] = useState(''),
     [error, alert] = useState(''),
     [canvas, setCanvas] = useState('');
-  const [toast, notify] = useState<{ id: string; text: string }>();
+  const [toast, notify] = useState<{ id?: string; text: string }>();
   const [info, system] = useState<SystemInfo>();
   const [time, clock] = useState(new Date());
   const [online, connected] = useState(true);
@@ -251,6 +251,20 @@ function Bloom() {
         await Promise.all([refresh(), ...panes.map(load)]);
         return result;
       }
+      if (type === 'deleteChat' && result.deleted) {
+        const deleted = result.deleted;
+        const rid = result.room || room?.id || '';
+        setOpened((prev) => ({
+          ...prev,
+          [rid]: (prev[rid] || []).filter((x) => x !== deleted),
+        }));
+        if (split === deleted) setSplit('');
+        setThreads((prev) => {
+          const next = { ...prev };
+          delete next[deleted];
+          return next;
+        });
+      }
       if (result.chat && type !== 'generate') await load(result.chat);
       await refresh();
       if (result.room && result.room !== room?.id) enter(result.room);
@@ -261,7 +275,7 @@ function Bloom() {
           text: 'Branch created. Continue from this turn.',
         });
       const target = (input as { chat?: string }).chat;
-      if (target) await load(target);
+      if (target && type !== 'deleteChat') await load(target);
       if (type === 'new' && mobile) setSheet('full');
       return result;
     } catch (e) {
@@ -299,6 +313,16 @@ function Bloom() {
     };
     const unsubscribe = listen({
       connected,
+      memory(_chat, patch) {
+        const preview = patch.content ? patch.content.slice(0, 72) : '';
+        const text =
+          patch.action === 'save'
+            ? 'Saved memory: ' + preview
+            : patch.action === 'update'
+              ? 'Updated memory: ' + preview
+              : 'Deleted a saved memory';
+        notify({ text });
+      },
       checkpoint(chat, patch) {
         const read = reads.current.get(chat);
         if (read) read.patch = patch;
@@ -983,7 +1007,7 @@ function Bloom() {
         <button
           className="toast"
           onClick={() => {
-            const c = data.chats.find((c) => c.id === toast.id);
+            const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
             if (c) {
               enter(c.room);
               choose(c.id, c.room);

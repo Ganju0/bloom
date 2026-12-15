@@ -71,12 +71,12 @@ Next • Test rapid switches while generating. Decide how to preserve unsaved ap
 ## Chat, characters and memory
 
 ### Who remembers what
-<!-- memory-scope | Planned | Owner decision • Character and Assistant permission presets -->
+<!-- memory-scope | In progress | Owner decision • Character and Assistant permission presets -->
 Built-in memory is either off or available across all conversations with the same character or assistant. The Character or Assistant toggle sets permission defaults. Assistants start with memory on and quietly save lasting preferences. Edit the Memory prompt to guide what the model saves and when it searches. Only a permitted search adds saved information to a prompt. See the results in Inspect. Review, correct or delete entries and optionally show save notifications. Deleting a conversation leaves saved memories intact. Memory access never opens another transcript.
 
-Today • Bloom can assemble a selected conversation path. Saved game state and per-chat instructions already exist. The role toggle, memory prompt and saved memory tools are planned. Switching to Assistant never grants operator access.
+Today • Characters → Edit → Memory (and Prompt inspector → Memory) provides the Character/Assistant role toggle, Memory switch, optional Save notifications toggle, editable Memory prompt (with role defaults) and searchable manual add/edit/delete list. Switching to Assistant defaults Memory on and never grants operator access. When enabled, Bloom passes model-directed `memory_search`, `memory_save`, `memory_update` and `memory_delete` tools backed by per-room SQLite FTS5 + recency storage (`server/memory.mjs`) without preloading saved memories into prompts, falling back cleanly if a model rejects tools. Deleting a chat via Chats → Stats → Delete chat preserves saved memories with their source marked unavailable (`Original chat deleted`) and no deleted transcript retained. Prompt inspector and Message details show each turn’s memory searches, recalled entries, sources and saves.
 
-Next • Compare “Only save what I ask you to remember” with “Remember durable preferences.” Verify recall across two chats after deleting the first, isolation from another character, and no recall without a search. Test corrections, explicit deletion, notices and turning memory off. Keep branch edits local. A journal for just one story is an optional app experiment.
+Next • Test live model tool calling across local and hosted providers (llama.cpp, TabbyAPI, vLLM, OpenRouter, OpenAI) on the physical phone and laptop. Compare custom memory prompts (“Only save what I ask you to remember” vs durable preferences), verify optional save notices and touch editing on mobile, and evaluate optional semantic/embedding recall or custom pluggable memory providers later.
 
 ### Branches and alternatives
 <!-- branches | In progress | Blueprint §0.7, §4 • Pins 54–56 • Owner clarification -->

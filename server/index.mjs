@@ -104,6 +104,7 @@ export function app({
       if (path === '/api/plan-documents') return json(documents.list());
       if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
+      if (path === '/api/memories') return json(core.memories(id, url.searchParams.get('q') || ''));
       if (path === '/api/state') return json({ ...core.state(), fonts: fonts.list() });
       if (path === '/api/font') {
         const font = fonts.read(id);

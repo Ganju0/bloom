@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { checkSamplers } from './samplers.mjs';
 import { checkRecovery } from './recovery.mjs';
 import { checkComposer, storyProvider } from './composer.mjs';
+import { checkMemory, memoryReply } from './memory.mjs';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
@@ -346,6 +347,7 @@ const service = app({
             : [{ id: 'Qwen-27B' }],
       });
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
+    if (process.env.CHECK_MEMORY) return memoryReply(JSON.parse(options.body));
     const body = JSON.parse(options.body);
     requests.push(body);
     if (process.env.CHECK_RECOVERY) {
@@ -401,7 +403,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_CONTEXT ||
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
-    process.env.CHECK_BRANCHES
+    process.env.CHECK_BRANCHES ||
+    process.env.CHECK_MEMORY
   ),
 });
 const p = await browserContext.newPage();
@@ -1137,6 +1140,11 @@ async function checkPrompt() {
     const summarize = dialog.getByRole('button', { name: 'Summarize first half' });
     if (await summarize.count()) {
       assert.ok(await summarize.evaluate((el) => el === document.activeElement));
+      await p.keyboard.press('Tab');
+    }
+    const memBtn = dialog.getByRole('button', { name: /^Memory ·/ });
+    if (await memBtn.count()) {
+      assert.ok(await memBtn.evaluate((el) => el === document.activeElement));
       await p.keyboard.press('Tab');
     }
     assert.ok(
@@ -2404,6 +2412,7 @@ try {
   else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

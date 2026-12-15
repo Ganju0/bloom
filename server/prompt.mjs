@@ -1,4 +1,5 @@
 import { effectivePath, summarizedPath } from './context.mjs';
+import { effectiveMemoryPrompt } from './memory.mjs';
 export function expand(text, name, user) {
   return String(text || '')
     .replace(/{{char}}/gi, () => name)
@@ -7,10 +8,10 @@ export function expand(text, name, user) {
 
 export const fallbackContext = 16384;
 
-export function draftPrompt(card, chat, path, profile, draft = '', image = false) {
+export function draftPrompt(card, chat, path, profile, draft = '', image = false, memory = null) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context');
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -104,7 +105,7 @@ function dialoguePrompt(rows, profile, source, instruction) {
   return { messages, model, context, reserve, input: messages.reduce((n, m) => n + m.tokens, 0) };
 }
 
-export function assemble(card, chat, path, profile, mode, instruction) {
+export function assemble(card, chat, path, profile, mode, instruction, memory = null) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
   if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
@@ -154,6 +155,17 @@ export function assemble(card, chat, path, profile, mode, instruction) {
     'Canvas instructions',
     'When asked for an interactive game or widget, provide a complete self-contained HTML document in a fenced html block. No external resources. Read saved game state from window.bloom.state and persist each move via window.bloom.save(JSON_serializable_object).',
   );
+  if (memory?.enabled && mode !== 'continue') {
+    if (memory.toolsUnsupported) {
+      omissions.push('Memory tools omitted: this model does not report tool support.');
+    } else {
+      add(
+        'Memory instructions',
+        'Memory is enabled for this profile across conversations. Saved memories are not preloaded; call memory_search when prior facts or preferences matter, and use memory_save, memory_update or memory_delete to maintain durable memories. Memory tools cannot open other transcripts or other profiles.\n\n' +
+          effectiveMemoryPrompt(memory),
+      );
+    }
+  }
 
   const system = message('system', parts);
   const after = [];
@@ -231,6 +243,9 @@ export function assemble(card, chat, path, profile, mode, instruction) {
     input,
     trimmed,
     omissions,
+    ...(memory?.enabled && !memory.toolsUnsupported && mode !== 'continue'
+      ? { memoryEnabled: true }
+      : {}),
     messages,
   };
 }

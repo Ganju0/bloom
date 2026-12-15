@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ContextEditor } from './context-editor';
-import { api, type Action, type Thread, type Chat, type Room, type Run } from './api';
+import { api, type Action, type MemoryCall, type Thread, type Chat, type Room, type Run } from './api';
 import { RunInfo } from './history';
+import { MemoryPanel } from './memory';
+import { Btn } from './ui';
 import './inspector.css';
 
 export type PromptProfile = {
@@ -21,6 +23,8 @@ export type Prompt = {
   reserve: number;
   input: number;
   omissions: string[];
+  memoryEnabled?: boolean;
+  memoryCalls?: MemoryCall[];
   messages: {
     role: string;
     tokens: number;
@@ -65,6 +69,7 @@ export function PromptInspector({
   thread,
   act,
   job,
+  room,
   card,
   profile,
   text,
@@ -75,6 +80,7 @@ export function PromptInspector({
   thread?: Thread;
   act?: Action;
   job?: string;
+  room?: Room;
   card?: Room['card'];
   profile?: PromptProfile;
   text?: string;
@@ -83,12 +89,14 @@ export function PromptInspector({
   const [result, setResult] = useState<Inspection>();
   const [attempt, retry] = useState(0);
   const [editing, edit] = useState<string>();
+  const [showMemory, setShowMemory] = useState(false);
   const { id, leaf } = chat;
   // Full thread reads replace chat, including context edits and completed continuations.
   // Streaming checkpoints retain it. Historical inputs belong to the original job.
   const previewChat = job ? undefined : chat;
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
+  const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
   const { model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
@@ -115,6 +123,7 @@ export function PromptInspector({
     job,
     previewChat,
     cardContent,
+    memoryKey,
     text,
     image,
     model,
@@ -127,6 +136,16 @@ export function PromptInspector({
     attempt,
   ]);
 
+  if (!job && showMemory && room && act)
+    return (
+      <div className="stack">
+        <div className="row">
+          <Btn icon="ArrowLeft" label="Back to prompt" run={() => setShowMemory(false)} />
+          <strong>Memory · {room.card.name}</strong>
+        </div>
+        <MemoryPanel room={room} act={act} />
+      </div>
+    );
   if (!job && thread && act && profile && editing !== undefined)
     return (
       <ContextEditor
@@ -155,6 +174,8 @@ export function PromptInspector({
       result={result}
       title={title}
       edit={!job && thread && act && profile ? edit : undefined}
+      openMemory={!job && room && act ? () => setShowMemory(true) : undefined}
+      memoryLabel={room?.memory?.enabled ? 'Memory · On' : 'Memory · Off'}
       summaryActions={summaryActions}
       changes={Object.keys(chat.edits || {}).length}
     />
@@ -166,6 +187,8 @@ function PromptView({
   result,
   title,
   edit,
+  openMemory,
+  memoryLabel,
   changes,
   proposed,
 }: {
@@ -174,9 +197,11 @@ function PromptView({
   result: Prompt;
   title: string;
   edit?: (id: string) => void;
+  openMemory?: () => void;
+  memoryLabel?: string;
   changes?: number;
 }) {
-  const { input, messages, omissions, mode } = result;
+  const { input, messages, omissions, mode, memoryCalls, memoryEnabled } = result;
   const left = result.context - input - result.reserve;
   const over = result.reserve ? left < 0 : left <= 0;
   return (
@@ -212,6 +237,7 @@ function PromptView({
         <div className="row editContext">
           <button onClick={() => edit('')}>Edit context</button>
           {summaryActions}
+          {openMemory && <button onClick={openMemory}>{memoryLabel || 'Memory'}</button>}
           <small>
             {changes
               ? changes + (changes === 1 ? ' edited message' : ' edited messages')
@@ -220,6 +246,58 @@ function PromptView({
         </div>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
+      {memoryEnabled && !memoryCalls?.length && (
+        <p>Model-directed memory is on · no saved entries are preloaded.</p>
+      )}
+      {!!memoryCalls?.length && (
+        <section className="memoryActivity" aria-label="Memory activity">
+          <strong>
+            Memory activity · {memoryCalls.length} {memoryCalls.length === 1 ? 'call' : 'calls'}
+          </strong>
+          {memoryCalls.map((call, i) => (
+            <div className="memoryCall" key={i} data-status={call.status}>
+              <div className="row">
+                <strong>
+                  {call.tool === 'memory_search'
+                    ? 'Searched “' + (call.query || '') + '”'
+                    : call.tool === 'memory_save'
+                      ? call.duplicate
+                        ? 'Memory already saved'
+                        : 'Saved memory'
+                      : call.tool === 'memory_update'
+                        ? 'Updated memory'
+                        : call.tool === 'memory_delete'
+                          ? 'Deleted memory'
+                          : call.tool}
+                </strong>
+                {call.status !== 'ok' && <small>{call.status}</small>}
+              </div>
+              {call.error && <small role="alert">{call.error}</small>}
+              {call.content && <div className="promptText">{call.content}</div>}
+              {call.tool === 'memory_search' && call.status === 'ok' && (
+                <div className="memoryResults">
+                  {call.results?.length ? (
+                    call.results.map((r) => (
+                      <div className="memoryResult" key={r.id}>
+                        <div>{r.content}</div>
+                        <small>
+                          {!r.sourceAvailable
+                            ? 'Original chat deleted'
+                            : r.sourceTitle
+                              ? 'From ' + r.sourceTitle
+                              : 'Added manually'}
+                        </small>
+                      </div>
+                    ))
+                  ) : (
+                    <small>No matching memories.</small>
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
       {omissions.map((reason) => (
         <p key={reason}>{reason}</p>
       ))}

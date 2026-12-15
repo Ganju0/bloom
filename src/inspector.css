@@ -204,3 +204,39 @@
   color: #151416;
   background: var(--accent);
 }
+.memoryActivity {
+  display: flex;
+  flex-direction: column;
+  gap: calc(8px * var(--ui, 1));
+  margin: calc(8px * var(--ui, 1)) 0 calc(10px * var(--ui, 1));
+  padding: calc(10px * var(--ui, 1));
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.memoryCall {
+  display: flex;
+  flex-direction: column;
+  gap: calc(4px * var(--ui, 1));
+  padding-top: calc(8px * var(--ui, 1));
+  border-top: 1px solid var(--line);
+}
+.memoryCall:first-of-type {
+  padding-top: 0;
+  border-top: 0;
+}
+.memoryResults {
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ui, 1));
+}
+.memoryResult {
+  padding: calc(7px * var(--ui, 1)) calc(9px * var(--ui, 1));
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+.memoryResult small {
+  display: block;
+  margin-top: 2px;
+}

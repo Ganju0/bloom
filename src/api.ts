@@ -10,8 +10,43 @@ export interface Original {
   mobile: boolean;
   live: boolean;
 }
+export type MemoryProfile = {
+  role: 'character' | 'assistant';
+  enabled: boolean;
+  prompt: string;
+  defaultPrompt: string;
+  notices: boolean;
+  count: number;
+};
+export type MemoryEntry = {
+  id: string;
+  room: string;
+  content: string;
+  sourceChat: string | null;
+  sourceTitle: string | null;
+  sourceAvailable: boolean;
+  createdAt: number;
+  updatedAt: number;
+};
+export type MemoryCall = {
+  tool: string;
+  query?: string;
+  id?: string;
+  content?: string;
+  duplicate?: boolean;
+  status: 'ok' | 'blocked' | 'error';
+  error?: string;
+  results?: {
+    id: string;
+    content: string;
+    sourceTitle: string | null;
+    sourceAvailable: boolean;
+  }[];
+  at: number;
+};
 export interface Room {
   original?: Original;
+  memory?: MemoryProfile;
   id: string;
   art: number;
   png?: number;
@@ -154,11 +189,14 @@ export type SystemInfo = {
 export type Result = {
   suggestion?: string;
   chat?: string;
+  deleted?: string;
   room?: string;
   connection?: string;
   model?: string;
   modelCount?: number;
   id?: string;
+  memory?: MemoryProfile;
+  entry?: MemoryEntry;
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {

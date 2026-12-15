@@ -1295,6 +1295,7 @@ export function ChatPane(p: ChatProps) {
               chat={thread.chat}
               thread={thread}
               act={act}
+              room={room}
               card={room.card}
               profile={p.profile}
               text={draft}

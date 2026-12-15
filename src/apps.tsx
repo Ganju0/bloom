@@ -889,6 +889,7 @@ export function History({
   const title = draftTitle?.value ?? c.title;
   const stale = !!draftTitle && draftTitle.previous !== c.title && title !== c.title;
   const [waiting, wait] = useState(false);
+  const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
   const naming = activeJob?.mode === 'title' && activeJob.status === 'running';
   const suggest = async () => {
     const { system, ...profile } = selection;
@@ -1019,7 +1020,36 @@ export function History({
           <Btn icon="Download" label="Export chat" run={exportChat}>
             Export
           </Btn>
+          <Btn
+            icon="Trash2"
+            label="Delete chat"
+            disabled={activeJob?.status === 'running'}
+            run={() => setConfirmDeleteChat((v) => !v)}
+          />
         </div>
+        {confirmDeleteChat && (
+          <div className="stack compact memoryForm">
+            <small>Delete this conversation permanently? Saved memories will stay intact.</small>
+            <div className="row">
+              <button type="button" onClick={() => setConfirmDeleteChat(false)}>
+                Keep chat
+              </button>
+              <button
+                type="button"
+                className="danger"
+                onClick={async () => {
+                  const res = await act('deleteChat', { chat: c.id });
+                  if (res) {
+                    setConfirmDeleteChat(false);
+                    close();
+                  }
+                }}
+              >
+                Delete chat
+              </button>
+            </div>
+          </div>
+        )}
         <TreeBackups thread={thread} act={act} close={close} />
         <ChatHistory thread={thread} />
       </div>

@@ -1218,6 +1218,57 @@ main :is(.shade.samplerSheet, .shade.attached.samplerSheet) .pop:has(.samplerQui
 .samplerQuick .page {flex:1 1 auto}
 .samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto}
 
+.memoryPanel {
+  min-width: 0;
+}
+.memoryPanel .roleRow {
+  cursor: default;
+  flex-wrap: wrap;
+  gap: calc(8px * var(--ui, 1));
+}
+.memoryPanel .roleRow > span {
+  flex: 1 1 130px;
+}
+.memoryPanel .roleRow .thinkingSeg {
+  margin-left: auto;
+}
+.memoryForm {
+  padding: calc(10px * var(--ui, 1));
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.memoryItem {
+  padding: calc(10px * var(--ui, 1));
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: calc(6px * var(--ui, 1));
+  min-width: 0;
+}
+.memoryText {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+.memoryMeta {
+  gap: calc(6px * var(--ui, 1));
+  align-items: center;
+  min-width: 0;
+}
+.memoryMeta small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.interior button.danger {
+  color: #ffb5a6;
+  border-color: rgba(255, 118, 108, 0.35);
+}
+
 /* Prevent iOS Safari from auto-zooming on focus across all phone form controls when enabled. */
 main.phone[data-ios-inputs='true']
   :is(

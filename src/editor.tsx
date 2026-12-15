@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api, type Action, type Room } from './api';
+import { MemoryPanel } from './memory';
 import { Pages, Switch } from './menus';
 import { Btn } from './ui';
 
@@ -308,7 +309,7 @@ export function CardEditor({
         </button>
       </div>
       {(issue || error) && <p role="alert">{issue || error}</p>}
-      <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Data']}>
+      <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
           {text('name', 'Name')}
           {format === 3 && text('nickname', 'Nickname')}
@@ -343,6 +344,7 @@ export function CardEditor({
             </>
           )}
         </div>
+        <MemoryPanel room={room} act={act} />
         <div className="stack">
           <label>
             Card format

@@ -16,15 +16,23 @@ export function withCheckpoint(thread: Thread, patch?: Checkpoint): Thread {
   return { ...thread, turns };
 }
 
+export type MemoryNotice = {
+  room: string;
+  action: 'save' | 'update' | 'delete';
+  id: string;
+  content?: string;
+};
+
 type Handlers = {
   connected: (online: boolean) => void;
   checkpoint: (chat: string, patch: Checkpoint) => void;
+  memory?: (chat: string, patch: MemoryNotice) => void;
   update: (changes?: ReadonlyMap<string, string>) => Promise<void>;
 };
 
 // EventSource sends Last-Event-ID on automatic retries. After phone sleep a socket can
 // look open but stop delivering data. Start a new one at the last event this page saw.
-export function listen({ connected, checkpoint, update }: Handlers) {
+export function listen({ connected, checkpoint, memory, update }: Handlers) {
   let stream: EventSource;
   let lastId = '';
   let batch: number | undefined;
@@ -32,6 +40,7 @@ export function listen({ connected, checkpoint, update }: Handlers) {
   let disposed = false;
   let sync = false;
   let plan = false;
+  let memoryChanged = false;
   let changes = new Map<string, string>();
 
   // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
@@ -47,9 +56,10 @@ export function listen({ connected, checkpoint, update }: Handlers) {
   function flush() {
     batch = undefined;
     if (plan || sync) window.dispatchEvent(new Event('bloom-plan-change'));
+    if (memoryChanged || sync) window.dispatchEvent(new Event('bloom-memory-change'));
     if (sync || changes.size) void update(sync ? undefined : changes).catch(recover);
     changes = new Map();
-    sync = plan = false;
+    sync = plan = memoryChanged = false;
   }
 
   function open() {
@@ -66,9 +76,15 @@ export function listen({ connected, checkpoint, update }: Handlers) {
       lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
       if (event === 'delta') return checkpoint(chat, patch);
-      if (event === 'sync') sync = true;
+      if (event === 'memory') {
+        memory?.(chat, patch);
+        memoryChanged = true;
+      } else if (event === 'sync') sync = true;
       else if (event === 'plan') plan = true;
-      else changes.set(chat, event);
+      else {
+        changes.set(chat, event);
+        if (!chat) memoryChanged = true;
+      }
       batch ??= window.setTimeout(flush, 24);
     };
   }
