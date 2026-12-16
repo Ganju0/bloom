@@ -39,17 +39,39 @@ function isLinkRef(value) {
   return Array.isArray(value) && value.length === 2 && typeof value[0] === 'string' && typeof value[1] === 'number';
 }
 
-function widgetSpecs(nodeDef) {
-  if (!nodeDef?.input) return [];
+function widgetSpecsFromInputs(inputGroups, prefix = '') {
+  if (!inputGroups || typeof inputGroups !== 'object') return [];
   const specs = [];
   for (const group of ['required', 'optional']) {
-    const entries = nodeDef.input[group];
+    const entries = inputGroups[group];
     if (!entries || typeof entries !== 'object') continue;
     for (const [name, spec] of Object.entries(entries)) {
       if (!Array.isArray(spec) || !spec.length) continue;
       const typeSpec = spec[0];
       const opts = spec[1] && typeof spec[1] === 'object' ? spec[1] : {};
       if (opts.forceInput) continue;
+      const fullName = prefix ? prefix + '.' + name : name;
+      if (typeSpec === 'COMFY_DYNAMICCOMBO_V3') {
+        const dynamicOptions = Array.isArray(opts.options) ? opts.options : [];
+        specs.push({
+          name: fullName,
+          rawType: 'DYNAMIC_COMBO',
+          options: dynamicOptions.map((o) => o?.key).filter((k) => typeof k === 'string'),
+          dynamicOptions,
+          opts,
+          optional: group === 'optional',
+        });
+        continue;
+      }
+      if (typeSpec === 'COMFY_DYNAMICGROUP_V3') {
+        specs.push({
+          name: fullName,
+          rawType: 'DYNAMIC_GROUP',
+          opts,
+          optional: group === 'optional',
+        });
+        continue;
+      }
       const isCombo = Array.isArray(typeSpec) || typeSpec === 'COMBO';
       const isWidget =
         isCombo ||
@@ -64,7 +86,7 @@ function widgetSpecs(nodeDef) {
           ? opts.options
           : undefined;
       specs.push({
-        name,
+        name: fullName,
         rawType: isCombo ? 'COMBO' : typeSpec,
         options,
         opts,
@@ -75,11 +97,16 @@ function widgetSpecs(nodeDef) {
   return specs;
 }
 
+function widgetSpecs(nodeDef) {
+  return widgetSpecsFromInputs(nodeDef?.input);
+}
+
 function hasControlAfterGenerate(name, spec) {
   if (spec.rawType !== 'INT') return false;
   if (spec.opts?.control_after_generate === true) return true;
   if (spec.opts?.control_after_generate === false) return false;
-  return /(?:^|_)seed$/i.test(name);
+  const leaf = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1) : name;
+  return /(?:^|_)seed$/i.test(leaf);
 }
 
 function normalizeLinks(links) {
@@ -116,10 +143,20 @@ function uiWidgetInputs(node, objectInfo) {
   const result = {};
 
   if (!Array.isArray(widgetValues)) {
-    for (const spec of specs) {
-      if (wiredNames.has(spec.name)) continue;
-      if (Object.hasOwn(widgetValues, spec.name)) result[spec.name] = widgetValues[spec.name];
+    function readObjectSpecs(list) {
+      for (const spec of list) {
+        if (Object.hasOwn(widgetValues, spec.name)) {
+          const val = widgetValues[spec.name];
+          if (!wiredNames.has(spec.name)) result[spec.name] = val;
+          if (spec.rawType === 'DYNAMIC_COMBO') {
+            const branch =
+              spec.dynamicOptions?.find((o) => o?.key === val) || spec.dynamicOptions?.[0];
+            if (branch?.inputs) readObjectSpecs(widgetSpecsFromInputs(branch.inputs, spec.name));
+          }
+        }
+      }
     }
+    readObjectSpecs(specs);
     return result;
   }
 
@@ -133,28 +170,57 @@ function uiWidgetInputs(node, objectInfo) {
       if (typeof val === 'number' && SEED_CONTROL_VALUES.has(widgetValues[vi])) vi++;
       if (!wiredNames.has(inp.name)) result[inp.name] = val;
     }
-    return result;
+  } else {
+    let vi = 0;
+    function readArraySpecs(list) {
+      for (const spec of list) {
+        if (vi >= widgetValues.length) break;
+        if (spec.rawType === 'DYNAMIC_GROUP') {
+          const val = widgetValues[vi++];
+          if (!wiredNames.has(spec.name)) result[spec.name] = val;
+          continue;
+        }
+        // Skip control_after_generate strings if previous widget left one behind.
+        if (
+          spec.rawType !== 'STRING' &&
+          spec.rawType !== 'COMBO' &&
+          spec.rawType !== 'DYNAMIC_COMBO' &&
+          SEED_CONTROL_VALUES.has(widgetValues[vi])
+        ) {
+          vi++;
+          if (vi >= widgetValues.length) break;
+        }
+        const val = widgetValues[vi++];
+        if (!wiredNames.has(spec.name)) result[spec.name] = val;
+        if (spec.rawType === 'DYNAMIC_COMBO') {
+          const branch =
+            spec.dynamicOptions?.find((o) => o?.key === val) || spec.dynamicOptions?.[0];
+          if (branch?.inputs) {
+            readArraySpecs(widgetSpecsFromInputs(branch.inputs, spec.name));
+          }
+          continue;
+        }
+        if (hasControlAfterGenerate(spec.name, spec) && SEED_CONTROL_VALUES.has(widgetValues[vi])) {
+          vi++;
+        }
+        if (node.type === 'LoadImage' && spec.name === 'image' && widgetValues[vi] === 'image') {
+          vi++;
+        }
+      }
+    }
+    readArraySpecs(specs);
   }
-
-  let vi = 0;
-  for (const spec of specs) {
-    if (vi >= widgetValues.length) break;
-    // Skip control_after_generate strings if previous widget left one behind.
+  // Some ComfyUI V3 UI-only preview nodes (e.g. ImageCompare) declare socketless required widgets with empty widgets_values.
+  for (const [name, spec] of Object.entries(def?.input?.required || {})) {
     if (
-      spec.rawType !== 'STRING' &&
-      spec.rawType !== 'COMBO' &&
-      SEED_CONTROL_VALUES.has(widgetValues[vi])
+      Array.isArray(spec) &&
+      spec[1] &&
+      typeof spec[1] === 'object' &&
+      spec[1].socketless === true &&
+      !wiredNames.has(name) &&
+      !Object.hasOwn(result, name)
     ) {
-      vi++;
-      if (vi >= widgetValues.length) break;
-    }
-    const val = widgetValues[vi++];
-    if (!wiredNames.has(spec.name)) result[spec.name] = val;
-    if (hasControlAfterGenerate(spec.name, spec) && SEED_CONTROL_VALUES.has(widgetValues[vi])) {
-      vi++;
-    }
-    if (node.type === 'LoadImage' && spec.name === 'image' && widgetValues[vi] === 'image') {
-      vi++;
+      result[name] = spec[1].default !== undefined ? spec[1].default : '';
     }
   }
   return result;
@@ -401,12 +467,38 @@ function niceLabel(raw) {
     .trim();
 }
 
+function findInputSpec(inputGroups, segments, idx = 0) {
+  if (!inputGroups || typeof inputGroups !== 'object' || idx >= segments.length) return null;
+  const key = segments[idx];
+  const spec = inputGroups.required?.[key] || inputGroups.optional?.[key];
+  if (!Array.isArray(spec) || !spec.length) return null;
+  if (idx === segments.length - 1) return spec;
+  if (spec[0] === 'COMFY_DYNAMICCOMBO_V3') {
+    const options = Array.isArray(spec[1]?.options) ? spec[1].options : [];
+    for (const opt of options) {
+      const nested = findInputSpec(opt?.inputs, segments, idx + 1);
+      if (nested) return nested;
+    }
+  }
+  return null;
+}
+
 function specForInput(classType, inputName, objectInfo) {
   const def = objectInfo?.[classType];
-  const spec = def?.input?.required?.[inputName] || def?.input?.optional?.[inputName];
+  if (!def?.input) return null;
+  const spec =
+    def.input.required?.[inputName] ||
+    def.input.optional?.[inputName] ||
+    (inputName.includes('.') ? findInputSpec(def.input, inputName.split('.')) : null);
   if (!Array.isArray(spec) || !spec.length) return null;
   const rawType = spec[0];
   const opts = spec[1] && typeof spec[1] === 'object' ? spec[1] : {};
+  if (rawType === 'COMFY_DYNAMICCOMBO_V3') {
+    const options = Array.isArray(opts.options)
+      ? opts.options.map((o) => o?.key).filter((k) => typeof k === 'string')
+      : undefined;
+    return { rawType: 'COMBO', options, opts };
+  }
   const isCombo = Array.isArray(rawType) || rawType === 'COMBO';
   const options = Array.isArray(rawType)
     ? rawType
@@ -673,14 +765,16 @@ export function autoMapWorkflow(compiled, objectInfo = {}) {
   // 7. If a workflow has Krea2ImageNode or similar single-node API inputs, expose its options too.
   for (const item of allInputs) {
     if (item.classType === 'Krea2ImageNode' && !used.has(item.nodeId + ':' + item.input)) {
+      const leaf = item.input.includes('.') ? item.input.slice(item.input.lastIndexOf('.') + 1) : item.input;
       addBinding({
-        key: item.input,
-        label: niceLabel(item.input),
-        slot: item.input === 'width' || item.input === 'height' ? item.input : 'custom',
+        key: leaf,
+        label: niceLabel(leaf),
+        slot: leaf === 'width' || leaf === 'height' ? leaf : 'custom',
         nodeId: item.nodeId,
         input: item.input,
         value: item.value,
-        section: item.input === 'aspect_ratio' || item.input === 'resolution' ? 'main' : 'advanced',
+        section:
+          leaf === 'aspect_ratio' || leaf === 'resolution' || leaf === 'model' ? 'main' : 'advanced',
       });
     }
   }
@@ -782,12 +876,37 @@ export function applyWorkflowValues(api, bindings, values = {}, rawOverrides = {
         ? values[b.slot]
         : b.default;
     if (b.slot === 'seed' && (val === -1 || val === '' || val === 'random' || val == null)) {
-      val = Math.floor(Math.random() * 0xffffffffffff);
+      const maxSeed =
+        typeof b.max === 'number' && b.max > 0 ? Math.min(b.max, 0xffffffffffff) : 0x7fffffff;
+      const minSeed = typeof b.min === 'number' && b.min >= 0 ? b.min : 0;
+      val = minSeed + Math.floor(Math.random() * Math.max(1, maxSeed - minSeed));
     }
     if (val === undefined) continue;
     if (prompt[b.nodeId]?.inputs) {
-      prompt[b.nodeId].inputs[b.input] = coerceValue(val, b.type, prompt[b.nodeId].inputs[b.input]);
+      prompt[b.nodeId].inputs[b.input] = coerceValue(val, b.type, prompt[b.nodeId].inputs[b.input], b.options);
       applied[b.key] = prompt[b.nodeId].inputs[b.input];
+    }
+  }
+
+  function applyDotted(k, v) {
+    const first = k.indexOf('.');
+    if (first > 0) {
+      const nodeId = k.slice(0, first);
+      const inp = k.slice(first + 1);
+      if (prompt[nodeId]?.inputs && Object.hasOwn(prompt[nodeId].inputs, inp) && !isLinkRef(prompt[nodeId].inputs[inp])) {
+        prompt[nodeId].inputs[inp] = v;
+        applied[k] = v;
+        return;
+      }
+    }
+    const dot = k.lastIndexOf('.');
+    if (dot > 0 && dot !== first) {
+      const nodeId = k.slice(0, dot);
+      const inp = k.slice(dot + 1);
+      if (prompt[nodeId]?.inputs && Object.hasOwn(prompt[nodeId].inputs, inp) && !isLinkRef(prompt[nodeId].inputs[inp])) {
+        prompt[nodeId].inputs[inp] = v;
+        applied[k] = v;
+      }
     }
   }
 
@@ -802,13 +921,7 @@ export function applyWorkflowValues(api, bindings, values = {}, rawOverrides = {
           }
         }
       } else if (k.includes('.')) {
-        const dot = k.lastIndexOf('.');
-        const nodeId = k.slice(0, dot);
-        const inp = k.slice(dot + 1);
-        if (prompt[nodeId]?.inputs && Object.hasOwn(prompt[nodeId].inputs, inp) && !isLinkRef(prompt[nodeId].inputs[inp])) {
-          prompt[nodeId].inputs[inp] = v;
-          applied[k] = v;
-        }
+        applyDotted(k, v);
       }
     }
   }
@@ -816,21 +929,22 @@ export function applyWorkflowValues(api, bindings, values = {}, rawOverrides = {
   // Also allow matching any value key directly against binding key if not already handled.
   for (const [k, v] of Object.entries(values || {})) {
     if (byKey.has(k) || bySlot.has(k)) continue;
-    if (k.includes('.')) {
-      const dot = k.lastIndexOf('.');
-      const nodeId = k.slice(0, dot);
-      const inp = k.slice(dot + 1);
-      if (prompt[nodeId]?.inputs && Object.hasOwn(prompt[nodeId].inputs, inp) && !isLinkRef(prompt[nodeId].inputs[inp])) {
-        prompt[nodeId].inputs[inp] = v;
-        applied[k] = v;
-      }
-    }
+    if (k.includes('.')) applyDotted(k, v);
   }
 
   return { prompt, applied };
 }
 
-function coerceValue(val, type, current) {
+function coerceValue(val, type, current, options) {
+  if (type === 'select' && Array.isArray(options) && options.length && !options.includes(val)) {
+    const needle = String(val ?? '').trim().toLowerCase();
+    if (needle) {
+      const exactCi = options.find((o) => String(o).toLowerCase() === needle);
+      if (exactCi !== undefined) return exactCi;
+      const prefixMatches = options.filter((o) => String(o).toLowerCase().startsWith(needle));
+      if (prefixMatches.length === 1) return prefixMatches[0];
+    }
+  }
   if (type === 'number' || type === 'slider') {
     const n = Number(val);
     return Number.isFinite(n) ? n : current;
@@ -919,12 +1033,22 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
       throw Error('ComfyUI returned invalid response (HTTP ' + res.status + ').');
     }
     if (!res.ok || data?.error) {
-      const nodeErrors = data?.node_errors ? Object.values(data.node_errors) : [];
-      const firstNode = nodeErrors[0];
-      const msg =
-        firstNode?.errors?.[0]?.message ||
-        data?.error?.message ||
-        'ComfyUI rejected workflow (HTTP ' + res.status + ').';
+      const nodeErrors = data?.node_errors ? Object.entries(data.node_errors) : [];
+      const firstEntry = nodeErrors[0];
+      let msg;
+      if (firstEntry) {
+        const [nodeId, nodeErr] = firstEntry;
+        const err0 = nodeErr?.errors?.[0];
+        const inputName = err0?.extra_info?.input_name;
+        const head = `${nodeErr?.class_type || 'Node'} (#${nodeId})${inputName ? '.' + inputName : ''}`;
+        const detail = err0?.details ? ' — ' + err0.details : '';
+        msg = `${head}: ${err0?.message || 'Invalid input'}${detail}`;
+      } else {
+        msg =
+          (data?.error?.message
+            ? data.error.message + (data.error.details ? ' — ' + data.error.details : '')
+            : null) || 'ComfyUI rejected workflow (HTTP ' + res.status + ').';
+      }
       throw Error(sanitizeComfyError(msg));
     }
     return data.prompt_id;

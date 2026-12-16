@@ -649,3 +649,241 @@ test('AI can send prompts to Media Studio, autonomously generate and auto-set/re
   await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
   assert.equal(core.state().wallpapers.filter((w) => w.room === room.id).length, 0);
 });
+
+test('compiles ComfyUI V3 COMFY_DYNAMICCOMBO_V3 & socketless widgets, resolves shorthand options, and surfaces node_errors', async (t) => {
+  const v3ObjectInfo = {
+    TextGenerate: {
+      input: {
+        required: {
+          clip: ['CLIP'],
+          prompt: ['STRING', { multiline: true }],
+          max_length: ['INT', { default: 512, min: 1, max: 4096 }],
+          sampling_mode: [
+            'COMFY_DYNAMICCOMBO_V3',
+            {
+              options: [
+                {
+                  key: 'on',
+                  inputs: {
+                    required: {
+                      temperature: ['FLOAT', { default: 0.7, min: 0, max: 2 }],
+                      seed: ['INT', { default: 0, min: 0, max: 2147483647 }],
+                    },
+                    optional: {
+                      presence_penalty: ['FLOAT', { default: 0 }],
+                    },
+                  },
+                },
+                { key: 'off', inputs: { required: {} } },
+              ],
+            },
+          ],
+        },
+        optional: {
+          thinking: ['BOOLEAN', { default: false }],
+          use_default_template: ['BOOLEAN', { default: true }],
+          mtp: ['COMBO', { default: 'auto', options: ['auto', 'off', '2'] }],
+        },
+      },
+    },
+    ResolutionSelector: {
+      input: {
+        required: {
+          aspect_ratio: ['COMBO', { options: ['1:1 (Square)', '16:9 (Widescreen)', '9:16 (Portrait)'] }],
+          megapixels: ['FLOAT', { default: 1.0, min: 0.5, max: 4.0 }],
+        },
+      },
+    },
+    SaveVideo: {
+      input: {
+        required: {
+          video: ['VIDEO'],
+          filename_prefix: ['STRING', { default: 'video/Out' }],
+          format: [
+            'COMFY_DYNAMICCOMBO_V3',
+            {
+              options: [
+                {
+                  key: 'auto',
+                  inputs: {
+                    required: {
+                      codec: [
+                        'COMFY_DYNAMICCOMBO_V3',
+                        { options: [{ key: 'auto', inputs: { required: {} } }] },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    },
+    ImageCompare: {
+      input: {
+        required: { compare_view: ['IMAGECOMPARE', { socketless: true }] },
+        optional: { image_a: ['IMAGE'], image_b: ['IMAGE'] },
+      },
+    },
+  };
+
+  const v3Ui = {
+    nodes: [
+      {
+        id: 16,
+        type: 'TextGenerate',
+        mode: 0,
+        inputs: [{ name: 'prompt', type: 'STRING', link: null, widget: { name: 'prompt' } }],
+        outputs: [],
+        widgets_values: ['hello', 512, 'on', 0.7, 42, 0.1, true, true],
+      },
+      {
+        id: 17,
+        type: 'ResolutionSelector',
+        mode: 0,
+        inputs: [],
+        outputs: [],
+        widgets_values: ['1:1 (Square)', 1.0],
+      },
+      {
+        id: 18,
+        type: 'SaveVideo',
+        mode: 0,
+        inputs: [],
+        outputs: [],
+        widgets_values: ['video/Test', 'auto', 'auto'],
+      },
+      {
+        id: 19,
+        type: 'ImageCompare',
+        mode: 0,
+        inputs: [],
+        outputs: [],
+        widgets_values: [],
+      },
+    ],
+    links: [],
+  };
+
+  const compiled = compileWorkflow(v3Ui, v3ObjectInfo);
+  assert.equal(compiled.api['16'].inputs.sampling_mode, 'on');
+  assert.equal(compiled.api['16'].inputs['sampling_mode.temperature'], 0.7);
+  assert.equal(compiled.api['16'].inputs['sampling_mode.seed'], 42);
+  assert.equal(compiled.api['16'].inputs['sampling_mode.presence_penalty'], 0.1);
+  assert.equal(compiled.api['16'].inputs.thinking, true);
+  assert.equal(compiled.api['16'].inputs.use_default_template, true);
+  assert.equal(compiled.api['16'].inputs.mtp, undefined);
+  assert.equal(compiled.api['18'].inputs.format, 'auto');
+  assert.equal(compiled.api['18'].inputs['format.codec'], 'auto');
+  assert.equal(compiled.api['19'].inputs.compare_view, '');
+
+  const bindings = validateBindings(autoMapWorkflow(compiled, v3ObjectInfo), compiled.api, v3ObjectInfo);
+  const { prompt } = applyWorkflowValues(
+    compiled.api,
+    bindings,
+    { aspect_ratio: '16:9', seed: -1 },
+    { '16.sampling_mode.temperature': 0.4 },
+  );
+  assert.equal(prompt['17'].inputs.aspect_ratio, '16:9 (Widescreen)');
+  assert.equal(prompt['16'].inputs['sampling_mode.temperature'], 0.4);
+  assert.ok(
+    prompt['16'].inputs['sampling_mode.seed'] >= 0 && prompt['16'].inputs['sampling_mode.seed'] <= 2147483647,
+  );
+
+  // Verify comfy_generate immediately surfaces detailed ComfyUI node_errors in the tool response
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-comfy-err-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let step = 0;
+  let seenToolErr = '';
+  const core = createCore(join(dir, 'bloom.db'), {
+    directory: dir,
+    fetcher: async (url, opts) => {
+      const u = String(url);
+      if (u.includes('comfy.invalid')) {
+        if (u.endsWith('/system_stats'))
+          return Response.json({ system: { comfyui_version: '0.48.0' }, devices: [] });
+        if (u.endsWith('/object_info')) return Response.json(sampleObjectInfo);
+        if (u.endsWith('/prompt'))
+          return new Response(
+            JSON.stringify({
+              error: { message: 'Prompt outputs failed validation' },
+              node_errors: {
+                '4': {
+                  class_type: 'KSampler',
+                  errors: [
+                    {
+                      message: 'Value not in list',
+                      details: "sampler_name: 'bad_sampler' not in ['euler']",
+                      extra_info: { input_name: 'sampler_name' },
+                    },
+                  ],
+                },
+              },
+            }),
+            { status: 400, headers: { 'Content-Type': 'application/json' } },
+          );
+        return Response.json({ ok: true });
+      }
+      if (u.endsWith('/models')) return Response.json({ data: [{ id: 'err-llm' }] });
+      if (u.endsWith('/props') || u.endsWith('/api/ps')) return new Response(null, { status: 404 });
+      const body = JSON.parse(opts.body);
+      step++;
+      const wfId = core.state().comfy.workflows[0].id;
+      if (step === 1) {
+        return Response.json({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'call_bad',
+                    type: 'function',
+                    function: {
+                      name: 'comfy_generate',
+                      arguments: JSON.stringify({ workflowId: wfId, values: { prompt: 'test' } }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        });
+      }
+      seenToolErr = JSON.parse(body.messages.at(-1).content).error || '';
+      return Response.json({
+        choices: [{ message: { content: 'ComfyUI rejected that sampler.' }, finish_reason: 'stop' }],
+      });
+    },
+  });
+  t.after(() => core.close());
+
+  await core.action('comfyConfig', { url: 'http://comfy.invalid:8189' });
+  await core.action('comfyImport', { name: 'Err Flow', workflowJson: JSON.stringify(apiWorkflow) });
+  const room = core.state().rooms[0];
+  const chat = core.state().chats.find((c) => c.room === room.id);
+  const conn = await core.action('connect', {
+    name: 'LLM',
+    provider: 'compatible',
+    url: 'https://llm.invalid/v1',
+    key: '',
+  });
+  await core.action('generate', {
+    chat: chat.id,
+    leaf: core.thread(chat.id).chat.leaf,
+    mode: 'send',
+    text: 'Try generating.',
+    profile: {
+      connection: conn.connection,
+      provider: 'compatible',
+      model: 'err-llm',
+      context: 16384,
+      reserve: 512,
+      params: {},
+    },
+  });
+  await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
+  assert.match(seenToolErr, /KSampler \(#4\)\.sampler_name: Value not in list/);
+});

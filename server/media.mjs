@@ -6,6 +6,7 @@ import {
   comfyEndpoint,
   compileWorkflow,
   createComfyClient,
+  isUiWorkflow,
   listNodeInputs,
   sanitizeComfyError,
   validateBindings,
@@ -815,7 +816,17 @@ export function createMediaSystem({
 
     const controller = new AbortController();
     const clientId = 'bloom-' + uid().slice(0, 12);
-    const task = { id: jobId, controller, promptId: null, url };
+    let resolveSubmitted;
+    const submitted = new Promise((resolve) => {
+      resolveSubmitted = resolve;
+    });
+    const settleSubmitted = (outcome) => {
+      if (!resolveSubmitted) return;
+      const fn = resolveSubmitted;
+      resolveSubmitted = null;
+      fn(outcome);
+    };
+    const task = { id: jobId, controller, promptId: null, url, submitted };
     liveJobs.set(jobId, task);
 
     run(
@@ -827,7 +838,21 @@ export function createMediaSystem({
 
     task.done = (async () => {
       try {
-        const api = JSON.parse(wfRow.api_json);
+        let api = JSON.parse(wfRow.api_json);
+        try {
+          const raw = JSON.parse(wfRow.raw_json || 'null');
+          if (isUiWorkflow(raw)) {
+            const objectInfo = await getObjectInfo();
+            if (objectInfo && Object.keys(objectInfo).length) {
+              const recompiled = compileWorkflow(raw, objectInfo);
+              const nextApiJson = JSON.stringify(recompiled.api);
+              api = recompiled.api;
+              if (nextApiJson !== wfRow.api_json) {
+                run('UPDATE comfy_workflows SET api_json=? WHERE id=?', nextApiJson, wfRow.id);
+              }
+            }
+          }
+        } catch {}
         const bindings = JSON.parse(wfRow.bindings_json || '[]');
         const values = JSON.parse(jobRow.values_json || '{}');
         const rawOverrides = JSON.parse(jobRow.raw_overrides_json || '{}');
@@ -843,6 +868,7 @@ export function createMediaSystem({
           Date.now(),
           jobId,
         );
+        settleSubmitted({ ok: true, promptId });
         changed(jobRow.chat || '');
 
         let lastEmit = 0;
@@ -931,6 +957,7 @@ export function createMediaSystem({
       } catch (e) {
         const aborted = controller.signal.aborted;
         const msg = aborted ? null : sanitizeComfyError(e);
+        settleSubmitted({ ok: false, error: msg || 'Stopped.' });
         run(
           'UPDATE comfy_jobs SET status=?, stage=?, error=?, updated_at=? WHERE id=?',
           aborted ? 'stopped' : 'failed',
@@ -940,6 +967,7 @@ export function createMediaSystem({
           jobId,
         );
       } finally {
+        settleSubmitted({ ok: false, error: 'Job finished.' });
         liveJobs.delete(jobId);
         changed(jobRow.chat || '');
       }
@@ -1040,6 +1068,17 @@ export function createMediaSystem({
     return { stopped: targets.length };
   }
 
+  async function awaitJobSubmission(id) {
+    const task = liveJobs.get(id);
+    if (!task?.submitted) {
+      const row = one('SELECT status, prompt_id, error FROM comfy_jobs WHERE id=?', id);
+      if (!row) return { ok: false, error: 'Job not found.' };
+      if (row.status === 'failed') return { ok: false, error: row.error || 'ComfyUI rejected workflow.' };
+      return { ok: true, promptId: row.prompt_id || null };
+    }
+    return task.submitted;
+  }
+
   function onChatDeleted(chatId) {
     run('UPDATE comfy_jobs SET chat=NULL, turn=NULL WHERE chat=?', chatId);
     run('UPDATE media_assets SET chat_id=NULL, turn_id=NULL WHERE chat_id=?', chatId);
@@ -1078,6 +1117,7 @@ export function createMediaSystem({
     approveJob,
     dismissJob,
     stopJob,
+    awaitJobSubmission,
     onChatDeleted,
     hasRunning: () => liveJobs.size > 0,
     close: async () => {

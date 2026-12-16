@@ -1106,23 +1106,45 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     awaitApproval: liveComfy.confirm,
                     setWallpaper: wp,
                   });
-                  payload = {
-                    jobId: created.id,
-                    status: created.status,
-                    workflow: created.workflowName,
-                    applied: created.values,
-                    ...(wp ? { setWallpaper: wp } : {}),
-                  };
-                  entryLog = {
-                    tool: fn,
-                    workflow: created.workflowName,
-                    status: 'ok',
-                    summary:
-                      (created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued') +
-                      (wp ? ' · wallpaper' : ''),
-                    prompt: created.promptText,
-                    at: Date.now(),
-                  };
+                  let submitOutcome = null;
+                  if (!liveComfy.confirm) {
+                    submitOutcome = await media.awaitJobSubmission(created.id);
+                  }
+                  if (submitOutcome && !submitOutcome.ok) {
+                    payload = {
+                      error: submitOutcome.error,
+                      jobId: created.id,
+                      status: 'failed',
+                      workflow: created.workflowName,
+                    };
+                    entryLog = {
+                      tool: fn,
+                      workflow: created.workflowName,
+                      status: 'error',
+                      error: submitOutcome.error,
+                      prompt: created.promptText,
+                      at: Date.now(),
+                    };
+                  } else {
+                    payload = {
+                      jobId: created.id,
+                      ...(submitOutcome?.promptId ? { promptId: submitOutcome.promptId } : {}),
+                      status: created.status,
+                      workflow: created.workflowName,
+                      applied: created.values,
+                      ...(wp ? { setWallpaper: wp } : {}),
+                    };
+                    entryLog = {
+                      tool: fn,
+                      workflow: created.workflowName,
+                      status: 'ok',
+                      summary:
+                        (created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued') +
+                        (wp ? ' · wallpaper' : ''),
+                      prompt: created.promptText,
+                      at: Date.now(),
+                    };
+                  }
                 } else if (fn === 'memory_search') {
                   const query = typeof args.query === 'string' ? args.query : '';
                   const matches = memory.search(chat.room, query, {
