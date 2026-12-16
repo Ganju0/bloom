@@ -49,6 +49,8 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 
 ## Evidence and changes
 
+- 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.
+
 - 2026-12-15 · Owner report (`Value not in list` when prompting Aes / DeepSeek-V4.1-Flash-1214 to run `Image Krea2 Turbo T2i`). Extended the ComfyUI UI-graph compiler (`server/comfy.mjs`) to support ComfyUI 0.48.0 V3 `COMFY_DYNAMICCOMBO_V3` (recursively expanding selected dynamic combo branches with dotted API keys like `sampling_mode.temperature` and `format.codec`), `COMFY_DYNAMICGROUP_V3`, and `socketless: true` preview widgets (`ImageCompare`), added shorthand `select` option resolution (`16:9` → `16:9 (Widescreen)`), clamped random seeds to node `[min, max]`, formatted ComfyUI `node_errors` with class type/node ID/input name, auto-recompiled stored UI workflows on run in `server/media.mjs`, and awaited immediate `/prompt` queue validation in `comfy_generate` so ComfyUI validation errors surface directly to the model.
 
 - 2026-12-15 · Owner request. Default **ComfyUI tools** On per profile (auto-active once ComfyUI, Stability Matrix, or any workflow is configured, with optional **Ask before running** off by default), allow autonomous in-chat generation, add AI wallpaper control (`comfy_set_wallpaper`, `comfy_list_media`, and `setWallpaper` on `comfy_generate`), and add `comfy_send_to_studio` to pre-fill Media Studio’s Create UI from chat with an inline **Open in Media Studio** card.
@@ -158,6 +160,8 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 - 2026-12-12 · Removed the general Pi agent toggle from the parity target. The original menu is documented in the audit. The single-profile requirement supersedes that placement.
 
 ## Current verification · 2026-12-15
+
+Removed the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) from mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header. Verified with `npm run check`, `npm run build`, all 85 unit tests (`npm test`), and Firefox browser suites (`npm run test:browser`, `CHECK_BRANCHES=1`, and `CHECK_PLAN=1`). Physical phone and laptop verification over LAN remains open.
 
 Implemented ComfyUI support, **Stability Matrix** Data integration, and **Media Studio** (`server/comfy.mjs`, `server/media.mjs`, `server/stability-matrix.mjs`, `src/media.tsx`, `src/media.css`, `server/core.mjs`, `server/index.mjs`, `src/chat.tsx`, `src/memory.tsx`, `src/inspector.tsx`). Verified read-only compilation and auto-mapping against all 11 live workflows on `127.0.0.1:8189` (ComfyUI `0.48.0`, including subgraphs, bypassed nodes, style references, and MiniMax H3 video workflows) plus local Stability Matrix `Data/` scanning (`kroma.json`, ComfyUI package, and installed models), along with `npm run check`, `npm run build`, 83 unit tests (`npm test`, including `tests/comfy.test.mjs`), and Firefox browser suites (`CHECK_COMFY=1`, `CHECK_MEMORY=1`, default, `CHECK_PLAN=1`) with screenshot review of Create, Gallery, Workflow UI Mapper, inline approval card, and inline completed media at `390 × 844` plus zero horizontal overflow at `320 × 568`. Live GPU generation, WebSocket progress, input-image upload, video playback, and physical phone/laptop verification over LAN remain open.
 

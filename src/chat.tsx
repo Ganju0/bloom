@@ -442,26 +442,25 @@ function Message({
       )}
     </button>
   );
-  const renderAlternates = (cls: string) =>
-    !user && (
-      <div className={cls} data-multiple={n > 1 || undefined}>
-        <Btn
-          label="Previous alternative"
-          icon="ChevronLeft"
-          disabled={n < 2}
-          run={() => select(position - 1)}
-        />
-        <button title="Alternatives" onClick={() => show('Alternatives')}>
-          {position + 1}/{n}
-        </button>
-        <Btn
-          label="Next alternative"
-          disabled={n < 2}
-          icon="ChevronRight"
-          run={() => select(position + 1)}
-        />
-      </div>
-    );
+  const alternates = !user && (
+    <div className="alternates" data-multiple={n > 1 || undefined}>
+      <Btn
+        label="Previous alternative"
+        icon="ChevronLeft"
+        disabled={n < 2}
+        run={() => select(position - 1)}
+      />
+      <button title="Alternatives" onClick={() => show('Alternatives')}>
+        {position + 1}/{n}
+      </button>
+      <Btn
+        label="Next alternative"
+        disabled={n < 2}
+        icon="ChevronRight"
+        run={() => select(position + 1)}
+      />
+    </div>
+  );
   return (
     <article
       className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}
@@ -478,7 +477,7 @@ function Message({
               <i />
             </>
           )}
-          {renderAlternates('alternates')}
+          {alternates}
         </div>
         {annotation && <small className="messageChange">{annotation}</small>}
         {!p.mobile && p.look.cards && !pending && actions}
@@ -619,9 +618,6 @@ function Message({
               {user ? 'Retry' : 'Continue'}
             </button>
           </div>
-        )}
-        {p.mobile && !user && latest && n > 1 && !pending && (
-          <div className="altFoot">{renderAlternates('alternatesBottom')}</div>
         )}
         {(p.mobile || !p.look.cards) && !pending && actions}
       </div>
