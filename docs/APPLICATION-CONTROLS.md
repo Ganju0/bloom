@@ -14,6 +14,8 @@ Check the caller’s memory grant and storage scope on each write. The prompt gu
 
 ### Studio and runtime boundaries
 
+Comparison requests are text responses with tools omitted. Trying four candidates must never start four Studio jobs, mutate memories or change wallpaper.
+
 Studio checks the requesting room when resolving a private image input. Sharing makes the asset available across rooms. When approval is enabled, review the workflow inputs and whether the result will change the wallpaper. A Studio draft may be reviewed without starting a job. Stop targets the submitted job ID. Runtime controls, launch commands and Ovis panes remain outside the character tool list. Treat logs as sensitive even after credential masking. The password-free development LAN is a trust boundary, so anyone with access to Bloom can operate its owner controls.
 
 ### Model-directed recall

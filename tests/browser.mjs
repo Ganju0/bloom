@@ -1,3 +1,4 @@
+import { checkCompare } from './compare.mjs';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
@@ -443,6 +444,13 @@ const service = app({
     if (process.env.CHECK_COMFY) return comfyFetch(url, options);
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (process.env.CHECK_COMPARE) {
+      if (requests.length >= 4) return new Response('Model unavailable', {status:503});
+      if (requests.length !== 2) return story.response(options.signal);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      return Response.json({choices:[{message:{content:'The river had swallowed a whole street, lamps and all.'}}],
+        usage:{prompt_tokens:305,completion_tokens:15,cost:0.0002}});
+    }
     if (process.env.CHECK_RECOVERY) {
       if (requests.length <= 2) return story.response(options.signal);
       if (requests.length === 3) return Response.json({ choices: [{ text: ' above the lake.' }] });
@@ -487,6 +495,7 @@ const browser = await firefox.launch();
 const browserContext = await browser.newContext({
   viewport: { width: 1366, height: 820 },
   hasTouch: !!(
+    process.env.CHECK_COMPARE ||
     process.env.CHECK_MENUS ||
     process.env.CHECK_SAMPLERS ||
     process.env.CHECK_RECOVERY ||
@@ -598,8 +607,8 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
-    const boxes = await p.evaluate(() => [...document.querySelectorAll('.window :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
+  if (process.env.CHECK_COMPARE || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
+    const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
     }).map(el => {
@@ -2610,6 +2619,7 @@ async function checkProviders() {
 let code = 0;
 try {
   if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_COMPARE) await checkCompare(p,service.core,story,requests,shot);
   else if (process.env.CHECK_SAMPLERS)
     await checkSamplers(p, service.core, requests, shot, waitForPage, tuningCatalog);
   else if (process.env.CHECK_RECOVERY) await checkRecovery(p, service.core, story, requests, shot);

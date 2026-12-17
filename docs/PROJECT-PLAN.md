@@ -153,12 +153,12 @@ Today • Chat menu → Samplers opens one compact page with collapsible `DRY` a
 Next • Verify the preview with real models, including template files and routing. The expanded preview matched a captured text request in Firefox using a simulated provider. Add schema constraints, logit bias, banned strings and carefully scoped extra engine flags. Complete custom model profiles separately.
 
 ### Sequential model comparison
-<!-- compare | Planned | Blueprint §3.3 • Pins 25, 53 -->
+<!-- compare | In progress | Blueprint §3.3 • Pins 25, 53 -->
 Compare two to four models or complete variants against one frozen prompt. A local GPU often has room for only one model. Queue the candidates in order per endpoint and reuse loaded weights when the base model matches.
 
-Today • Split chat lets the owner use separate conversations. It does not run a controlled comparison.
+Today • Open Chat menu → Switch model → Compare models or use the desktop model button. Select two to four models or custom presets. The message and attachment come from this chat’s draft. Bloom freezes the shared history at the smallest available input budget, keeps each candidate’s own instructions and translated settings, and submits requests one at a time in selection order. Consecutive presets reuse the base model ID. Tools stay off to prevent duplicate actions. Watch replies in columns on desktop or swipe between them on a phone. Expand the token count to see speed, timings, generation settings and cost when the provider reports it. After the queue finishes, the first successful reply is active until you choose Keep this reply. Other replies stay in Branches. Review comparison reopens the latest set in that chat. Stop cancels the active request and skips the remaining candidates. Restarting Bloom preserves partial output without replaying requests.
 
-Next • Stream desktop columns and a swipeable phone deck. Show each candidate’s effective settings and cost. Keep the chosen answer on the active branch, preserve the rest as siblings and let Stop clear queued work.
+Next • Check two presets on a warm model and one cold swap on the actual llama-swap server. Verify identical shared history and inspect the provider’s settings and timing. Check the phone keyboard, reconnect during a long answer, choose a reply from the laptop and confirm the sibling branches on the phone. Test Stop and provider errors on the LAN.
 
 ### llama-swap and GPU status
 <!-- router | In progress | Blueprint §2.4, §3.1 • Pins 20, 28, 31 • Owner direction -->
@@ -266,4 +266,4 @@ Use the five original phases as a dependency guide. Work already spans several o
 
 Today • The blueprint is reconciled. The backend, OS shell and studios are partial. The local build combines reconnect recovery, prompt inspection, model capability filtering, five Samplers pages, a Send preview and branch navigation. The owner confirmed live streaming from either device. Branch settings, local recovery and generation snapshots are in place. Check reading position and drafts through keyboard changes, sleep, Stop and model switching.
 
-Next • Check prompt edits, summary preview and undo, Home scrolling and named branches on physical devices. Verify provider translation and Stop with live APIs. Complete engine-specific controls, reusable model profiles, the shell and sequential comparison. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.
+Next • Check prompt edits, summary preview and undo, Home scrolling and named branches on physical devices. Verify provider translation and Stop with live APIs. Check named model presets and sequential comparison with live providers. Complete engine-specific controls and the shell. Complete the studios and app bridge. Enable the separate operator only after access controls. Verify a phone PWA before considering an optional Electron package. Review the order here whenever priorities change.

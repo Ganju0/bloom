@@ -245,6 +245,9 @@ export type Run = Job &
     elapsed: number | null;
     archived?: boolean;
     settings?: {
+      comparison?: string;
+      candidate?: string;
+      cost?: number;
       provider: string;
       context: number;
       contextSource?: 'reported' | 'fallback' | 'manual';
@@ -262,6 +265,20 @@ export type ModelStats = Counts &
     latest: number;
   };
 export type Thread = {
+  comparison?: {
+    id: string;
+    parent: string;
+    kept?: string | null;
+    status: string;
+    candidates: {
+      name: string;
+      model: string;
+      server: string;
+      job?: string;
+      cost?: number;
+      error?: string;
+    }[];
+  };
   recovery?: string;
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };

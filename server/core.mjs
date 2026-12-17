@@ -59,6 +59,11 @@ CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
 CREATE TABLE IF NOT EXISTS model_favorites(ref TEXT PRIMARY KEY, starred INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS comparisons(
+  chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE,
+  id TEXT NOT NULL, parent TEXT REFERENCES turns ON DELETE CASCADE,
+  candidates TEXT NOT NULL, status TEXT NOT NULL, kept TEXT REFERENCES turns ON DELETE SET NULL
+);
 CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs ON DELETE CASCADE, connection TEXT, preset TEXT);
 CREATE TABLE IF NOT EXISTS custom_models(
   id TEXT PRIMARY KEY,
@@ -256,6 +261,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   transaction(() => {
     migrate(all, run);
+    run("UPDATE comparisons SET status='interrupted' WHERE status='running'");
     for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
       finishJob(id, 'interrupted', null, true);
   });
@@ -490,6 +496,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
+  function comparison(chat) {
+    const row = one('SELECT * FROM comparisons WHERE chat=?', chat);
+    return row && { ...row, candidates: JSON.parse(row.candidates) };
+  }
   function thread(id) {
     const chat = getChat(id);
     const labels = tree.labels(chat.id);
@@ -505,6 +515,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       chat,
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
+      comparison: comparison(id),
       runs: tree.runs(id),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
@@ -512,16 +523,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     };
   }
 
-  async function generate(chat, options) {
-    const { mode = 'send', profile: selection } = options;
+  function resolveModel(selection, mode) {
+    ensure(selection && typeof selection.model === 'string', 'Choose an available model.');
     const continuing = mode === 'continue';
-    const summarizing = mode === 'summary';
     const naming = mode === 'title';
-    const auxiliary = summarizing || naming;
-    ensure(
-      ['send', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
-      'Unknown action.',
-    );
+    const auxiliary = naming || mode === 'summary';
     const conn = ensure(
       one('SELECT * ' + connections + ' WHERE id=?', selection.connection),
       'Choose a connection.',
@@ -578,13 +584,174 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       params: parameters(engine, values, continuing, supported),
     };
     ensure(JSON.parse(conn.models).includes(profile.model), 'Select an available model.');
-    const memProfile = !auxiliary && !continuing ? memory.profile(chat.room) : null;
-    const comfyGrant = !auxiliary && !continuing ? media.grant(chat.room) : null;
+    return { conn, engine, profile, supported };
+  }
+
+  function compare(chat, input) {
+    checkBranchVersion(chat, input);
+    const { profiles } = input;
+    ensure(
+      Array.isArray(profiles) && profiles.length >= 2 && profiles.length <= 4,
+      'Select two to four models or presets.',
+    );
+    const id = uid();
+    const seen = new Set();
+    const endpoints = new Set();
+    const candidates = [];
+    const plans = transaction(() => {
+      const text = clean(input.text);
+      const parent = append(chat.id, chat.leaf, 'user', text);
+      if (input.image) attach(parent, input.image);
+      if (chat.title === 'New chat')
+        run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+      const scope = getChat(chat.id);
+      const path = pathTo(chat.id, parent, scope);
+      const card = getRoom(chat.room).card;
+      const plans = profiles.map((selection) => {
+        const resolved = resolveModel(selection, 'compare');
+        const { conn, profile } = resolved;
+        const key = JSON.stringify([conn.id, profile.model, profile.preset || null]);
+        ensure(!seen.has(key), 'Choose different models or named presets.');
+        seen.add(key);
+        endpoints.add(conn.url);
+        let name = profile.model;
+        if (profile.preset) {
+          const custom = one('SELECT * FROM custom_models WHERE id=?', profile.preset);
+          ensure(
+            custom &&
+              custom.connection === conn.id &&
+              custom.model === profile.model &&
+              custom.updated === selection.updated,
+            'A preset changed. Review the comparison again.',
+          );
+          name = custom.name;
+        }
+        candidates.push({ name, model: profile.model, server: conn.name });
+        const report = assemble(card, scope, path, profile, 'compare');
+        ensure(
+          report.input + Math.max(1, report.reserve) <= report.context,
+          name + ' needs a larger context or smaller reply limit.',
+        );
+        return { resolved, report, parent, scope };
+      });
+      // Every candidate sees the same slice, including prompt-only edits and summaries.
+      // A smaller context or a longer preset instruction can narrow the common history.
+      const trim = Math.max(...plans.map((plan) => plan.report.trimmed));
+      for (const plan of plans) {
+        if (plan.report.trimmed < trim)
+          plan.report = assemble(
+            card,
+            scope,
+            path,
+            plan.resolved.profile,
+            'compare',
+            undefined,
+            null,
+            null,
+            trim,
+          );
+        plan.messages = providerMessages(plan.report, picture);
+      }
+      for (const active of live.values())
+        ensure(
+          ![...endpoints].some((url) => active.endpoints.has(url)),
+          'One of these servers is busy. Wait for its current reply or stop it first.',
+        );
+      run(
+        "INSERT OR REPLACE INTO comparisons VALUES(?,?,?,?,'running',NULL)",
+        chat.id,
+        id,
+        parent,
+        JSON.stringify(candidates),
+      );
+      return plans;
+    });
+
+    const task = { controller: new AbortController(), endpoints, candidates, comparison: id };
+    live.set(chat.id, task);
+    task.done = (async () => {
+      let status = 'done';
+      try {
+        for (const [index, plan] of plans.entries()) {
+          if (task.controller.signal.aborted) break;
+          task.index = index;
+          // Never send a queued prompt to a connection that was removed or reconfigured.
+          const { conn } = plan.resolved;
+          const current = one('SELECT * ' + connections + ' WHERE id=?', conn.id);
+          if (
+            !current ||
+            current.url !== conn.url ||
+            current.key !== conn.key ||
+            current.provider !== conn.provider ||
+            !JSON.parse(current.models).includes(plan.resolved.profile.model)
+          ) {
+            candidates[index].error = 'Connection changed before this request started.';
+            continue;
+          }
+          await generate(plan.scope, { profile: plan.resolved.profile }, { plan, task });
+        }
+        if (task.controller.signal.aborted)
+          status = task.controller.signal.reason === shutdown ? 'interrupted' : 'stopped';
+      } catch (error) {
+        status = 'failed';
+        candidates[task.index].error = error.message;
+      } finally {
+        transaction(() => {
+          // Keep chat usable if the reader leaves the deck or the last candidate fails.
+          const first = candidates
+            .filter((c) => c.job)
+            .map((c) =>
+              one(
+                "SELECT target FROM jobs WHERE id=? AND status='done' AND target IS NOT NULL",
+                c.job,
+              ),
+            )
+            .find(Boolean);
+          if (first) select(chat.id, first.target);
+          else if (status === 'done') status = 'failed';
+          run(
+            'UPDATE comparisons SET status=?, candidates=? WHERE chat=?',
+            status,
+            JSON.stringify(candidates),
+            chat.id,
+          );
+        });
+        live.delete(chat.id);
+        changed(chat.id, status);
+      }
+    })();
+    return { chat: chat.id, comparison: id, job: task.job };
+  }
+
+  async function generate(chat, options, batch) {
+    const mode = batch ? 'compare' : options.mode || 'send';
+    const selection = options.profile;
+    const continuing = mode === 'continue';
+    const summarizing = mode === 'summary';
+    const naming = mode === 'title';
+    const auxiliary = summarizing || naming;
+    ensure(
+      batch || ['send', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
+      'Unknown action.',
+    );
+    const { conn, engine, profile, supported } = batch?.plan.resolved ?? resolveModel(selection, mode);
+    if (!batch) {
+      for (const active of live.values())
+        ensure(!active.comparison || !active.endpoints.has(conn.url),
+          'This server is comparing replies. Wait for the comparison or stop it first.');
+    }
+    const memProfile = !batch && !auxiliary && !continuing ? memory.profile(chat.room) : null;
+    const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
     const { memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported);
     const before = chat.leaf;
     function prepare() {
+      if (batch) {
+        const { parent, report, messages } = batch.plan;
+        const answer = append(chat.id, parent, 'assistant', '', profile.model);
+        return { answer, id: parent, report, messages, prior: '', priorThought: '' };
+      }
       if (auxiliary) {
         checkBranchVersion(chat, options);
         if (summarizing)
@@ -689,6 +856,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      if (batch) {
+        const { task } = batch;
+        task.candidates[task.index].job = job;
+        run('UPDATE comparisons SET candidates=? WHERE chat=?', JSON.stringify(task.candidates), chat.id);
+      }
       // Remember opaque IDs for routing and attribution, never endpoints or keys.
       run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, selection.preset || null);
       // Save only translated request settings, never the connection, credentials or prompt.
@@ -698,6 +870,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         job,
         JSON.stringify({
           provider: engine,
+          ...(batch && { comparison: batch.task.comparison, candidate: batch.task.candidates[batch.task.index].name }),
           context,
           contextSource: profile.contextSource,
           reserve,
@@ -711,13 +884,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { ...prepared, job };
     });
     const { answer, job, messages, prior } = info;
-    const controller = new AbortController();
-    const task = { job, controller };
+    const controller = batch?.task.controller ?? new AbortController();
+    const task = batch?.task ?? { controller, endpoints: new Set([conn.url]) };
+    task.job = job;
     live.set(chat.id, task);
     if (!auxiliary) prompts.remember(job, answer, info.report);
     changed(chat.id);
     let suggestion;
-    task.done = (async () => {
+    const done = (async () => {
       const started = Date.now();
       let text = '',
         thought = info.priorThought,
@@ -1309,17 +1483,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               job,
               text.trim(),
             );
+          if (batch && Number.isFinite(usage?.cost) && usage.cost >= 0) {
+            batch.task.candidates[batch.task.index].cost = usage.cost;
+            run("UPDATE generation_settings SET data=json_set(data,'$.cost',?) WHERE job=?", usage.cost, job);
+          }
           finishJob(job, status, error, controller.signal.reason === shutdown);
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
         if (status === 'done' && conn.router === 'llama-swap') {
           await syncLlamaSwapLimit(profile.model, false);
         }
-        live.delete(chat.id);
-        // A finished helper request has no new chat reply to announce.
-        changed(chat.id, auxiliary ? 'change' : status);
+        if (!batch) {
+          live.delete(chat.id);
+          // A finished helper request has no new chat reply to announce.
+          changed(chat.id, auxiliary ? 'change' : status);
+        }
       }
     })();
+    if (batch) return done;
+    task.done = done;
     if (naming) {
       await task.done;
       return { job, chat: chat.id, suggestion };
@@ -1427,7 +1609,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
-      const tasks = [...live.values()].filter((t) => allJobs || t.job === p.job);
+      const tasks = [...live.values()].filter((t) => allJobs || t.job === p.job || t.comparison === p.job || t.candidates?.some((c) => c.job === p.job));
       await cancel(tasks);
       if (allJobs) await media.stopJob();
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
@@ -1689,6 +1871,37 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.contextId === undefined || p.contextId === chat.contextId,
           'Branch settings changed on another device. Reopen the branch and review them.',
         );
+      }
+      if (type === 'compare') return compare(chat, p);
+      if (type === 'keepComparison') {
+        checkBranchVersion(chat, p);
+        const group = comparison(chat.id);
+        ensure(
+          group && group.id === p.comparison && group.candidates.some((c) => c.job === p.job),
+          'Reopen the current comparison.',
+        );
+        const target = one(
+          "SELECT target FROM jobs WHERE chat=? AND id=? AND status='done'",
+          chat.id,
+          p.job,
+        )?.target;
+        ensure(
+          target && getTurn(chat.id, target).parent === group.parent,
+          'Choose a finished reply.',
+        );
+        ensure(
+          group.parent === chat.leaf ||
+            group.candidates.some(
+              (c) => c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, chat.leaf),
+            ),
+          'This chat has moved on. Open its branches to switch replies.',
+        );
+        transaction(() => {
+          select(chat.id, target);
+          run('UPDATE comparisons SET kept=? WHERE chat=?', target, chat.id);
+        });
+        changed(chat.id);
+        return { chat: chat.id };
       }
       if (type === 'generate') return generate(chat, p);
       if (type === 'deleteChat') {

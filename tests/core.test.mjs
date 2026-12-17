@@ -23,7 +23,7 @@ async function setup(t, generate, options = {}) {
       return generate(init, requests.length);
     },
   });
-  t.after(() => core.close());
+  if (!options.manualClose) t.after(() => core.close());
   const { connection, model } = await core.action('connect', {
     name: 'Local',
     url: 'http://example.invalid',
@@ -1773,4 +1773,213 @@ test('model favorites merge per device once, unstars survive old devices, and pr
   await reopened.action('deleteCustomModel',{id: edit.id, expectedUpdated: reopened.state().customModels[0].updated});
   assert.deepEqual(reopened.state().favoriteModels,[second]);
   await assert.rejects(reopened.action('saveCustomModel',edit), /deleted/);
+});
+
+test('compare freezes one branch, applies separate presets and keeps finished siblings across restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'comparison-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  let release;
+  const first = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { core, chat, profile, requests } = await setup(
+    t,
+    async (_, i) => {
+      if (i === 1) await first;
+      return Response.json({
+        choices: [{ message: { content: 'Version ' + i } }],
+        usage: { completion_tokens: 8, cost: 0.002 },
+      });
+    },
+    { file, manualClose: true },
+  );
+  const { customModel } = await core.action('saveCustomModel', {
+    name: 'Alternate',
+    connection: profile.connection,
+    model: profile.model,
+    tuning: { temperature: 0.77 },
+  });
+  const alternate = {
+    ...profile,
+    preset: customModel.id,
+    updated: customModel.updated,
+    params: { temperature: 0.77 },
+  };
+  const { leaf, contextId } = core.thread(chat).chat;
+  const input = { chat, leaf, contextId, text: 'Tell me a story', profiles: [profile, alternate] };
+  const size = core.thread(chat).turns.length;
+  await assert.rejects(
+    core.action('compare', { ...input, profiles: [profile, profile] }),
+    /different models/,
+  );
+  await assert.rejects(
+    core.action('compare', { ...input, profiles: [profile, { ...alternate, context: 1 }] }),
+    /context/,
+  );
+  await assert.rejects(core.action('compare', { ...input, leaf: 'old' }), /branch changed/);
+  assert.equal(core.thread(chat).turns.length, size);
+  const { comparison } = await core.action('compare', input);
+  assert.equal(requests.length, 1);
+  assert.equal(core.thread(chat).comparison.status, 'running');
+  await assert.rejects(core.action('compare', input), /Stop/);
+  release();
+  for (let i = 0; i < 100 && core.thread(chat).comparison.status === 'running'; i++) await sleep(5);
+  const ready = core.thread(chat);
+  assert.equal(ready.comparison.status, 'done');
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[0].body.messages, requests[1].body.messages);
+  assert.equal(requests[0].body.tools, undefined);
+  assert.equal(requests[1].body.temperature, 0.77);
+  assert.equal(ready.turns.length, size + 3);
+  assert.equal(ready.turns.at(-1).parent, ready.turns.at(-2).parent);
+  assert.equal(ready.comparison.candidates[1].cost, 0.002);
+  const savedRun = ready.runs.find((r) => r.id === ready.comparison.candidates[1].job);
+  assert.equal(savedRun.settings.candidate, 'Alternate');
+  assert.equal(savedRun.settings.cost, 0.002);
+  assert.equal(savedRun.settings.comparison, comparison);
+  assert.ok(!JSON.stringify(ready).includes('private-test-string'));
+  assert.equal(ready.chat.leaf, ready.turns.at(-2).id);
+  const keep = {
+    chat,
+    leaf: ready.chat.leaf,
+    contextId: ready.chat.contextId,
+    comparison,
+    job: ready.comparison.candidates[1].job,
+  };
+  await core.action('keepComparison', keep);
+  await assert.rejects(core.action('keepComparison', keep), /branch changed/);
+  assert.equal(core.thread(chat).chat.leaf, ready.turns.at(-1).id);
+  await core.close();
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  assert.equal(reopened.thread(chat).comparison.kept, ready.turns.at(-1).id);
+  assert.equal(reopened.thread(chat).runs.length, 2);
+  await reopened.action('deleteChat', { chat });
+});
+
+test('Stop during comparison cancels the active request and never sends queued models', async (t) => {
+  const { core, chat, profile, requests } = await setup(
+    t,
+    ({ signal }) =>
+      new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason))),
+  );
+  const { connection, model } = await core.action('connect', {
+    name: 'Second',
+    url: 'http://other.invalid',
+  });
+  const { leaf, contextId } = core.thread(chat).chat;
+  const { comparison } = await core.action('compare', {
+    chat,
+    leaf,
+    contextId,
+    text: 'Wait',
+    profiles: [profile, { ...profile, connection, model }],
+  });
+  await core.action('stop', { job: comparison });
+  assert.equal(core.thread(chat).comparison.status, 'stopped');
+  assert.equal(core.thread(chat).turns.at(-1).role, 'user');
+  assert.equal(requests.length, 1);
+  assert.equal(core.thread(chat).runs[0].status, 'stopped');
+});
+
+test('comparison trims to shared history, tolerates one failed model and protects a later turn', async (t) => {
+  const { core, chat, profile, send, done, requests } = await setup(t, async (_, i) =>
+    i === 2 ? new Response('Model unavailable', { status: 503 }) : reply('Answer ' + i),
+  );
+  const { connection, model } = await core.action('connect', {
+    name: 'Small',
+    url: 'http://small.invalid/v1',
+  });
+  await send({ text: 'Old message '.repeat(500) });
+  await done();
+  const { leaf, contextId } = core.thread(chat).chat;
+  const profiles = [profile, { ...profile, connection, model, context: 1400, reserve: 100 }];
+  await core.action('compare', { chat, leaf, contextId, text: 'Which one?', profiles });
+  for (let i = 0; i < 100 && core.thread(chat).comparison.status === 'running'; i++) await sleep(5);
+  assert.equal(requests.length, 3);
+  assert.deepEqual(requests[1].body.messages, requests[2].body.messages);
+  assert.ok(!JSON.stringify(requests[2].body.messages).includes('Old message'));
+  const ready = core.thread(chat);
+  const [failed, finished] = ready.comparison.candidates;
+  assert.equal(ready.runs.find((r) => r.id === failed.job).status, 'failed');
+  assert.equal(ready.runs.find((r) => r.id === finished.job).target, ready.chat.leaf);
+  assert.equal(ready.turns.at(-1).content, 'Answer 3');
+  assert.equal(ready.turns.filter((t) => t.parent === ready.comparison.parent).length, 1);
+  await send({ text: 'Next question' });
+  await done();
+  const now = core.thread(chat).chat;
+  await assert.rejects(
+    core.action('keepComparison', {
+      chat,
+      leaf: now.leaf,
+      contextId: now.contextId,
+      comparison: ready.comparison.id,
+      job: finished.job,
+    }),
+    /moved on/,
+  );
+});
+
+test('comparison never sends a queued prompt through a disconnected API', async (t) => {
+  let release;
+  const held = new Promise((resolve) => {
+    release = resolve;
+  });
+  const { core, chat, profile, requests } = await setup(t, async () => {
+    await held;
+    return reply('Safe');
+  });
+  const { connection, model } = await core.action('connect', {
+    name: 'Other',
+    url: 'http://other.invalid',
+  });
+  const { leaf, contextId } = core.thread(chat).chat;
+  await core.action('compare', {
+    chat,
+    leaf,
+    contextId,
+    text: 'One prompt',
+    profiles: [profile, { ...profile, connection, model }],
+  });
+  await core.action('disconnect', { id: connection });
+  release();
+  for (let i = 0; i < 100 && core.thread(chat).comparison.status === 'running'; i++) await sleep(5);
+  assert.equal(requests.length, 1);
+  assert.match(core.thread(chat).comparison.candidates[1].error, /Connection changed/);
+});
+
+test('closing during comparison marks the queue interrupted without replay on reopen', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'comparison-restart-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const file = join(dir, 'test.db');
+  const { core, chat, profile, requests } = await setup(t, async () => new Promise(() => {}), {
+    file,
+    manualClose: true,
+  });
+  const { connection, model } = await core.action('connect', {
+    name: 'Other',
+    url: 'http://other.invalid',
+  });
+  const { leaf, contextId } = core.thread(chat).chat;
+  await core.action('compare', {
+    chat,
+    leaf,
+    contextId,
+    text: 'One prompt',
+    profiles: [profile, { ...profile, connection, model }],
+  });
+  await core.close();
+  const reopened = createCore(file, {
+    fetcher: async () => {
+      requests.push('unexpected');
+      return reply('unexpected');
+    },
+  });
+  t.after(() => reopened.close());
+  const thread = reopened.thread(chat);
+  assert.equal(thread.comparison.status, 'interrupted');
+  assert.equal(thread.runs[0].status, 'interrupted');
+  assert.equal(thread.chat.leaf, thread.comparison.parent);
+  assert.equal(requests.length, 1);
 });

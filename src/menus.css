@@ -958,10 +958,13 @@ main.desktop[data-glass='room'] .panes .chat:after {
 }
 .runSettings dl {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
+  gap: 4px;
   margin: 4px 0;
 }
 .runSettings dd {
+  overflow-wrap: anywhere;
+  text-align: right;
   margin: 0;
   color: var(--text);
 }

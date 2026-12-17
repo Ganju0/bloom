@@ -1,3 +1,4 @@
+import { Compare } from './compare';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
@@ -563,6 +564,8 @@ function Bloom() {
       }),
     );
   };
+  const compareThread = owner === 'second' && other && threads[other] ? threads[other] : thread;
+  const compareChat = compareThread.chat.id;
   const requestProfile = {
     ...profile(choice ? choice.baseRef : '', tune, choice?.capacity),
     provider: engine,
@@ -1187,15 +1190,33 @@ function Bloom() {
             }}
           />
           <div className="modelSwitcherFoot">
+            {compareThread.comparison && (
+              <LinkRow
+                icon="Columns2"
+                label="Review comparison"
+                run={() => popup('compareReview')}
+              />
+            )}
+            {compareThread.comparison?.status !== 'running' && (
+              <LinkRow icon="Columns2" label="Compare models" run={() => popup('compare')} />
+            )}
             {hasLlamaSwap && (
               <Switch
                 label="Follow loaded model"
-                checked={followLoaded && !choice?.custom && (!model || choice?.router === 'llama-swap')}
+                checked={
+                  followLoaded && !choice?.custom && (!model || choice?.router === 'llama-swap')
+                }
                 change={(enabled) => {
                   setFollowLoaded(enabled);
                   if (enabled) {
-                    const ready = choices.find((c) => !c.custom && swapStates[c.id]?.state === 'ready');
-                    setModel(ready?.id || choices.find((c) => !c.custom && c.router === 'llama-swap')?.id || '');
+                    const ready = choices.find(
+                      (c) => !c.custom && swapStates[c.id]?.state === 'ready',
+                    );
+                    setModel(
+                      ready?.id ||
+                        choices.find((c) => !c.custom && c.router === 'llama-swap')?.id ||
+                        '',
+                    );
                   }
                 }}
               />
@@ -1203,6 +1224,27 @@ function Bloom() {
             <LinkRow icon="Settings" label="Manage models & APIs" run={() => open('models')} />
           </div>
         </Pop>
+      )}
+      {(pop === 'compare' || pop === 'compareReview') && (
+        <Compare
+          key={compareChat}
+          thread={compareThread}
+          choices={choices}
+          current={model}
+          profiles={profiles}
+          ready={swapStates}
+          stars={modelStars.ids}
+          draft={drafts.items[compareChat]}
+          update={(text) => drafts.update(compareChat, { text })}
+          accepted={(draft) => drafts.accepted(compareChat, draft)}
+          running={data.jobs.some((j) => j.chat === compareChat && j.status === 'running')}
+          pre={prefs.instructions}
+          post={prefs.post}
+          mobile={mobile}
+          review={pop === 'compareReview'}
+          reload={() => Promise.all([load(compareChat), refresh()])}
+          close={() => popup('')}
+        />
       )}
       {pop === 'wallpaper' && (
         <Pop title={room.card.name + ' · Wallpaper'} close={() => popup('')}>

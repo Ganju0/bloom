@@ -82,6 +82,18 @@ export function RunInfo({ run: r }: { run: Run }) {
         <details className="runSettings" key={r.id}>
           <summary>Generation settings</summary>
           <dl>
+            {r.settings.candidate && (
+              <>
+                <dt>Candidate</dt>
+                <dd>{r.settings.candidate}</dd>
+              </>
+            )}
+            {r.settings.cost != null && (
+              <>
+                <dt>Reported cost</dt>
+                <dd>${r.settings.cost}</dd>
+              </>
+            )}
             <dt>API type</dt>
             <dd>{r.settings.provider}</dd>
             <dt>Context</dt>

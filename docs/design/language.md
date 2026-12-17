@@ -10,6 +10,10 @@ Read the [original Bloom blueprint](../../../bloom/PROJECT.md), especially §0, 
 
 ## Owner decisions
 
+2026-12-16 · Owner approved sequential comparison from blueprint §3.3 and pins 25 and 53. Implemented in Chat → Switch model. Model management stays separate. The server preflights two to four profiles before saving one user turn. Candidates share the same trimmed history and run sequentially with their own instructions, model settings and tools off. A busy endpoint blocks comparison until free. During a run, Stop clears the queue. The first successful sibling becomes active until the user chooses another. Review comparison shows the latest set per chat. Earlier replies remain in the branch tree, with candidate name, translated settings and reported cost retained in generation history.
+
+Checks for this slice · Build and type check, 98 server tests, 17 Firefox scenarios including the comparison flow at 320, 360, 390, 768, 1280 and 1920 px. Covered midstream reload, selecting a sibling, four-candidate Stop, failed and disconnected endpoints, shared trimming, stale edits and restart without replay. Simulated providers only. A socket-restricted test calls the HTTP handler in process. On the LAN verify physical keyboard and swipe behavior, two-device continuity, VRAM reuse and a real cold swap. No provider, ComfyUI or server changes were made on the live machine by this pass.
+
 | Area | Intended behavior and acceptance check | Current state |
 | --- | --- | --- |
 | Project Plan | New owner request. Read the whole plan in Bloom on either device. Search a topic, see the rationale, implementation and next check, then comment without leaving the section. Comments belong to the owner across rooms and stay outside model prompts. | Implemented. SQLite reopen and conflict handling passed. Firefox checked search, editing, event refresh, local drafts and printable HTML. |

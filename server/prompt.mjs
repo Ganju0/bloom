@@ -141,6 +141,7 @@ export function assemble(
   instruction,
   memory = null,
   comfy = null,
+  minimumTrim = 0,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
@@ -260,7 +261,7 @@ export function assemble(
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
     const item = message(turn.role, [{ source, text }], image);
     const over = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
-    if (over && kept >= required) {
+    if ((over || i < minimumTrim) && kept >= required) {
       trimmed = i + 1;
       omissions.push(
         (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +
