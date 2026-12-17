@@ -14,7 +14,17 @@ Check the caller’s memory grant and storage scope on each write. The prompt gu
 
 ### Studio and runtime boundaries
 
-Comparison requests are text responses with tools omitted. Trying four candidates must never start four Studio jobs, mutate memories or change wallpaper.
+Model capability detection can narrow tool exposure. It grants no character permissions. Launch commands stay on the server during discovery. Only engine identifiers and validated model metadata are needed in sampler state.
+
+Checking models never sends a prompt or starts a load. Sending to multiple llama-swap models permits Bloom to warm the selected bases, check readiness and retry the warm-up once. Never replay a generation because a load failed. Stop aborts Bloom’s wait and skips subsequent work. Runtime controls and the underlying router configuration remain separate.
+
+Scheduling across chats shares endpoint availability only. Each chat keeps its own prompt, settings, permission checks and result records. Recheck queued connections before dispatch.
+
+Comparison requests omit tools for every candidate, including later additions and regenerations. Multiple regenerations of an ordinary reply also omit tools to prevent repeated side effects. A single ordinary regeneration retains the profile’s usual grants. A testing queue must never start Studio jobs, mutate memories or change wallpaper. Selecting a response and sending an ordinary chat request returns to that profile’s grants.
+
+Owner decision · Save the assembled comparison input in SQLite and tree backups so the user can inspect or reuse it after a restart. This can include private dialogue, persona, lore, notes and system instructions. Store one compressed shared input, image references and per-run instructions and settings. Keep endpoint credentials out. The inspector checks the chat and run. Characters receive no comparison archive access. Any client with access to this password-free development server can use the human controls. A backup can preserve text after the original conversation changes.
+
+Local Ovis sends agent prompts through Herdr. When the native transcript is missing, the chat can display marked questions and replies from that pane’s visible Codex output. This text grants no tool access and stays out of model context. A fallback transcript does not authorize a terminal send. A rejected agent prompt keeps the draft for the user. Shell input remains an explicit operator action.
 
 Studio checks the requesting room when resolving a private image input. Sharing makes the asset available across rooms. When approval is enabled, review the workflow inputs and whether the result will change the wallpaper. A Studio draft may be reviewed without starting a job. Stop targets the submitted job ID. Runtime controls, launch commands and Ovis panes remain outside the character tool list. Treat logs as sensitive even after credential masking. The password-free development LAN is a trust boundary, so anyone with access to Bloom can operate its owner controls.
 

@@ -1,3 +1,4 @@
+import { modelProvider } from '../server/providers.mjs';
 import { fallbackContext } from '../server/prompt.mjs';
 import type { CustomFont } from './fonts';
 import { useState, useEffect } from 'react';
@@ -214,8 +215,10 @@ export type Chat = {
   updated: number;
   persona: string;
   personaBio?: string;
+  personaSettings?: PersonaSettings | null;
 };
 export type Turn = {
+  at: number;
   revision?: string;
   greetingSource?: string;
   id: string;
@@ -264,21 +267,27 @@ export type ModelStats = Counts &
     failed: number;
     latest: number;
   };
+export type Candidate = {
+  name: string;
+  model: string;
+  server: string;
+  connection?: string;
+  preset?: string;
+  job?: string;
+  cost?: number;
+  error?: string;
+};
+export type Comparison = {
+  id: string;
+  parent: string;
+  kept?: string | null;
+  saved: number;
+  status: string;
+  candidates: Candidate[];
+};
 export type Thread = {
-  comparison?: {
-    id: string;
-    parent: string;
-    kept?: string | null;
-    status: string;
-    candidates: {
-      name: string;
-      model: string;
-      server: string;
-      job?: string;
-      cost?: number;
-      error?: string;
-    }[];
-  };
+  comparison?: Comparison;
+  comparisons?: Comparison[];
   recovery?: string;
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };
@@ -374,6 +383,7 @@ export type Connection = {
   models: string[];
   limits?: Record<string, number>;
   capabilities?: Record<string, string[]>;
+  engines?: Record<string, string>;
 };
 export type CustomModel = {
   id: string;
@@ -393,6 +403,7 @@ export type ModelChoice = {
   provider: string;
   router?: string;
   shared: boolean;
+  automatic?: boolean;
   supported?: string[];
   capacity?: number;
   custom?: CustomModel;
@@ -413,7 +424,8 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
       baseModel: name,
       connectionId: api.id,
       server,
-      provider: api.provider ?? 'custom',
+      provider: modelProvider(api, name),
+      automatic: api.provider === 'auto',
       router: api.router,
       shared: counts.get(name)! > 1,
       supported:
@@ -432,7 +444,8 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
       baseModel: cm.model,
       connectionId: cm.connection,
       server: serverOf(api),
-      provider: api.provider ?? 'custom',
+      provider: modelProvider(api, cm.model),
+      automatic: api.provider === 'auto',
       router: api.router,
       shared: false,
       supported:
@@ -448,6 +461,7 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
 }
 export type Note = { id: string; room: string; title: string; body: string };
 export type Job = {
+  queue?: { position: number; total: number; waiting?: boolean };
   connection?: string | null;
   preset?: string | null;
   mode: string;
@@ -458,7 +472,20 @@ export type Job = {
   target: string | null;
   model: string;
 };
-export type Persona = { id: string; name: string; description: string };
+export type PersonaSettings = {
+  portrait: string | null;
+  position: 'before_char' | 'after_char' | 'at_depth';
+  role: 'system' | 'user' | 'assistant';
+  depth: number;
+};
+export type Persona = PersonaSettings & {
+  id: string;
+  revision: string | null;
+  name: string;
+  description: string;
+  isDefault: number;
+};
+export const portraitUrl = (id: string) => '/api/portrait?id=' + encodeURIComponent(id);
 export type Data = {
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string }[];

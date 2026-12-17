@@ -1,10 +1,11 @@
+import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
 import { builtInFonts, type CustomFont } from './fonts';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { ModelDetail } from './model-detail';
 import { useState, type FormEvent } from 'react';
-import { providers, providerName } from '../server/providers.mjs';
+import { modelProvider, providers, providerName } from '../server/providers.mjs';
 import {
   art,
   api,
@@ -33,102 +34,6 @@ const form = (e: FormEvent<HTMLFormElement>) => {
   return Object.fromEntries(new FormData(e.currentTarget));
 };
 type Version = { id: number; at: number; name: string; description?: string; first_mes?: string };
-function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; act: Action }) {
-  const [edit, setEdit] = useState('');
-  const persona = items.find((item) => item.id === edit);
-  if (edit)
-    return (
-      <form
-        className="stack"
-        onSubmit={async (e) => {
-          const values = form(e);
-          if (await act('persona', { ...values, id: persona?.id })) setEdit('');
-        }}
-      >
-        <div className="row">
-          <Btn label="Back to personas" icon="ArrowLeft" run={() => setEdit('')} />
-          <strong>{persona ? 'Edit persona' : 'New persona'}</strong>
-        </div>
-        <label>
-          Persona name
-          <input required name="name" maxLength={100} defaultValue={persona?.name} />
-        </label>
-        <label>
-          Description
-          <textarea name="description" rows={6} defaultValue={persona?.description} />
-        </label>
-        <div className="row">
-          {persona && (
-            <Btn
-              label="Delete persona"
-              icon="Trash2"
-              run={async () => {
-                if (
-                  confirm('Delete this saved persona? Existing chats keep their copy.') &&
-                  (await act('deletePersona', { id: edit }))
-                )
-                  setEdit('');
-              }}
-            />
-          )}
-          <i />
-          <button className="primary">Save persona</button>
-        </div>
-      </form>
-    );
-  return (
-    <div className="stack">
-      <div className="row">
-        <strong>Chatting as {chat.persona}</strong>
-        <i />
-        <Btn icon="Plus" label="New persona" run={() => setEdit('new')}>
-          New persona
-        </Btn>
-      </div>
-      {!items.length ? (
-        <p>Save a name and description to reuse across chats.</p>
-      ) : (
-        <FindList
-          items={items}
-          search="Search personas"
-          extract={(t) => t.name}
-          row={(t) => (
-            <div className="row" key={t.id}>
-              <button
-                className="settingRow"
-                aria-pressed={chat.persona === t.name && (chat.personaBio || '') === t.description}
-                onClick={() =>
-                  act('context', {
-                    chat: chat.id,
-                    leaf: chat.leaf,
-                    contextId: chat.contextId,
-                    persona: t.name,
-                    personaBio: t.description,
-                    note: chat.note,
-                    system: chat.system,
-                    depth: chat.depth,
-                  })
-                }
-              >
-                <Icon name="CircleUserRound" />
-                <span>
-                  {t.name}
-                  <small>{t.description}</small>
-                </span>
-                <i />
-                {chat.persona === t.name && (chat.personaBio || '') === t.description
-                  ? 'In use'
-                  : 'Use'}
-              </button>
-              <Btn label={'Edit ' + t.name} icon="Pencil" run={() => setEdit(t.id)} />
-            </div>
-          )}
-        />
-      )}
-    </div>
-  );
-}
-
 export function Characters({
   rooms,
   chat,
@@ -318,11 +223,32 @@ export function Characters({
   );
 }
 
-const providerOptions = Object.entries(providers).map(([id, item]) => (
-  <option key={id} value={id}>
-    {item.name}
-  </option>
-));
+const providerOptions = (
+  <>
+    <option value="auto">Auto-detect</option>
+    {Object.entries(providers).map(([id, item]) => (
+      <option key={id} value={id}>
+        {item.name}
+      </option>
+    ))}
+  </>
+);
+
+function connectionInfo(connection: Connection) {
+  const { models, router, engines, provider } = connection;
+  const count = models.length + (models.length === 1 ? ' model' : ' models');
+  if (provider !== 'auto') return count;
+  if (router === 'llama-swap') {
+    const known = Object.keys(engines ?? {}).length;
+    return known
+      ? 'llama-swap · ' + known + ' of ' + count + ' identified'
+      : count + ' · Load a model to detect its engine';
+  }
+  const engine = modelProvider(connection, models[0]);
+  return (
+    count + ' · ' + (engine === 'compatible' ? 'OpenAI-compatible fallback' : providerName(engine))
+  );
+}
 
 type ModelStars = { ids: ReadonlySet<string>; toggle: (id: string) => void };
 type SwapModelMap = Record<string, { state: string; since?: number | null }>;
@@ -357,6 +283,7 @@ export function Models({
 }) {
   const [adding, add] = useState(!connections.length && !stats.length),
     [busy, setBusy] = useState(false),
+    [newProvider, setNewProvider] = useState('auto'),
     [inspecting, setInspecting] = useState('');
   const allChoices = modelChoices(connections, customModels);
   const inspectedChoice = inspecting ? allChoices.find((c) => c.id === inspecting) : undefined;
@@ -408,6 +335,7 @@ export function Models({
           setBusy(false);
           if (r) {
             if (!model && !connections.length && r.modelCount === 1) pick(r.connection + ':' + r.model);
+            setNewProvider('auto');
             add(false);
           }
         }}
@@ -424,12 +352,14 @@ export function Models({
         </label>
         <label>
           Provider
-          <select name="provider" defaultValue="compatible" aria-describedby="provider-hint">
+          <select name="provider" value={newProvider} onChange={(e) => setNewProvider(e.target.value)} aria-describedby="provider-hint">
             {providerOptions}
           </select>
         </label>
         <small id="provider-hint" className="modelQuiet">
-          Select OpenAI-compatible for an unlisted server.
+          {newProvider === 'auto'
+            ? 'Detects loaded llama-swap models, OpenAI and OpenRouter. Other APIs use OpenAI-compatible settings.'
+            : 'This provider applies to every model on the connection.'}
         </small>
         <label>
           API base URL
@@ -522,7 +452,7 @@ export function Models({
               />
             </div>
             <small className="connectionMeta">
-              {c.url} · {c.models.length} {c.models.length === 1 ? 'model' : 'models'}
+              {c.url} · {connectionInfo(c)}
             </small>
             <label>
               Provider
@@ -548,6 +478,7 @@ export function Models({
 }
 export function ModelList({
   manage = false,
+  selection,
   connections,
   customModels = [],
   model,
@@ -558,6 +489,7 @@ export function ModelList({
   onSwapUnload,
 }: {
   manage?: boolean;
+  selection?: { ids: string[]; change: (ids: string[]) => void };
   connections: Connection[];
   customModels?: CustomModel[];
   model: string;
@@ -568,6 +500,7 @@ export function ModelList({
   onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
   const models = modelChoices(connections, customModels);
+  const checked = new Set(selection?.ids);
   const multiServer = connections.length > 1;
   // Keep loaded models in reach, favorites next, and the rest in predictable numeric order.
   models.sort((a, b) => {
@@ -581,10 +514,18 @@ export function ModelList({
       continuous
       items={models}
       search="Search models"
+      matchAction={selection && ((matches, query) => (
+        <button type="button" disabled={matches.every(m => checked.has(m.id))}
+          onClick={() => selection.change([...new Set([...checked, ...matches.map(m => m.id)])])}>
+          {query ? 'Select matches' : 'Select all'}
+        </button>
+      ))}
       extract={(m) =>
         m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
       }
       row={(m) => {
+        const toggle = () => selection?.change(checked.has(m.id)
+          ? selection.ids.filter(id => id !== m.id) : [...selection.ids, m.id]);
         const favorite = stars.ids.has(m.id);
         const name = m.server + ' · ' + m.name;
         const engine = providerName(m.provider, 'Custom');
@@ -593,6 +534,12 @@ export function ModelList({
         const warm = swapState === 'ready' || swapState === 'starting';
         return (
           <div className="modelEntry" key={m.id}>
+            {selection && (
+              <label className="modelCheck">
+                <input type="checkbox" aria-label={'Select ' + name} checked={checked.has(m.id)}
+                  onChange={toggle} />
+              </label>
+            )}
             <button
               className="settingRow modelPick"
               type="button"
@@ -603,8 +550,8 @@ export function ModelList({
                 (m.custom ? ' · Custom (' + m.baseModel + ')' : '') +
                 (swapState === 'ready' ? ' · Warm in VRAM' : '')
               }
-              onClick={() => pick(m.id)}
-              aria-pressed={model === m.id}
+              onClick={checked.size > 1 ? toggle : () => pick(m.id)}
+              aria-pressed={selection ? checked.has(m.id) : model === m.id}
             >
               <span className="modelNameWrap">
                 {warm && (
@@ -613,13 +560,16 @@ export function ModelList({
                     aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
                   />
                 )}
-                <span className="modelNameText">{m.shared ? name : m.name}</span>
+                <span className="modelNameText">
+                  {m.shared ? name : m.name}
+                  {selection && m.custom && <small className="presetBase">{m.baseModel}</small>}
+                </span>
                 {m.custom && <em className="modelCustomTag">Custom</em>}
                 {multiServer && !m.shared && (
                   <small className="modelServerTag">{m.server}</small>
                 )}
               </span>
-              {model === m.id && <Icon name="Check" size={13} />}
+              {!selection && model === m.id && <Icon name="Check" size={13} />}
               {manage && <Icon name="ChevronRight" size={13} />}
             </button>
             <div className="modelRowActions">

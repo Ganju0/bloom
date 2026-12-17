@@ -1,12 +1,8 @@
-main .shade:is(.compareSetup, .compareResults) .pop {
+main .shade.compareSetup .pop {
   height: min(640px, calc(var(--phone-height, 100dvh) - 76px));
   max-width: 100%;
 }
-main .shade.compareResults .pop {
-  width: min(1320px, 100%);
-  height: min(860px, calc(var(--phone-height, 100dvh) - 76px));
-}
-main .shade:is(.compareSetup, .compareResults) .pop .interior {
+main .shade.compareSetup .pop .interior {
   display: flex;
   flex-direction: column;
   padding: 12px;
@@ -14,21 +10,16 @@ main .shade:is(.compareSetup, .compareResults) .pop .interior {
   min-height: 0;
   overflow: hidden;
 }
-.compareSetup :is(input, textarea) {
+.compareSetup input {
   width: 100%;
   flex: none;
   resize: none;
 }
-.compareChoices,
-.compareText,
-.compareStats[open] {
+.compareChoices {
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
   overflow-wrap: anywhere;
-}
-.compareChoices,
-.compareText {
   flex: 1;
 }
 main .interior button.compareChoice {
@@ -83,159 +74,115 @@ main .interior button.compareChoice[aria-pressed='true'] {
   overflow-wrap: anywhere;
   color: var(--muted);
 }
-.compareColumns {
-  display: flex;
-  flex: 1;
-  min-height: 0;
-  gap: 12px;
-}
-.compareColumns > article {
-  flex: 1;
+.compareChoice span {
   min-width: 0;
-}
-.compareColumns > article + article {
-  border-left: 1px solid var(--line);
-  padding-left: 12px;
-}
-.compareCard {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  gap: 8px;
-  min-height: 0;
-}
-.compareName {
   overflow-wrap: anywhere;
-  display: grid;
-  max-height: 22%;
-  overflow: auto;
-  border-bottom: 1px solid var(--line);
-  padding-block: 6px;
 }
-.compareText p {
-  margin: 0;
-  white-space: pre-wrap;
-  font-size: 1.06rem;
-  line-height: 1.6;
-}
-.compareText details p {
-  font-size: inherit;
-  color: var(--muted);
-}
-.compareStats[open] {
-  max-height: 72%;
-  flex-shrink: 0;
-}
-.compareStats pre {
-  white-space: pre-wrap;
-}
-.compareCard summary {
-  cursor: pointer;
-  padding-block: 8px;
-}
-.compareResults .page {
-  padding: 0;
-}
-.phone :is(.compareSetup, .compareResults) .interior :is(button, summary) {
-  min-height: 44px;
-}
-.phone .compareCard summary {
-  padding-block: 12px;
-}
-main .interior button.compareChoice span {
-  min-width: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  line-height: 1.3;
-}
-.compareResults .pageNames {
-  min-width: 0;
-}
-.compareResults .pageNames button[aria-pressed] {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
 .compareChoice span small {
   display: block;
-  margin-top: 2px;
   color: var(--muted);
 }
-.compareChoice [aria-hidden] {
-  font-size: 16px;
-}
-main.desktop .shade.comparePair .pop {
-  width: min(1000px, 100%);
-}
-main.desktop .shade.compareResults .pop {
-  height: min(650px, 78dvh);
-}
-main .shade.compareSetup .pop:not(:has(.compareChoice:nth-child(6))) {
-  height: min(480px, calc(var(--phone-height, 100dvh) - 76px));
-}
-.phone .shade:is(.compareResults, .compareSetup) :is(header button, input[type='search']) {
+.phone .compareSetup :is(button, input) {
   min-height: 44px;
 }
-.phone .compareResults .interior .pageNames button[aria-pressed] {
-  min-height: 44px;
-  padding-inline: 5px;
-}
-.phone .compareResults .pageNames:has(button:nth-child(4)) button[aria-pressed] {
-  font-size: 12px;
-}
-.compareFooter small {
-  overflow-wrap: anywhere;
-}
-
-.compareResults .compareCard .compareStats {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-.compareResults .compareCard .compareStats summary {
-  white-space: normal;
-}
-.compareResults .compareCard > button {
-  flex: none;
-}
+.compareSetup .compareChoices { min-height: 90px; }
+.compareSetup .pop .interior:has(.findList) { padding: 12px; }
 @media (max-height: 470px) {
-  main.phone .shade:is(.compareSetup, .compareResults) .pop {
-    height: calc(var(--phone-height, 100dvh) - 20px);
-    max-height: calc(var(--phone-height, 100dvh) - 20px);
+  main.phone .shade.compareSetup .pop {
+    height: calc(100dvh - 20px);
+    max-height: calc(100dvh - 20px);
   }
-  main.phone .shade:is(.compareSetup, .compareResults) .pop .interior {
-    overflow-y: auto;
-  }
-  .compareChoices {
-    min-height: 90px;
-  }
-  .compareSetup textarea {
-    max-height: 44px;
-  }
-  .compareResults .pages {
-    min-height: 260px;
-  }
+  main.phone .shade.compareSetup .pop .interior { overflow-y: auto; }
 }
-
-.compareStats[open] > summary {
-  position: sticky;
-  top: 0;
-  z-index: 1;
-  background: var(--paper);
-}
-.compareStats .reading {
+.comparison {
   min-width: 0;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  backdrop-filter: blur(var(--frost));
+}
+.comparison {
+  background: color-mix(in srgb, var(--paper) 81%, transparent);
+}
+.testPreview {
+  padding: 0 10px 6px;
+  color: var(--muted);
   overflow-wrap: anywhere;
 }
-/* In a small viewport, expanding run details replaces the text until collapsed. */
-@media (max-height: 700px) {
-  .compareCard:has(.compareStats[open]) :is(.compareName, .compareText) {
-    display: none;
-  }
-  .compareCard .compareStats[open] {
-    max-height: none;
-    flex: 1;
-  }
+.chat .stream .comparison .testSlide article.card {
+  border-radius: 0;
+  border-width: 1px 0;
+  background: var(--soft);
+  backdrop-filter: none;
+}
+.testBar, .testFoot { padding: 3px 6px; }
+.testBar, .testFoot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.testBar select, .testFoot select {
+  min-width: 0;
+  flex: 1;
+  width: auto;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  padding-inline: 4px;
+  background: var(--tint);
+  color: inherit;
+}
+.testBar > button, .testFoot > button { min-height: 32px; }
+.testBar > button:has(> svg:only-child) { min-width: 32px; }
+.testFoot {
+  font-size: calc(12px * var(--ui, 1));
+  flex-wrap: wrap;
+}
+.testFoot select { flex: 1 1 68px; min-width: 64px; max-width: 115px; }
+.testTrack {
+  display: flex;
+  align-items: start;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.testSlide {
+  min-width: 0;
+  flex: 0 0 100%;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  overflow-wrap: anywhere;
+}
+.testSlide[inert] { height: 0; overflow: visible; }
+.testSlide > p { padding: 8px 12px; color: var(--muted); }
+.phone .comparison :is(.testBar,.testFoot) :is(button,select) { min-height: 44px; }
+.phone .comparison .testBar > button:has(> svg:only-child) { min-width: 44px; }
+@media (max-width: 380px) {
+  .comparison .testBar, .comparison .testFoot { gap: 0; padding-inline: 2px; }
+  .testFoot button { padding-inline: 5px; }
+}
+
+.comparison .testBar .testAdd {
+  flex-direction: column;
+  gap: 0;
+  font-size: calc(11px * var(--ui, 1));
+  line-height: 1.2;
+  width: 44px;
+  padding: 2px;
+}
+.testFoot .testInfo { min-width: 34px; }
+.testFoot .regenAll {
+  background: var(--tint);
+  flex-direction: column;
+  gap: 0;
+  line-height: 1.25;
+}
+.testFoot .regenAll small { color: var(--muted); font-size: 10.5px; }
+@media (max-width: 380px) {
+  .testFoot .testInfo span { display: none; }
+  .comparison .testFoot { gap: 2px; }
 }

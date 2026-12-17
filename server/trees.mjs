@@ -19,7 +19,7 @@ CREATE TABLE IF NOT EXISTS backup_images(backup TEXT REFERENCES tree_backups ON 
 CREATE TABLE IF NOT EXISTS restored_runs(chat TEXT REFERENCES chats, id TEXT, target TEXT REFERENCES turns ON DELETE SET NULL, data TEXT NOT NULL, PRIMARY KEY(chat,id));
 `;
 
-export function trees({ one, all, run }) {
+export function trees({ one, all, run, tests }) {
   function labels(chat) {
     const rows = all(
       'SELECT turn,name,starred FROM branch_labels JOIN turns ON turns.id=turn WHERE chat=?',
@@ -72,8 +72,8 @@ export function trees({ one, all, run }) {
   }
 
   function setContext(chat, values) {
-    const { persona, personaBio, system, note, depth, edits, revisions } = chat;
-    values = { persona, personaBio, system, note, depth, edits, revisions, ...values };
+    const { persona, personaBio, personaSettings, system, note, depth, edits, revisions } = chat;
+    values = { persona, personaBio, personaSettings, system, note, depth, edits, revisions, ...values };
     if (chat.summaries && !values.summaries)
       values.summaries = validSummaries(chat, values.edits, values.revisions);
     run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);
@@ -251,6 +251,7 @@ export function trees({ one, all, run }) {
     );
     const data = {
       version: 1,
+      comparisons: tests.backup(chat.id),
       labels: labels(chat.id),
       baseline: one(
         `SELECT c.title,c.leaf,c.persona,c.note,d.description,i.system,i.depth FROM chats c
@@ -288,6 +289,7 @@ export function trees({ one, all, run }) {
     if (!row) throw Error('Backup not found in this conversation.');
     const {
       version,
+      comparisons,
       baseline,
       turns,
       contexts,
@@ -369,14 +371,19 @@ export function trees({ one, all, run }) {
     }
     for (const [turn, values] of Object.entries(savedLabels)) label(mapped(turn), values);
     run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
-    for (const record of runs)
+    const jobs = new Map(runs.map((r) => [r.id, uid()]));
+    const restored = tests.restore(chat, comparisons, mapped, jobs);
+    for (const record of runs) {
+      if (restored.has(record.settings?.comparison))
+        record.settings.comparison = restored.get(record.settings.comparison);
       run(
         'INSERT INTO restored_runs VALUES(?,?,?,?)',
         chat,
-        uid(),
+        jobs.get(record.id),
         mapped(record.target),
         JSON.stringify(record),
       );
+    }
     return { chat, room: source.room };
   }
 

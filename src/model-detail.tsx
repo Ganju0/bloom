@@ -211,6 +211,7 @@ export function ModelDetail({
           key={choice.id}
           model={choice.baseRef}
           engine={choice.provider}
+          automatic={choice.automatic}
           server={choice.server}
           capacity={choice.capacity}
           sheetMode=""

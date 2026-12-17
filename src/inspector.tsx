@@ -67,7 +67,7 @@ export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
         </label>
       )}
       <RunInfo run={run} />
-      {run.archived ? (
+      {run.archived && !run.settings?.comparison ? (
         <small>Original prompt unavailable in a restored copy.</small>
       ) : (
         <PromptInspector key={chat.leaf + run.id} chat={chat} job={run.id} />
@@ -183,7 +183,7 @@ export function PromptInspector({
       </div>
     );
   if ('unavailable' in result)
-    return <p>Prompt unavailable. Bloom keeps only recent prompts until the server restarts.</p>;
+    return <p>Original prompt unavailable. Older tests and ordinary chat prompts may have expired.</p>;
 
   const title = job ? 'Sent prompt' : result.mode === 'context' ? 'Current context' : 'Draft preview';
   return (

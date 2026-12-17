@@ -1,3 +1,6 @@
+import { commandEngine } from './engines.mjs';
+import { provider } from './providers.mjs';
+
 const MAX_LOG_LINES = 500;
 const ANSI_RE = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 const ERROR_LINE_RE =
@@ -19,15 +22,8 @@ export function llamaSwapBase(urlInput) {
 }
 
 export function detectEngine(cmd) {
-  const s = String(cmd || '').toLowerCase();
-  if (!s) return null;
-  if (s.includes('tabbyapi') || s.includes('exllama')) return 'TabbyAPI';
-  if (s.includes('llama-server') || s.includes('llama.cpp')) return 'llama.cpp';
-  if (s.includes('vllm')) return 'vLLM';
-  if (s.includes('sglang')) return 'SGLang';
-  if (s.includes('kobold')) return 'KoboldCpp';
-  if (s.includes('ollama')) return 'Ollama';
-  return null;
+  const id = commandEngine(cmd);
+  return id ? provider(id).name : null;
 }
 
 export function sanitizeLogLine(line) {

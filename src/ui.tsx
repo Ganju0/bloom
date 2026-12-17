@@ -36,6 +36,7 @@ export function Star({ favorite }: { favorite: boolean }) {
 }
 export function Btn({
   label,
+  hint,
   icon,
   run,
   size,
@@ -45,6 +46,7 @@ export function Btn({
   cls = '',
 }: {
   label: string;
+  hint?: string;
   icon: string;
   run?: () => void;
   size?: number;
@@ -56,7 +58,8 @@ export function Btn({
   return (
     <button
       type="button"
-      title={label}
+      title={hint || label}
+      aria-description={hint}
       aria-label={label}
       aria-pressed={active}
       className={cls}

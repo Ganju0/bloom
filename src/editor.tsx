@@ -1,3 +1,4 @@
+import { entryRules, secondaryRules } from '../server/lore.mjs';
 import { useEffect, useState } from 'react';
 import { api, type Action, type Room } from './api';
 import { MemoryPanel } from './memory';
@@ -42,7 +43,7 @@ function Multi({
 function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: boolean }) {
   const [index, select] = useState(0);
   const [advanced, show] = useState(false);
-  let book: { entries: Fields[]; name?: string; description?: string } | undefined;
+  let book: { entries: Fields[]; scan_depth?: number; name?: string; description?: string } | undefined;
   try {
     const parsed = JSON.parse(raw || '{"entries":[],"extensions":{}}');
     if (
@@ -79,8 +80,11 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
   const update = (fields: Fields) => save(JSON.stringify({ ...book, ...fields }, null, 2));
   const patch = (fields: Fields) =>
     update({ entries: entries.map((e, i) => (i === current ? { ...e, ...fields } : e)) });
+  const ext = (entry?.extensions || {}) as Fields;
+  const rules = entry && entryRules(entry);
+  const extend = (changes: Fields) => patch({ extensions: { ...ext, ...changes } });
   return (
-    <div className="stack">
+    <div className="stack loreFields">
       <label>
         Book name
         <input value={book.name || ''} onChange={(e) => update({ name: e.target.value })} />
@@ -149,14 +153,32 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
               onChange={(e) => patch({ content: e.target.value })}
             />
           </label>
-          <label>
-            Insertion order
-            <input
-              type="number"
-              value={Number(entry.insertion_order || 0)}
-              onChange={(e) => patch({ insertion_order: +e.target.value })}
-            />
-          </label>
+          <div className="row loreOrder">
+            <label>
+              Insert lore
+              <select
+                value={rules.before ? 'before_char' : 'after_char'}
+                onChange={(e) => patch({
+                  position: e.target.value,
+                  extensions: {
+                    ...ext,
+                    position: e.target.value === 'before_char' ? 0 : 1,
+                  },
+                })}
+              >
+                <option value="before_char">Before character</option>
+                <option value="after_char">After character</option>
+              </select>
+            </label>
+            <label>
+              Insertion order
+              <input
+                type="number"
+                value={Number(entry.insertion_order ?? current)}
+                onChange={(e) => patch({ insertion_order: +e.target.value })}
+              />
+            </label>
+          </div>
           <div className="group">
             <Switch
               label="Enabled"
@@ -169,13 +191,72 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
               change={(constant) => patch({ constant })}
             />
           </div>
+          {!entry.constant && (
+            <details key={current} className="loreRules">
+              <summary>Matching rules</summary>
+              <div className="stack">
+                <label>
+                  Messages to scan
+                  <input
+                    type="number"
+                    min={0}
+                    placeholder={String(book.scan_depth ?? 5)}
+                    value={String(ext.scan_depth ?? '')}
+                    onChange={(e) => extend({
+                      scan_depth: e.target.value === '' ? null : Math.max(0, Math.floor(+e.target.value)),
+                    })}
+                  />
+                </label>
+                <div className="group">
+                  <Switch
+                    label="Match case"
+                    checked={rules.sensitive}
+                    change={(value) => patch({
+                      case_sensitive: value,
+                      extensions: { ...ext, case_sensitive: value },
+                    })}
+                  />
+                  <Switch
+                    label="Whole words"
+                    checked={rules.whole}
+                    change={(value) => extend({ match_whole_words: value })}
+                  />
+                </div>
+                <label>
+                  Secondary condition
+                  <select
+                    value={entry.selective ? String(rules.logic) : ''}
+                    onChange={(e) => patch({
+                      selective: e.target.value !== '',
+                      extensions: {
+                        ...ext,
+                        ...(e.target.value && { selectiveLogic: +e.target.value }),
+                      },
+                    })}
+                  >
+                    <option value="">Off</option>
+                    {secondaryRules.map((rule, i) => <option key={i} value={i}>{rule}</option>)}
+                  </select>
+                </label>
+                {!!entry.selective && (
+                  <label>
+                    Secondary keys · one per line
+                    <textarea
+                      rows={3}
+                      value={Array.isArray(entry.secondary_keys) ? entry.secondary_keys.join('\n') : ''}
+                      onChange={(e) => patch({
+                        secondary_keys: e.target.value ? e.target.value.split('\n') : [],
+                      })}
+                    />
+                  </label>
+                )}
+                {!!entry.use_regex && <small>Bloom treats regular expressions as literal text.</small>}
+              </div>
+            </details>
+          )}
         </>
       )}
       {toggle}
-      <small>
-        Advanced fields are preserved. Prompt matching currently uses plain keywords and always-on
-        entries.
-      </small>
     </div>
   );
 }

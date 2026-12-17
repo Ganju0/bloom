@@ -80,16 +80,63 @@ printf '\nStaged locally\n' >> README.md
 git add README.md
 printf '\nStill editing\n' >> README.md
 index=$(git write-tree)
-out=$(./publish-github.sh --dry-run)
+if ./publish-github.sh > rejected.log 2>&1; then exit 1; fi
+grep -q 'Partially staged' rejected.log
+[[ $(git write-tree) == "$index" && $(remote_head) == "$first" ]]
+out=$(./publish-github.sh --committed-only --dry-run)
 grep -q 'Second release' <<<"$out"
 grep -q 'Uncommitted changes stay local' <<<"$out"
 [[ $(remote_head) == "$first" ]]
-./publish-github.sh > push.log 2>&1 || { cat push.log; exit 1; }
+./publish-github.sh --committed-only > push.log 2>&1 || { cat push.log; exit 1; }
 [[ $(remote_head) == "$second" && $(git write-tree) == "$index" ]]
 grep -q 'Still editing' README.md
 [[ $(git rev-parse HEAD^) == "$first" ]]
-./publish-github.sh --dry-run | grep 'No new commits' >/dev/null
 git restore --staged --worktree -- README.md
+./publish-github.sh --dry-run | grep 'No new commits' >/dev/null
+
+# One command handles tracked edits, additions and deletions. Leave unrelated
+# files and the user's other staged work exactly where they were.
+mkdir -p .commandcode data
+echo local > .commandcode/settings.json
+echo private > data/notes.db
+echo scratch > scratch.txt
+git add scratch.txt
+echo 'New release' >> README.md
+git add README.md
+echo 'export const value = 1;' > server/new-file.mjs
+rm tests/compare.mjs
+index=$(git write-tree)
+out=$(./publish-github.sh --dry-run)
+grep -q 'server/new-file.mjs' <<<"$out"
+grep -q 'tests/compare.mjs' <<<"$out"
+[[ $(git write-tree) == "$index" && $(remote_head) == "$second" && $(git rev-parse HEAD) == "$second" ]]
+printf '\n%s%s/%s\n' / home private >>server/new-file.mjs
+if ./publish-github.sh > rejected.log 2>&1; then exit 1; fi
+grep -q 'Absolute home path' rejected.log
+[[ $(git write-tree) == "$index" && $(git rev-parse HEAD) == "$second" && $(remote_head) == "$second" ]]
+echo 'export const value = 1;' > server/new-file.mjs
+./publish-github.sh > push.log 2>&1 || { cat push.log; exit 1; }
+[[ $(git rev-parse HEAD^) == "$second" ]]
+second=$(remote_head)
+[[ $(git rev-parse HEAD) == "$second" ]]
+diff -u <(printf '%s\n' README.md server/new-file.mjs tests/compare.mjs) <(git diff --name-only HEAD^ HEAD)
+[[ $(git diff --cached --name-only) == scratch.txt && $(git show :scratch.txt) == scratch ]]
+[[ -f .commandcode/settings.json && -f data/notes.db ]]
+git restore --staged -- scratch.txt
+./publish-github.sh > push.log 2>&1
+[[ $(git rev-parse HEAD) == "$second" && $(remote_head) == "$second" ]]
+
+# A failed push leaves the checked commit ready for a retry.
+printf '#!/bin/sh\nexit 1\n' > "$TEST_REMOTE/hooks/pre-receive"
+chmod +x "$TEST_REMOTE/hooks/pre-receive"
+echo 'Retry fixture' >> README.md
+if ./publish-github.sh > rejected.log 2>&1; then exit 1; fi
+retry=$(git rev-parse HEAD)
+[[ $(git rev-parse HEAD^) == "$second" && $(remote_head) == "$second" ]]
+rm "$TEST_REMOTE/hooks/pre-receive"
+./publish-github.sh > push.log 2>&1 || { cat push.log; exit 1; }
+[[ $(remote_head) == "$retry" && $(git rev-parse HEAD) == "$retry" ]]
+second=$retry
 
 # Check intermediate commits even when the final snapshot looks safe.
 mkdir -p data

@@ -743,10 +743,10 @@ main[data-reduced='true'] * {
   white-space: nowrap;
 }
 .phone .cardEditor > .row button {
-  min-height: calc(34px * var(--ui, 1));
+  min-height: 44px;
 }
 .phone .cardEditor > .row button:has(> svg:only-child) {
-  min-width: calc(34px * var(--ui, 1));
+  min-width: 44px;
 }
 .json {
   font: 12px/1.5 monospace;
@@ -1555,16 +1555,34 @@ main.phone[data-ios-inputs='true'] .paginator select {
   }
 }
 
-/* One scrolling tab strip for the complete model editor, even in a narrow window. */
+/* Size each editor tab to its name. The strip scrolls when the window is narrow. */
 .interior:has(> .modelDetail) { padding: 0; overflow: hidden; }
 .modelDetail { container-type: inline-size; gap: 0; }
 .modelDetailHead { padding: 6px 10px; gap: 6px; }
+.cardEditor .pageNames,
 .modelDetail .pageNames {
   overflow-x: auto;
   scrollbar-width: none;
   overscroll-behavior-inline: contain;
   gap: 2px;
   padding-inline: 4px;
+}
+.interior .cardEditor .pageNames button[aria-pressed] {
+  flex: 1 0 auto;
+  padding-inline: 4px;
+  white-space: nowrap;
+  min-width: 44px;
+  min-height: 44px;
+}
+@media (max-width: 365px) {
+  .cardEditor .pageNames {
+    gap: 1px;
+    padding-inline: 0;
+  }
+  .interior .cardEditor .pageNames button[aria-pressed] {
+    font-size: calc(12px * var(--ui, 1));
+    padding-inline: 3px;
+  }
 }
 .interior .modelDetail .pages > .pageNames button[aria-pressed] {
   flex: 1 0 auto;
@@ -1630,3 +1648,129 @@ main.phone[data-ios-inputs='true'] .paginator select {
 .modelDetail .samplerSection > summary { min-height: 30px; }
 .modelDetail .samplerSection[open] { overflow: visible; }
 .modelDetail .samplerFull .adjust > span { overflow-wrap: anywhere; }
+
+/* Characters → Personas */
+.personaFields {
+  align-items: end;
+  gap: 12px;
+}
+.personaFields label {
+  flex: 1.4;
+  min-width: 0;
+}
+.personaFields label + label {
+  flex: 1;
+}
+.personaEditor .portraitPicker {
+  width: 60px;
+  height: 60px;
+  padding: 0;
+  position: relative;
+}
+.personaEditor .portraitPicker > svg:last-child {
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  padding: 2px;
+  background: var(--accent);
+  color: var(--paper);
+  border-radius: 50%;
+}
+.personaList img,
+.portraitPicker img {
+  object-fit: cover;
+  border-radius: inherit;
+  width: 100%;
+  height: 100%;
+}
+.personaList .settingRow img {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  flex: none;
+}
+label.personaChoice:not(.button) {
+  display: grid;
+  align-items: center;
+  gap: 12px;
+  grid-template-columns: 1fr minmax(90px, 48%);
+}
+.personaList .row strong {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.interior .personaList button.settingRow {
+  flex: 1;
+}
+.personaList .settingRow span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  flex: 1;
+}
+.personaList .settingRow i {
+  flex: none;
+}
+.phone :is(.personaList,.personaEditor) :is(button,input,select) {
+  min-height: 44px;
+}
+.phone :is(.personaList,.personaEditor) button:has(> svg:only-child) {
+  min-width: 44px;
+}
+
+.loreOrder {
+  gap: 12px;
+  align-items: end;
+}
+.loreOrder label {
+  flex: 1;
+  min-width: 0;
+}
+.loreOrder label:first-child {
+  flex: 1.5;
+}
+.loreRules summary {
+  padding: 12px;
+  width: 100%;
+}
+.phone .loreFields :is(button, input, select, summary) {
+  min-height: 44px;
+}
+.phone .loreFields button:has(> svg:only-child) {
+  min-width: 44px;
+}
+
+.modelSwitcher .modelNameText .presetBase {
+  display: block;
+  font-size: calc(10.5px * var(--ui, 1));
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.desktop .modelSwitcher .interior .modelEntry:has(.presetBase) button.settingRow.modelPick {
+  height: auto;
+}
+.modelSwitcher .modelCheck {
+  display: grid;
+  place-items: center;
+  flex: 0 0 30px;
+  align-self: stretch;
+  cursor: pointer;
+}
+.modelSwitcher .modelCheck input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
+.modelSwitcher .selectedModels {
+  padding: 4px;
+  min-height: 34px;
+}
+.modelSwitcher .selectedModels small { color: var(--muted); }
+.modelSwitcher .findList .tools input { min-width: 0; flex: 1; }
+.phone .modelSwitcher .modelCheck { flex-basis: 36px; min-height: 38px; }
+.phone .modelSwitcher .selectedModels button { min-height: 36px; }

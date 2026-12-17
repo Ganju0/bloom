@@ -44,6 +44,7 @@ const penalties: Field[] = [
 export function Samplers({
   model,
   engine,
+  automatic,
   server,
   tune,
   capacity,
@@ -55,6 +56,7 @@ export function Samplers({
 }: {
   model: string;
   engine: string;
+  automatic?: boolean;
   server: string;
   tune: Tuning;
   capacity?: number;
@@ -240,6 +242,7 @@ export function Samplers({
 
   const modelLine = (
     <div className="modelNote" title={server + ' · ' + current.model}>
+      {automatic && (engine === 'compatible' ? 'Fallback · ' : 'Auto · ')}
       {api.name} · {server} · {current.model}
     </div>
   );

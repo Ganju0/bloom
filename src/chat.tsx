@@ -1,16 +1,19 @@
+import { ComparisonReplies, modelRef } from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
-import { draftPrompt, budgetStatus, promptTools } from '../server/prompt.mjs';
+import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   api,
   art,
+  portraitUrl,
   branch,
   type Action,
   type Chat,
   type Thread,
+  type Comparison,
   type Job,
   type MediaAsset,
   type ComfyJob,
@@ -148,7 +151,12 @@ export type ChatProps = {
     onStopSwap?: () => void;
     onDismissError?: () => void;
   };
-  send: (mode: string, id?: string, text?: string) => Promise<boolean>;
+  regens: number;
+  setRegens: (value: number) => void;
+  models?: string[];
+  testModels: (ids: string[], add?: Comparison) => Promise<boolean>;
+  useModel: (id: string, adjust?: boolean) => void;
+  send: (mode: string, id?: string, text?: string, ref?: string) => Promise<boolean>;
 };
 function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; close: () => void }) {
   const [mode, setMode] = useState('correct');
@@ -197,18 +205,23 @@ function openings(card: Room['card'], siblings: Turn[]) {
 
 type MessageVersion = Pick<Turn, 'id' | 'content' | 'thought'> & { at: number };
 
+type ComparisonEdit = { comparison: string; candidate?: string; siblingRevision: string | null };
+
 function MessageEditor({
+  comparison,
   turn,
   chat,
   act,
   close,
 }: {
   turn: Turn;
+  comparison?: ComparisonEdit;
   chat: Chat;
   act: Action;
   close: () => void;
 }) {
   const [target] = useState({
+    ...comparison,
     chat: chat.id,
     leaf: chat.leaf,
     contextId: chat.contextId,
@@ -220,7 +233,8 @@ function MessageEditor({
   const [index, choose] = useState(0);
   const [error, report] = useState('');
   const [busy, wait] = useState(false);
-  const stale = target.leaf !== chat.leaf || target.contextId !== chat.contextId;
+  const stale = target.leaf !== chat.leaf || target.contextId !== chat.contextId ||
+    target.siblingRevision !== comparison?.siblingRevision;
   const previous = index ? history?.[index] : undefined;
   const override = chat.edits?.[turn.id];
   async function loadHistory() {
@@ -328,7 +342,9 @@ function Message({
   p,
   records,
   siblings,
+  comparison,
 }: {
+  comparison?: ComparisonEdit;
   turn: Turn;
   index: number;
   latest: boolean;
@@ -398,8 +414,10 @@ function Message({
         <Btn
           label={user ? 'Retry' : 'Regenerate'}
           icon="RotateCcw"
+          hint={!user && p.regens > 1 ? 'Add ' + p.regens + ' replies from this model' : undefined}
+          disabled={job?.status === 'running'}
           run={() => send(user ? 'retry' : 'regen', turn.id)}
-        />
+        >{!user && p.regens > 1 && <span className="regenBadge">+{p.regens}</span>}</Btn>
       )}
       {!user && !opening && (
         <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
@@ -420,7 +438,9 @@ function Message({
     counts.output != null
       ? (counts.estimatedOutput ? '~' : '') + counts.output
       : '~' + Math.ceil(turn.content.length / 3);
-  const avatar = !user && room.art ? <img src={art(room)} alt="" /> : <b>{author[0]}</b>;
+  const portrait = chat.personaSettings?.portrait;
+  const avatarUrl = user ? portrait && portraitUrl(portrait) : art(room);
+  const avatar = avatarUrl ? <img src={avatarUrl} alt="" /> : <b>{author[0]}</b>;
   const identityButton = (
     <button
       className="identity"
@@ -453,7 +473,7 @@ function Message({
       )}
     </button>
   );
-  const alternates = !user && (
+  const alternates = !user && !runs.some((r) => r.settings?.comparison) && (
     <div className="alternates" data-multiple={n > 1 || undefined}>
       <Btn
         label="Previous alternative"
@@ -648,7 +668,7 @@ function Message({
           close={() => show('')}
         >
           {panel === 'Edit message' ? (
-            <MessageEditor turn={turn} chat={chat} act={act} close={() => show('')} />
+            <MessageEditor comparison={comparison} turn={turn} chat={chat} act={act} close={() => show('')} />
           ) : panel === 'Guide or correct' ? (
             <Guide send={send} turn={turn} close={() => show('')} />
           ) : panel === 'Alternatives' ? (
@@ -710,10 +730,41 @@ function Message({
     </article>
   );
 }
+function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens'>) {
+  const [draft, setDraft] = useState<string>();
+  const step = (by: number) => {
+    setDraft(undefined);
+    setRegens(regens + by);
+  };
+  return (
+    <div className="settingRow thinkingRow">
+      <Icon name="RotateCcw" size={16} />
+      <span className="regenLabel">Number of regens<small>New replies per model</small></span>
+      <div className="thinkingSeg regenCount">
+        <button aria-label="Fewer regens" disabled={regens <= 1} onClick={() => step(-1)}>−</button>
+        <input type="number" inputMode="numeric" min={1} max={maxRegens}
+          aria-label="Number of regens" value={draft ?? regens}
+          onFocus={e => e.target.select()}
+          onChange={e => {
+            const value = e.target.valueAsNumber;
+            if (!e.target.value) setDraft('');
+            else if (Number.isInteger(value) && value >= 1 && value <= maxRegens) {
+              setDraft(e.target.value);
+              setRegens(value);
+            }
+          }}
+          onBlur={() => setDraft(undefined)}
+          onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <button aria-label="More regens" disabled={regens >= maxRegens} onClick={() => step(1)}>+</button>
+      </div>
+    </div>
+  );
+}
+
 export function ChatPane(p: ChatProps) {
   const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
   const modelAction = p.canSwitch ? 'switch' : 'models';
-  const modelLabel = model || (p.canSwitch ? 'Choose model' : 'Connect model');
+  const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
@@ -985,9 +1036,12 @@ export function ChatPane(p: ChatProps) {
   const branchLabel = thread.labels?.[thread.chat.leaf];
   const summaryLabel = preview ? 'Review summary' : 'Summarize first half';
   const startSummary = () => setMenu('Summarize first half');
-  const tooLarge = budget?.warning === 'over';
+  const runById = new Map((thread.runs || []).map((r) => [r.id, r]));
+  const turnById = new Map(thread.turns.map((turn) => [turn.id, turn]));
+  const tests = new Map((thread.comparisons || []).map((g) => [g.parent, g]));
+  const tooLarge = !p.models && budget?.warning === 'over';
   const stopLabel =
-    job?.mode === 'summary'
+    job?.mode === 'compare' ? 'Stop comparison' : job?.mode === 'summary'
       ? 'Stop summary'
       : job?.mode === 'title'
         ? 'Stop title suggestion'
@@ -996,7 +1050,8 @@ export function ChatPane(p: ChatProps) {
     if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
     wait(true);
     try {
-      await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.');
+      if (p.models) await p.testModels(p.models);
+      else await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.');
     } finally {
       wait(false);
     }
@@ -1140,23 +1195,59 @@ export function ChatPane(p: ChatProps) {
             }
           }}
         >
-          {path.map((turn, index) => (
+          {path.map((turn, index) => {
+            const group = tests.get(turn.id);
+            const previous = turn.parent && tests.get(turn.parent);
+            const belongs = previous && previous.candidates.some((c) =>
+              c.job && runById.get(c.job)?.target === turn.id);
+            return (
             <Fragment key={turn.id}>
-              <Message
+              {!belongs && <Message
                 records={records}
                 siblings={families.get(turn.parent)!}
                 turn={turn}
                 index={index}
                 latest={index === path.length - 1}
                 p={p}
-              />
+              />}
+              {group && <ComparisonReplies
+                key={group.id} owner={p.owner}
+                group={group} thread={thread} runs={runById} turns={turnById}
+                selected={path[index+1]?.id} busy={running}
+                add={() => open('compare:' + group.id)}
+                tune={(ref) => p.useModel(ref, true)}
+                regens={p.regens}
+                retry={(refs) => void p.testModels(refs, group)}
+                keep={async ({ item, run }) => {
+                  if (await act('keepComparison', {
+                    chat: thread.chat.id, leaf: thread.chat.leaf, contextId: thread.chat.contextId,
+                    comparison: group.id, job: run?.id, revisit: true,
+                  })) {
+                    p.useModel(modelRef(item));
+                  }
+                }}
+                message={(reply, item) => (
+                  <Message
+                    key={reply.id}
+                    records={records} siblings={[reply]} turn={reply}
+                    index={index + 1} latest={index >= path.length - 2}
+                    comparison={{ comparison: group.id, candidate: item.job, siblingRevision: reply.revision ?? null }}
+                    p={{ ...p,
+                      send: (mode, target, text) => mode === 'regen'
+                        ? p.testModels([modelRef(item)], group)
+                        : p.send(mode, target, text, modelRef(item)),
+                    }}
+                  />
+                )}
+              />}
               {turn.id === divider && (
                 <button className="summaryDivider" onClick={() => setMenu('Branch summaries')}>
                   {covered.size} {covered.size === 1 ? 'message' : 'messages'} summarized · View
                 </button>
               )}
             </Fragment>
-          ))}
+            );
+          })}
         </div>
         {!stuck && (
           <button
@@ -1210,14 +1301,18 @@ export function ChatPane(p: ChatProps) {
         !summaryOpen && (
           <div className="status runningBar" role="status">
             <span className="dot live" />
-            <small>
-              {job.mode === 'summary'
-                ? 'Summarizing'
-                : job.mode === 'title'
-                  ? 'Suggesting title'
-                  : 'Generating'}{' '}
-              · {job.model}
-            </small>
+            {job.queue?.waiting ? (
+              <small>Waiting for server · {job.queue.position - 1}/{job.queue.total} finished</small>
+            ) : (
+              <small>
+                {job.queue ? 'Queue' : job.mode === 'summary'
+                  ? 'Summarizing'
+                  : job.mode === 'title'
+                    ? 'Suggesting title'
+                    : 'Generating'}{' '}
+                {job.queue && <>{job.queue.position}/{job.queue.total} </>}· {job.model}
+              </small>
+            )}
           </div>
         )
       )}
@@ -1232,7 +1327,7 @@ export function ChatPane(p: ChatProps) {
           )}
         </div>
       ) : (
-        job?.error &&
+        job?.mode !== 'compare' && job?.error &&
         !(summaryOpen && job.mode === 'summary') &&
         !(
           job.status === 'interrupted' &&
@@ -1334,7 +1429,7 @@ export function ChatPane(p: ChatProps) {
           }}
           rows={1}
           placeholder={
-            mobile && model
+            p.models ? 'Message ' + room.card.name + '…' : mobile && model
               ? 'Message ' + room.card.name + ' · ' + model + '…'
               : 'Message ' + room.card.name + '…'
           }
@@ -1364,7 +1459,7 @@ export function ChatPane(p: ChatProps) {
             disabled={sending || tooLarge || (!draft.trim() && !p.image)}
             onClick={submit}
           >
-            Send
+            {p.models ? 'Send to ' + p.models.length : 'Send'}
           </button>
         )}
       </div>
@@ -1423,6 +1518,7 @@ export function ChatPane(p: ChatProps) {
                   </div>
                 </div>
               )}
+              <RegenCount key={thread.chat.id} regens={p.regens} setRegens={p.setRegens} />
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
               <LinkRow
                 icon="ScrollText"

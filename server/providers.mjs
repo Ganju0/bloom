@@ -108,6 +108,19 @@ export const providers = {
   },
 };
 
+// Auto is a connection preference, never a wire protocol. An unknown model
+// starts with the conservative compatible profile, including on a cold swap.
+export function modelProvider(connection, model) {
+  if (connection.provider !== 'auto') return connection.provider ?? 'custom';
+  const engines = connection.engines;
+  if (engines && Object.hasOwn(engines, model)) return engines[model];
+  if (!connection.router) {
+    if (connection.url === 'https://api.openai.com/v1') return 'openai';
+    if (connection.url === 'https://openrouter.ai/api/v1') return 'openrouter';
+  }
+  return 'compatible';
+}
+
 export function provider(id) {
   if (typeof id !== 'string' || !Object.hasOwn(providers, id))
     throw Error('Choose a supported provider.');

@@ -204,11 +204,11 @@ export function app({
         });
         return res.end(scene);
       }
-      if (path === '/api/picture' || path === '/api/background') {
+      if (['/api/picture', '/api/background', '/api/portrait'].includes(path)) {
         const image =
           path === '/api/background'
             ? core.background(id, url.searchParams.get('view'))
-            : core.picture(id);
+            : path === '/api/portrait' ? core.portrait(id) : core.picture(id);
         if (!image) return json({ error: 'Image unavailable.' }, 404);
         res.writeHead(200, { 'Content-Type': image.mime });
         return res.end(image.bytes);

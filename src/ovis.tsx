@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePref } from './api';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
@@ -78,6 +78,41 @@ type Conversation = {
     context?: { used: number; window: number | null };
   };
 };
+// Ovis sometimes has only the visible Codex pane. Recover marked dialogue,
+// never the command box at the bottom, tool logs, shortcuts or the status bar.
+// This is display-only and never feeds an agent prompt or a saved transcript.
+function codexScreenTurns(screen: string): ConversationTurn[] {
+  const turns: ConversationTurn[] = [];
+  let role: ConversationTurn['role'] | undefined;
+  let lines: string[] = [];
+  const finish = () => {
+    const text = lines.join('\n').trim();
+    if (role && text) turns.push({ role, ts: null, parts: [{kind: 'text', text}] });
+    lines = [];
+    role = undefined;
+  };
+  for (const line of screen.replace(/\r/g, '').split('\n')) {
+    const mark = /^(›|•)(?:\s+(.*)|$)/.exec(line);
+    if (mark) {
+      finish();
+      const value = mark[2] || '';
+      if (!value || (mark[1] === '•' &&
+        /^(?:Ran|You ran|Called|Explored|Searched|Waited|Running|Calling|Exploring|Searching|Waiting|Edited|Added|Deleted|Working|Model changed)\b/.test(value)))
+        continue;
+      role = mark[1] === '›' ? 'user' : 'assistant';
+      lines.push(value);
+    } else if (/^\s*(?:└|╰|─{3}|[◦✻]|[?] for shortcuts|Worked for \d)/.test(line) || /% (?:context left|left)\b/.test(line)) {
+      finish();
+    } else if (role && (!line || /^\s/.test(line))) {
+      lines.push(line.replace(/^ {1,2}/, ''));
+    } else finish();
+  }
+  // A final › is the live input (often a suggested task), not a sent message.
+  if (role === 'assistant') finish();
+  while (turns.at(-1)?.role === 'user') turns.pop();
+  return turns;
+}
+
 type PromptOption = { label: string; description: string | null };
 type OvisPrompt = {
   id: string;
@@ -446,6 +481,8 @@ export function Ovis({
   const [conversation, setConversation] = useState<Conversation>();
   const [promptState, setPromptState] = useState<PromptState>();
   const [read, setRead] = useState('');
+  const [screenOnly, setScreenOnly] = useState(false);
+  const [codexPane, identifyCodex] = useState('');
   const [draft, setDraft] = useState('');
   const [expandedDraft, setExpandedDraft] = useState(false);
   const [promptHeight, setPromptHeight] = usePref('ovisPromptHeight', 52);
@@ -473,7 +510,11 @@ export function Ovis({
   const expandedInit = useRef(false);
   const chatExpandedInit = useRef(false);
   const pendingPane = useRef('');
-  const pane = session?.panes.find((item) => item.id === paneId);
+  const selectedPane = session?.panes.find((item) => item.id === paneId);
+  // Local agent.prompt checks the foreground process. Never infer a remote
+  // input destination from terminal contents.
+  const localCodex = machineId === 'local' && !selectedPane?.agent && codexPane === paneId;
+  const pane = selectedPane && localCodex ? { ...selectedPane, agent: 'codex' } : selectedPane;
   const tab = session?.tabs.find((item) => item.id === pane?.tabId);
   const workspace = session?.workspaces.find((item) => item.id === pane?.workspaceId);
   const selectedMachine = machines.find((item) => item.id === machineId);
@@ -486,6 +527,8 @@ export function Ovis({
     setConversation(undefined);
     setPromptState(undefined);
     setRead('');
+    setScreenOnly(false);
+    identifyCodex('');
     setNotice('');
     setMode('chat');
     setExpandedDraft(false);
@@ -535,7 +578,17 @@ export function Ovis({
           '/api/ovis/session?machine_id=' + encodeURIComponent(machineId),
         );
         if (!active) return;
-        setSession(data);
+        // Herdr can briefly drop Codex metadata at the end of a turn.
+        // Keep local replies on agent.prompt, which checks the foreground
+        // process and can refuse a send. Never fall back to typing in a shell.
+        setSession((previous) => {
+          if (!previous || machineId !== 'local') return data;
+          const codex = new Set(previous.panes.filter((p) => p.agent === 'codex')
+            .map((p) => JSON.stringify([p.id, p.tabId, p.workspaceId])));
+          return { ...data, panes: data.panes.map((p) =>
+            !p.agent && codex.has(JSON.stringify([p.id, p.tabId, p.workspaceId]))
+              ? { ...p, agent: 'codex' } : p) };
+        });
         setSessionError('');
       } catch (error) {
         if (active) setSessionError((error as Error).message);
@@ -670,6 +723,8 @@ export function Ovis({
     setConversation(undefined);
     setPromptState(undefined);
     setRead('');
+    setScreenOnly(false);
+    identifyCodex('');
     setNotice('');
     setMode('chat');
     setExpandedDraft(false);
@@ -689,10 +744,14 @@ export function Ovis({
           { headers, cache: 'no-store' },
         );
         if (res.status !== 304) {
-          if (!res.ok) throw Error(await readError(res));
-          const data = (await res.json()) as Conversation;
+          if (!res.ok && res.status !== 503) throw Error(await readError(res));
+          const data: Conversation = res.ok ? await res.json() : { source: 'scrollback', turns: [] };
           if (!active) return;
-          setConversation(data);
+          if (machineId === 'local' && data.source === 'codex-transcript') identifyCodex(paneId);
+          setScreenOnly(data.source === 'scrollback');
+          setConversation((prior) =>
+            data.source === 'scrollback' && prior?.turns.length ? prior : data,
+          );
           etag.current = res.headers.get('etag') || '';
         }
         const prompt = await getJson<PromptState>(
@@ -710,7 +769,10 @@ export function Ovis({
             encodeURIComponent(machineId),
         );
         if (!active) return;
-        setRead(terminal.text || '');
+        const screen = terminal.text || '';
+        if (machineId === 'local' && /^[│ ]*OpenAI Codex \(v[0-9]/m.test(screen) && /^›/m.test(screen))
+          identifyCodex(paneId);
+        setRead(screen);
       } catch (error) {
         if (active) setNotice((error as Error).message);
       } finally {
@@ -727,14 +789,36 @@ export function Ovis({
     };
   }, [paneId, machineId]);
 
-  const structured = conversation !== undefined && conversation.source !== 'scrollback';
-  const showTerminal = !pane?.agent || mode === 'terminal' || !structured;
+  // Transcript availability controls the rendering, never the input transport.
+  const showTerminal = !pane?.agent || mode === 'terminal';
+  const codexFallback = screenOnly && pane?.agent?.toLowerCase() === 'codex';
+  const visibleTurns = useMemo(() => {
+    const native = conversation?.turns || [];
+    if (!codexFallback) return native;
+    const screen = codexScreenTurns(read);
+    if (!native.length) return screen;
+    // Retain verified history when a poll falls back. Join only at a matching
+    // prompt in this pane so a new reply can still appear before Ovis recovers.
+    const latest = native.map(t => t.role).lastIndexOf('user');
+    if (latest < 0) return native;
+    const key = (t: ConversationTurn) => t.parts.map(p => p.kind === 'text' ? p.text : '')
+      .join('').replace(/\s+/g, '');
+    const prompt = key(native[latest]);
+    if (!prompt) return native;
+    const anchor = screen.map(t => t.role === 'user' ? key(t) : '').lastIndexOf(prompt);
+    if (anchor < 0) return native;
+    const rest = screen.slice(anchor+1);
+    const next = rest.findIndex(t => t.role === 'user');
+    if (next >= 0) return [...native, ...rest.slice(next)];
+    if (latest === native.length-1) return [...native, ...rest];
+    return native;
+  }, [conversation, codexFallback, read]);
   const chatPanes = (session?.panes || []).filter((item) => item.agent);
 
   useLayoutEffect(() => {
     const element = chatRef.current;
     if (element && chatStick.current) element.scrollTop = element.scrollHeight;
-  }, [conversation, showTerminal]);
+  }, [visibleTurns, showTerminal]);
 
   useLayoutEffect(() => {
     const element = termRef.current;
@@ -1220,10 +1304,18 @@ export function Ovis({
               }}
             >
               {!conversation && <p>Reading conversation…</p>}
-              {conversation?.turns.length === 0 && (
-                <p className="ovisNotice">No messages in this conversation yet.</p>
+              {codexFallback && (
+                <small className="ovisNotice" role="status">
+                  {visibleTurns.length ? 'Recent Codex messages · Waiting for full history'
+                    : 'Waiting for Codex history. You can still send a message or open the terminal.'}
+                </small>
               )}
-              {conversation?.turns.map((turn, turnIndex) => (
+              {!codexFallback && conversation && !visibleTurns.length && (
+                conversation.source === 'scrollback' && read
+                  ? <pre className="ovisNotice">{read}</pre>
+                  : <p className="ovisNotice">No messages in this conversation yet.</p>
+              )}
+              {visibleTurns.map((turn, turnIndex) => (
                 <div
                   key={turnIndex}
                   className={turn.role === 'user' ? 'ovisTurn user' : 'ovisTurn assistant'}

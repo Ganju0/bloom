@@ -150,9 +150,11 @@ For a fresh development machine run `npm install` and `npx playwright install fi
 
 ## Publishing
 
-In this checkout, run `./publish-github.sh` to push committed `main` to `origin/main`. Staged changes, local edits and untracked files stay on your machine. The script preserves commit history and uses a normal fast-forward push. If the remote has moved ahead, fetch and reconcile the branches before retrying.
+Run `./publish-github.sh` from the Bloom project directory. On `main` it checks the release files, creates a commit for additions, edits and deletions, and pushes to `origin/main`. When there are no release changes it pushes existing commits. Run the same command again after a connection failure. If the remote has moved ahead, reconcile the branches first. The script never force-pushes.
 
-Use `./publish-github.sh --dry-run` for an offline preview against the last known `origin/main`. With no tracking reference, the preview covers all of main. Each outgoing commit is checked against the release file list, starter IDs, private character names from your local snapshot and absolute home paths. Review screenshot contents yourself. `--list` prints the release paths.
+`./publish-github.sh --dry-run` previews the proposed commit and checks outgoing history against the last known `origin/main` offline. The checks cover release paths, starter IDs, private character names from your local snapshot and absolute home paths. Review screenshots and source for sensitive content before publishing. `--list` prints the release paths.
+
+Files outside the release list stay local, including unrelated staged files. If a release file has both staged and unstaged changes, the script stops so you can finish staging it. Use `./publish-github.sh --committed-only` to push existing commits and leave all edits alone.
 
 In a fresh folder without Git metadata, `./publish-github.sh` creates an independent public `bloom` repository under your active GitHub account. Use `--private` for a private first release. Run `bash tests/publish.sh` to test both workflows locally.
 

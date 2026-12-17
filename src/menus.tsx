@@ -172,6 +172,7 @@ export function FindList<T>({
   row,
   continuous = false,
   onQuery,
+  matchAction,
   current,
 }: {
   items: T[];
@@ -180,6 +181,7 @@ export function FindList<T>({
   row: (t: T, i: number) => ReactNode;
   continuous?: boolean;
   onQuery?: (query: string) => void;
+  matchAction?: (matches: T[], query: string) => ReactNode;
   current?: { index: number; number: number; reveal?: () => void };
 }) {
   const [query, set] = useState('');
@@ -242,6 +244,7 @@ export function FindList<T>({
               set(value);
             }}
           />
+          {matchAction?.(matches.map(({ item }) => item), query)}
           {back && <button onClick={showCurrent}>Back to #{current.number}</button>}
         </div>
         {controls}

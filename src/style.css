@@ -1300,7 +1300,8 @@ nav time {
   padding: 10px 9px;
   gap: 6px;
 }
-.stream > article {
+.stream > article,
+.testSlide > article {
   display: flex;
   gap: 9px;
   flex: none;

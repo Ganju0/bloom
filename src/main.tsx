@@ -21,6 +21,8 @@ import {
   usePref,
   type AppId,
   type Data,
+  type Comparison,
+  type ModelChoice,
   type ComfyStudioDraft,
   type LlamaSwapSummary,
   type Thread,
@@ -50,6 +52,8 @@ function Bloom() {
   const [chosen, setChosen] = usePref<Record<string, string>>('active', {});
   const [opened, setOpened] = usePref<Record<string, string[]>>('tabs', {});
   const [model, setModel] = usePref('model', '');
+  const [regenCounts, setRegenCounts] = usePref<Record<string, number>>('regenCounts', {});
+  const [lineups, setLineups] = usePref<Record<string, string[]>>('lineups', {});
   const [followLoaded, setFollowLoaded] = usePref('followLoadedModel', true);
   const [requestedDraft, setRequestedDraft] = useState<ComfyStudioDraft>();
   const [profiles, setProfiles] = usePref<Record<string, Tuning>>('tuning', {});
@@ -170,17 +174,16 @@ function Bloom() {
       : choice?.name || '';
   const engine = choice?.provider || 'compatible';
   const customTuning = useCustomTuning();
-  const tune = tuningFor(
-    engine,
-    choice?.custom ? (customTuning.value(choice.custom) as Tuning) : choice && profiles[model],
-    choice?.capacity,
-  );
-  const saveTuning = (t: Tuning) => {
-    const normalized = tuningFor(engine, t);
-    if (choice?.custom) {
-      void customTuning.save(act, choice.custom, normalized);
+  const tuningOf = (item: ModelChoice) => tuningFor(item.provider,
+    item.custom ? customTuning.value(item.custom) as Tuning : profiles[item.baseRef], item.capacity);
+  const tune = choice ? tuningOf(choice) : tuningFor(engine, undefined);
+  const saveTuning = (t: Tuning, item = choice) => {
+    if (!item) return;
+    const normalized = tuningFor(item.provider, t);
+    if (item.custom) {
+      void customTuning.save(act, item.custom, normalized);
     } else {
-      setProfiles((prev) => ({ ...prev, [model]: normalized }));
+      setProfiles((prev) => ({ ...prev, [item.baseRef]: normalized }));
     }
   };
   useEffect(() => {
@@ -506,6 +509,7 @@ function Bloom() {
   function open(value: string, source = '') {
     attachTo(source);
 
+    if (value.startsWith('compare:') || value.startsWith('testTune:')) { popup(value); return; }
     if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
       popup((v) => (v === value && owner === source ? '' : value));
       return;
@@ -566,6 +570,43 @@ function Bloom() {
   };
   const compareThread = owner === 'second' && other && threads[other] ? threads[other] : thread;
   const compareChat = compareThread.chat.id;
+  const checked = lineups[compareChat] ?? (choice ? [choice.id] : []);
+  function selectModels(ids: string[]) {
+    setFollowLoaded(false);
+    setLineups((prev) => {
+      const next = { ...prev };
+      if (ids.length > 1) next[compareChat] = ids;
+      else delete next[compareChat];
+      return next;
+    });
+    if (ids.length < 2 || !ids.includes(model)) setModel(ids[0] || '');
+  }
+  const extending = compareThread.comparisons?.find((group) => pop === 'compare:' + group.id);
+  const catalog = new Map(choices.map((item) => [item.id, item]));
+  const testTune = pop.startsWith('testTune:') ? catalog.get(pop.slice('testTune:'.length)) : undefined;
+  function candidateProfile(ref: string) {
+    const item = catalog.get(ref);
+    if (!item) throw Error('A selected model is unavailable. Check your choices in Switch model.');
+    return {
+      ...profile(item.baseRef, tuningOf(item), item.capacity),
+      provider: item.provider, preset: item.custom?.id, updated: item.custom?.updated,
+      pre: prefs.instructions, post: prefs.post,
+    };
+  }
+  async function runModels(t: Thread, ids: string[], add?: Comparison, repeats = 1) {
+    const { chat } = t;
+    const draft = drafts.items[chat.id];
+    const selected = ids.map(candidateProfile);
+
+    await api('compare', {
+      chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, profiles: selected,
+      ...(add ? { comparison: add.id, count: add.candidates.length, repeats }
+        : { text: draft?.text || 'Describe this image.',
+            image: draft?.image ? await imageData(draft.image) : undefined }),
+    });
+    if (!add && draft) drafts.accepted(chat.id, draft);
+    await Promise.all([load(chat.id), refresh()]);
+  }
   const requestProfile = {
     ...profile(choice ? choice.baseRef : '', tune, choice?.capacity),
     provider: engine,
@@ -625,6 +666,7 @@ function Bloom() {
             key={model}
             model={choice.baseRef}
             engine={engine}
+            automatic={choice.automatic}
             server={choice.server}
             capacity={choice.capacity}
             sheetMode={sheetMode}
@@ -757,10 +799,11 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
+    const regens = regenCounts[key] ?? 1;
     const draft = drafts.items[key];
     const paneJob = data!.jobs.find((j) => j.chat === key);
     const running = paneJob?.status === 'running';
-    const swapId = running ? paneJob.connection : selectedApi?.id;
+    const swapId = paneJob?.queue?.waiting ? undefined : running ? paneJob.connection : selectedApi?.id;
     const swapTarget = running ? paneJob.model : choice?.baseModel;
     const swapConn = swapSummary.connections.find((c) => c.id === swapId);
     const activeSwapModel = swapConn?.models.find(
@@ -775,7 +818,7 @@ function Bloom() {
       !paneTargetTurn?.content &&
       !paneTargetTurn?.thought &&
       !swapConn?.models.some((m) => m.id === paneJob.model && m.state === 'ready');
-    if (paneJob?.status === 'running' && !jobStartedAt.current.has(paneJob.id)) {
+    if (paneJob?.status === 'running' && !paneJob.queue?.waiting && !jobStartedAt.current.has(paneJob.id)) {
       jobStartedAt.current.set(paneJob.id, Date.now());
     }
     const swapLoadingModel = activeSwapModel
@@ -819,6 +862,26 @@ function Bloom() {
         owner={secondary ? 'second' : 'first'}
         room={room!}
         thread={t}
+        models={lineups[key]}
+        regens={regens}
+        setRegens={(value) => setRegenCounts(prev => ({ ...prev, [key]: value }))}
+        testModels={async (ids, add) => {
+          try {
+            await runModels(t, ids, add, add ? regens : 1);
+            return true;
+          } catch (e) {
+            errorOf(e);
+            return false;
+          }
+        }}
+        useModel={(ref, adjust) => {
+          if (!choices.some((c) => c.id === ref)) {
+            if (adjust) alert('Reconnect this model to change its settings.');
+            return;
+          }
+          if (adjust) open('testTune:' + ref, secondary ? 'second' : 'first');
+          else pickChatModel(ref);
+        }}
         chats={chats}
         openStudioDraft={(job) => {
           setRequestedDraft({ ...job, updatedAt: job.createdAt });
@@ -868,9 +931,16 @@ function Bloom() {
         image={draft?.image}
         attach={(image) => drafts.update(key, { image })}
         setDraft={(text) => drafts.update(key, { text })}
-        send={async (mode, turn, text) => {
-          if (!modelName) {
+        send={async (mode, turn, text, ref) => {
+          if (!modelName && !ref) {
             open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
+            return false;
+          }
+          let specific;
+          try {
+            specific = ref ? candidateProfile(ref) : requestProfile;
+          } catch (e) {
+            errorOf(e);
             return false;
           }
           let image;
@@ -891,7 +961,8 @@ function Bloom() {
             text,
             instruction: text,
             image,
-            profile: requestProfile,
+            profile: specific,
+            ...(mode === 'regen' && { repeats: regens }),
           });
           if (res && mode === 'send' && draft) drafts.accepted(key, draft);
           return !!res;
@@ -1177,6 +1248,7 @@ function Bloom() {
             </p>
           )}
           <ModelList
+            selection={{ ids: checked, change: selectModels }}
             stars={modelStars}
             connections={data.connections}
             customModels={data.customModels || []}
@@ -1185,22 +1257,25 @@ function Bloom() {
             onSwapLoad={loadSwapModel}
             onSwapUnload={unloadSwapModel}
             pick={(key) => {
-              pickChatModel(key);
+              selectModels([key]);
               popup('');
             }}
           />
           <div className="modelSwitcherFoot">
+            <div className="row selectedModels">
+              <small role="status">{checked.length} selected{checked.length > 1 && ' · Tools off'}</small>
+              <i />
+              {checked.length > 1 && <button onClick={() => selectModels([])}>Clear</button>}
+              <button className="primary" disabled={!checked.length} onClick={() => popup('')}>Done</button>
+            </div>
             {compareThread.comparison && (
               <LinkRow
                 icon="Columns2"
-                label="Review comparison"
+                label="Comparison history"
                 run={() => popup('compareReview')}
               />
             )}
-            {compareThread.comparison?.status !== 'running' && (
-              <LinkRow icon="Columns2" label="Compare models" run={() => popup('compare')} />
-            )}
-            {hasLlamaSwap && (
+            {hasLlamaSwap && checked.length < 2 && (
               <Switch
                 label="Follow loaded model"
                 checked={
@@ -1225,24 +1300,20 @@ function Bloom() {
           </div>
         </Pop>
       )}
-      {(pop === 'compare' || pop === 'compareReview') && (
+      {(pop === 'compareReview' || extending) && (
         <Compare
-          key={compareChat}
+          key={compareChat + pop} owner={owner}
           thread={compareThread}
           choices={choices}
-          current={model}
-          profiles={profiles}
           ready={swapStates}
           stars={modelStars.ids}
-          draft={drafts.items[compareChat]}
-          update={(text) => drafts.update(compareChat, { text })}
-          accepted={(draft) => drafts.accepted(compareChat, draft)}
           running={data.jobs.some((j) => j.chat === compareChat && j.status === 'running')}
-          pre={prefs.instructions}
-          post={prefs.post}
-          mobile={mobile}
+          add={extending}
+          start={(ids, group) => runModels(compareThread, ids, group)}
           review={pop === 'compareReview'}
-          reload={() => Promise.all([load(compareChat), refresh()])}
+          revisit={async (turn) => {
+            if (await act('select', { chat: compareChat, turn })) popup('');
+          }}
           close={() => popup('')}
         />
       )}
@@ -1263,6 +1334,14 @@ function Bloom() {
             }
             close={() => popup('')}
           />
+        </Pop>
+      )}
+      {testTune && (
+        <Pop owner={owner} title={'Samplers · ' + testTune.name} position="samplerSheet" close={() => popup('')}>
+          <Samplers key={testTune.id} sheetMode="quick"
+            model={testTune.baseRef} engine={testTune.provider} automatic={testTune.automatic}
+            server={testTune.server} capacity={testTune.capacity} supported={testTune.supported}
+            tune={tuningOf(testTune)} save={(next) => saveTuning(next, testTune)} />
         </Pop>
       )}
       {(pop === 'appearance' || pop === 'quick' || pop === 'limits') && (

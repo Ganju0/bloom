@@ -1983,3 +1983,372 @@ test('closing during comparison marks the queue interrupted without replay on re
   assert.equal(thread.chat.leaf, thread.comparison.parent);
   assert.equal(requests.length, 1);
 });
+
+const personaImage =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=';
+
+function selectedBranch(core, chat) {
+  const { leaf, contextId } = core.thread(chat).chat;
+  return { chat, leaf, contextId };
+}
+
+test('default personas are copied into new chats only, including after restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-persona-'));
+  const file = join(dir, 'library.db');
+  let core = createCore(file);
+  const { id: older, room } = core.state().chats[0];
+  const { id } = await core.action('persona', {
+    name: 'Rin', description: 'A pilot', position: 'after_char', image: personaImage,
+  });
+  await core.action('defaultPersona', { id });
+  await core.close();
+  core = createCore(file);
+  t.after(async () => {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { chat } = await core.action('new', { room });
+  const original = core.thread(chat).chat;
+  assert.equal(core.thread(older).chat.persona, 'You');
+  assert.equal(original.persona, 'Rin');
+  assert.equal(original.personaSettings.position, 'after_char');
+  const imported = await core.action('importChat', {
+    room, messages: [{ role: 'user', content: 'test' }],
+  });
+  assert.equal(core.thread(imported.chat).chat.persona, 'You');
+  await core.action('persona', { id, name: 'Rina', image: null });
+  assert.equal(core.state().personas[0].isDefault, 1);
+  assert.equal(core.thread((await core.action('new', { room })).chat).chat.persona, 'Rina');
+  await core.action('deletePersona', { id });
+  assert.equal(core.thread((await core.action('new', { room })).chat).chat.persona, 'You');
+  assert.deepEqual(core.thread(chat).chat, original);
+  assert.equal(core.portrait(original.personaSettings.portrait).mime, 'image/png');
+});
+
+test('persona copies preserve branch settings, survive deletion and restore with portraits', async (t) => {
+  const { core, chat } = await setup(t, () => reply('Hello'));
+  const current = () => core.thread(chat).chat;
+  const scope = () => selectedBranch(core, chat);
+  await core.action('context', { chat, persona: 'You', note: 'Fog', system: 'Lake', depth: 3 });
+  const original = scope();
+  await core.action('branch', { ...original, turn: original.leaf });
+  const { id } = await core.action('persona', {
+    name: 'Rin', description: 'Pilot', image: personaImage, role: 'user', position: 'at_depth',
+  });
+  await assert.rejects(core.action('usePersona', { ...original, id }), /branch changed/);
+  await core.action('usePersona', { ...scope(), id });
+  assert.equal(current().note, 'Fog');
+  assert.equal(current().depth, 3);
+  assert.equal(current().system, 'Lake');
+  const settings = current().personaSettings;
+  const backup = await core.action('backupTree', scope());
+  await core.action('deletePersona', { id });
+  await core.action('usePersona', { ...scope(), id: null });
+  assert.equal(current().persona, 'You');
+  assert.equal(current().personaSettings, null);
+  assert.ok(core.portrait(settings.portrait));
+  const copy = await core.action('restoreTree', { chat, id: backup.id });
+  assert.deepEqual(core.thread(copy.chat).chat.personaSettings, settings);
+  assert.equal(core.thread(copy.chat).chat.personaBio, 'Pilot');
+  await core.action('select', { chat, turn: original.leaf });
+  assert.equal(current().persona, 'You');
+  await core.action('deleteChat', { chat: copy.chat });
+  await core.action('removeBackup', { chat, id: backup.id });
+  assert.equal(core.portrait(settings.portrait), undefined);
+});
+
+test('persona position and role in Inspect match the actual request with independent note depth', async (t) => {
+  const { core, chat, profile, send, done, requests } = await setup(t, () => reply('Hello'));
+  const room = core.thread(chat).chat.room;
+  await core.action('card', { room, name: 'Sakura', description: 'A gardener.' });
+  const scope = () => selectedBranch(core, chat);
+  const preview = () => core.action('inspect', { ...scope(), profile, text: 'Coffee?' });
+  await core.action('context', { chat, persona: 'You', note: 'Fog', depth: 2 });
+  const { id } = await core.action('persona', {
+    name: 'Rin', description: '{{user}} knows {{char}}', image: personaImage,
+  });
+  for (const [position, role] of [
+    ['before_char', 'system'], ['after_char', 'system'],
+    ['before_char', 'user'], ['after_char', 'assistant'], ['at_depth', 'user'],
+  ]) {
+    await core.action('persona', { id, name: 'Rin', position, role, depth: 1 });
+    await core.action('usePersona', { ...scope(), id });
+    const report = await preview();
+    const messages = inspectedMessages(report);
+    const text = messages.map((m) => m.content).join('\n');
+    assert.equal(text.match(/About Rin: Rin knows Sakura/g).length, 1);
+    assert.equal(text.indexOf('About Rin') < text.indexOf('A gardener.'), position === 'before_char');
+    assert.equal(messages.find((m) => m.content.includes('About Rin')).role, role);
+    assert.equal(report.input, report.messages.reduce((sum, m) => sum + m.tokens, 0));
+    assert.doesNotMatch(JSON.stringify(report), /base64|portrait/);
+    if (position === 'at_depth') {
+      assert.equal(messages.at(-4).content, 'Fog');
+      assert.equal(messages.at(-2).content, 'About Rin: Rin knows Sakura');
+      assert.equal(messages.at(-1).content, 'Coffee?');
+    }
+    await send();
+    await done();
+    assert.deepEqual(requests.at(-1).body.messages, messages);
+  }
+  await core.action('context', { chat, persona: 'Rin', note: 'Rain', depth: 0 });
+  assert.equal(core.thread(chat).chat.personaSettings.depth, 1);
+  const reduced = await core.action('inspect', {
+    ...scope(), profile: { ...profile, context: 100, reserve: 1 }, text: 'Coffee?',
+  });
+  assert.ok(reduced.trimmed);
+  assert.equal(inspectedMessages(reduced).at(-3).content, 'About Rin: Rin knows Sakura');
+  await core.action('context', { chat, persona: 'Kai' });
+  assert.equal(core.thread(chat).chat.personaSettings, null);
+  assert.doesNotMatch(JSON.stringify(await preview()), /knows Sakura/);
+});
+
+test('persona edits reject stale versions, missing records and unsupported settings', async (t) => {
+  const { core, chat } = await setup(t, () => reply('Hello'));
+  const { id } = await core.action('persona', { name: 'June' });
+  const { revision } = core.state().personas[0];
+  await core.action('persona', { id, revision, name: 'Jules' });
+  for (const type of ['persona', 'usePersona', 'deletePersona', 'defaultPersona'])
+    await assert.rejects(core.action(type, {
+      ...selectedBranch(core, chat), id, revision, name: 'June',
+    }), /changed on another device/);
+  for (const bad of [{ position: 'other' }, { depth: 101 }, { role: 'tool' }, { image: 'file' }])
+    await assert.rejects(core.action('persona', { id, name: 'Wrong', ...bad }));
+  await core.action('defaultPersona', { id, previous: null });
+  await assert.rejects(core.action('defaultPersona', { id: null, previous: null }), /changed/);
+  assert.equal(core.state().personas[0].name, 'Jules');
+  await core.action('deletePersona', { id });
+  await assert.rejects(core.action('persona', { id, name: 'Oops' }), /no longer exists/);
+});
+
+test('card lore obeys case, whole words, scan depth, position and stable order in the sent prompt', async (t) => {
+  const { core, chat, profile, send, done, requests } = await setup(t, () => reply('Hello'));
+  const { room } = core.thread(chat).chat;
+  const entries = [
+    { keys: ['harbor'], content: 'After', position: 'after_char' },
+    { keys: [], content: 'Third', position: 'before_char', constant: true, insertion_order: 3 },
+    { keys: ['café'], content: 'Second', position: 'before_char', insertion_order: 2,
+      extensions: { match_whole_words: true } },
+    { keys: ['harbor'], content: 'Second again', extensions: { position: 0 }, insertion_order: 2 },
+    { keys: ['Harbor'], content: 'Wrong case', case_sensitive: true },
+    { keys: ['port'], content: 'Partial word', extensions: { match_whole_words: true } },
+    { keys: ['café'], content: 'Older', extensions: { scan_depth: 1 } },
+    { keys: ['^.*$'], content: 'Regex should stay literal', use_regex: true },
+  ];
+  await core.action('saveCard', {
+    room, version: 3,
+    fields: { name: 'Sakura', description: 'Gardener', character_book: { entries, scan_depth: 3 } },
+  });
+  await send({ text: 'CAFÉteria and CAFÉ.' });
+  await done();
+  const input = { ...selectedBranch(core, chat), profile, text: 'The harbor is a seaport.' };
+  const report = await core.action('inspect', input);
+  const selected = report.messages[0].parts.filter((p) =>
+    p.source.startsWith('Lore') || p.source === 'Description');
+  assert.deepEqual(selected.map((p) => p.text), ['Second', 'Second again', 'Third', 'Gardener', 'After']);
+  await send(input);
+  await done();
+  assert.deepEqual(requests.at(-1).body.messages, inspectedMessages(report));
+});
+
+test('each secondary condition requires a primary key and uses only the edited active path', async (t) => {
+  const { core, chat, profile } = await setup(t, () => reply('Hello'));
+  const { room, leaf } = core.thread(chat).chat;
+  const entries = [0, 1, 2, 3].map((selectiveLogic) => ({
+    keys: ['gate'], secondary_keys: ['moon','night'], selective: true,
+    extensions: { selectiveLogic }, content: 'Rule ' + selectiveLogic,
+  }));
+  await core.action('saveCard', {
+    room, version: 2, fields: { name: 'Sakura', character_book: { entries } },
+  });
+  for (const [text, expected] of [
+    ['moon night', []], ['gate', [1,2]], ['gate moon', [0,1]], ['gate moon night', [0,3]],
+  ]) {
+    const report = await core.action('inspect', {
+      ...selectedBranch(core, chat), profile, edits: { [leaf]: { text } },
+    });
+    const lore = report.messages[0].parts.filter((p) => p.source.startsWith('Lore'));
+    assert.deepEqual(lore.map((p) => p.text), expected.map((n) => 'Rule ' + n));
+    if (expected.includes(0)) assert.match(lore[0].source, /moon/);
+    assert.doesNotMatch(report.omissions.join(' '), /Rule \d/);
+  }
+});
+
+test('comparison library appends new models to an old frozen test after restart and restores prompt history', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'model-lab-'));
+  const file = join(dir, 'lab.db');
+  const requests = [];
+  let active = 0;
+  const fetcher = async (url, init) => {
+    if (url.endsWith('/models'))
+      return Response.json({ data: Array.from({length: 50}, (_, i) => ({ id: 'Model-' + i })) });
+    assert.equal(++active, 1);
+    const body = JSON.parse(init.body);
+    requests.push(body);
+    await sleep(1);
+    active--;
+    return reply('Reply from ' + body.model);
+  };
+  let core = createCore(file, { fetcher });
+  t.after(async () => {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  const { connection } = await core.action('connect', {
+    name: 'Local', url: 'https://local.invalid/v1', key: 'never-persist-with-the-test',
+  });
+  const profiles = Array.from({ length: 50 }, (_, i) => ({
+    connection, model: 'Model-' + i, context: 16000, reserve: 500,
+    pre: 'Original global', system: 'You are {{char}} #' + i, post: 'End',
+    params: { temperature: 0.01 * i },
+  }));
+  const { id: chat, room } = core.state().chats[0];
+  const current = () => selectedBranch(core, chat);
+  const wait = async () => {
+    for (let n = 0; n < 500 && core.thread(chat).comparison.status === 'running'; n++) await sleep(6);
+    assert.equal(core.thread(chat).comparisons.some((g) => g.status === 'running'), false);
+  };
+  await core.action('context', { chat, persona: 'Ivy', note: 'Old note', depth: 1 });
+  await core.action('compare', { ...current(), text: 'Test one', profiles: profiles.slice(0,45) });
+  await wait();
+  const first = core.thread(chat).comparison;
+  assert.equal(first.candidates.length, 45);
+  assert.equal(requests.length, 45);
+  assert.equal(requests[44].temperature, 0.44);
+  const job = first.candidates[44].job;
+  await core.action('keepComparison', { ...current(), comparison: first.id, job });
+  await core.action('compare', { ...current(), text: 'Test two', profiles: profiles.slice(0,2) });
+  await wait();
+  assert.equal(requests[45].messages.filter(m => m.role === 'assistant').at(-1).content, 'Reply from Model-44');
+  await core.action('context', { chat, persona: 'Max', note: 'New note' });
+  await core.action('card', { room, name: 'Changed card', description: 'Changed' });
+  const unchanged = current();
+  await core.close();
+  core = createCore(file, { fetcher });
+  const inspect = await core.action('inspect', { ...current(), job });
+  assert.deepEqual(inspectedMessages(inspect), requests[44].messages);
+  assert.doesNotMatch(JSON.stringify(inspect), /never-persist-with-the-test/);
+  const extra = { ...current(), comparison: first.id, count: 45,
+    profiles: [{ ...profiles[45], pre: 'Other global', post: 'Other post' }] };
+  await core.action('compare', extra);
+  await wait();
+  assert.deepEqual(current(), unchanged);
+  const thread = core.thread(chat);
+  assert.equal(thread.comparisons.length, 2);
+  assert.equal(thread.comparisons[0].candidates.length, 46);
+  assert.equal(thread.turns.filter((turn) => turn.role === 'user').length, 2);
+  assert.equal(requests[47].messages.at(-1).content, 'End');
+  assert.match(requests[47].messages[0].content, /Original global/);
+  assert.match(requests[47].messages[0].content, /#45/);
+  assert.deepEqual(requests[47].messages.slice(1), requests[44].messages.slice(1));
+  await assert.rejects(core.action('compare', extra), /comparison changed/);
+  await core.action('compare', { ...extra, count: 46, profiles: [profiles[44]] });
+  await wait();
+  assert.deepEqual(requests[48], requests[44]);
+  const backup = await core.action('backupTree', current());
+  const { chat: copied } = await core.action('restoreTree', { chat, id: backup.id });
+  const restored = core.thread(copied);
+  assert.equal(restored.comparisons.length, 2);
+  const earlier = restored.comparisons[0];
+  assert.notEqual(earlier.id, first.id);
+  const otherJob = earlier.candidates[44].job;
+  await assert.rejects(core.action('inspect', { ...current(), job: otherJob }), /selected branch/);
+  await core.action('deleteChat', { chat });
+  const copy = selectedBranch(core, copied);
+  const report = await core.action('inspect', { ...copy, job: otherJob });
+  assert.deepEqual(inspectedMessages(report), requests[44].messages);
+  await core.action('keepComparison', { ...copy, comparison: earlier.id, job: otherJob, revisit: true });
+  assert.equal(core.thread(copied).chat.leaf, earlier.kept);
+});
+
+test('upgrading the latest-only comparison table recovers earlier tests without fabricating prompts', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'model-upgrade-'));
+  const file = join(dir, 'lab.db');
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const { core, chat, profile } = await setup(t, async () => reply('Example'), { file, manualClose: true });
+  const api = await core.action('connect', { name: 'Other', url: 'https://other.invalid/v1' });
+  const profiles = [profile, { ...profile, connection: api.connection, model: api.model }];
+  for (const text of ['First test', 'Second test']) {
+    await core.action('compare', { ...selectedBranch(core, chat), text, profiles });
+    for (let n = 0; n < 100 && core.thread(chat).comparison.status === 'running'; n++) await sleep(5);
+    assert.equal(core.thread(chat).comparison.status, 'done');
+  }
+  const [first, last] = core.thread(chat).comparisons;
+  await core.close();
+  const db = new DatabaseSync(file);
+  db.exec('CREATE TABLE comparisons(chat TEXT PRIMARY KEY, id TEXT, parent TEXT, candidates TEXT, status TEXT, kept TEXT)');
+  db.prepare('INSERT INTO comparisons VALUES(?,?,?,?,?,NULL)').run(chat, last.id, last.parent,
+    JSON.stringify(last.candidates.map(({ name, model, server, job }) => ({ name, model, server, job }))), 'done');
+  db.exec('DROP TABLE comparison_inputs; DROP TABLE comparison_sets');
+  db.close();
+  const reopened = createCore(file);
+  t.after(() => reopened.close());
+  const groups = reopened.thread(chat).comparisons;
+  assert.deepEqual(groups.map(g => g.id), [first.id, last.id]);
+  for (const group of groups) {
+    assert.equal(group.saved, 0);
+    assert.deepEqual(group.candidates.map(c => c.connection), [profile.connection, api.connection]);
+    assert.deepEqual(await reopened.action('inspect', {
+      ...selectedBranch(reopened, chat), job: group.candidates[1].job,
+    }), { unavailable: true });
+  }
+});
+
+test('repeated regens create separate alternatives from one edited input and leave later turns intact', async (t) => {
+  const {core, chat, send, done, profile, requests} = await setup(t, async (_, i) => {
+    await sleep(4);
+    return reply('Answer ' + i);
+  });
+  await send({text:'Baseball'});
+  await done();
+  const {turns} = core.thread(chat);
+  const original = turns.at(-1);
+  await core.action('edit',{...selectedBranch(core,chat),turn:original.parent,text:'Basketball'});
+  const payload = {...selectedBranch(core,chat), mode:'regen', turn:original.id, repeats:3, profile};
+  for (const repeats of [0, -2, 1.25, '2', 101, null])
+    await assert.rejects(core.action('generate',{...payload,repeats}),/number of regens/);
+  await assert.rejects(core.action('generate',{...payload,mode:'send',text:'oops'}),/Only regenerate/);
+  assert.equal(core.thread(chat).turns.length,turns.length);
+  await core.action('generate',payload);
+  assert.deepEqual(core.state().jobs.find(j=>j.chat===chat).queue,{position:1,total:3});
+  await done();
+  const result=core.thread(chat);
+  assert.equal(result.comparisons.length,0);
+  assert.deepEqual(result.turns.filter(t=>t.parent===original.parent).map(t=>t.content),
+    ['Answer 1','Answer 2','Answer 3','Answer 4']);
+  assert.equal(result.chat.leaf,result.turns.at(-1).id);
+  assert.equal(requests.length,4);
+  for (const {body} of requests.slice(1)) {
+    assert.deepEqual(body.messages,requests[1].body.messages);
+    assert.equal(body.messages.at(-1).content,'Basketball');
+    assert.equal(body.tools,undefined);
+  }
+  await send({text:'Later question'});
+  await done();
+  const later=selectedBranch(core,chat);
+  await core.action('generate',{...later,mode:'regen',turn:result.chat.leaf,profile,repeats:2});
+  await done();
+  assert.deepEqual(selectedBranch(core,chat),later);
+  assert.equal(requests.length,7);
+  assert.deepEqual(requests.at(-1).body.messages,requests[1].body.messages);
+});
+
+test('stopping a repeated regen at the second job keeps the first new reply', async (t) => {
+  const paused=Promise.withResolvers();
+  const {core,chat,send,done,profile,requests}=await setup(t,async(init,i)=>{
+    if(i===3) {
+      paused.resolve();
+      return new Promise((_,reject)=>init.signal.addEventListener('abort',()=>reject(init.signal.reason)));
+    }
+    return reply('Answer '+i);
+  });
+  await send();
+  await done();
+  const start=await core.action('generate',{...selectedBranch(core,chat),mode:'regen',profile,repeats:4});
+  await paused.promise;
+  assert.deepEqual(core.state().jobs.find(j=>j.chat===chat).queue,{position:2,total:4});
+  await core.action('stop',{job:start.job});
+  const thread=core.thread(chat);
+  assert.equal(requests.length,3);
+  assert.equal(thread.turns.find(t=>t.id===thread.chat.leaf).content,'Answer 2');
+  assert.equal(thread.turns.length,4);
+});

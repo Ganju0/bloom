@@ -1,3 +1,6 @@
+import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
+import { comparisons, comparisonSchema } from './comparisons.mjs';
+import { personaSchema, personaStore } from './personas.mjs';
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
 import { createMemoryStore, memorySchema } from './memory.mjs';
@@ -7,11 +10,14 @@ import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { parameters, provider } from './providers.mjs';
+import { availableFields, modelProvider, parameters, provider } from './providers.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint, probeLlamaSwapModel, StreamInterrupted } from './inference.mjs';
+import { complete, discover, endpoint, probeLlamaSwapModel, restrictParameters, StreamInterrupted } from './inference.mjs';
 import {
   assemble,
+  maxRegens,
+  comparisonVariant,
+  comparisonReport,
   promptTools,
   summaryPrompt,
   titlePrompt,
@@ -34,7 +40,7 @@ PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
 CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
-CREATE TABLE IF NOT EXISTS personas(id TEXT PRIMARY KEY,name TEXT NOT NULL,description TEXT NOT NULL);
+${personaSchema}
 CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
@@ -43,6 +49,7 @@ CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
 CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
 CREATE TABLE IF NOT EXISTS connection_capabilities(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,capabilities TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS connection_runtime(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,runtime TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_routers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,router TEXT NOT NULL);
@@ -59,11 +66,7 @@ CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
 CREATE TABLE IF NOT EXISTS model_favorites(ref TEXT PRIMARY KEY, starred INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS comparisons(
-  chat TEXT PRIMARY KEY REFERENCES chats ON DELETE CASCADE,
-  id TEXT NOT NULL, parent TEXT REFERENCES turns ON DELETE CASCADE,
-  candidates TEXT NOT NULL, status TEXT NOT NULL, kept TEXT REFERENCES turns ON DELETE SET NULL
-);
+${comparisonSchema}
 CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs ON DELETE CASCADE, connection TEXT, preset TEXT);
 CREATE TABLE IF NOT EXISTS custom_models(
   id TEXT PRIMARY KEY,
@@ -85,7 +88,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const one = (s, ...v) => db.prepare(s).get(...v);
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
-  const tree = trees({ one, all, run });
+  const personas = personaStore({ one, all, run, parseImage });
+  const tests = comparisons({ one, all, run });
+  const tree = trees({ one, all, run, tests });
   const memory = createMemoryStore({ one, all, run });
   const media = createMediaSystem({
     one,
@@ -108,8 +113,32 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   });
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
-    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id)';
-  function saveCatalog(id, limits, capabilities, router) {
+    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id)';
+  // Keep router and upstream restrictions separate. Either can narrow support.
+  // Commands, credentials and raw runtime responses never enter this view.
+  function modelCatalog(connection) {
+    const capabilities = new Map(Object.entries(JSON.parse(connection.capabilities || '{}')));
+    const engines = new Map();
+    if (connection.provider === 'auto') {
+      for (const [id, info] of Object.entries(JSON.parse(connection.runtime || '{}'))) {
+        if (info.engine) engines.set(id, info.engine);
+        if (info.supported) {
+          capabilities.set(id, restrictParameters(capabilities.get(id), info.supported));
+        }
+      }
+    }
+    return {
+      ...(engines.size && { engines: Object.fromEntries(engines) }),
+      ...(capabilities.size && { capabilities: Object.fromEntries(capabilities) }),
+    };
+  }
+  function saveRuntime(id, runtime) {
+    if (Object.keys(runtime).length)
+      run('INSERT OR REPLACE INTO connection_runtime VALUES(?,?)', id, JSON.stringify(runtime));
+    else run('DELETE FROM connection_runtime WHERE id=?', id);
+  }
+  function saveCatalog(id, limits, capabilities, router, runtime = {}) {
+    saveRuntime(id, runtime);
     if (Object.keys(capabilities).length)
       run(
         'INSERT OR REPLACE INTO connection_capabilities VALUES(?,?)',
@@ -126,6 +155,51 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
   }
   const refreshes = new Map();
+  const probes = new Map();
+  // The readiness event, model selection and first token can arrive together.
+  // Share one read and invalidate it if the API or its catalog changes.
+  async function probe(id, model) {
+    if (refreshes.has(id) || typeof model !== 'string' || !model) return {};
+    const connection = one('SELECT * ' + connections + ' WHERE id=?', id);
+    if (connection?.router !== 'llama-swap' || !JSON.parse(connection.models).includes(model))
+      return {};
+    const pending = probes.get(id) || new Map();
+    if (pending.has(model)) return pending.get(model);
+    probes.set(id, pending);
+    const request = probeLlamaSwapModel(fetcher, connection, model)
+      .then((info) => {
+        if (!info || probes.get(id) !== pending) return {};
+        const { limit, ...detected } = info;
+        const current = one('SELECT limits,runtime ' + connections + ' WHERE id=?', id);
+        if (!current) return {};
+        const limits = JSON.parse(current.limits || '{}');
+        const runtime = JSON.parse(current.runtime || '{}');
+        const updateLimit = limit && limits[model] !== limit;
+        const updateEngine =
+          connection.provider === 'auto' &&
+          JSON.stringify(Object.hasOwn(runtime, model) ? runtime[model] : {}) !==
+            JSON.stringify(detected);
+        if (updateLimit || updateEngine) {
+          transaction(() => {
+            if (updateLimit)
+              run(
+                'INSERT OR REPLACE INTO connection_limits VALUES(?,?)',
+                id,
+                JSON.stringify({ ...limits, [model]: limit }),
+              );
+            if (updateEngine) saveRuntime(id, { ...runtime, [model]: detected });
+          });
+          changed('');
+        }
+        return limit ? { limit } : {};
+      })
+      .finally(() => {
+        pending.delete(model);
+        if (!pending.size && probes.get(id) === pending) probes.delete(id);
+      });
+    pending.set(model, request);
+    return request;
+  }
   function transaction(fn) {
     db.exec('BEGIN IMMEDIATE');
     try {
@@ -138,6 +212,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
   }
   const live = new Map();
+  const modelQueue = createModelQueue();
   const shutdown = new Error('Server shutting down.');
   async function cancel(tasks, reason) {
     for (const task of tasks) task.controller.abort(reason);
@@ -261,7 +336,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   transaction(() => {
     migrate(all, run);
-    run("UPDATE comparisons SET status='interrupted' WHERE status='running'");
+    tests.migrate();
+    run("UPDATE comparison_sets SET status='interrupted' WHERE status='running'");
     for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
       finishJob(id, 'interrupted', null, true);
   });
@@ -311,7 +387,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const card = getRoom(room).card;
     const id = uid();
     run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, 'New chat', Date.now());
-    append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
+    const leaf = append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
+    const initial = personas.initial();
+    if (initial) tree.setContext({ id, leaf }, initial);
     return { room, chat: id };
   }
   function addRoom({ card, image }) {
@@ -431,6 +509,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
     const studioReady = media.isReady();
+    // Waiting batches have no inference job yet. Advertise a stoppable
+    // handle without creating a fake generation in statistics or history.
+    const waiting = [...live.values()].map(t => t.waiting).filter(Boolean);
     return {
       modelStats: all(modelStats),
       wallpapers: all('SELECT room,view,revision FROM wallpapers'),
@@ -455,9 +536,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all('SELECT id,name,url,models,provider,limits,capabilities,router ' + connections).map(
-        ({ limits, capabilities, router, ...c }) => ({
-          ...(capabilities && { capabilities: JSON.parse(capabilities) }),
+      connections: all('SELECT id,name,url,models,provider,limits,capabilities,router,runtime ' + connections).map(
+        ({ limits, capabilities, router, runtime, ...c }) => ({
+          ...modelCatalog({provider: c.provider, runtime, capabilities}),
           ...(router && { router }),
           ...c,
           ...(limits && { limits: JSON.parse(limits) }),
@@ -476,10 +557,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         tuning: JSON.parse(m.tuning || '{}'),
         updated: m.updated,
       })),
-      jobs: all(
+      jobs: waiting.concat(all(
         "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
-      ),
-      personas: all('SELECT * FROM personas ORDER BY name COLLATE NOCASE'),
+      ).filter(job => !live.get(job.chat)?.waiting).map((job) => {
+        const task = live.get(job.chat);
+        if (task?.waitingForSlot) job.queue = { waiting: true, position: 1, total: 1 };
+        if (task?.job === job.id && task.total > 1 && job.status === 'running')
+          job.queue = { position: task.position, total: task.total };
+        return job;
+      })),
+      personas: personas.list(),
       notes: all('SELECT * FROM notes ORDER BY title'),
     };
   }
@@ -496,13 +583,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
-  function comparison(chat) {
-    const row = one('SELECT * FROM comparisons WHERE chat=?', chat);
-    return row && { ...row, candidates: JSON.parse(row.candidates) };
-  }
   function thread(id) {
     const chat = getChat(id);
     const labels = tree.labels(chat.id);
+    const groups = tests.list(id);
     const preview = summaryPreview(chat);
     const recovery = one(
       'SELECT job FROM reply_recovery WHERE chat=? AND turn=? AND contextId IS ?',
@@ -515,7 +599,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       chat,
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
-      comparison: comparison(id),
+      comparisons: groups,
+      comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
       runs: tree.runs(id),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
@@ -532,7 +617,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       one('SELECT * ' + connections + ' WHERE id=?', selection.connection),
       'Choose a connection.',
     );
-    const engine = conn.provider ?? 'custom';
+    const catalog = modelCatalog(conn);
+    const engine = modelProvider({ ...conn, engines: catalog.engines }, selection.model);
     const legacy = selection.provider == null && (engine === 'custom' || engine === 'compatible');
     ensure(
       legacy || selection.provider === engine,
@@ -546,7 +632,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'The context limit changed. Review the new budget before sending.',
       );
     }
-    const capabilities = JSON.parse(conn.capabilities || '{}');
+    const capabilities = catalog.capabilities || {};
     const supported = Object.hasOwn(capabilities, selection.model)
       ? capabilities[selection.model]
       : undefined;
@@ -587,33 +673,87 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return { conn, engine, profile, supported };
   }
 
-  function compare(chat, input) {
+  function regenCount(value = 1) {
+    ensure(Number.isInteger(value) && value >= 1 && value <= maxRegens,
+      'Choose a whole number of regens from 1 to ' + maxRegens + '.');
+    return value;
+  }
+
+  function checkConnection(conn, model) {
+    const current = one('SELECT * ' + connections + ' WHERE id=?', conn.id);
+    ensure(current && current.url === conn.url && current.key === conn.key &&
+      current.provider === conn.provider && JSON.parse(current.models).includes(model),
+      'Connection changed before this request started.');
+    return current;
+  }
+
+  // Ordinary regens stay ordinary swipe alternatives. Snapshot the branch once
+  // so an earlier run never becomes part of the next run's input.
+  function regenerate(chat, input, repeats) {
     checkBranchVersion(chat, input);
-    const { profiles } = input;
-    ensure(
-      Array.isArray(profiles) && profiles.length >= 2 && profiles.length <= 4,
-      'Select two to four models or presets.',
-    );
-    const id = uid();
+    const target = getTurn(chat.id, input.turn || chat.leaf);
+    ensure(target.role === 'assistant' && target.parent && onPath(chat, target.id),
+      'Choose an assistant reply on the selected branch.');
+    const resolved = resolveModel(input.profile, 'regen');
+    const path = pathTo(chat.id, target.parent, chat);
+    const report = assemble(getRoom(chat.room).card, chat, path, resolved.profile, 'regen');
+    ensure(report.input + Math.max(1, report.reserve) <= report.context,
+      'Increase context or reduce the reply limit.');
+    const plan = { resolved, scope: chat, parent: target.parent, source: chat.leaf, report };
+    const candidates = Array.from({ length: repeats }, () => ({}));
+    const resume = target.id === chat.leaf ? null : chat.leaf;
+    return runQueue(chat, [plan], { candidates, resume, repeats });
+  }
+
+  async function compare(chat, input) {
+    checkBranchVersion(chat, input);
+    const repeats = regenCount(input.repeats);
+    ensure(input.comparison || repeats === 1, 'Choose an existing test to regenerate.');
+    let { profiles } = input;
+    const routers = new Map();
+    if (Array.isArray(profiles)) {
+      for (const id of new Set(profiles.map((p) => p?.connection))) {
+        if (typeof id !== 'string') continue;
+        const conn = one('SELECT * ' + connections + ' WHERE id=?', id);
+        if (conn?.router === 'llama-swap') routers.set(id, conn);
+      }
+    }
+    if (routers.size) {
+      profiles = await orderQueue(fetcher, profiles, routers);
+      chat = getChat(chat.id);
+      ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      checkBranchVersion(chat, input);
+    }
+    const old = input.comparison ? tests.get(chat.id, input.comparison) : null;
+    ensure(Array.isArray(profiles) && profiles.length >= (old ? 1 : 2),
+      old ? 'Choose at least one model.' : 'Choose at least two models or presets.');
+    if (old) {
+      ensure(onPath(chat, old.parent), 'Open this comparison branch before adding models.');
+      ensure(input.count === old.candidates.length, 'The comparison changed. Review the new replies.');
+    }
+    const id = old?.id || uid();
     const seen = new Set();
-    const endpoints = new Set();
-    const candidates = [];
+    const candidates = old?.candidates || [];
+    const resume = old && chat.leaf !== old.parent ? chat.leaf : null;
     const plans = transaction(() => {
-      const text = clean(input.text);
-      const parent = append(chat.id, chat.leaf, 'user', text);
-      if (input.image) attach(parent, input.image);
-      if (chat.title === 'New chat')
-        run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
-      const scope = getChat(chat.id);
-      const path = pathTo(chat.id, parent, scope);
+      let parent = old?.parent;
+      if (!parent) {
+        const text = clean(input.text);
+        parent = append(chat.id, chat.leaf, 'user', text);
+        if (input.image) attach(parent, input.image);
+        if (chat.title === 'New chat')
+          run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+      }
+      const scope = tree.context({ ...baseline(chat.id), leaf: parent });
+      const path = old?.frozen ? null : pathTo(chat.id, parent, scope);
       const card = getRoom(chat.room).card;
+      let frozen = old?.frozen;
       const plans = profiles.map((selection) => {
         const resolved = resolveModel(selection, 'compare');
         const { conn, profile } = resolved;
         const key = JSON.stringify([conn.id, profile.model, profile.preset || null]);
         ensure(!seen.has(key), 'Choose different models or named presets.');
         seen.add(key);
-        endpoints.add(conn.url);
         let name = profile.model;
         if (profile.preset) {
           const custom = one('SELECT * FROM custom_models WHERE id=?', profile.preset);
@@ -626,79 +766,97 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           );
           name = custom.name;
         }
-        candidates.push({ name, model: profile.model, server: conn.name });
-        const report = assemble(card, scope, path, profile, 'compare');
-        ensure(
-          report.input + Math.max(1, report.reserve) <= report.context,
-          name + ' needs a larger context or smaller reply limit.',
-        );
-        return { resolved, report, parent, scope };
+        for (let i = 0; i < repeats; i++)
+          candidates.push({ name, model: profile.model, server: conn.name,
+            connection: conn.id, preset: profile.preset });
+        // Find the narrowest common window without holding a separate copy
+        // of a long prompt (or a base64 attachment) for every queued model.
+        if (!old?.frozen) {
+          const report = assemble(card, scope, path, profile, 'compare');
+          if (!frozen || report.trimmed > frozen.report.trimmed)
+            frozen = { report, character: card.name, user: scope.persona || 'You' };
+        }
+        return { resolved, parent, scope, name };
       });
-      // Every candidate sees the same slice, including prompt-only edits and summaries.
-      // A smaller context or a longer preset instruction can narrow the common history.
-      const trim = Math.max(...plans.map((plan) => plan.report.trimmed));
       for (const plan of plans) {
-        if (plan.report.trimmed < trim)
-          plan.report = assemble(
-            card,
-            scope,
-            path,
-            plan.resolved.profile,
-            'compare',
-            undefined,
-            null,
-            null,
-            trim,
-          );
-        plan.messages = providerMessages(plan.report, picture);
+        plan.variant = comparisonVariant(frozen, plan.resolved.profile);
+        plan.report = comparisonReport(frozen, plan.variant);
+        ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
+          plan.name + ' needs a larger context or smaller reply limit.');
       }
-      for (const active of live.values())
-        ensure(
-          ![...endpoints].some((url) => active.endpoints.has(url)),
-          'One of these servers is busy. Wait for its current reply or stop it first.',
-        );
-      run(
-        "INSERT OR REPLACE INTO comparisons VALUES(?,?,?,?,'running',NULL)",
-        chat.id,
-        id,
-        parent,
-        JSON.stringify(candidates),
-      );
+      tests.start(id, chat.id, parent, candidates, old?.frozen ? null : frozen);
       return plans;
     });
 
-    const task = { controller: new AbortController(), endpoints, candidates, comparison: id };
+    return runQueue(chat, plans, { candidates, comparison: id, resume, repeats });
+  }
+
+  function runQueue(chat, plans, { candidates, comparison, resume, repeats }) {
+    const total = plans.length * repeats;
+    const offset = candidates.length - total;
+    const task = { controller: new AbortController(), candidates, comparison, resume,
+      total, offset, queueId: uid(), failedLoads: new Map() };
+    const { signal } = task.controller;
+    const order = modelQueue.ticket();
+    // Dispatch order may change across chats. Keep each run's original slot
+    // for the model selector, history and the first successful reply.
+    const pending = plans.map((plan, i) => ({ ...plan, start: offset + i * repeats }));
     live.set(chat.id, task);
     task.done = (async () => {
       let status = 'done';
+      let dispatched = 0;
       try {
-        for (const [index, plan] of plans.entries()) {
-          if (task.controller.signal.aborted) break;
-          task.index = index;
-          // Never send a queued prompt to a connection that was removed or reconfigured.
-          const { conn } = plan.resolved;
-          const current = one('SELECT * ' + connections + ' WHERE id=?', conn.id);
-          if (
-            !current ||
-            current.url !== conn.url ||
-            current.key !== conn.key ||
-            current.provider !== conn.provider ||
-            !JSON.parse(current.models).includes(plan.resolved.profile.model)
-          ) {
-            candidates[index].error = 'Connection changed before this request started.';
-            continue;
+        while (pending.length && !signal.aborted) {
+          const url = pending[0].resolved.conn.url;
+          const choices = pending.filter(p => p.resolved.conn.url === url);
+          const slot = modelQueue.acquire(choices, signal, order);
+          if (slot.ready) {
+            task.waiting = {
+              chat: chat.id, id: task.queueId, mode: comparison ? 'compare' : 'regen',
+              status: 'running', model: choices[0].resolved.profile.model, target: null, error: null,
+              queue: { waiting: true, position: dispatched + 1, total },
+            };
+            changed(chat.id);
+            await slot.ready;
+            task.waiting = null;
+            if (!slot.entry) break;
           }
-          await generate(plan.scope, { profile: plan.resolved.profile }, { plan, task });
+          try {
+            const plan = slot.entry;
+            pending.splice(pending.indexOf(plan), 1);
+            const { conn, profile } = plan.resolved;
+            plan.base = JSON.stringify([conn.id, profile.model]);
+            for (let i = 0; i < repeats && !signal.aborted; i++) {
+              task.position = ++dispatched;
+              task.index = plan.start + i;
+              const candidate = candidates[task.index];
+              if (task.failedLoads.has(plan.base)) {
+                candidate.error = task.failedLoads.get(plan.base);
+                continue;
+              }
+              try {
+                checkConnection(conn, profile.model);
+                await generate(plan.scope, { profile }, { plan, task });
+              } catch (error) {
+                candidate.error = error.message;
+              }
+            }
+          } finally {
+            slot.release();
+          }
         }
         if (task.controller.signal.aborted)
           status = task.controller.signal.reason === shutdown ? 'interrupted' : 'stopped';
       } catch (error) {
         status = 'failed';
-        candidates[task.index].error = error.message;
+        candidates[task.index ?? offset].error = error.message;
       } finally {
         transaction(() => {
-          // Keep chat usable if the reader leaves the deck or the last candidate fails.
-          const first = candidates
+          if (!comparison) {
+            if (resume) select(chat.id, resume);
+            return;
+          }
+          const first = candidates.slice(offset)
             .filter((c) => c.job)
             .map((c) =>
               one(
@@ -707,24 +865,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               ),
             )
             .find(Boolean);
-          if (first) select(chat.id, first.target);
-          else if (status === 'done') status = 'failed';
+          if (resume) select(chat.id, resume);
+          else if (first) select(chat.id, first.target);
+          if (!first && status === 'done') status = 'failed';
           run(
-            'UPDATE comparisons SET status=?, candidates=? WHERE chat=?',
+            'UPDATE comparison_sets SET status=?, candidates=? WHERE id=?',
             status,
             JSON.stringify(candidates),
-            chat.id,
+            comparison,
           );
         });
         live.delete(chat.id);
         changed(chat.id, status);
       }
     })();
-    return { chat: chat.id, comparison: id, job: task.job };
+    return { chat: chat.id, comparison, job: task.job || task.queueId };
   }
 
   async function generate(chat, options, batch) {
-    const mode = batch ? 'compare' : options.mode || 'send';
+    const comparing = !!batch?.task.comparison;
+    const mode = batch ? (comparing ? 'compare' : 'regen') : options.mode || 'send';
     const selection = options.profile;
     const continuing = mode === 'continue';
     const summarizing = mode === 'summary';
@@ -735,21 +895,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Unknown action.',
     );
     const { conn, engine, profile, supported } = batch?.plan.resolved ?? resolveModel(selection, mode);
-    if (!batch) {
-      for (const active of live.values())
-        ensure(!active.comparison || !active.endpoints.has(conn.url),
-          'This server is comparing replies. Wait for the comparison or stop it first.');
-    }
     const memProfile = !batch && !auxiliary && !continuing ? memory.profile(chat.room) : null;
     const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
     const { memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported);
-    const before = chat.leaf;
+    const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
-        const { parent, report, messages } = batch.plan;
-        const answer = append(chat.id, parent, 'assistant', '', profile.model);
+        const { parent, report } = batch.plan;
+        const messages = providerMessages(report, picture);
+        const answer = append(chat.id, parent, 'assistant', '', profile.model, batch.plan.source ?? parent);
+        if (batch.task.resume) select(chat.id, batch.task.resume);
         return { answer, id: parent, report, messages, prior: '', priorThought: '' };
       }
       if (auxiliary) {
@@ -856,21 +1013,23 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
-      if (batch) {
+      if (batch) batch.task.candidates[batch.task.index].job = job;
+      if (comparing) {
         const { task } = batch;
-        task.candidates[task.index].job = job;
-        run('UPDATE comparisons SET candidates=? WHERE chat=?', JSON.stringify(task.candidates), chat.id);
+        run('UPDATE comparison_sets SET candidates=? WHERE id=?', JSON.stringify(task.candidates), task.comparison);
+        run('INSERT INTO comparison_inputs VALUES(?,?,?)', job, task.comparison,
+          JSON.stringify(batch.plan.variant));
       }
       // Remember opaque IDs for routing and attribution, never endpoints or keys.
       run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, selection.preset || null);
-      // Save only translated request settings, never the connection, credentials or prompt.
+      // Prompt snapshots belong to the comparison, separate from usage statistics.
       const { context, reserve, params } = profile;
       run(
         'INSERT INTO generation_settings VALUES(?,?)',
         job,
         JSON.stringify({
           provider: engine,
-          ...(batch && { comparison: batch.task.comparison, candidate: batch.task.candidates[batch.task.index].name }),
+          ...(comparing && { comparison: batch.task.comparison, candidate: batch.task.candidates[batch.task.index].name }),
           context,
           contextSource: profile.contextSource,
           reserve,
@@ -885,14 +1044,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
     const { answer, job, messages, prior } = info;
     const controller = batch?.task.controller ?? new AbortController();
-    const task = batch?.task ?? { controller, endpoints: new Set([conn.url]) };
+    const task = batch?.task ?? { controller };
+    const slot = batch ? null : modelQueue.acquire([{ resolved: { conn, profile } }],
+      controller.signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    task.waitingForSlot = !!slot?.ready;
     task.job = job;
     live.set(chat.id, task);
-    if (!auxiliary) prompts.remember(job, answer, info.report);
+    if (!auxiliary && !comparing) prompts.remember(job, answer, info.report);
     changed(chat.id);
     let suggestion;
     const done = (async () => {
-      const started = Date.now();
+      let started = Date.now();
       let text = '',
         thought = info.priorThought,
         usage,
@@ -960,30 +1122,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         transaction(checkpoint);
         if (!auxiliary) changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
       }
-      async function syncLlamaSwapLimit(target = profile.model, announce = true) {
-        if (conn.router !== 'llama-swap' || !target) return false;
-        const liveLimit = await probeLlamaSwapModel(fetcher, conn, target).catch(() => {});
-        if (!liveLimit) return false;
-        let updated = false;
-        try {
-          transaction(() => {
-            if (!one('SELECT 1 FROM connections WHERE id=?', conn.id)) return;
-            const row = one('SELECT limits FROM connection_limits WHERE id=?', conn.id);
-            const current = JSON.parse(row?.limits || '{}');
-            if (current[target] !== liveLimit) {
-              current[target] = liveLimit;
-              run(
-                'INSERT OR REPLACE INTO connection_limits VALUES(?,?)',
-                conn.id,
-                JSON.stringify(current),
-              );
-              updated = true;
-            }
-          });
-        } catch {}
-        if (updated && announce) changed();
-        return updated;
-      }
       let probed = false;
       const MAX_TOOL_ROUNDS = 4;
       const MAX_TOOL_CALLS = 8;
@@ -1009,6 +1147,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       };
       let committedUsage;
       try {
+        if (slot?.ready) {
+          await slot.ready;
+          started = Date.now();
+          task.waitingForSlot = false;
+          controller.signal.throwIfAborted();
+          checkConnection(conn, profile.model);
+          changed(chat.id);
+        }
+        if ((batch || slot?.ready) && conn.router === 'llama-swap') {
+          try {
+            await awaitBase(fetcher, conn, profile.model, controller.signal);
+          } catch (err) {
+            if (batch) task.failedLoads.set(batch.plan.base, err.message);
+            throw err;
+          }
+          controller.signal.throwIfAborted();
+          await probe(conn.id, profile.model);
+          controller.signal.throwIfAborted();
+          // Recheck both the connection and the cold model's actual capabilities
+          // before sending the frozen prompt. No inference retries after delivery.
+          const current = checkConnection(conn, profile.model);
+          const catalog = modelCatalog(current);
+          const now = modelProvider({ ...current, ...catalog }, profile.model);
+          const fields = new Set(Object.values(availableFields(now, catalog.capabilities?.[profile.model])));
+          const limit = JSON.parse(current.limits || '{}')[profile.model];
+          ensure((engine === 'compatible' || engine === now) &&
+            !Object.keys(profile.params).some((key) => !fields.has(key)) &&
+            (!limit || info.report.input + Math.max(1, profile.reserve) <= limit),
+            'The loaded model has different limits or settings. Review them and run it again.');
+        }
         while (true) {
           if (conversation.length > messages.length) {
             const extra = conversation.slice(messages.length).reduce(
@@ -1034,7 +1202,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 firstMs = Date.now() - started;
                 if (conn.router === 'llama-swap' && !probed) {
                   probed = true;
-                  void syncLlamaSwapLimit(profile.model, true);
+                  void probe(conn.id, profile.model).catch(() => {});
                 }
               }
               if (fragment) {
@@ -1488,10 +1656,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             run("UPDATE generation_settings SET data=json_set(data,'$.cost',?) WHERE job=?", usage.cost, job);
           }
           finishJob(job, status, error, controller.signal.reason === shutdown);
+          if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
         if (status === 'done' && conn.router === 'llama-swap') {
-          await syncLlamaSwapLimit(profile.model, false);
+          await probe(conn.id, profile.model).catch(() => {});
         }
         if (!batch) {
           live.delete(chat.id);
@@ -1501,7 +1670,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
     })();
     if (batch) return done;
-    task.done = done;
+    task.done = done.finally(() => { if (slot.entry) slot.release(); });
     if (naming) {
       await task.done;
       return { job, chat: chat.id, suggestion };
@@ -1511,40 +1680,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   async function action(type, p = {}) {
     if (type === 'plan-comment') return plan.write(p);
-    if (type === 'probe') {
-      const c = one('SELECT * ' + connections + ' WHERE id=?', p.id);
-      if (c && c.router === 'llama-swap' && typeof p.model === 'string' && p.model) {
-        const liveLimit = await probeLlamaSwapModel(fetcher, c, p.model).catch(() => {});
-        if (liveLimit) {
-          let updated = false;
-          try {
-            transaction(() => {
-              if (!one('SELECT 1 FROM connections WHERE id=?', c.id)) return;
-              const row = one('SELECT limits FROM connection_limits WHERE id=?', c.id);
-              const current = JSON.parse(row?.limits || '{}');
-              if (current[p.model] !== liveLimit) {
-                current[p.model] = liveLimit;
-                run(
-                  'INSERT OR REPLACE INTO connection_limits VALUES(?,?)',
-                  c.id,
-                  JSON.stringify(current),
-                );
-                updated = true;
-              }
-            });
-          } catch {}
-          if (updated) changed();
-          return { limit: liveLimit };
-        }
-      }
-      return {};
-    }
+    if (type === 'probe') return probe(p.id, p.model);
     let result = {};
     if (type === 'connect') {
       const engine = p.provider ?? 'compatible';
-      provider(engine);
+      if (engine !== 'auto') provider(engine);
       const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const { models, limits, capabilities, router } = await discover(fetcher, { ...c, provider: engine });
+      const { models, limits, capabilities, router, runtime } = await discover(fetcher, { ...c, provider: engine });
       transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
@@ -1555,45 +1697,44 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(models),
         );
         run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
-        saveCatalog(c.id, limits, capabilities, router);
+        saveCatalog(c.id, limits, capabilities, router, runtime);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
-    } else if (type === 'provider') {
+    } else if (type === 'provider' && p.provider !== 'auto') {
       provider(p.provider);
       ensure(one('SELECT id FROM connections WHERE id=?', p.id), 'Connection missing.');
       const before =
         one('SELECT provider FROM connection_providers WHERE id=?', p.id)?.provider ?? 'custom';
+      refreshes.delete(p.id);
       if (before !== p.provider) {
-        refreshes.delete(p.id);
+        probes.delete(p.id);
         transaction(() => {
           run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
           saveCatalog(p.id, {}, {});
         });
       }
-    } else if (type === 'refresh') {
+    } else if (type === 'refresh' || type === 'provider') {
       const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
       // Only the newest discovery for this connection can replace its catalog.
-      const request = discover(fetcher, c, true);
+      const engine = type === 'provider' ? 'auto' : c.provider;
+      probes.delete(c.id);
+      const request = discover(fetcher, { ...c, provider: engine }, true);
       refreshes.set(c.id, request);
       try {
-        const { models, limits, capabilities, router } = await request;
+        const { models, limits, capabilities, router, runtime } = await request;
         if (refreshes.get(c.id) !== request) return {};
         transaction(() => {
-          const previous =
-            router === 'llama-swap'
-              ? JSON.parse(one('SELECT limits FROM connection_limits WHERE id=?', c.id)?.limits || '{}')
-              : {};
-          const merged =
-            router === 'llama-swap'
-              ? {
-                  ...Object.fromEntries(Object.entries(previous).filter(([id]) => models.includes(id))),
-                  ...limits,
-                }
-              : limits;
+          if (type === 'provider')
+            run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', c.id, engine);
+          const available = new Set(models);
+          const retain = (raw) => router === 'llama-swap' && raw
+            ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
+            : {};
+          const retained = engine === 'auto' ? retain(c.runtime) : {};
           run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
-          saveCatalog(c.id, merged, capabilities, router);
+          saveCatalog(c.id, { ...retain(c.limits), ...limits }, capabilities, router,
+            { ...retained, ...runtime });
         });
-        const engine = one('SELECT provider FROM connection_providers WHERE id=?', c.id)?.provider;
         result = {
           connection: c.id,
           model: models[0],
@@ -1604,12 +1745,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (refreshes.get(c.id) === request) refreshes.delete(c.id);
       }
     } else if (type === 'disconnect') {
+      probes.delete(p.id);
       refreshes.delete(p.id);
       run('DELETE FROM connections WHERE id=?', p.id);
     } else if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
-      const tasks = [...live.values()].filter((t) => allJobs || t.job === p.job || t.comparison === p.job || t.candidates?.some((c) => c.job === p.job));
+      const tasks = [...live.values()].filter((t) =>
+        allJobs || t.job === p.job || t.queueId === p.job || t.comparison === p.job ||
+        t.candidates?.some((c, i) => i >= t.offset && c.job === p.job),
+      );
       await cancel(tasks);
       if (allJobs) await media.stopJob();
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
@@ -1647,16 +1792,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const { mime, bytes } = parseImage(p.image);
         run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), mime, bytes);
       }
-    } else if (type === 'persona') {
-      const id = p.id || uid();
-      run(
-        'INSERT OR REPLACE INTO personas VALUES(?,?,?)',
-        id,
-        clean(p.name, 100),
-        String(p.description || ''),
-      );
-      result = { id };
-    } else if (type === 'deletePersona') run('DELETE FROM personas WHERE id=?', p.id);
+    } else if (type === 'persona') result = transaction(() => personas.save(p));
+    else if (type === 'defaultPersona') personas.setDefault(p);
+    else if (type === 'deletePersona') transaction(() => personas.remove(p));
     else if (type === 'restoreCard') {
       const version = ensure(
         one('SELECT card FROM versions WHERE rowid=? AND room=?', p.version, p.room),
@@ -1813,7 +1951,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
         const path = pathTo(chat.id, chat.leaf, chat);
         if (p.job) {
-          const job = one('SELECT target FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
+          const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
+            JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
+          if (saved) {
+            const group = tests.get(chat.id, saved.test);
+            return comparisonReport(group.frozen, JSON.parse(saved.data));
+          }
+          const job = one('SELECT target,mode FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
+          if (job?.mode === 'compare' && job.target) return prompts.get(p.job);
           ensure(
             path.some((turn) => turn.id === job?.target),
             'Choose a reply on the selected branch.',
@@ -1826,9 +1971,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.edits = edits;
         }
         const cg = media.grant(chat.room);
-        const caps = p.profile?.connection
-          ? JSON.parse(one('SELECT capabilities FROM connection_capabilities WHERE id=?', p.profile.connection)?.capabilities || '{}')
-          : {};
+        const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
+        const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
           Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined);
         return draftPrompt(
@@ -1875,22 +2019,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (type === 'compare') return compare(chat, p);
       if (type === 'keepComparison') {
         checkBranchVersion(chat, p);
-        const group = comparison(chat.id);
+        const group = tests.get(chat.id, p.comparison);
         ensure(
           group && group.id === p.comparison && group.candidates.some((c) => c.job === p.job),
           'Reopen the current comparison.',
         );
-        const target = one(
-          "SELECT target FROM jobs WHERE chat=? AND id=? AND status='done'",
-          chat.id,
-          p.job,
-        )?.target;
+        const target = tree.runs(chat.id).find((r) => r.id === p.job && r.status === 'done')?.target;
         ensure(
           target && getTurn(chat.id, target).parent === group.parent,
           'Choose a finished reply.',
         );
         ensure(
-          group.parent === chat.leaf ||
+          (p.revisit && onPath(chat, group.parent)) || group.parent === chat.leaf ||
             group.candidates.some(
               (c) => c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, chat.leaf),
             ),
@@ -1898,12 +2038,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
         transaction(() => {
           select(chat.id, target);
-          run('UPDATE comparisons SET kept=? WHERE chat=?', target, chat.id);
+          run('UPDATE comparison_sets SET kept=? WHERE id=?', target, group.id);
         });
         changed(chat.id);
         return { chat: chat.id };
       }
-      if (type === 'generate') return generate(chat, p);
+      if (type === 'generate') {
+        const repeats = regenCount(p.repeats);
+        if (repeats === 1) return generate(chat, p);
+        ensure(p.mode === 'regen', 'Only regenerate can repeat a reply.');
+        return regenerate(chat, p, repeats);
+      }
       if (type === 'deleteChat') {
         const turnIds = all('SELECT id FROM turns WHERE chat=?', chat.id).map((t) => t.id);
         const deleted = transaction(() => {
@@ -1928,6 +2073,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           run('DELETE FROM instructions WHERE chat=?', chat.id);
           run('DELETE FROM persona_details WHERE chat=?', chat.id);
           run('DELETE FROM chats WHERE id=?', chat.id);
+          personas.prune();
           const next = one(
             'SELECT id FROM chats WHERE room=? ORDER BY updated DESC, rowid DESC LIMIT 1',
             chat.room,
@@ -1970,6 +2116,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           run('DELETE FROM tree_backups WHERE chat=? AND id=?', chat.id, p.id).changes,
           'Backup not found in this conversation.',
         );
+        personas.prune();
+      } else if (type === 'usePersona') {
+        checkBranchVersion(chat, p);
+        transaction(() => {
+          tree.setContext(chat, personas.choice(p));
+          if (chat.personaSettings?.portrait) personas.prune();
+        });
       } else if (type === 'renameChat') {
         ensure(
           p.previous === undefined || p.previous === chat.title,
@@ -1986,11 +2139,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const persona = clean(p.persona, 100);
           tree.setContext(chat, {
             persona,
+            personaSettings: chat.persona === persona ? chat.personaSettings : null,
             personaBio: String(p.personaBio ?? (chat.persona === persona ? chat.personaBio || '' : '')),
             note: String(p.note || ''),
             system: String(p.system || ''),
             depth,
           });
+          if (persona !== chat.persona && chat.personaSettings?.portrait) personas.prune();
         });
       else {
         const turn = getTurn(chat.id, p.turn);
@@ -2010,6 +2165,19 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (found) select(chat.id, found.id);
           else append(chat.id, null, 'assistant', greeting, '', chat.leaf);
         } else if (['edit', 'messageHistory', 'restoreMessage'].includes(type)) {
+          // A visible comparison sibling can be edited without moving the
+          // reader to it or revising a different descendant's context.
+          if (!onPath(chat, turn.id) && p.comparison) {
+            const group = tests.get(chat.id, p.comparison);
+            ensure(group.parent === turn.parent && onPath(chat, group.parent) &&
+              group.candidates.some((c) => c.job && c.job === p.candidate) &&
+              tree.runs(chat.id).some((r) => r.id === p.candidate && r.target === turn.id),
+              'Choose a reply in this comparison.');
+            const sibling = scopeFor(chat, turn.id);
+            ensure((sibling.revisions?.[turn.id] ?? null) === p.siblingRevision,
+              'This reply changed. Reopen the comparison to edit it.');
+            Object.assign(chat, sibling);
+          }
           ensure(onPath(chat, turn.id), 'Choose a message on the selected branch.');
           if (type === 'messageHistory') return tree.history(chat, turn);
           const current = tree.resolve(chat, turn);
@@ -2038,7 +2206,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           )
             transaction(() => {
               tree.revise(chat, turn, content, thought);
-              select(chat.id, chat.leaf);
+              if (!p.comparison) select(chat.id, chat.leaf);
             });
           result = { id: turn.id };
         } else if (type === 'remove') {
@@ -2074,6 +2242,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             run('DELETE FROM games WHERE turn=?', turn.id);
             run('DELETE FROM turns WHERE id=?', turn.id);
             tree.prune(chat.id);
+            personas.prune();
             tree.collect(chat.id);
           });
           prompts.forget(turn.id);
@@ -2112,6 +2281,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { content: tree.resolve(scopeFor(getChat(row.chat), id), row).content, state: row.state };
     },
     picture,
+    portrait: personas.portrait,
     versions: (id) =>
       all('SELECT rowid AS id,at,card FROM versions WHERE room=? ORDER BY rowid DESC', id).map((v) => {
         const data = character(JSON.parse(v.card));
@@ -2136,6 +2306,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     close: async () => {
       await cancel([...live.values()], shutdown);
       await media.close();
+      probes.clear();
+      refreshes.clear();
       db.close();
     },
   };

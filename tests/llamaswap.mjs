@@ -168,6 +168,26 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Home' }).click();
   await p.getByRole('button', { name: 'Models', exact: true }).click();
   await p.waitForSelector('.window .modelEntry');
+  // Switch an existing, explicitly configured API to automatic detection.
+  await p.locator('.window .pageNames button', { hasText: 'APIs' }).tap();
+  await waitForPage('APIs');
+  const provider = p.getByLabel('Provider for Local Swap');
+  assert.equal(await provider.inputValue(), 'tabbyapi');
+  await provider.selectOption('auto');
+  await p.getByText(/1 of 2 models identified/).waitFor();
+  for (const width of [320, 360, 768, 1280, 1920, 390]) {
+    await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
+    await shot('auto-api-' + width);
+    assert.ok(
+      await p.locator('.connection').evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+    );
+  }
+  await p.locator('.window .pageNames button', { hasText: 'Models' }).tap();
+  await waitForPage('Models');
+  await p.locator('.window .modelPick', { hasText: 'DeepSeek-V4-Q8' }).tap();
+  await p.locator('.modelDetailTitle small').filter({ hasText: 'OpenAI-compatible' }).waitFor();
+  await p.getByRole('button', { name: 'Back to models' }).tap();
+  await waitForPage('Models');
   const modelsGeom = await p.evaluate(() => {
     const row = document.querySelector('.window .modelEntry');
     const star = row?.querySelector('.modelStar')?.getBoundingClientRect();
@@ -221,10 +241,16 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Close app' }).click();
   assert.equal(await p.getByRole('textbox', { name: 'Model system prompt' }).inputValue(), 'Prefer precise descriptions.');
   await goDetail('Penalties');
+  await p.getByLabel('Repeat penalty value').fill('1.14');
   await goDetail('Thinking');
   await goDetail('Extras');
+  await p.locator('.modelDetail .modelNote').filter({ hasText: 'Auto · TabbyAPI' }).waitFor();
+  await shot('auto-samplers');
   await goDetail('JSON');
   await p.locator('.modelDetail .requestPreview').waitFor();
+  const preview = JSON.parse(await p.locator('.modelDetail .requestPreview pre').textContent());
+  assert.equal(preview.repetition_penalty, 1.14);
+  assert.equal(preview.repeat_penalty, undefined);
   await goDetail('Core');
   await p.getByLabel('Temperature value').fill('0.52');
   await p.locator('.modelDetailHead').getByRole('button', {name:'Save', exact:true}).click();

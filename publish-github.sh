@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
-# Push committed main, or create a standalone Bloom repository on first publication.
+# Check, commit and push release files, or create Bloom on first publication.
 set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 root=$(pwd -P)
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 usage() {
-  echo 'Usage: ./publish-github.sh [--dry-run] [--list] [--public | --private]'
-  echo 'Existing checkout: push committed main to origin. Local edits stay untouched.'
+  echo 'Usage: ./publish-github.sh [--dry-run] [--committed-only] [--list] [--public | --private]'
+  echo 'Existing checkout: check release changes, commit them and push main to origin.'
+  echo '--committed-only pushes existing commits without including local edits.'
   echo 'New folder: create bloom under your active GitHub account (public by default).'
   echo '--dry-run previews locally. --list prints the release file list.'
 }
 
 dry=false
+committed_only=false
 list=false
 visibility=
 for arg in "$@"; do
   case "$arg" in
     --dry-run) dry=true ;;
+    --committed-only) committed_only=true ;;
     --list) list=true ;;
     --private|--public) visibility=$arg ;;
     -h|--help) usage; exit 0 ;;
@@ -53,9 +56,18 @@ if $list; then
   exit 0
 fi
 
+declare -A allowed_paths=()
+for file in "${files[@]}"; do allowed_paths["$file"]=1; done
+release_path() {
+  # Deleted or renamed source files no longer appear in the shell globs.
+  [[ -n ${allowed_paths[$1]:-} || $1 =~ ^(src/[^./][^/]*[.](tsx?|css)|(server|tests|scripts)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md|public/fonts/[^./][^/]*[.]woff2)$ ]]
+}
+
 stage=$(mktemp -d "$root/.publish.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 existing=false
+changes=()
+additions=()
 if [[ -e .git || -L .git ]]; then
   existing=true
   [[ -z $visibility ]] || fail 'Visibility flags are for first publication only.'
@@ -65,7 +77,7 @@ if [[ -e .git || -L .git ]]; then
   [[ $destination != *$'\n'* ]] || fail 'Expected one push destination for origin.'
   [[ $(git config --bool --get remote.origin.mirror || true) != true ]] || fail 'Refusing a mirror push.'
   printf 'Push main to origin (%s)\n' "$(git rev-parse --short "$head")"
-  if [[ -n $(git status --porcelain --untracked-files=normal -- . ":(exclude)${stage##*/}") ]]; then
+  if $committed_only; then
     echo 'Uncommitted changes stay local. Only existing commits will be pushed.'
   fi
   range=$head
@@ -77,9 +89,39 @@ if [[ -e .git || -L .git ]]; then
     printf 'Outgoing commits: %s\n' "$(wc -l < "$stage/trees")"
     git log --oneline "$range"
   else
-    echo 'No new commits relative to the last known origin/main.'
+    echo 'No new commits yet relative to the last known origin/main.'
+  fi
+  if ! $committed_only; then
+    # Collect exact names only. Never stage the whole working directory.
+    git diff --no-renames --name-only -z "$head" > "$stage/tracked"
+    git ls-files --others --exclude-standard -z -- . ":(exclude)${stage##*/}" > "$stage/new"
+    git diff --cached --no-renames --name-only -z "$head" > "$stage/staged"
+    declare -A staged=()
+    while IFS= read -r -d '' file; do staged["$file"]=1; done < "$stage/staged"
+    for group in tracked new; do
+      while IFS= read -r -d '' file; do
+        release_path "$file" || continue
+        if [[ -n ${staged[$file]:-} ]] && ! git --literal-pathspecs diff --quiet -- "$file"; then
+          fail "Partially staged release file: $file. Finish staging it or use --committed-only."
+        fi
+        changes+=("$file")
+        if [[ $group == new ]]; then additions+=("$file"); fi
+      done < "$stage/$group"
+    done
+    if (( ${#changes[@]} )); then
+      # Build the exact proposed tree without touching the user's index.
+      export GIT_INDEX_FILE="$stage/index"
+      git read-tree "$head"
+      git --literal-pathspecs add -A -- "${changes[@]}"
+      proposed=$(git write-tree)
+      printf '%s\n' "$proposed" >> "$stage/trees"
+      echo 'Release changes to commit:'
+      git diff --cached --stat "$head"
+      unset GIT_INDEX_FILE
+    fi
   fi
 else
+  if $committed_only; then fail '--committed-only needs an existing checkout.'; fi
   if [[ -z $visibility ]]; then visibility=--public; fi
   for dir in .agents .agents/skills .agents/skills/herdr src server public public/fonts tests docs docs/design docs/design/screens; do
     [[ -d "$dir" && ! -L "$dir" ]] || fail "Missing or linked directory: $dir"
@@ -99,8 +141,6 @@ fi
 
 # Check every outgoing tree, including merged commits and subsequently deleted files.
 # Read immutable blobs once so local edits cannot mask a committed private file.
-declare -A allowed_paths=()
-for file in "${files[@]}"; do allowed_paths["$file"]=1; done
 while read -r tree; do
   git ls-tree -r "$tree"
 done < "$stage/trees" | LC_ALL=C sort -u > "$stage/entries"
@@ -108,10 +148,7 @@ mkdir "$stage/blobs"
 while IFS=$'\t' read -r metadata file; do
   read -r mode _ oid <<< "$metadata"
   [[ $mode == 100644 || $mode == 100755 ]] || fail "Linked or unsupported release entry: $file"
-  # Source files from earlier commits may already have been renamed locally.
-  if [[ -z ${allowed_paths[$file]:-} && ! $file =~ ^(src/[^./][^/]*[.](tsx?|css)|(server|tests)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md)$ ]]; then
-    fail "Path outside the release list: $file"
-  fi
+  release_path "$file" || fail "Path outside the release list: $file"
   if [[ $file != *.png && $file != *.woff2 && ! -e $stage/blobs/$oid ]]; then
     git cat-file blob "$oid" > "$stage/blobs/$oid"
   fi
@@ -164,6 +201,19 @@ if $dry; then
 fi
 
 if $existing; then
+  if (( ${#changes[@]} )); then
+    [[ $(git symbolic-ref -q HEAD) == refs/heads/main && $(git rev-parse HEAD) == "$head" ]] ||
+      fail 'Branch changed during checks. Run the script again.'
+    # --only keeps unrelated staged files out of the commit and in the index.
+    if (( ${#additions[@]} )); then
+      git --literal-pathspecs add --intent-to-add -- "${additions[@]}"
+    fi
+    git --literal-pathspecs commit --only -m "Update Bloom ($(date -u '+%Y-%m-%d %H:%M UTC'))" -- "${changes[@]}"
+    updated=$(git rev-parse HEAD)
+    [[ $(git rev-parse "$updated^{tree}") == "$proposed" && $(git show -s --format=%P "$updated") == "$head" ]] ||
+      fail 'The commit changed during publishing. Nothing pushed. Check git status and retry.'
+    head=$updated
+  fi
   # Pin the exact commit checked above, even if another process moves the branch.
   git push --no-follow-tags origin "$head:refs/heads/main"
   exit 0

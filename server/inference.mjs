@@ -1,3 +1,5 @@
+import { commandEngine } from './engines.mjs';
+
 export function endpoint(input) {
   const u = new URL(input.trim());
   if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash)
@@ -42,29 +44,75 @@ async function fetchJson(fetcher, url, key, timeout = 2500) {
   }
 }
 
-async function llamaSwapRunning(fetcher, base, key) {
-  const status = await fetchJson(fetcher, new URL('/running', base).href, key);
-  if (!Array.isArray(status?.running)) return [];
-  return status.running
-    .filter((entry) => entry?.state === 'ready' && typeof entry.model === 'string' && entry.model)
-    .map((entry) => entry.model);
+function parameterList(value) {
+  if (
+    Array.isArray(value) &&
+    value.length <= 256 &&
+    value.every((key) => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,80}$/.test(key))
+  )
+    return [...new Set(value)];
 }
 
-async function upstreamLimit(fetcher, base, key, model) {
-  const prefix = '/upstream/' + encodeURIComponent(model);
-  const props = await fetchJson(fetcher, new URL(prefix + '/props', base).href, key);
-  const fromProps = capacity(props?.default_generation_settings?.n_ctx);
-  if (fromProps) return fromProps;
-  const list = await fetchJson(fetcher, new URL(prefix + '/v1/models', base).href, key);
-  if (Array.isArray(list?.data)) {
-    const exact = list.data.find((entry) => entry?.id === model);
-    const exactLimit = entryCapacity(exact);
-    if (exactLimit) return exactLimit;
-    const found = [...new Set(list.data.map(entryCapacity).filter(Boolean))];
-    if (found.length === 1) return found[0];
+export function restrictParameters(first, next) {
+  if (!first || !next) return first ?? next;
+  const allowed = new Set(next);
+  return first.filter((key) => allowed.has(key));
+}
+
+async function llamaSwapRunning(fetcher, base, key) {
+  const status = await fetchJson(fetcher, new URL('/running', base).href, key);
+  const ready = new Map();
+  if (!Array.isArray(status?.running)) return ready;
+  for (const item of status.running) {
+    const model = item?.model;
+    if (
+      item?.state !== 'ready' ||
+      typeof model !== 'string' ||
+      !model ||
+      model === '.' ||
+      model === '..'
+    )
+      continue;
+    const engine = commandEngine(item.cmd);
+    ready.set(model, ready.has(model) && ready.get(model) !== engine ? undefined : engine);
   }
-  const single = await fetchJson(fetcher, new URL(prefix + '/v1/model', base).href, key);
-  return entryCapacity(single);
+  return ready;
+}
+
+function previousSupport(previous, model, engine) {
+  const known = Object.hasOwn(previous, model) && previous[model];
+  if (known && known.engine === engine) return known.supported;
+}
+
+async function upstreamInfo(fetcher, base, connection, model, engine) {
+  const { key } = connection;
+  const auto = connection.provider === 'auto';
+  const prefix = '/upstream/' + encodeURIComponent(model);
+  const catalog = () => fetchJson(fetcher, new URL(prefix + '/v1/models', base).href, key);
+  const pending = auto ? catalog() : undefined;
+  const props = await fetchJson(fetcher, new URL(prefix + '/props', base).href, key);
+  let limit = capacity(props?.default_generation_settings?.n_ctx);
+  if (limit && !auto) return { limit };
+  let supported;
+  const list = await (pending ?? catalog());
+  if (Array.isArray(list?.data)) {
+    const exact = list.data.filter((entry) => entry?.id === model);
+    for (const entry of exact)
+      supported = restrictParameters(supported, parameterList(entry.supported_parameters));
+    const sizes = (exact.length ? exact : list.data).map(entryCapacity).filter(Boolean);
+    if (sizes.length && (exact.length || new Set(sizes).size === 1))
+      limit ??= sizes.reduce((a, b) => Math.min(a, b));
+  }
+  if (!limit) {
+    const single = await fetchJson(fetcher, new URL(prefix + '/v1/model', base).href, key);
+    limit = entryCapacity(single);
+    if (single?.id === model)
+      supported = restrictParameters(supported, parameterList(single.supported_parameters));
+  }
+  // A temporary catalog outage must not silently restore restricted tools.
+  if (auto && !Array.isArray(list?.data) && !supported)
+    supported = previousSupport(JSON.parse(connection.runtime || '{}'), model, engine);
+  return { limit, ...(auto && { engine, supported }) };
 }
 
 function localUrl(input) {
@@ -80,29 +128,42 @@ export async function probeLlamaSwapModel(fetcher, connection, model) {
   const base = localUrl(connection.url);
   if (base.pathname !== '/v1') return;
   const ready = await llamaSwapRunning(fetcher, base, connection.key);
-  if (!ready.includes(model)) return;
-  return upstreamLimit(fetcher, base, connection.key, model);
+  if (!ready.has(model)) return;
+  return upstreamInfo(fetcher, base, connection, model, ready.get(model));
 }
 
-async function runtimeLimits(fetcher, connection, ids, limits, llamaSwap = false) {
+async function runtimeLimits(fetcher, connection, ids, limits, runtime, llamaSwap = false) {
   const llama = !llamaSwap && connection.provider === 'llamacpp' && ids.length === 1;
   if (!ids.length || (!llamaSwap && !llama && connection.provider !== 'ollama')) return;
   const base = localUrl(connection.url);
   // Do not guess sibling routes outside a configured reverse proxy prefix.
   if (base.pathname !== '/v1') return;
   if (llamaSwap) {
-    const ready = (await llamaSwapRunning(fetcher, base, connection.key)).filter((id) =>
-      ids.includes(id),
-    );
+    const ready = await llamaSwapRunning(fetcher, base, connection.key);
+    const active = ids.filter((id) => ready.has(id));
+    // The router already supplied all launchers. Bound extra metadata requests
+    // when a host has many warm models, and probe the rest on selection.
+    if (connection.provider === 'auto') {
+      const previous = JSON.parse(connection.runtime || '{}');
+      for (const id of active.slice(8)) {
+        const engine = ready.get(id);
+        runtime.set(id, { engine, supported: previousSupport(previous, id, engine) });
+      }
+    }
     await Promise.all(
-      ready.slice(0, 8).map(async (id) => {
-        const n = await upstreamLimit(fetcher, base, connection.key, id);
-        if (n) limits.set(id, n);
+      active.slice(0, 8).map(async (id) => {
+        const { limit, ...info } = await upstreamInfo(fetcher, base, connection, id, ready.get(id));
+        if (limit) limits.set(id, limit);
+        if (connection.provider === 'auto') runtime.set(id, info);
       }),
     );
     return;
   }
-  const status = await fetchJson(fetcher, new URL(llama ? '/props' : '/api/ps', base).href, connection.key);
+  const status = await fetchJson(
+    fetcher,
+    new URL(llama ? '/props' : '/api/ps', base).href,
+    connection.key,
+  );
   if (!status) return;
   if (llama) {
     const n = capacity(status?.default_generation_settings?.n_ctx);
@@ -121,7 +182,8 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     headers: auth(connection.key),
     signal: AbortSignal.timeout(15000),
   });
-  if (!r.ok) throw Error('Model discovery failed (HTTP ' + r.status + '). Check the URL and API key.');
+  if (!r.ok)
+    throw Error('Model discovery failed (HTTP ' + r.status + '). Check the URL and API key.');
   const { data } = await r.json();
   if (!Array.isArray(data)) throw Error('Expected a list of models from /models.');
   const ids = new Set(),
@@ -132,28 +194,21 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     if (typeof entry?.id !== 'string' || !entry.id.trim()) continue;
     ids.add(entry.id);
     if (entry.owned_by === 'llama-swap' || entry.meta?.llamaswap) llamaSwap = true;
-    const supported = entry.supported_parameters;
-    if (
-      Array.isArray(supported) &&
-      supported.length <= 256 &&
-      supported.every((key) => typeof key === 'string' && /^[A-Za-z0-9_.-]{1,80}$/.test(key))
-    ) {
-      const first = capabilities.get(entry.id);
-      capabilities.set(
-        entry.id,
-        first ? first.filter((key) => supported.includes(key)) : [...new Set(supported)],
-      );
-    }
+    const supported = parameterList(entry.supported_parameters);
+    if (supported)
+      capabilities.set(entry.id, restrictParameters(capabilities.get(entry.id), supported));
     const n = entryCapacity(entry);
     if (n) limits.set(entry.id, Math.min(n, limits.get(entry.id) ?? n));
   }
   if (!ids.size && (data.length || !allowEmpty)) throw Error('No model IDs returned by /models.');
   const models = [...ids].sort();
-  await runtimeLimits(fetcher, connection, models, limits, llamaSwap);
+  const runtime = new Map();
+  await runtimeLimits(fetcher, connection, models, limits, runtime, llamaSwap);
   return {
     models,
     limits: Object.fromEntries(limits),
     capabilities: Object.fromEntries(capabilities),
+    runtime: Object.fromEntries(runtime),
     router: llamaSwap ? 'llama-swap' : null,
   };
 }

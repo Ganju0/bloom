@@ -1,6 +1,10 @@
+import { cardLore } from './lore.mjs';
 import { effectivePath, summarizedPath } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
 import { comfyTools } from './comfy.mjs';
+
+// Per model and per explicit regeneration request, never a multiplier on Send.
+export const maxRegens = 100;
 
 // Shared by the send path, draft inspector and local JSON preview. The server
 // always supplies its own current permissions and model capabilities.
@@ -158,34 +162,15 @@ export function assemble(
   add('Global instructions', profile.pre);
   add('Model instructions', profile.system);
   add('Roles', 'Play ' + card.name + '. The user is ' + user + '.');
-  add('Persona', chat.personaBio && 'About ' + user + ': ' + chat.personaBio);
+  const lore = cardLore(card.character_book, path, omissions);
+  for (const item of lore.before) add(item.source, item.text);
+  const beforeCharacter = parts.length;
   add('Character instructions', card.system_prompt);
   add('Description', card.description);
   add('Personality', card.personality);
   add('Scenario', card.scenario);
-  const recent = path
-    .slice(-5)
-    .map((m) => m.content)
-    .join('\n')
-    .toLowerCase();
-  let unmatched = 0;
-  for (const entry of card.character_book?.entries || []) {
-    if (entry.enabled === false) continue;
-    if (entry.constant) {
-      add('Lore · always included', entry.content);
-      continue;
-    }
-    const key = entry.keys?.find((k) => k && recent.includes(k.toLowerCase()));
-    if (key) add('Lore · matched “' + key + '”', entry.content);
-    else unmatched++;
-  }
-  if (unmatched)
-    omissions.push(
-      'No keyword match in the last five messages for ' +
-        unmatched +
-        ' lore ' +
-        (unmatched === 1 ? 'entry.' : 'entries.'),
-    );
+  for (const item of lore.after) add(item.source, item.text);
+  const afterCharacter = parts.length;
   add('Example dialogue', card.mes_example);
   add('Chat instructions', chat.system);
   add(
@@ -215,7 +200,17 @@ export function assemble(
     }
   }
 
-  const system = message('system', parts);
+  const instructions = [];
+  let inHistory;
+  if (chat.personaBio) {
+    const { role = 'system', position = 'before_char' } = chat.personaSettings || {};
+    const bio = { source: 'Persona', text: render('About ' + user + ': ' + chat.personaBio) };
+    const index = position === 'after_char' ? afterCharacter : beforeCharacter;
+    if (position === 'at_depth') inHistory = message(role, [bio]);
+    else if (role === 'system') parts.splice(index, 0, bio);
+    else instructions.push(message('system', parts.splice(0, index)), message(role, [bio]));
+  }
+  instructions.push(message('system', parts));
   const after = [];
   if (card.post_history_instructions)
     after.push(
@@ -238,7 +233,8 @@ export function assemble(
   const toolTokens = mode === 'continue' ? 0 : schemaCosts[
     Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported)
   ];
-  let input = toolTokens + system.tokens + (note?.tokens ?? 0) + after.reduce((n, m) => n + m.tokens, 0);
+  let input = toolTokens + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
+    [...instructions, ...after].reduce((n, m) => n + m.tokens, 0);
   const history = [];
   // Keep the complete tail of an exchange even if an inserted message
   // follows the target. A correction also needs the preceding dialogue.
@@ -280,8 +276,18 @@ export function assemble(
     });
   }
   history.reverse();
-  if (note) history.splice(Math.max(0, history.length - (chat.depth ?? 4)), 0, note);
-  const messages = [system, ...history, ...after];
+  // Both depths count retained dialogue, independent of each other. Keep
+  // the assistant prefix last when completing a raw text continuation.
+  const inserts = [];
+  if (note) inserts.push({ item: note, depth: chat.depth ?? 4 });
+  if (inHistory) {
+    const depth = Math.max(mode === 'continue' ? 1 : 0, chat.personaSettings.depth);
+    inserts.push({ item: inHistory, depth });
+  }
+  const length = history.length;
+  for (const { item, depth } of inserts.sort((a, b) => a.depth - b.depth))
+    history.splice(Math.max(0, length - depth), 0, item);
+  const messages = [...instructions, ...history, ...after];
   // Raw continuation serializes all system instructions ahead of the dialogue.
   if (mode === 'continue')
     messages.sort((a, b) => Number(b.role === 'system') - Number(a.role === 'system'));
@@ -321,4 +327,24 @@ export function providerMessages(report, picture) {
       ],
     };
   });
+}
+
+// Preserve the exact selected history, lore, edits, notes and global prompts.
+// Only the candidate's own model instruction and budget vary within a test.
+export function comparisonVariant(frozen, profile) {
+  const { model, context, contextSource, reserve, system } = profile;
+  return { model, context, contextSource, reserve,
+    instruction: system ? expand(system, frozen.character, frozen.user) : '' };
+}
+
+export function comparisonReport(frozen, variant) {
+  const { instruction, ...fields } = variant;
+  const { report } = frozen;
+  const [first, ...rest] = report.messages;
+  const parts = first.parts.filter((item) => item.source !== 'Model instructions');
+  if (instruction) parts.splice(parts[0]?.source === 'Global instructions' ? 1 : 0, 0,
+    { source: 'Model instructions', text: instruction });
+  const header = message('system', parts);
+  return { ...report, ...fields, input: report.input - first.tokens + header.tokens,
+    messages: [header, ...rest] };
 }

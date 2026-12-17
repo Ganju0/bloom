@@ -1,4 +1,4 @@
-import { checkCompare } from './compare.mjs';
+import { checkCompare, checkRegens } from './compare.mjs';
 import { createRequire } from 'node:module';
 import { Readable } from 'node:stream';
 import { EventEmitter } from 'node:events';
@@ -135,6 +135,7 @@ const ovisConversations = {
   },
   p2: { source: 'scrollback', turns: [] },
 };
+let agentScreen = 'agent terminal';
 const ovisTerminal = Array.from({ length: 80 }, (_, index) => 'terminal line ' + index).join('\n') + '\n$ ready';
 const ovisRemoteSnapshot = {
   workspaces: [
@@ -372,7 +373,7 @@ const ovisBridge = createOvisBridge({
     }
     if (path === '/api/pane/read')
       return Response.json({
-        read: { text: parsed.searchParams.get('pane_id') === 'p2' ? ovisTerminal : 'agent terminal' },
+        read: { text: parsed.searchParams.get('pane_id') === 'p2' ? ovisTerminal : agentScreen },
       });
     if (path === '/api/pane/input' || path === '/api/pane/keys' || path === '/api/pane/prompt/answer') {
       ovisLog.push({ path, body: JSON.parse(init?.body || '{}') });
@@ -444,9 +445,15 @@ const service = app({
     if (process.env.CHECK_COMFY) return comfyFetch(url, options);
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (process.env.CHECK_REGEN) {
+      if (requests.length === 16) return story.response(options.signal);
+      await new Promise(resolve => setTimeout(resolve, requests.length === 10 ? 700 : 95));
+      return Response.json({choices:[{message:{content:'Result ' + requests.length}}]});
+    }
     if (process.env.CHECK_COMPARE) {
-      if (requests.length >= 4) return new Response('Model unavailable', {status:503});
-      if (requests.length !== 2) return story.response(options.signal);
+      if (requests.length >= 8) return new Response('Model unavailable', {status:503});
+      if ([1,7].includes(requests.length)) return story.response(options.signal);
+      if (requests.length > 2) return Response.json({choices:[{message:{content:'Attempt ' + requests.length}}]});
       await new Promise((resolve) => setTimeout(resolve, 400));
       return Response.json({choices:[{message:{content:'The river had swallowed a whole street, lamps and all.'}}],
         usage:{prompt_tokens:305,completion_tokens:15,cost:0.0002}});
@@ -496,6 +503,7 @@ const browserContext = await browser.newContext({
   viewport: { width: 1366, height: 820 },
   hasTouch: !!(
     process.env.CHECK_COMPARE ||
+    process.env.CHECK_REGEN ||
     process.env.CHECK_MENUS ||
     process.env.CHECK_SAMPLERS ||
     process.env.CHECK_RECOVERY ||
@@ -507,6 +515,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
     process.env.CHECK_MEMORY ||
+    process.env.CHECK_PERSONAS ||
+    process.env.CHECK_LORE ||
     process.env.CHECK_COMFY ||
     process.env.CHECK_LLAMASWAP
   ),
@@ -607,8 +617,8 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_COMPARE || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
-    const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
+  if (process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
+    const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
     }).map(el => {
@@ -1337,7 +1347,10 @@ async function checkMenus() {
     }));
     console.log('Chat menu', width, JSON.stringify(sizes));
     assert.equal(sizes.overflow, false);
-    assert.ok(sizes.height <= (width > 820 ? 258 : 305));
+    // Keep the existing menu budget plus the one compact regeneration control.
+    const stepper = await menu.locator('.regenCount').evaluate(el => el.offsetHeight);
+    assert.ok(stepper <= (width > 820 ? 32 : 40));
+    assert.ok(sizes.height - stepper <= (width > 820 ? 258 : 305));
     assert.ok(sizes.rows.every((h) => h >= (width > 820 ? 24 : 32)));
     if (width !== 390) {
       await menu.getByRole('button', { name: 'Appearance' }).tap();
@@ -1499,6 +1512,66 @@ async function checkOpenBloom() {
     }
   }
 }
+async function checkCodex() {
+  const pane = ovisSnapshot.panes[0];
+  pane.agent = 'codex';
+  pane.agent_status = 'working';
+  const native = {...ovisConversations.p1, source: 'codex-transcript'};
+  agentScreen = [
+    'OpenAI Codex (v0.100)', '› Which model is ready?', '• Ran ls', '  └ hidden-tool-output',
+    '─ Worked for 3s ─────────', '• The **local model** is ready.', '  You can send a prompt.',
+    '', '› Write tests for @filename', '  gpt · 42% left',
+  ].join('\n');
+  ovisConversations.p1 = {source:'scrollback',turns:[]};
+  await p.setViewportSize({width:390,height:844});
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await click('Home');
+  await click('Ovis');
+  await p.locator('.ovisBubble').getByText('Which model is ready?').waitFor();
+  await p.locator('.ovisTurn.assistant strong').getByText('local model').waitFor();
+  assert.doesNotMatch(await p.locator('.ovisChat').textContent(), /OpenAI Codex|Ran ls|hidden-tool|Write tests|42%|Worked for/);
+  await shot('codex-phone');
+  // After the header scrolls away, missing agent metadata still can't put
+  // the follow-up in a shell. Keep the agent route bound to this pane.
+  agentScreen = '› Which model is ready?\n• The local model is ready.';
+  await click('Refresh Ovis');
+  await p.locator('.ovisTurn.assistant').getByText('The local model is ready.').waitFor();
+  await p.setViewportSize({width:1280,height:800});
+  await shot('codex-desktop');
+  ovisConversations.p1 = native;
+  await click('Refresh Ovis');
+  await p.getByText('Done already.').waitFor();
+  const editor = p.locator('.ovisComposer textarea');
+  await editor.fill('Follow up');
+  pane.agent_status = 'done';
+  const transcript = ovisConversations.p1;
+  ovisConversations.p1 = { source: 'scrollback', turns: [] };
+  const next = p.waitForResponse('**/api/ovis/conversation?*');
+  await click('Refresh Ovis');
+  await next;
+  await shot('completion');
+  assert.equal(await p.locator('.ovisTerminal').count(), 0);
+  await p.getByText('Done already.').waitFor();
+  pane.agent = null;
+  const session = p.waitForResponse('**/api/ovis/session?*', { timeout: 7000 });
+  await session;
+  await p.waitForTimeout(100);
+  assert.equal(await editor.inputValue(), 'Follow up');
+  assert.match(await editor.getAttribute('placeholder'), /codex/i);
+  ovisConversations.p1 = transcript;
+  await p.locator('.ovisComposer button.primary').click();
+  await p.getByText('Working on it.').waitFor();
+  assert.deepEqual(ovisLog.find((x) => x.method === 'agent.prompt')?.params,
+    { target: 'p1', text: 'Follow up' });
+  assert.ok(!ovisLog.some((x) => x.path === '/api/pane/input'));
+  await click('Show terminal');
+  await p.locator('.ovisTerminal').waitFor();
+  await click('Show chat');
+  await p.getByText('Working on it.').waitFor();
+  await shot('after');
+}
+
 async function checkDefault() {
   await p.goto('https://127.0.0.1:3003/');
   await chat.waitFor();
@@ -2397,6 +2470,8 @@ async function checkProviders() {
   await tap('Send');
   await p.getByLabel('Connection name').fill('Studio');
   await p.getByLabel('API base URL').fill('https://studio.invalid');
+  assert.equal(await p.getByRole('combobox', { name: 'Provider', exact: true }).inputValue(), 'auto');
+  await shot('provider-auto');
   await p.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('llamacpp');
   await shot('provider-connect');
   catalog = ['another-model', 'studio/chat:latest'];
@@ -2618,7 +2693,9 @@ async function checkProviders() {
 
 let code = 0;
 try {
-  if (process.env.CHECK_PLAN) await checkPlan();
+  if (process.env.CHECK_CODEX) await checkCodex();
+  else if (process.env.CHECK_PLAN) await checkPlan();
+  else if (process.env.CHECK_REGEN) await checkRegens(p,service.core,requests,shot,story);
   else if (process.env.CHECK_COMPARE) await checkCompare(p,service.core,story,requests,shot);
   else if (process.env.CHECK_SAMPLERS)
     await checkSamplers(p, service.core, requests, shot, waitForPage, tuningCatalog);
@@ -2630,6 +2707,8 @@ try {
   else if (process.env.CHECK_PROMPT) await checkPrompt();
   else if (process.env.CHECK_FEATURES) await checkFeatures();
   else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_LORE) await (await import('./lore.mjs')).checkLore(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_PERSONAS) await (await import('./personas.mjs')).checkPersonas(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);

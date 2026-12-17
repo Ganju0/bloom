@@ -209,7 +209,7 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
 
 /* Mobile inline-header Cards layout & well-spaced bottom actions */
 @media (max-width: 820px) {
-  .phone .chat .stream > article.card {
+  .phone .chat .stream article.card {
     flex-direction: column;
     gap: 5px;
     padding: 8px 11px;
@@ -315,7 +315,7 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
 }
 
 @media (max-width: 820px) and (max-height: 500px) {
-  .phone .chat .stream > article.card {
+  .phone .chat .stream article.card {
     padding: 6px 10px;
     gap: 4px;
   }
@@ -336,3 +336,31 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
     height: 32px;
   }
 }
+
+.menuRows .regenCount input[type=number] {
+  appearance: textfield;
+  width: 4ch;
+  padding: 0;
+  min-height: 24px;
+  background: transparent;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  border: 0;
+}
+.regenCount input::-webkit-inner-spin-button,
+.regenCount input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+.pop .interior .menuRows .regenCount button { min-width: 26px; font-size: 16px; }
+.phone .pop .interior .menuRows .regenCount button { min-width: 34px; }
+.actions .regenBadge { font-size: 10px; font-weight: 600; }
+.chat .stream article .actions button:has(.regenBadge),
+.phone .chat .stream article[data-latest] .actions button:has(.regenBadge) {
+  gap: 2px;
+  padding-inline: 4px;
+  width: auto;
+}
+.menuRows .settingRow > span.regenLabel {
+  display: block;
+  line-height: 1.25;
+  white-space: normal;
+}
+.menuRows .regenLabel small { display: block; color: var(--muted); }
