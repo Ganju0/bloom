@@ -16,6 +16,7 @@ import { Btn } from './ui';
 import './inspector.css';
 
 export type PromptProfile = {
+  connection?: string;
   model: string;
   context: number;
   contextSource?: string;
@@ -31,6 +32,7 @@ export type Prompt = {
   contextSource?: string;
   reserve: number;
   input: number;
+  toolTokens?: number;
   omissions: string[];
   memoryEnabled?: boolean;
   memoryCalls?: MemoryCall[];
@@ -108,7 +110,7 @@ export function PromptInspector({
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
-  const { model, context, contextSource, reserve, pre, system, post } = profile || {};
+  const { connection, model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
     setResult(undefined);
@@ -119,7 +121,7 @@ export function PromptInspector({
           leaf,
           text,
           image,
-          profile: { model, context, contextSource, reserve, pre, system, post },
+          profile: { connection, model, context, contextSource, reserve, pre, system, post },
         };
     api<Inspection>('inspect', input).then(
       (data) => active && setResult(data),
@@ -135,6 +137,10 @@ export function PromptInspector({
     previewChat,
     cardContent,
     memoryKey,
+    room?.comfy?.active,
+    room?.comfy?.enabled,
+    room?.comfy?.confirm,
+    connection,
     text,
     image,
     model,
@@ -242,7 +248,7 @@ function PromptView({
             {over ? 'Over limit' : 'Free'} <strong>~{Math.abs(left).toLocaleString()}</strong>
           </span>
         </div>
-        <small>Estimates include 6 tokens per message for formatting.</small>
+        <small>Estimates include 6 tokens per message for formatting.{result.toolTokens ? ' Tool definitions add ~' + result.toolTokens.toLocaleString() + ' tokens.' : ''}</small>
       </div>
       {edit && (
         <div className="row editContext">

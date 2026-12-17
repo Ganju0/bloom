@@ -83,6 +83,10 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
       lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
       if (event === 'delta') return checkpoint(chat, patch);
+      if (event === 'llamaswap') {
+        window.dispatchEvent(new Event('bloom-llamaswap-change'));
+        return;
+      }
       if (event === 'memory') {
         memory?.(chat, patch);
         memoryChanged = true;

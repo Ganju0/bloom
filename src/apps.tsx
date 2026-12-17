@@ -1,23 +1,28 @@
+import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
 import { builtInFonts, type CustomFont } from './fonts';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
+import { ModelDetail } from './model-detail';
 import { useState, type FormEvent } from 'react';
-import { providers, provider } from '../server/providers.mjs';
+import { providers, providerName } from '../server/providers.mjs';
 import {
   art,
   api,
   modelChoices,
+  tuningFor,
   type Persona,
   branch,
   usePref,
   type Action,
   type Chat,
   type Connection,
+  type CustomModel,
   type Data,
   type Look,
   type Room,
   type SystemInfo,
   type Thread,
+  type Tuning,
   type Job,
   type profile,
 } from './api';
@@ -320,23 +325,78 @@ const providerOptions = Object.entries(providers).map(([id, item]) => (
 ));
 
 type ModelStars = { ids: ReadonlySet<string>; toggle: (id: string) => void };
+type SwapModelMap = Record<string, { state: string; since?: number | null }>;
 export function Models({
+  preview,
   stars,
   stats,
   connections,
+  customModels = [],
+  profiles = {},
+  saveModelTuning,
   act,
   model,
   pick,
+  swapStates,
+  onSwapLoad,
+  onSwapUnload,
 }: {
+  preview: Preview;
   stars: ModelStars;
   stats: NonNullable<Data['modelStats']>;
   connections: Connection[];
+  customModels?: CustomModel[];
+  profiles?: Record<string, Tuning>;
+  saveModelTuning?: (ref: string, engine: string, t: Tuning) => void;
   act: Action;
   model: string;
   pick: (ref: string) => void;
+  swapStates?: SwapModelMap;
+  onSwapLoad?: (connId: string, modelId: string, selectRef?: string) => void;
+  onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
   const [adding, add] = useState(!connections.length && !stats.length),
-    [busy, setBusy] = useState(false);
+    [busy, setBusy] = useState(false),
+    [inspecting, setInspecting] = useState('');
+  const allChoices = modelChoices(connections, customModels);
+  const inspectedChoice = inspecting ? allChoices.find((c) => c.id === inspecting) : undefined;
+  if (inspectedChoice) {
+    const baseSwap = swapStates?.[inspectedChoice.baseRef]?.state;
+    const currentTuning = tuningFor(
+      inspectedChoice.provider,
+      inspectedChoice.custom
+        ? (inspectedChoice.custom.tuning as Tuning)
+        : profiles[inspectedChoice.id],
+      inspectedChoice.capacity,
+    );
+    return (
+      <ModelDetail
+        key={inspectedChoice.id}
+        preview={preview}
+        choice={inspectedChoice}
+        activeModel={model}
+        favorite={stars.ids.has(inspectedChoice.id)}
+        toggleFavorite={() => stars.toggle(inspectedChoice.id)}
+        swapState={baseSwap}
+        onSwapLoad={
+          onSwapLoad
+            ? (cid, mid) => onSwapLoad(cid, mid, inspectedChoice.id)
+            : undefined
+        }
+        onSwapUnload={onSwapUnload}
+        useModel={pick}
+        close={() => setInspecting('')}
+        stats={stats}
+        customModels={customModels}
+        openModel={(ref) => setInspecting(ref)}
+        tuning={currentTuning}
+        saveTuning={(next) =>
+          saveModelTuning?.(inspectedChoice.id, inspectedChoice.provider, next)
+        }
+        act={act}
+      />
+    );
+  }
   if (adding)
     return (
       <form
@@ -352,7 +412,7 @@ export function Models({
           }
         }}
       >
-        <div className="row">
+        <div className="row apiHead">
           {(!!connections.length || !!stats.length) && (
             <Btn label="Back" icon="ArrowLeft" run={() => add(false)} />
           )}
@@ -368,8 +428,8 @@ export function Models({
             {providerOptions}
           </select>
         </label>
-        <small id="provider-hint">
-          Choose the software serving your models. Use OpenAI-compatible for an unlisted server.
+        <small id="provider-hint" className="modelQuiet">
+          Select OpenAI-compatible for an unlisted server.
         </small>
         <label>
           API base URL
@@ -379,7 +439,7 @@ export function Models({
           API key (optional)
           <input type="password" name="key" autoComplete="off" />
         </label>
-        <div className="row">
+        <div className="row apiFormFoot">
           <i />
           <button disabled={busy} className="primary">
             {busy ? 'Looking for models…' : 'Connect'}
@@ -390,23 +450,54 @@ export function Models({
   return (
     <Pages labels={['Models', 'APIs', 'Stats']}>
       {connections.some((c) => c.models.length) ? (
-        <ModelList stars={stars} connections={connections} model={model} pick={pick} />
+        <ModelList
+          manage
+          stars={stars}
+          connections={connections}
+          customModels={customModels}
+          model={model}
+          pick={(ref) => setInspecting(ref)}
+          swapStates={swapStates}
+          onSwapLoad={onSwapLoad}
+          onSwapUnload={onSwapUnload}
+        />
       ) : connections.length ? (
-        <p>No models available. Refresh the model list on the APIs page.</p>
+        <div className="stack modelEmpty">
+          <p>No models returned by your connected APIs.</p>
+          <small className="modelQuiet">
+            Refresh a connection on the APIs tab or add another server.
+          </small>
+          <div className="row">
+            <Btn label="Add API" icon="Plus" run={() => add(true)} cls="primary">
+              Add API
+            </Btn>
+          </div>
+        </div>
       ) : (
-        <button onClick={() => add(true)}>Connect an API</button>
+        <div className="stack modelEmpty">
+          <p>No API connections yet.</p>
+          <div className="row">
+            <button type="button" className="primary" onClick={() => add(true)}>
+              Connect an API
+            </button>
+          </div>
+        </div>
       )}
       <div className="stack apiForm">
-        <Btn label="Add API" icon="Plus" run={() => add(true)} cls="primary">
-          Add API connection
-        </Btn>
-        <small>
-          Provider sets the available sampler controls. Choose the active model on the Models tab.
-        </small>
+        <div className="row apiHead">
+          <strong>Connections</strong>
+          <i />
+          <Btn label="Add API" icon="Plus" run={() => add(true)} cls="primary">
+            Add API
+          </Btn>
+        </div>
+        {!connections.length && (
+          <p className="modelQuiet">Add an OpenAI-compatible, llama.cpp, TabbyAPI, Ollama, or OpenRouter endpoint.</p>
+        )}
         {connections.map((c) => (
           <div key={c.id} className="connection">
-            <div className="row">
-              <strong>{c.name}</strong>
+            <div className="row connectionHead">
+              <strong title={c.name}>{c.name}</strong>
               <i />
               <Btn
                 label="Refresh models"
@@ -421,6 +512,7 @@ export function Models({
               <Btn
                 label="Disconnect"
                 icon="Trash2"
+                cls="danger"
                 run={() => {
                   if (confirm('Disconnect ' + c.name + '?')) {
                     void act('disconnect', { id: c.id });
@@ -429,7 +521,7 @@ export function Models({
                 }}
               />
             </div>
-            <small>
+            <small className="connectionMeta">
               {c.url} · {c.models.length} {c.models.length === 1 ? 'model' : 'models'}
             </small>
             <label>
@@ -455,63 +547,106 @@ export function Models({
   );
 }
 export function ModelList({
+  manage = false,
   connections,
+  customModels = [],
   model,
   pick,
   stars,
+  swapStates,
+  onSwapLoad,
+  onSwapUnload,
 }: {
+  manage?: boolean;
   connections: Connection[];
+  customModels?: CustomModel[];
   model: string;
   pick: (key: string) => void;
   stars: ModelStars;
+  swapStates?: SwapModelMap;
+  onSwapLoad?: (connId: string, modelId: string, selectRef?: string) => void;
+  onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
-  const models = modelChoices(connections);
-  // Stable sort keeps the API's order within each group, including after unstar.
-  models.sort((a, b) => Number(stars.ids.has(b.id)) - Number(stars.ids.has(a.id)));
+  const models = modelChoices(connections, customModels);
+  const multiServer = connections.length > 1;
+  // Keep loaded models in reach, favorites next, and the rest in predictable numeric order.
+  models.sort((a, b) => {
+    const state = (swapStates?.[a.baseRef]?.state === 'ready' ? 1 : 0) -
+      (swapStates?.[b.baseRef]?.state === 'ready' ? 1 : 0);
+    return -state || Number(stars.ids.has(b.id)) - Number(stars.ids.has(a.id)) ||
+      a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+  });
   return (
     <FindList
       continuous
       items={models}
       search="Search models"
-      extract={(m) => m.name + ' ' + m.server + ' ' + provider(m.provider).name}
+      extract={(m) =>
+        m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
+      }
       row={(m) => {
         const favorite = stars.ids.has(m.id);
         const name = m.server + ' · ' + m.name;
-        const engine = provider(m.provider).name;
+        const engine = providerName(m.provider, 'Custom');
+        const isSwap = m.router === 'llama-swap';
+        const swapState = swapStates?.[m.baseRef]?.state;
+        const warm = swapState === 'ready' || swapState === 'starting';
         return (
           <div className="modelEntry" key={m.id}>
             <button
               className="settingRow modelPick"
               type="button"
-              title={name + ' · ' + engine}
+              title={
+                name +
+                ' · ' +
+                engine +
+                (m.custom ? ' · Custom (' + m.baseModel + ')' : '') +
+                (swapState === 'ready' ? ' · Warm in VRAM' : '')
+              }
               onClick={() => pick(m.id)}
               aria-pressed={model === m.id}
             >
-              <span>
-                {m.shared ? name : m.name}
-                <small>
-                  {m.shared ? (
-                    engine
-                  ) : (
-                    <>
-                      {m.server}
-                      <span className="modelEngine"> · {engine}</span>
-                    </>
-                  )}
-                </small>
+              <span className="modelNameWrap">
+                {warm && (
+                  <span
+                    className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')}
+                    aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
+                  />
+                )}
+                <span className="modelNameText">{m.shared ? name : m.name}</span>
+                {m.custom && <em className="modelCustomTag">Custom</em>}
+                {multiServer && !m.shared && (
+                  <small className="modelServerTag">{m.server}</small>
+                )}
               </span>
-              {model === m.id && <Icon name="Check" size={14} />}
+              {model === m.id && <Icon name="Check" size={13} />}
+              {manage && <Icon name="ChevronRight" size={13} />}
             </button>
-            <button
-              type="button"
-              className="modelStar"
-              aria-label={'Favorite ' + name}
-              aria-pressed={favorite}
-              title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-              onClick={() => stars.toggle(m.id)}
-            >
-              <Star favorite={favorite} />
-            </button>
+            <div className="modelRowActions">
+              <button
+                type="button"
+                className="modelActionIcon modelStar"
+                aria-label={'Favorite ' + name}
+                aria-pressed={favorite}
+                title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                onClick={() => stars.toggle(m.id)}
+              >
+                <Star favorite={favorite} />
+              </button>
+              {isSwap && onSwapLoad && onSwapUnload && (
+                <Btn
+                  cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
+                  size={13}
+                  icon={warm ? 'Square' : 'Play'}
+                  label={(warm ? 'Stop ' : 'Start ') + m.baseModel}
+                  run={() =>
+                    warm
+                      ? onSwapUnload(m.connectionId, m.baseModel)
+                      : onSwapLoad(m.connectionId, m.baseModel, m.id)
+                  }
+                />
+              )}
+            </div>
           </div>
         );
       }}
@@ -624,9 +759,7 @@ export function Appearance({
           <button
             type="button"
             aria-pressed={look.autoTint}
-            onClick={() =>
-              set({ ...look, autoTint: !look.autoTint, accent: look.autoTint ? accent : look.accent })
-            }
+            onClick={() => set({ ...look, autoTint: !look.autoTint })}
           >
             Auto tint
           </button>

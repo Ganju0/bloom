@@ -5,6 +5,23 @@
   min-height: 0;
   min-width: 0;
 }
+.mediaStudio .page { min-height: 0; }
+.mediaFields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+.mediaFields > div { min-width: 0; }
+.mediaFields > div:not(.dimension) { grid-column: 1/-1; }
+.mediaFields label { display:grid; gap: 4px; min-width:0; }
+.mediaFields .mediaSeed { align-items: end; }
+.mediaFields .mediaSeed button { min-height: 34px; }
+.interior:has(> .mediaStudio) { overflow:hidden; padding:0; }
+.mediaStudio .page { padding: 10px 12px; }
+.mediaStudio .page > .stack { gap: 8px; }
+.mediaStudio select, .mediaStudio input { min-width:0; }
+.mediaConnectionSettings .memoryForm { padding: 8px; margin: 4px; }
+.workflowSearch input { flex: 1; }
+.desktop .mediaStudio .pageNames button[aria-pressed] { min-height: 30px; }
+.desktop .mediaStudio .page > .stack { gap: 6px; }
+.mediaGenerate { position: sticky; bottom: 4px; z-index: 2; box-shadow: 0 2px 16px var(--shadow); }
+.mediaMasonry { column-width: 150px; }
 .mediaSlot {
   padding: calc(10px * var(--ui, 1));
   border-radius: 10px;

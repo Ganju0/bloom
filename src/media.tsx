@@ -135,7 +135,7 @@ function ControlField({
     const isRandom = value === -1 || value === '' || value === 'random' || value == null;
     return (
       <div className="stack compact">
-        <div className="row">
+        <div className="row mediaSeed">
           <label style={{ flex: 1 }}>
             {binding.label}
             <input
@@ -536,6 +536,7 @@ export function MediaStudio({
   comfy,
   media,
   act,
+  requestedDraft,
 }: {
   room: Room;
   comfy: {
@@ -547,11 +548,17 @@ export function MediaStudio({
   };
   media: MediaAsset[];
   act: Action;
+  requestedDraft?: ComfyStudioDraft;
 }) {
   const workflows = comfy.workflows || [];
-  const jobs = (comfy.jobs || []).filter((j) => j.status !== 'studio_draft');
+  const jobs = (comfy.jobs || []).filter((j) => j.status !== 'studio_draft' && j.room === room.id);
+  const roomMedia = media.filter((item) => item.room === room.id || item.sharedGlobal);
   const studioDraft = comfy.studioDrafts?.[room.id];
-  const appliedDraftId = useRef('');
+  const lastRequest = useRef<ComfyStudioDraft | undefined>(undefined);
+  const lastLiveDraft = useRef(studioDraft?.id);
+  const [appliedDraft, setAppliedDraft] = useState<ComfyStudioDraft>();
+  const [createView, showCreate] = useState(0);
+  const dirtyRef = useRef(false);
   const sm = comfy.stabilityMatrix || { path: '', detectedPath: '', packages: [], workflowCount: 0, models: [] };
   const [selectedId, setSelectedId] = useState(workflows[0]?.id || '');
   const workflow = workflows.find((w) => w.id === selectedId) || workflows[0];
@@ -562,6 +569,7 @@ export function MediaStudio({
   const [modelFilter, setModelFilter] = useState('');
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
+  const [workflowQuery, setWorkflowQuery] = useState('');
   const [editingWf, setEditingWf] = useState('');
   const [mapperPop, setMapperPop] = useState('');
   const [importing, setImporting] = useState(false);
@@ -573,6 +581,12 @@ export function MediaStudio({
   const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
   const [inspectAsset, setInspectAsset] = useState<MediaAsset>();
   const [confirmDeleteMedia, setConfirmDeleteMedia] = useState(false);
+  const [galleryItems, setGalleryItems] = useState<MediaAsset[]>([]);
+  const [galleryCursor, setGalleryCursor] = useState<string | null>(null);
+  const [galleryError, setGalleryError] = useState('');
+  const galleryRequest = useRef(0);
+  const [retry, setRetry] = useState(0);
+  const [galleryBusy, setGalleryBusy] = useState(false);
   const [confirmDeleteWf, setConfirmDeleteWf] = useState('');
   const importFileRef = useRef<HTMLInputElement>(null);
 
@@ -590,14 +604,57 @@ export function MediaStudio({
   }, [selectedId, workflows]);
 
   useEffect(() => {
-    if (!studioDraft || studioDraft.id === appliedDraftId.current) return;
-    appliedDraftId.current = studioDraft.id;
-    setSelectedId(studioDraft.workflowId);
-    setFormValues((prev) => ({
-      ...prev,
-      [studioDraft.workflowId]: { ...(prev[studioDraft.workflowId] || {}), ...studioDraft.values },
-    }));
-  }, [studioDraft?.id]);
+    // A click on a historical chat card is a one-time request. Don't let it
+    // mask later drafts from this room, or carry over unrelated form inputs.
+    const requested = requestedDraft && requestedDraft !== lastRequest.current;
+    lastRequest.current = requestedDraft;
+    const draft = requested ? requestedDraft : studioDraft;
+    if (!draft) {
+      if (appliedDraft && appliedDraft.id === lastLiveDraft.current) setAppliedDraft(undefined);
+      return;
+    }
+    lastLiveDraft.current = studioDraft?.id;
+    if (!requested && draft.id === appliedDraft?.id) return;
+    if (dirtyRef.current && !window.confirm('Replace your unsaved Studio changes with this chat draft?')) return;
+    setAppliedDraft(draft);
+    dirtyRef.current = false;
+    setSelectedId(draft.workflowId);
+    setFormValues((prev) => ({ ...prev, [draft.workflowId]: { ...draft.values } }));
+    showCreate((n) => n + 1);
+  }, [requestedDraft, studioDraft?.id]);
+
+  useEffect(() => {
+    let live = true;
+    ++galleryRequest.current;
+    setGalleryError('');
+    setGalleryItems([]);
+    setGalleryCursor(null);
+    setGalleryBusy(true);
+    const qs = new URLSearchParams({ room: roomOnly ? room.id : '', kind: kindFilter });
+    void api<{ items: MediaAsset[]; next: string | null }>('gallery?' + qs)
+      .then((page) => { if (live) { setGalleryItems(page.items); setGalleryCursor(page.next); } })
+      .catch(() => { if (live) setGalleryError('Couldn’t load the gallery.'); })
+      .finally(() => { if (live) setGalleryBusy(false); });
+    return () => { live = false; };
+  }, [room.id, roomOnly, kindFilter, retry, media.length, media[0]?.id, media.map((a) => a.sharedGlobal ? a.id : '').join()]);
+
+  async function loadMoreGallery() {
+    if (!galleryCursor || galleryBusy) return;
+    const request = ++galleryRequest.current;
+    setGalleryError('');
+    setGalleryBusy(true);
+    try {
+      const qs = new URLSearchParams({ room: roomOnly ? room.id : '', kind: kindFilter, before: galleryCursor });
+      const page = await api<{ items: MediaAsset[]; next: string | null }>('gallery?' + qs);
+      if (request !== galleryRequest.current) return;
+      setGalleryItems((prev) => [...prev, ...page.items]);
+      setGalleryCursor(page.next);
+    } catch {
+      if (request === galleryRequest.current) setGalleryError('Couldn’t load more media.');
+    } finally {
+      if (request === galleryRequest.current) setGalleryBusy(false);
+    }
+  }
 
   const currentValues = useMemo(() => {
     if (!workflow) return {};
@@ -608,6 +665,7 @@ export function MediaStudio({
 
   const setField = (key: string, val: unknown) => {
     if (!workflow) return;
+    dirtyRef.current = true;
     setFormValues((prev) => ({
       ...prev,
       [workflow.id]: { ...(prev[workflow.id] || {}), [key]: val },
@@ -676,32 +734,23 @@ export function MediaStudio({
   const latestAssets = useMemo(
     () =>
       (latestDone?.mediaIds || [])
-        .map((id) => media.find((m) => m.id === id))
+        .map((id) => roomMedia.find((m) => m.id === id))
         .filter((m): m is MediaAsset => !!m),
-    [latestDone, media],
-  );
-
-  const visibleGallery = useMemo(
-    () =>
-      media.filter((m) => {
-        if (roomOnly && m.room !== room.id && !m.sharedGlobal) return false;
-        if (kindFilter !== 'all' && m.kind !== kindFilter) return false;
-        return true;
-      }),
-    [media, roomOnly, room.id, kindFilter],
+    [latestDone, roomMedia],
   );
 
   const galleryImages = useMemo(
-    () => media.filter((m) => m.kind === 'image' && (m.room === room.id || m.sharedGlobal)),
-    [media, room.id],
+    () => roomMedia.filter((m) => m.kind === 'image'),
+    [roomMedia],
   );
 
   const mainBindings = workflow?.bindings.filter((b) => b.section === 'main') || [];
+  const matches = workflows.filter((w) => w.name.toLowerCase().includes(workflowQuery.trim().toLowerCase()));
   const advBindings = workflow?.bindings.filter((b) => b.section === 'advanced') || [];
 
   return (
     <div className="mediaStudio">
-      <Pages labels={['Create', 'Gallery', 'Workflows', 'Queue']}>
+      <Pages key={createView} labels={['Create', 'Gallery', 'Workflows', 'Queue']}>
         <div className="stack">
           {!comfy.url ? (
             <div className="stack memoryForm">
@@ -734,14 +783,18 @@ export function MediaStudio({
             </div>
           ) : (
             <>
-              {studioDraft && studioDraft.workflowId === workflow.id && (
+              {appliedDraft && appliedDraft.workflowId === workflow.id && (
                 <div className="row memoryForm">
                   <small>Draft sent from {room.card.name}</small>
                   <i />
                   <Btn
                     icon="X"
                     label="Dismiss studio draft"
-                    run={() => act('comfyClearDraft', { room: room.id })}
+                    run={() => {
+                      if (appliedDraft.id === studioDraft?.id)
+                        void act('comfyClearDraft', { room: room.id, id: appliedDraft.id });
+                      else setAppliedDraft(undefined);
+                    }}
                   />
                 </div>
               )}
@@ -758,6 +811,7 @@ export function MediaStudio({
                     </option>
                   ))}
                 </select>
+                <Btn icon="Save" label="Save preset" run={() => setSavingPreset((v) => !v)} />
                 <Btn
                   icon="SlidersHorizontal"
                   label="Edit workflow UI"
@@ -765,14 +819,14 @@ export function MediaStudio({
                 />
               </div>
 
-              <div className="row">
-                {!!workflow.presets.length && (
+              {!!workflow.presets.length && (
                   <select
                     aria-label="Preset"
                     defaultValue=""
                     onChange={(e) => {
                       const found = workflow.presets.find((pr) => pr.name === e.target.value);
                       if (found) {
+                        dirtyRef.current = true;
                         setFormValues((prev) => ({
                           ...prev,
                           [workflow.id]: { ...(prev[workflow.id] || {}), ...found.values },
@@ -789,11 +843,6 @@ export function MediaStudio({
                     ))}
                   </select>
                 )}
-                <i />
-                <button type="button" onClick={() => setSavingPreset((v) => !v)}>
-                  Save preset
-                </button>
-              </div>
 
               {savingPreset && (
                 <div className="row memoryForm">
@@ -829,10 +878,10 @@ export function MediaStudio({
                 </div>
               )}
 
-              <div className="stack compact">
+              <div className="mediaFields">
                 {mainBindings.map((b) => (
+                  <div key={b.key} className={b.slot === 'width' || b.slot === 'height' ? 'dimension' : undefined}>
                   <ControlField
-                    key={b.key}
                     binding={b}
                     value={currentValues[b.key]}
                     onChange={(v) => setField(b.key, v)}
@@ -842,6 +891,7 @@ export function MediaStudio({
                     onAddTrigger={appendTriggerWord}
                     onUpload={uploadToGallery}
                   />
+                  </div>
                 ))}
               </div>
 
@@ -887,16 +937,17 @@ export function MediaStudio({
               ) : (
                 <button
                   type="button"
-                  className="primary"
+                  className="primary mediaGenerate"
                   disabled={busy}
                   onClick={async () => {
                     setBusy(true);
                     try {
-                      await act('comfyRun', {
+                      const result = await act('comfyRun', {
                         room: room.id,
                         workflowId: workflow.id,
                         values: currentValues,
                       });
+                      if (result) dirtyRef.current = false;
                     } finally {
                       setBusy(false);
                     }
@@ -954,11 +1005,12 @@ export function MediaStudio({
               </button>
             ))}
           </div>
-          {!visibleGallery.length ? (
+          {galleryError && <p role="alert">{galleryError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button></p>}
+          {galleryError && !galleryItems.length ? null : galleryBusy && !galleryItems.length ? <p>Loading gallery…</p> : !galleryItems.length ? (
             <p>No saved media yet.</p>
           ) : (
             <div className="mediaMasonry">
-              {visibleGallery.map((a) => (
+              {galleryItems.map((a) => (
                 <button
                   type="button"
                   key={a.id}
@@ -981,6 +1033,7 @@ export function MediaStudio({
               ))}
             </div>
           )}
+          {galleryCursor && <button type="button" disabled={galleryBusy} onClick={() => void loadMoreGallery()}>{galleryBusy ? 'Loading…' : 'Load more'}</button>}
         </div>
 
         <div className="stack">
@@ -988,6 +1041,15 @@ export function MediaStudio({
             <WorkflowMapper workflowId={editingWf} act={act} close={() => setEditingWf('')} />
           ) : (
             <>
+              <div className="row workflowSearch">
+                <input type="search" value={workflowQuery} placeholder="Search workflows"
+                  aria-label="Search workflows" onChange={(e) => setWorkflowQuery(e.target.value)} />
+                <button type="button" onClick={() => setImporting((v) => !v)}>
+                  {importing ? 'Cancel import' : 'Import JSON'}
+                </button>
+              </div>
+              <details className="group samplerSection mediaConnectionSettings" open={!comfy.url}>
+                <summary>ComfyUI and Stability Matrix</summary>
               <div className="stack compact memoryForm">
                 <label>
                   ComfyUI URL
@@ -1005,9 +1067,6 @@ export function MediaStudio({
                     onClick={connectAndSync}
                   >
                     {busy ? 'Syncing…' : comfy.url ? 'Sync workflows' : 'Connect & sync'}
-                  </button>
-                  <button type="button" onClick={() => setImporting((v) => !v)}>
-                    {importing ? 'Cancel import' : 'Import JSON'}
                   </button>
                 </div>
                 {statusMsg && <small role="status">{statusMsg}</small>}
@@ -1124,6 +1183,7 @@ export function MediaStudio({
                 )}
               </div>
 
+              </details>
               {importing && (
                 <div className="stack compact memoryForm">
                   <div className="row">
@@ -1191,11 +1251,11 @@ export function MediaStudio({
                 </div>
               )}
 
-              {!workflows.length ? (
-                <p>No workflows loaded yet.</p>
+              {!matches.length ? (
+                <p>{workflows.length ? 'No matching workflows.' : 'No workflows loaded yet.'}</p>
               ) : (
                 <div className="stack compact">
-                  {workflows.map((w) => (
+                  {matches.map((w) => (
                     <div className="memoryItem" key={w.id}>
                       <div className="row">
                         <strong>{w.name}</strong>
@@ -1261,6 +1321,7 @@ export function MediaStudio({
                   <small>{j.status.replace('_', ' ')}</small>
                 </div>
                 {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}</div>}
+                {j.setWallpaper && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
                 {j.status === 'running' && (
                   <div className="stack compact">
                     <small>
@@ -1367,7 +1428,7 @@ export function MediaStudio({
                   >
                     Use as wallpaper
                   </button>
-                  {workflow?.bindings.some((b) => b.slot === 'image' || b.type === 'image') && (
+                  {(inspectAsset.room === room.id || inspectAsset.sharedGlobal) && workflow?.bindings.some((b) => b.slot === 'image' || b.type === 'image') && (
                     <button
                       type="button"
                       onClick={() => {
@@ -1397,7 +1458,10 @@ export function MediaStudio({
                   type="button"
                   className="danger"
                   onClick={async () => {
-                    if (await act('mediaDelete', { id: inspectAsset.id })) setInspectAsset(undefined);
+                    if (await act('mediaDelete', { id: inspectAsset.id })) {
+                      setGalleryItems((prev) => prev.filter((a) => a.id !== inspectAsset.id));
+                      setInspectAsset(undefined);
+                    }
                   }}
                 >
                   Delete permanently

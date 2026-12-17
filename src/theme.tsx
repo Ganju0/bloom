@@ -29,7 +29,7 @@ export function Theme({
         <Switch
           label="Automatic accent"
           checked={look.autoTint}
-          change={(v) => update({ ...look, autoTint: v, accent })}
+          change={(v) => update({ ...look, autoTint: v })}
         />
         <label className="swatch">
           Accent

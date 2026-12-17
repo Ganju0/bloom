@@ -1,7 +1,6 @@
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
-import { comfyTools } from './comfy.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
-import { createMemoryStore, memorySchema, memoryTools } from './memory.mjs';
+import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
@@ -13,6 +12,7 @@ import { parseCard, character, editedCard } from './cards.mjs';
 import { complete, discover, endpoint, probeLlamaSwapModel, StreamInterrupted } from './inference.mjs';
 import {
   assemble,
+  promptTools,
   summaryPrompt,
   titlePrompt,
   suggestedTitle,
@@ -58,6 +58,16 @@ CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revis
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
+CREATE TABLE IF NOT EXISTS model_favorites(ref TEXT PRIMARY KEY, starred INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs ON DELETE CASCADE, connection TEXT, preset TEXT);
+CREATE TABLE IF NOT EXISTS custom_models(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  connection TEXT NOT NULL,
+  model TEXT NOT NULL,
+  tuning TEXT NOT NULL DEFAULT '{}',
+  updated INTEGER NOT NULL
+);
 ${memorySchema}
 ${mediaSchema}
 `;
@@ -414,6 +424,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   function state() {
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
+    const studioReady = media.isReady();
     return {
       modelStats: all(modelStats),
       wallpapers: all('SELECT room,view,revision FROM wallpapers'),
@@ -422,7 +433,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ).map((r) => ({
         ...getRoom(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
-        comfy: comfyGrants.get(r.id) || media.grant(r.id),
+        comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id) },
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
       comfy: {
@@ -448,8 +459,19 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           models: JSON.parse(c.models),
         }),
       ),
+      favoriteModels: all('SELECT ref FROM model_favorites WHERE starred=1 ORDER BY ref').map((r) => r.ref),
+      customModels: all(
+        'SELECT id,name,connection,model,tuning,updated FROM custom_models ORDER BY updated DESC, name COLLATE NOCASE',
+      ).map((m) => ({
+        id: m.id,
+        name: m.name,
+        connection: m.connection,
+        model: m.model,
+        tuning: JSON.parse(m.tuning || '{}'),
+        updated: m.updated,
+      })),
       jobs: all(
-        "SELECT * FROM jobs WHERE status='running' OR rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
+        "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
       ),
       personas: all('SELECT * FROM personas ORDER BY name COLLATE NOCASE'),
       notes: all('SELECT * FROM notes ORDER BY title'),
@@ -559,18 +581,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const memProfile = !auxiliary && !continuing ? memory.profile(chat.room) : null;
     const comfyGrant = !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
-    const toolsSupported = !supported || supported.includes('tools');
-    const memoryForPrompt = memProfile?.enabled
-      ? { ...memProfile, toolsUnsupported: !toolsSupported }
-      : null;
-    const comfyForPrompt = comfyActive
-      ? { ...comfyGrant, toolsUnsupported: !toolsSupported }
-      : null;
-    const combinedTools = [
-      ...(memProfile?.enabled && toolsSupported ? memoryTools : []),
-      ...(comfyActive && toolsSupported ? comfyTools : []),
-    ];
-    const activeTools = combinedTools.length ? combinedTools : null;
+    const { memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported);
     const before = chat.leaf;
     function prepare() {
       if (auxiliary) {
@@ -677,6 +689,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      // Remember opaque IDs for routing and attribution, never endpoints or keys.
+      run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, selection.preset || null);
       // Save only translated request settings, never the connection, credentials or prompt.
       const { context, reserve, params } = profile;
       run(
@@ -822,6 +836,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let committedUsage;
       try {
         while (true) {
+          if (conversation.length > messages.length) {
+            const extra = conversation.slice(messages.length).reduce(
+              (cost, item) => cost + 6 + Math.ceil(JSON.stringify(item).length / 3), 0);
+            const input = info.report.input + extra - (roundTools ? 0 : info.report.toolTokens || 0);
+            ensure(input + Math.max(1, profile.reserve) <= profile.context,
+              'Tool results exceed the context window. Increase context or request fewer results.');
+          }
           let roundText = '';
           let roundUsage;
           let needBreak = text.length > 0 && !text.endsWith('\n');
@@ -1484,6 +1505,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
         run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(old), p.room);
       });
+    } else if (type === 'modelFavorite' || type === 'importModelFavorites') {
+      // An explicit unstar wins over an older device's one-time local import.
+      const importing = type === 'importModelFavorites';
+      const refs = importing ? p.refs : [p.ref];
+      ensure(Array.isArray(refs) && refs.length <= 10000, 'Choose a model list.');
+      ensure(importing || typeof p.starred === 'boolean', 'Choose a favorite state.');
+      const known = new Set(all('SELECT id,models FROM connections').flatMap((c) =>
+        JSON.parse(c.models).map((m) => c.id + ':' + m)));
+      for (const { id } of all('SELECT id FROM custom_models')) known.add('custom:' + id);
+      transaction(() => {
+        for (const ref of new Set(refs)) {
+          if (importing && !known.has(ref)) continue;
+          ensure(known.has(ref), 'This model is no longer available.');
+          if (importing) run('INSERT OR IGNORE INTO model_favorites VALUES(?,1)', ref);
+          else run('INSERT OR REPLACE INTO model_favorites VALUES(?,?)', ref, Number(p.starred));
+        }
+      });
+    } else if (type === 'saveCustomModel') {
+      const name = clean(p.name, 100);
+      ensure(p.connection && one('SELECT id FROM connections WHERE id=?', p.connection), 'Choose a valid API connection.');
+      const baseModel = clean(p.model, 240);
+      const tuningJson = JSON.stringify(p.tuning && typeof p.tuning === 'object' ? p.tuning : {});
+      ensure(tuningJson.length <= 65536, 'Custom model settings are too large.');
+      const id = typeof p.id === 'string' && p.id.trim() ? p.id.trim() : uid();
+      const previous = one('SELECT updated FROM custom_models WHERE id=?', id);
+      ensure(!p.id || previous, 'This custom model was deleted on another device.');
+      ensure(!previous || p.expectedUpdated === previous.updated,
+        'This preset changed on another screen. Reopen it before saving.');
+      const updated = Math.max(Date.now(), (previous?.updated ?? 0) + 1);
+      run(
+        `INSERT INTO custom_models(id,name,connection,model,tuning,updated) VALUES(?,?,?,?,?,?)
+         ON CONFLICT(id) DO UPDATE SET name=excluded.name,connection=excluded.connection,model=excluded.model,tuning=excluded.tuning,updated=excluded.updated`,
+        id,
+        name,
+        p.connection,
+        baseModel,
+        tuningJson,
+        updated,
+      );
+      result = {
+        customModel: {
+          id,
+          name,
+          connection: p.connection,
+          model: baseModel,
+          tuning: JSON.parse(tuningJson),
+          updated,
+        },
+      };
+    } else if (type === 'deleteCustomModel') {
+      const previous = one('SELECT updated FROM custom_models WHERE id=?', p.id);
+      ensure(!previous || previous.updated === p.expectedUpdated,
+        'This preset changed on another screen. Reopen it before deleting.');
+      const res = run('DELETE FROM custom_models WHERE id=?', p.id);
+      ensure(res.changes > 0, 'Custom model not found.');
+      run('DELETE FROM model_favorites WHERE ref=?', 'custom:' + p.id);
+      result = { deleted: p.id };
     } else if (type === 'memoryProfile') {
       result = { memory: transaction(() => memory.setProfile(p.room, p)) };
     } else if (type === 'memoryAdd') {
@@ -1517,7 +1595,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'comfyStop') {
       result = await media.stopJob(p.id);
     } else if (type === 'comfyClearDraft') {
-      result = media.clearStudioDraft(p.room);
+      result = media.clearStudioDraft(p.room, p.id);
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'mediaDelete') {
@@ -1566,6 +1644,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.edits = edits;
         }
         const cg = media.grant(chat.room);
+        const caps = p.profile?.connection
+          ? JSON.parse(one('SELECT capabilities FROM connection_capabilities WHERE id=?', p.profile.connection)?.capabilities || '{}')
+          : {};
+        const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined);
         return draftPrompt(
           getRoom(chat.room).card,
           chat,
@@ -1573,8 +1656,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.profile,
           p.text?.trim() ? clean(p.text) : '',
           !!p.image,
-          memory.profile(chat.room),
-          cg.enabled && (media.isReady() || cg.explicit) ? cg : null,
+          preview.memory,
+          preview.comfy,
         );
       }
       if (type === 'game') {
@@ -1793,6 +1876,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     memories: (room, query) => memory.list(room, query),
     comfyStatus: () => media.status(),
     comfyWorkflow: (id) => media.inspectWorkflow(id),
+    llamaSwapConnections: () =>
+      all('SELECT * ' + connections + " WHERE router='llama-swap'").map((c) => ({
+        id: c.id,
+        name: c.name,
+        url: c.url,
+        key: c.key || '',
+        models: JSON.parse(c.models || '[]'),
+      })),
+    probeLlamaSwap: (id, model) => action('probe', { id, model }),
+    gallery: (filters) => media.gallery(filters),
     readMedia: (id) => media.readMedia(id),
     uploadMedia: (room, name, bytes, mime) => media.saveUploadedMedia(room, name, bytes, mime),
     state,

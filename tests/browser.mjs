@@ -14,6 +14,7 @@ import { checkRecovery } from './recovery.mjs';
 import { checkComposer, storyProvider } from './composer.mjs';
 import { checkMemory, memoryReply } from './memory.mjs';
 import { checkComfy, comfyFetch } from './comfy.mjs';
+import { checkLlamaSwap, llamaSwapFetch } from './llamaswap.mjs';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
@@ -410,6 +411,8 @@ const service = app({
   fetcher: async (url, options) => {
     if (process.env.CHECK_COMFY && url.includes('comfy-browser.invalid'))
       return comfyFetch(url, options);
+    if (process.env.CHECK_LLAMASWAP && url.includes('llamaswap-browser.invalid'))
+      return llamaSwapFetch(url, options);
     if (process.env.CHECK_SAMPLERS && url.endsWith('/models'))
       return Response.json({
         data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported }],
@@ -495,7 +498,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
     process.env.CHECK_MEMORY ||
-    process.env.CHECK_COMFY
+    process.env.CHECK_COMFY ||
+    process.env.CHECK_LLAMASWAP
   ),
 });
 const p = await browserContext.newPage();
@@ -522,12 +526,14 @@ await p.addInitScript(() => {
   window.EventSource = class extends EventTarget {
     constructor(url) {
       super();
-      const connected = () => {
-        this.onopen?.();
-        this.onmessage?.({ data: '{"event":"sync"}' });
-      };
-      window.bloomEvent = (message) => this.onmessage?.({ data: message });
-      setTimeout(connected, 40);
+      if (String(url).startsWith('/api/events')) {
+        const connected = () => {
+          this.onopen?.();
+          this.onmessage?.({ data: '{"event":"sync"}' });
+        };
+        window.bloomEvent = (message) => this.onmessage?.({ data: message });
+        setTimeout(connected, 40);
+      }
     }
     close() {}
   };
@@ -592,6 +598,16 @@ async function shot(name) {
         ),
       ),
     );
+  if (process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
+    const boxes = await p.evaluate(() => [...document.querySelectorAll('.window :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
+      const r = el.getBoundingClientRect();
+      return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
+    }).map(el => {
+      const {x, y, width, height} = el.getBoundingClientRect();
+      return [el.getAttribute('aria-label') || el.innerText || el.tagName, ...[x,y,width,height].map(Math.round)];
+    }));
+    writeFileSync(shots + '/' + name + '.json', JSON.stringify(boxes));
+  }
   await p.screenshot({ path: shots + '/' + name + '.png', timeout: 3500 });
   console.log(name);
 }
@@ -1508,6 +1524,20 @@ async function checkDefault() {
   const ovisSend = p.locator('.ovisComposer button.primary');
   assert.equal((await ovisSend.textContent()).trim(), '');
   assert.equal(await ovisSend.getAttribute('aria-label'), 'Send');
+  const grip = p.getByRole('separator', { name: 'Resize prompt' });
+  const editor = p.locator('.ovisDraftWrap textarea');
+  const initialBox = await editor.boundingBox();
+  const gripBox = await grip.boundingBox();
+  assert.ok(Math.abs(gripBox.y + gripBox.height / 2 - initialBox.y) < 3);
+  await p.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y + gripBox.height / 2);
+  await p.mouse.down();
+  await p.mouse.move(gripBox.x + gripBox.width / 2, gripBox.y - 53, { steps: 6 });
+  await p.mouse.up();
+  const taller = await editor.boundingBox();
+  assert.ok(taller.height >= initialBox.height + 45);
+  assert.ok(Math.abs(taller.y + taller.height - initialBox.y - initialBox.height) < 3);
+  await shot('ovis-resize');
+  await grip.dblclick();
   await p.locator('.ovisComposer .ovisDraftExpand').click();
   const ovisPop = p.locator('.ovisDraftPop');
   await ovisPop.waitFor();
@@ -1548,8 +1578,13 @@ async function checkDefault() {
   await ovisTabs.filter({ hasText: 'Chats' }).click();
   await settled(2);
   await p.getByRole('heading', { name: 'Active chats' }).waitFor();
+  assert.equal(await p.locator('.ovisChatList .ovisWorkspaceCard').count(), 1);
   assert.equal(await p.locator('.ovisChatRow').count(), 1);
   assert.equal(await p.locator('.ovisChatRow .ovisStatusDot[data-status="done"]').count(), 1);
+  await p.getByRole('button', { name: 'Collapse Project chats' }).click();
+  assert.equal(await p.locator('.ovisChatRow').count(), 0);
+  await p.getByRole('button', { name: 'Expand Project chats' }).click();
+  assert.equal(await p.locator('.ovisChatRow').count(), 1);
   assert.equal(await p.locator('.ovisQuotaPills .ovisBarFill').count(), 2);
   await p.locator('.ovisQuotaPills').click();
   await p.getByText('Claude and GPT models').waitFor();
@@ -1573,9 +1608,9 @@ async function checkDefault() {
   await p.getByText('n100').waitFor();
   await p.getByText('storm10x').waitFor();
   await shot('ovis-workspaces');
-  const agentRow = p.locator('.ovisPaneItem', { hasText: 'omp' });
+  const agentRow = p.locator('.ovisWorkspaceList .ovisPaneItem', { hasText: 'omp' });
   assert.ok((await agentRow.innerText()).includes('main • /work'));
-  const shellRow = p.locator('.ovisPaneItem', { hasText: 'shell' });
+  const shellRow = p.locator('.ovisWorkspaceList .ovisPaneItem', { hasText: 'shell' });
   assert.ok((await shellRow.innerText()).includes('main • /project'));
   assert.ok(!(await shellRow.innerText()).includes('/work/project'));
   assert.equal(await shellRow.locator('.ovisStatusDot').count(), 0);
@@ -1905,7 +1940,7 @@ async function checkDefault() {
       () => document.querySelector('main').style.getPropertyValue('--pigment') !== '#aab8d4',
     );
     const dark = fill !== '#ffffff';
-    assert.equal(await glassVar('--pigment'), dark ? '#6e8eff' : '#c3c8dc');
+    assert.equal(await glassVar('--pigment'), dark ? '#6a84dc' : '#c3c8dc');
     amounts.push(Number(await glassVar('--bubble')));
     await shot(dark ? 'night' : 'snow');
     await proseContrast();
@@ -1987,9 +2022,16 @@ async function checkFeatures() {
   const rows = p.locator('.window:visible .results:visible .modelPick');
   assert.match(await rows.first().textContent(), /^Model 44/);
   await p.locator('.window:visible .modelStar').first().click();
-  assert.match(await rows.first().textContent(), /^Model 1Router/);
+  assert.equal((await rows.first().textContent()).trim(), 'Model 1');
+  assert.equal((await rows.nth(1).textContent()).trim(), 'Model 2');
   assert.equal(await rows.count(), 44);
   assert.equal(await p.locator('.window:visible .paginator').count(), 0);
+  await rows.first().click();
+  await p.waitForSelector('.modelDetail');
+  await p.locator('.modelDetail .pageNames').getByRole('button', { name: 'Stats', exact: true }).click();
+  await p.locator('.modelStatsPane').getByText('Router', { exact: true }).waitFor();
+  await p.locator('.modelStatsPane').getByText('2 / 2', { exact: true }).waitFor();
+  await click('Back to models');
   await rows.nth(3).hover();
   await p.mouse.wheel(390, 0);
   await p.waitForTimeout(700);
@@ -2354,7 +2396,11 @@ async function checkProviders() {
   await models.getByText('another-model').waitFor();
   assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
   await models.getByText('studio/chat:latest').tap();
+  await p.locator('.modelDetail').waitFor();
+  await tap('Use');
   catalog = ['studio/chat:latest'];
+  await tap('Close app');
+  await tap('Chat');
   await p.locator('.chat.full').waitFor();
   assert.equal(await chat.inputValue(), 'Draft on the phone');
   await menu('Samplers');
@@ -2515,6 +2561,11 @@ async function checkProviders() {
   await models.getByText('studio/chat:latest').waitFor();
   assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
   await models.getByText('studio/chat:latest').tap();
+  await p.locator('.modelDetail').waitFor();
+  await tap('Use');
+  await tap('Close app');
+  await tap('Chat');
+  await p.locator('.chat.full').waitFor();
   assert.equal(await chat.inputValue(), 'Review the new destination');
   assert.equal(requests.length, 3);
 
@@ -2571,6 +2622,7 @@ try {
   else if (process.env.CHECK_BRANCHES) await checkBranches(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

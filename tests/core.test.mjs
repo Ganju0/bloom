@@ -1739,3 +1739,38 @@ test('a stream cut inside a final event keeps complete chunks and offers recover
   assert.equal(core.thread(chat).recovery, job);
   assert.equal(core.thread(chat).turns.at(-1).content, 'The last full line');
 });
+
+test('model favorites merge per device once, unstars survive old devices, and preset edits detect conflicts', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-stars-'));
+  const db = join(dir, 'bloom.db');
+  const core = createCore(db, {
+    fetcher: async (url) => url.endsWith('/models')
+      ? Response.json({ data: [{id: 'one:latest'}, {id: 'two'}] })
+      : new Response(null, {status: 404}),
+  });
+  t.after(() => rmSync(dir, {recursive: true, force: true}));
+  const {connection} = await core.action('connect', {
+    name:'Local', provider:'compatible', url:'https://test.invalid/v1', key:'',
+  });
+  const first = connection + ':one:latest', second = connection + ':two';
+  await core.action('importModelFavorites', {refs:[first, first, 'missing']});
+  await core.action('modelFavorite', {ref:first, starred:false});
+  await core.action('importModelFavorites', {refs:[first, second]});
+  assert.deepEqual(core.state().favoriteModels, [second]);
+  const {customModel} = await core.action('saveCustomModel', {
+    name:'Draft', connection, model:'two', tuning:{thinking:'off',temperature:0.4},
+  });
+  await core.action('modelFavorite', {ref:'custom:' + customModel.id, starred:true});
+  const edit = {...customModel, expectedUpdated:customModel.updated};
+  await core.action('saveCustomModel', {...edit, name:'Saved'});
+  await assert.rejects(core.action('saveCustomModel',edit), /another screen/);
+  await core.close();
+  const reopened = createCore(db);
+  t.after(() => reopened.close());
+  assert.equal(reopened.state().customModels[0].name, 'Saved');
+  assert.deepEqual(new Set(reopened.state().favoriteModels), new Set([second, 'custom:' + edit.id]));
+  await assert.rejects(reopened.action('deleteCustomModel', edit), /another screen/);
+  await reopened.action('deleteCustomModel',{id: edit.id, expectedUpdated: reopened.state().customModels[0].updated});
+  assert.deepEqual(reopened.state().favoriteModels,[second]);
+  await assert.rejects(reopened.action('saveCustomModel',edit), /deleted/);
+});

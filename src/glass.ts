@@ -14,30 +14,115 @@ function sample(image: HTMLImageElement, url: string): Palette {
   const pixels = ctx.getImageData(0, 0, 32, 32).data;
   return analyze(pixels, url);
 }
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255,
+    gn = g / 255,
+    bn = b / 255;
+  const max = Math.max(rn, gn, bn),
+    min = Math.min(rn, gn, bn);
+  const l = (max + min) / 2;
+  if (max === min) return [0, 0, l];
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  const h =
+    max === rn
+      ? (gn - bn) / d + (gn < bn ? 6 : 0)
+      : max === gn
+        ? (bn - rn) / d + 2
+        : (rn - gn) / d + 4;
+  return [h * 60, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number) {
+  const hue = ((h % 360) + 360) % 360;
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = l - c / 2;
+  let r = 0,
+    g = 0,
+    b = 0;
+  if (hue < 60) [r, g, b] = [c, x, 0];
+  else if (hue < 120) [r, g, b] = [x, c, 0];
+  else if (hue < 180) [r, g, b] = [0, c, x];
+  else if (hue < 240) [r, g, b] = [0, x, c];
+  else if (hue < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  return (
+    '#' +
+    [r, g, b]
+      .map((v) =>
+        Math.round(Math.min(255, Math.max(0, (v + m) * 255)))
+          .toString(16)
+          .padStart(2, '0'),
+      )
+      .join('')
+  );
+}
+
 export function analyze(pixels: Uint8ClampedArray, url: string): Palette {
   const levels: number[] = [];
-  const rgb = [0, 0, 0];
-  let weight = 0;
+  const BINS = 24;
+  const bins = Array.from({ length: BINS }, () => ({ w: 0, r: 0, g: 0, b: 0 }));
+  let totalW = 0;
+  let validPx = 0;
+  const side = Math.round(Math.sqrt(pixels.length / 4)) || 1;
   for (let i = 0; i < pixels.length; i += 4) {
     const [r, g, b, a] = pixels.subarray(i, i + 4);
     if (a < 128) continue;
-    levels.push((0.213 * r + 0.715 * g + 0.072 * b) / 255);
-    // Keep white skies and black linework from desaturating the tint.
-    const w = (Math.max(r, g, b) - Math.min(r, g, b)) ** 2;
-    weight += w;
-    rgb[0] += r * w;
-    rgb[1] += g * w;
-    rgb[2] += b * w;
+    validPx++;
+    const lum = (0.213 * r + 0.715 * g + 0.072 * b) / 255;
+    levels.push(lum);
+    const max = Math.max(r, g, b),
+      min = Math.min(r, g, b),
+      d = max - min;
+    if (d < 10) continue;
+    const [h, s] = rgbToHsl(r, g, b);
+    const idx = i / 4;
+    const x = idx % side,
+      y = Math.floor(idx / side);
+    const yNorm = side > 1 ? y / (side - 1) : 0.5;
+    const xNorm = side > 1 ? Math.abs(x / (side - 1) - 0.5) * 2 : 0;
+    // Gently favor subject mid-tones over top-edge skies, near-black shadows and blown highlights.
+    const spatial = (yNorm < 0.28 ? 0.5 : yNorm < 0.85 ? 1.15 : 0.85) * (1 - 0.25 * xNorm);
+    const lumWeight = lum < 0.12 ? 0.35 : lum > 0.92 ? 0.45 : 1;
+    const w = d * (0.4 + 0.6 * s) * spatial * lumWeight;
+    const bi = Math.floor(h / (360 / BINS)) % BINS;
+    bins[bi].w += w;
+    bins[bi].r += r * w;
+    bins[bi].g += g * w;
+    bins[bi].b += b * w;
+    totalW += w;
   }
   if (!levels.length) return fallback;
   levels.sort((a, b) => a - b);
-  const high = Math.max(...rgb);
-  const low = Math.min(...rgb);
-  const tint =
-    high - low > weight * 12
-      ? '#' + rgb.map((c) => Math.round(110 + (145 * (c - low)) / (high - low)).toString(16)).join('')
-      : '#c3c8dc';
-  return { url, tint, light: levels[Math.floor(levels.length * 0.9)] };
+  const light = levels[Math.floor(levels.length * 0.9)];
+  if (totalW < validPx * 4) return { url, tint: '#c3c8dc', light };
+  let best = 0,
+    bestScore = -1;
+  for (let i = 0; i < BINS; i++) {
+    const score = bins[(i - 1 + BINS) % BINS].w * 0.6 + bins[i].w + bins[(i + 1) % BINS].w * 0.6;
+    if (score > bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  let sr = 0,
+    sg = 0,
+    sb = 0,
+    sw = 0;
+  for (const off of [-1, 0, 1]) {
+    const bin = bins[(best + off + BINS) % BINS];
+    const f = off === 0 ? 1 : 0.65;
+    sr += bin.r * f;
+    sg += bin.g * f;
+    sb += bin.b * f;
+    sw += bin.w * f;
+  }
+  const [h, s, l] = rgbToHsl(sr / sw, sg / sw, sb / sw);
+  // Keep accents calm and harmonious instead of stretching pastel art into neon.
+  const nextS = Math.min(0.62, Math.max(0.22, s * 0.78 + 0.08));
+  const nextL = Math.min(0.76, Math.max(0.64, 0.66 + (l - 0.5) * 0.18));
+  return { url, tint: hslToHex(h, nextS, nextL), light };
 }
 
 // A deep custom tint can stay in the glass while controls use a lighter shade.

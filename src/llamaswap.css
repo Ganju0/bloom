@@ -1,0 +1,607 @@
+.swapApp {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  gap: 6px;
+}
+
+.swapApp > .pages {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.swapTop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 2px 4px;
+  border-bottom: 1px solid var(--line);
+  min-width: 0;
+}
+
+.swapTop > i {
+  flex: 1;
+}
+
+.swapConnName {
+  font-size: calc(13px * var(--ui, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swapMeta {
+  color: var(--muted);
+  font-size: calc(11.5px * var(--ui, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swapSelect {
+  max-width: 150px;
+}
+
+.swapUnloadBtn {
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
+
+.swapDot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  background: color-mix(in srgb, var(--muted) 45%, transparent);
+}
+
+.swapDot.ready {
+  background: #4ade80;
+  box-shadow: 0 0 6px color-mix(in srgb, #4ade80 55%, transparent);
+}
+
+.swapDot.starting,
+.swapDot.stopping {
+  background: #f5b951;
+  animation: swapPulse 1.1s ease-in-out infinite;
+}
+
+.swapDot.offline {
+  background: #f87171;
+}
+
+@keyframes swapPulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.swapBanner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #f87171 45%, var(--line));
+  background: color-mix(in srgb, #f87171 14%, transparent);
+  font-size: calc(12px * var(--ui, 1));
+}
+
+.swapBanner > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.swapPane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  height: 100%;
+}
+
+.swapToolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.swapToolbar input[type='search'] {
+  flex: 1 1 120px;
+  min-width: 0;
+}
+
+.swapLogBar {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.swapLogBar input[type='search'] {
+  flex: 0 0 auto;
+  width: 100%;
+}
+
+.swapLogControls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swapLogControls > i {
+  flex: 1;
+}
+
+.swapSeg {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  flex: 0 0 auto;
+}
+
+.swapSeg button {
+  border: 0;
+  border-radius: 0;
+  padding: 5px 9px;
+  min-height: 30px;
+  font-size: calc(11.5px * var(--ui, 1));
+}
+
+.swapSeg button[aria-pressed='true'] {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--text);
+}
+
+.swapProfileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(12px * var(--ui, 1));
+}
+
+.swapList {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  min-height: 0;
+  flex: 1 1 auto;
+}
+
+.swapRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  min-width: 0;
+}
+
+.swapRow.ready {
+  background: color-mix(in srgb, #4ade80 6%, transparent);
+}
+
+.swapRow.starting {
+  background: color-mix(in srgb, #f5b951 8%, transparent);
+}
+
+.swapRow.selected {
+  outline: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.swapApp .swapRow button.swapRowMain,
+.swapRowMain {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  padding: 2px 0;
+  gap: 2px;
+  color: inherit;
+}
+
+.swapApp .swapRow button.swapRowMain:hover {
+  background: transparent;
+}
+
+.swapModelId {
+  width: 100%;
+  font-size: calc(12.5px * var(--ui, 1));
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swapRowMain small {
+  color: var(--muted);
+  font-size: calc(11px * var(--ui, 1));
+}
+
+.swapRowActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+}
+
+.swapLogsPane {
+  height: 100%;
+}
+
+.swapLogView {
+  flex: 1 1 auto;
+  min-height: 180px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 8px;
+  background: color-mix(in srgb, #08090d 62%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(11px * var(--ui, 1));
+  line-height: 1.42;
+  user-select: text;
+}
+
+.swapLogLine {
+  white-space: pre-wrap;
+  word-break: break-word;
+  padding: 1px 0;
+  color: color-mix(in srgb, var(--text) 88%, transparent);
+}
+
+.swapLogLine.warn {
+  color: #f5c96a;
+}
+
+.swapLogLine.err {
+  color: #f87171;
+}
+
+.swapGpuCard {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.swapGpuHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(12px * var(--ui, 1));
+}
+
+.swapGpuHead strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swapGpuHead span {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.swapBar {
+  height: 5px;
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--line) 80%, transparent);
+  overflow: hidden;
+}
+
+.swapBar > b {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 99px;
+}
+
+.swapStatsGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.swapStatsGrid > div {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.swapStatsGrid small {
+  color: var(--muted);
+  font-size: calc(10.5px * var(--ui, 1));
+}
+
+.swapStatsGrid strong {
+  font-size: calc(12.5px * var(--ui, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.swapSection {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.swapSectionHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.swapTextBtn {
+  padding: 2px 8px;
+  min-height: 26px;
+  font-size: calc(11px * var(--ui, 1));
+}
+
+.swapEmptyCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+}
+
+.swapLoadedCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: color-mix(in srgb, #4ade80 6%, transparent);
+}
+
+.swapLoadedCard.starting {
+  background: color-mix(in srgb, #f5b951 8%, transparent);
+}
+
+.swapLoadedHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.swapLoadedTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.swapLoadedTitle strong {
+  font-size: calc(13px * var(--ui, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swapLoadedTitle small {
+  color: var(--muted);
+  font-size: calc(11px * var(--ui, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.swapCmdBox {
+  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  padding-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.swapCmdBox > summary {
+  min-height: 30px;
+  padding: 4px 0;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: calc(11px * var(--ui, 1));
+}
+
+.swapCmdBox > small {
+  overflow-wrap: anywhere;
+}
+
+.swapCmdHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.swapCmdHead small {
+  color: var(--muted);
+  font-size: calc(10.5px * var(--ui, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.swapCmd {
+  margin: 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: color-mix(in srgb, #08090d 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(11px * var(--ui, 1));
+  line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+  user-select: text;
+}
+
+.swapHeading {
+  color: var(--muted);
+  font-size: calc(11px * var(--ui, 1));
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.swapActRow {
+  padding: 6px 8px;
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.swapActTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: calc(12px * var(--ui, 1));
+}
+
+.swapActTop strong {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.swapActTop small,
+.swapActMetrics {
+  color: var(--muted);
+  font-size: calc(11px * var(--ui, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.swapEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 16px 8px;
+}
+
+.swapEmpty p,
+.swapQuiet {
+  color: var(--muted);
+  font-size: calc(12px * var(--ui, 1));
+  margin: 0;
+}
+
+/* Slim loading/error strip above chat composer */
+.status.swapStrip {
+  gap: 6px;
+  padding: 5px 9px;
+  font-size: calc(11.5px * var(--ui, 1));
+}
+
+.status.swapStrip .swapStripText {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status.swapStrip .swapStripVram {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.status.swapStrip button {
+  padding: 3px 8px;
+  min-height: 26px;
+  font-size: calc(11px * var(--ui, 1));
+}
+
+/* Subtle warm status dot inside Models and Switch model */
+.modelWarmDot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+  background: #4ade80;
+  box-shadow: 0 0 5px color-mix(in srgb, #4ade80 55%, transparent);
+}
+
+.modelWarmDot.starting {
+  background: #f5b951;
+  animation: swapPulse 1.1s ease-in-out infinite;
+}
+
+.modelSwapAction {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 520px) {
+  .swapTop {
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+
+  .swapTop > i { flex: 1; }
+
+  .swapConnName,
+  .swapSelect {
+    max-width: min(45vw, 150px);
+    min-width: 0;
+  }
+
+  .swapMeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+
+  .swapSectionHead { flex-wrap: wrap; }
+  .swapSectionHead .swapHeading { flex: 1 1 auto; }
+
+  .swapLoadedCard {
+    padding: 7px;
+    gap: 5px;
+  }
+
+  .swapLoadedHead {
+    gap: 6px;
+  }
+
+  .swapLoadedTitle strong {
+    font-size: calc(12px * var(--ui, 1));
+  }
+
+  .swapCmd {
+    font-size: calc(10px * var(--ui, 1));
+  }
+
+  .swapStatsGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

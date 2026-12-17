@@ -4,6 +4,8 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
+Owner review follow-up · The compact Models editor, shared favorites, stable selection, scoped runtime actions, Studio fixes and upward Ovis resize have automated coverage. Restart Bloom on the LAN and open the original phone browser before checking imported favorites on the laptop. Try a cold swap while a named preset is selected, compare the request preview with live generation and verify targeted Stop during a ComfyUI run. Repeat with the phone keyboard open. The browser fixtures simulate both services.
+
 In progress · Provider capabilities and Samplers. Backend filtering passed simulated catalog, restart and provider-switch checks. The controls and JSON preview now use those rules. The expanded preview matched a captured message request in Firefox. Firefox checks cover a changed catalog, identical IDs on different APIs, preset recall and a neutral reset. Check the resulting request against a live server. Verify phone quick tuning separately from all five pages of the app. Keep live checks separate from simulations.
 
 Start the conversation engine with branch integrity, reversible recovery and generation settings. Chat menu → Prompt inspector supports prompt-only changes. Auto limits, warnings, reversible summaries and suggested titles work with simulated providers. Verify them on both devices alongside branch naming, star filters and whole-tree restore. Keep background execution for the app stage. Define a safe, optional single-job diagnostic before connecting ComfyUI to a model. Test it independently of workflow edits and retries.

@@ -454,12 +454,36 @@ nav,
   justify-content: flex-start;
   gap: 8px;
   height: auto;
-  min-height: 42px;
-  padding: 8px 10px;
+  min-height: 36px;
+  padding: 6px 8px;
   text-align: left;
   white-space: normal;
-  border-color: var(--line);
-  background: var(--soft);
+  border-color: transparent;
+  background: transparent;
+}
+.ovisChatGroupToggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 7px;
+  min-height: 42px;
+  padding: 6px 10px 6px 8px;
+  text-align: left;
+  border-color: transparent;
+  background: transparent;
+}
+.ovisChatGroupToggle strong {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ovisChatGroupToggle small {
+  flex: none;
+  font-size: 11px;
+  color: var(--muted);
 }
 .ovisChatRow[aria-current='true'] {
   background: var(--tint);
@@ -872,8 +896,29 @@ nav,
   min-height: 42px;
   max-height: 130px;
   padding-right: 34px;
-  resize: vertical;
+  resize: none;
 }
+.desktop .ovisDraftWrap textarea { max-height: min(280px, 35vh); }
+.ovisResize {
+  position: absolute;
+  inset: -7px 25% auto;
+  height: 14px;
+  cursor: ns-resize;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+}
+.ovisResize::before {
+  content: '';
+  width: 38px;
+  height: 3px;
+  background: var(--muted);
+  border-radius: 2px;
+}
+.ovisResize:is(:hover,:focus-visible)::before { background: var(--accent); }
+.approvalInputs { min-width: 0; font-size: .9em; }
+.approvalInputs pre { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 11em; overflow: auto; }
 .ovisDraftWrap .ovisDraftExpand {
   position: absolute;
   top: 5px;

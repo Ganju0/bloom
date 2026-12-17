@@ -2,10 +2,11 @@ import { useState } from 'react';
 import { branch, type Thread, type Room, type Tuning, type profile } from './api';
 import { samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
-import { draftPrompt, providerMessages } from '../server/prompt.mjs';
+import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
 
 export type Preview = {
+  supported?: string[];
   room: Room;
   thread: Thread;
   draft?: { text: string; image?: Blob };
@@ -17,12 +18,13 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
+  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported);
   const report =
     include && ready
-      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image)
+      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy)
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;
-  const body = JSON.stringify(completionBody(requestProfile.model, params, messages), null, 2);
+  const body = JSON.stringify(completionBody(requestProfile.model, params, messages, false, grants.tools), null, 2);
   return (
     <div className="stack requestPreview">
       <div className="row">

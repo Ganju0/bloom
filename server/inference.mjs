@@ -67,9 +67,17 @@ async function upstreamLimit(fetcher, base, key, model) {
   return entryCapacity(single);
 }
 
+function localUrl(input) {
+  const u = new URL(input);
+  if (u.hostname === '0.0.0.0' || u.hostname === '[::]' || u.hostname === '::') {
+    u.hostname = '127.0.0.1';
+  }
+  return u;
+}
+
 // Query only models confirmed ready in llama-swap so we never trigger a swap.
 export async function probeLlamaSwapModel(fetcher, connection, model) {
-  const base = new URL(connection.url);
+  const base = localUrl(connection.url);
   if (base.pathname !== '/v1') return;
   const ready = await llamaSwapRunning(fetcher, base, connection.key);
   if (!ready.includes(model)) return;
@@ -79,7 +87,7 @@ export async function probeLlamaSwapModel(fetcher, connection, model) {
 async function runtimeLimits(fetcher, connection, ids, limits, llamaSwap = false) {
   const llama = !llamaSwap && connection.provider === 'llamacpp' && ids.length === 1;
   if (!ids.length || (!llamaSwap && !llama && connection.provider !== 'ollama')) return;
-  const base = new URL(connection.url);
+  const base = localUrl(connection.url);
   // Do not guess sibling routes outside a configured reverse proxy prefix.
   if (base.pathname !== '/v1') return;
   if (llamaSwap) {
@@ -152,6 +160,7 @@ export async function discover(fetcher, connection, allowEmpty = false) {
 
 // The preview and the first provider request use this exact shape. A server
 // rejecting stream_options gets the existing retry without that one field.
+/** @param {object[] | null} [tools] */
 export function completionBody(model, params, messages, continuing = false, tools = null) {
   const body = { ...params, model, stream: true, stream_options: { include_usage: true } };
   if (continuing) body.prompt = messages.map((m) => m.role + ': ' + m.content).join('\n\n');

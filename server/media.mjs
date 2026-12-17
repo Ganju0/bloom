@@ -597,6 +597,33 @@ export function createMediaSystem({
     );
   }
 
+  function gallery({ room = '', kind = 'all', before = '' } = {}) {
+    const size = 40;
+    const filters = [];
+    const values = [];
+    if (room) {
+      filters.push('(room=? OR shared_global=1)');
+      values.push(room);
+    }
+    if (kind === 'image' || kind === 'video') {
+      filters.push('kind=?');
+      values.push(kind);
+    }
+    if (before) {
+      let cursor;
+      try { cursor = JSON.parse(Buffer.from(before, 'base64url').toString()); } catch {}
+      if (!Array.isArray(cursor) || cursor.length !== 2 || !Number.isFinite(cursor[0]) || typeof cursor[1] !== 'string')
+        throw Error('Invalid gallery page.');
+      filters.push('(created_at < ? OR (created_at = ? AND id < ?))');
+      values.push(cursor[0], cursor[0], cursor[1]);
+    }
+    const rows = all('SELECT * FROM media_assets ' + (filters.length ? 'WHERE ' + filters.join(' AND ') : '') + ' ORDER BY created_at DESC, id DESC LIMIT ?', ...values, size + 1);
+    const more = rows.length > size;
+    const items = rows.slice(0, size).map(formatAsset);
+    const last = items.at(-1);
+    return { items, next: more && last ? Buffer.from(JSON.stringify([last.createdAt, last.id])).toString('base64url') : null };
+  }
+
   function listRoomMedia(room, limit = 12) {
     const bounded = Math.max(1, Math.min(30, Number(limit) || 12));
     return all(
@@ -689,8 +716,8 @@ export function createMediaSystem({
     return draft;
   }
 
-  function clearStudioDraft(room) {
-    run('DELETE FROM comfy_studio_drafts WHERE room=?', room);
+  function clearStudioDraft(room, id) {
+    run('DELETE FROM comfy_studio_drafts WHERE room=? AND id=?', room, id || '');
     return { room };
   }
 
@@ -745,6 +772,7 @@ export function createMediaSystem({
   }
 
   function formatJob(row) {
+    const options = one('SELECT set_wallpaper FROM comfy_job_options WHERE job=?', row.id);
     return {
       id: row.id,
       room: row.room,
@@ -760,6 +788,7 @@ export function createMediaSystem({
       values: JSON.parse(row.values_json || '{}'),
       rawOverrides: JSON.parse(row.raw_overrides_json || '{}'),
       mediaIds: JSON.parse(row.media_ids_json || '[]'),
+      setWallpaper: options?.set_wallpaper || null,
       error: row.error || null,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -778,7 +807,7 @@ export function createMediaSystem({
     );
   }
 
-  async function resolveInputImages(baseUrl, prompt, bindings) {
+  async function resolveInputImages(room, baseUrl, prompt, bindings) {
     const imageBindings = (bindings || []).filter((b) => b.slot === 'image' || b.type === 'image');
     for (const b of imageBindings) {
       const val = prompt[b.nodeId]?.inputs?.[b.input];
@@ -787,6 +816,7 @@ export function createMediaSystem({
         const assetId = val.slice(6);
         const found = readMedia(assetId);
         ensure(found, 'Referenced input image was not found in Gallery.');
+        ensure(found.asset.room === room || found.asset.sharedGlobal, 'Share this image with this room before using it.');
         const uploaded = await client.uploadImage(
           baseUrl,
           found.asset.filename,
@@ -857,14 +887,21 @@ export function createMediaSystem({
         const values = JSON.parse(jobRow.values_json || '{}');
         const rawOverrides = JSON.parse(jobRow.raw_overrides_json || '{}');
         const { prompt, applied } = applyWorkflowValues(api, bindings, values, rawOverrides);
-        await resolveInputImages(url, prompt, bindings);
+        await resolveInputImages(jobRow.room, url, prompt, bindings);
         controller.signal.throwIfAborted();
 
+        task.submitting = true;
         const promptId = await client.submitPrompt(url, prompt, clientId);
         task.promptId = promptId;
+        task.submitting = false;
+        run('UPDATE comfy_jobs SET prompt_id=? WHERE id=?', promptId, jobId);
+        // A stop can arrive while /prompt is pending. Once the ID arrives, cancel
+        // that exact ComfyUI job before reporting the submission outcome.
+        if (controller.signal.aborted) {
+          throw controller.signal.reason || new Error('Stopped by user.');
+        }
         run(
-          "UPDATE comfy_jobs SET prompt_id=?, stage='Queued in ComfyUI', updated_at=? WHERE id=?",
-          promptId,
+          "UPDATE comfy_jobs SET stage='Queued in ComfyUI', updated_at=? WHERE id=?",
           Date.now(),
           jobId,
         );
@@ -906,6 +943,7 @@ export function createMediaSystem({
         for (const out of outputs) {
           controller.signal.throwIfAborted();
           const file = await client.downloadOutput(url, out);
+          controller.signal.throwIfAborted();
           const assetId = uid();
           const ext = extFor(file.mime, file.filename);
           const filename = assetId + ext;
@@ -956,12 +994,15 @@ export function createMediaSystem({
         }
       } catch (e) {
         const aborted = controller.signal.aborted;
-        const msg = aborted ? null : sanitizeComfyError(e);
+        const uncertain = aborted && (task.submitting ||
+          (task.promptId && !(await client.interrupt(url, task.promptId))));
+        const msg = uncertain ? 'Could not confirm cancellation. Check the ComfyUI queue.' :
+          aborted ? null : sanitizeComfyError(e);
         settleSubmitted({ ok: false, error: msg || 'Stopped.' });
         run(
           'UPDATE comfy_jobs SET status=?, stage=?, error=?, updated_at=? WHERE id=?',
-          aborted ? 'stopped' : 'failed',
-          aborted ? 'Stopped' : 'Failed',
+          uncertain ? 'interrupted' : aborted ? 'stopped' : 'failed',
+          uncertain ? 'Cancellation unconfirmed' : aborted ? 'Stopped' : 'Failed',
           msg,
           Date.now(),
           jobId,
@@ -1058,7 +1099,6 @@ export function createMediaSystem({
     const targets = id ? [liveJobs.get(id)].filter(Boolean) : [...liveJobs.values()];
     for (const task of targets) {
       task.controller.abort(new Error('Stopped by user.'));
-      if (task.url) void client.interrupt(task.url, task.promptId);
     }
     await Promise.all(targets.map((t) => t.done.catch(() => {})));
     if (id) {
@@ -1103,6 +1143,7 @@ export function createMediaSystem({
     configureWorkflow,
     deleteWorkflow,
     listMedia,
+    gallery,
     listRoomMedia,
     listStudioDrafts,
     saveStudioDraft,

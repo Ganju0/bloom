@@ -429,6 +429,7 @@ export function Ovis({
   const [machines, setMachines] = useState<OvisMachine[]>([]);
   const [page, setPage] = useState(1);
   const [expandedWorkspaces, setExpandedWorkspaces] = useState<string[]>([]);
+  const [expandedChatWorkspaces, setExpandedChatWorkspaces] = useState<string[]>([]);
   const [renamingId, setRenamingId] = useState('');
   const [renameLabel, setRenameLabel] = useState('');
   const [closingId, setClosingId] = useState('');
@@ -447,6 +448,9 @@ export function Ovis({
   const [read, setRead] = useState('');
   const [draft, setDraft] = useState('');
   const [expandedDraft, setExpandedDraft] = useState(false);
+  const [promptHeight, setPromptHeight] = usePref('ovisPromptHeight', 52);
+  const promptDrag = useRef<{ pointer: number; y: number; height: number } | null>(null);
+  const promptSize = (height: number) => setPromptHeight(Math.max(42, Math.min(280, height)));
   const [customAnswer, setCustomAnswer] = useState('');
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
@@ -467,6 +471,7 @@ export function Ovis({
   const termStick = useRef(true);
   const trackRef = useRef<HTMLDivElement>(null);
   const expandedInit = useRef(false);
+  const chatExpandedInit = useRef(false);
   const pendingPane = useRef('');
   const pane = session?.panes.find((item) => item.id === paneId);
   const tab = session?.tabs.find((item) => item.id === pane?.tabId);
@@ -485,7 +490,9 @@ export function Ovis({
     setMode('chat');
     setExpandedDraft(false);
     setExpandedWorkspaces([]);
+    setExpandedChatWorkspaces([]);
     expandedInit.current = false;
+    chatExpandedInit.current = false;
     pendingPane.current = '';
     etag.current = '';
   };
@@ -620,6 +627,21 @@ export function Ovis({
       expandedInit.current = true;
     }
   }, [session, pane?.workspaceId, machineId]);
+
+  useEffect(() => {
+    if (!session || chatExpandedInit.current) return;
+    const chats = session.panes.filter((item) => item.agent);
+    const id =
+      (pane?.agent ? pane.workspaceId : '') ||
+      session.workspaces.find(
+        (item) => item.focused && chats.some((c) => c.workspaceId === item.id),
+      )?.id ||
+      chats[0]?.workspaceId;
+    if (id) {
+      setExpandedChatWorkspaces([id]);
+      chatExpandedInit.current = true;
+    }
+  }, [session, pane?.workspaceId, pane?.agent, machineId]);
 
   useEffect(() => {
     if (!session) return;
@@ -1262,7 +1284,35 @@ export function Ovis({
             }}
           >
             <div className="ovisDraftWrap">
+              {!onClose && (
+                <div
+                  className="ovisResize"
+                  role="separator"
+                  tabIndex={0}
+                  aria-label="Resize prompt"
+                  aria-orientation="horizontal"
+                  aria-valuemin={42} aria-valuemax={280} aria-valuenow={promptHeight}
+                  onPointerDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    promptDrag.current = { pointer: e.pointerId, y: e.clientY, height: e.currentTarget.parentElement!.clientHeight };
+                  }}
+                  onPointerMove={(e) => {
+                    const start = promptDrag.current;
+                    if (start?.pointer === e.pointerId) promptSize(start.height + start.y - e.clientY);
+                  }}
+                  onLostPointerCapture={() => { promptDrag.current = null; }}
+                  onDoubleClick={() => promptSize(52)}
+                  onKeyDown={(e) => {
+                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+                    e.preventDefault();
+                    promptSize(promptHeight + (e.key === 'ArrowUp' ? 16 : -16));
+                  }}
+                />
+              )}
               <textarea
+                style={onClose ? undefined : { height: promptHeight }}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
                 placeholder={
@@ -1353,6 +1403,39 @@ export function Ovis({
         .map((w) => `${w.label === 'Weekly' ? 'w' : w.label.toLowerCase()} ${w.remainingPercent}%`)
         .join(' · ')
     : '';
+
+  const chatGroups = (() => {
+    const knownIds = new Set<string>();
+    const groups: {
+      id: string;
+      label: string;
+      agentStatus: string;
+      panes: OvisPane[];
+    }[] = [];
+    for (const ws of session?.workspaces || []) {
+      const panes = chatPanes.filter((item) => item.workspaceId === ws.id);
+      if (panes.length) {
+        knownIds.add(ws.id);
+        groups.push({
+          id: ws.id,
+          label: ws.label || ws.id,
+          agentStatus: ws.agentStatus,
+          panes,
+        });
+      }
+    }
+    for (const item of chatPanes) {
+      if (knownIds.has(item.workspaceId)) continue;
+      knownIds.add(item.workspaceId);
+      groups.push({
+        id: item.workspaceId,
+        label: item.workspaceId,
+        agentStatus: item.status,
+        panes: chatPanes.filter((candidate) => candidate.workspaceId === item.workspaceId),
+      });
+    }
+    return groups;
+  })();
 
   const chatsPage = (
     <div className="ovisPage stack">
@@ -1455,31 +1538,60 @@ export function Ovis({
           </div>
         )}
         <div className="ovisChatList">
-          {chatPanes.map((item) => {
-            const itemWorkspace = session?.workspaces.find(
-              (entry) => entry.id === item.workspaceId,
-            );
-            const itemTab = session?.tabs.find((entry) => entry.id === item.tabId);
+          {chatGroups.map((group) => {
+            const open = expandedChatWorkspaces.includes(group.id);
             return (
-              <button
-                type="button"
-                key={item.id}
-                className="ovisChatRow"
-                aria-current={item.id === paneId ? 'true' : undefined}
-                onClick={() => selectPane(item.id)}
-              >
-                <i
-                  className="ovisStatusDot"
-                  data-status={item.status}
-                  title={item.status}
-                  aria-label={item.status}
-                />
-                <span className="ovisChatName">{paneName(item)}</span>
-                <small>
-                  {itemWorkspace?.label || item.workspaceId} / {itemTab?.label || item.tabId} ·{' '}
-                  {item.agent}
-                </small>
-              </button>
+              <div className="ovisWorkspaceCard" key={group.id}>
+                <button
+                  type="button"
+                  className="ovisChatGroupToggle"
+                  aria-expanded={open}
+                  aria-label={`${open ? 'Collapse' : 'Expand'} ${group.label} chats`}
+                  onClick={() =>
+                    setExpandedChatWorkspaces((current) =>
+                      open ? current.filter((id) => id !== group.id) : [...current, group.id],
+                    )
+                  }
+                >
+                  <Icon name={open ? 'ChevronDown' : 'ChevronRight'} />
+                  <i
+                    className="ovisStatusDot"
+                    data-status={group.agentStatus}
+                    title={group.agentStatus}
+                  />
+                  <strong>{group.label}</strong>
+                  <small>
+                    {group.panes.length} {group.panes.length === 1 ? 'chat' : 'chats'}
+                  </small>
+                </button>
+                {open && (
+                  <div className="ovisPaneList">
+                    {group.panes.map((item) => {
+                      const itemTab = session?.tabs.find((entry) => entry.id === item.tabId);
+                      return (
+                        <button
+                          type="button"
+                          key={item.id}
+                          className="ovisPaneItem ovisChatRow"
+                          aria-current={item.id === paneId ? 'true' : undefined}
+                          onClick={() => selectPane(item.id)}
+                        >
+                          <i
+                            className="ovisStatusDot"
+                            data-status={item.status}
+                            title={item.status}
+                            aria-label={item.status}
+                          />
+                          <span className="ovisChatName">{paneName(item)}</span>
+                          <small>
+                            {itemTab?.label || item.tabId} · {item.agent}
+                          </small>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
             );
           })}
           {!chatPanes.length && <p className="ovisNotice">No active agent chats.</p>}

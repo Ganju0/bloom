@@ -18,6 +18,15 @@ export function Pages({
   const [active, select] = useState(initial);
   const index = useRef(initial);
   useLayoutEffect(() => {
+    const tabs = track.current?.previousElementSibling;
+    const button = tabs?.children[active] as HTMLElement | undefined;
+    if (!tabs || !button || tabs.scrollWidth <= tabs.clientWidth) return;
+    const bounds = tabs.getBoundingClientRect();
+    const target = button.getBoundingClientRect();
+    if (target.left < bounds.left || target.right > bounds.right)
+      tabs.scrollLeft += target.left - bounds.left - (bounds.width - target.width) / 2;
+  }, [active]);
+  useLayoutEffect(() => {
     const el = track.current!;
     let width = 0;
     const observer = new ResizeObserver(() => {
@@ -63,7 +72,7 @@ export function Pages({
           if (active !== index.current) onPage?.(labels[index.current]);
         }}
       >
-        {children.map((child, i) => (
+        {children.filter((child) => child !== undefined).map((child, i) => (
           <section key={labels[i]} className="page" aria-label={labels[i]} inert={active !== i}>
             {child}
           </section>

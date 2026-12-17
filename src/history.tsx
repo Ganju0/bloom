@@ -10,6 +10,7 @@ import {
 } from './api';
 import { FindList, Switch } from './menus';
 import { Btn, Pop, Star } from './ui';
+import { providerName } from '../server/providers.mjs';
 
 const number = (n: number | null, estimated?: number) =>
   n == null ? '—' : (estimated ? '~' : '') + n.toLocaleString();
@@ -113,12 +114,12 @@ export function ModelHistory({ items }: { items: ModelStats[] }) {
         continuous
         items={items}
         search="Filter model history"
-        extract={(m) => m.model + ' ' + m.provider}
+        extract={(m) => m.model + ' ' + (m.provider || '') + ' ' + providerName(m.provider)}
         row={(m) => (
           <div className="reading" key={JSON.stringify([m.model, m.provider])}>
             <strong>{m.model}</strong>
             <small>
-              {m.provider || 'Previous API'} · {m.completed}/{m.attempts} complete · {m.failed} failed
+              {providerName(m.provider, 'Previous API')} · {m.completed}/{m.attempts} complete · {m.failed} failed
             </small>
             <Counts item={m} />
             <small>
@@ -127,8 +128,10 @@ export function ModelHistory({ items }: { items: ModelStats[] }) {
           </div>
         )}
       />
-      <small>Counts include partial generations. Speed uses completed runs.</small>
-      {legend}
+      <small>
+        Counts include partial generations; speed uses completed runs. ~ estimated · — unavailable ·
+        Speed includes prompt time. First measures time to the first content or reasoning.
+      </small>
     </div>
   );
 }

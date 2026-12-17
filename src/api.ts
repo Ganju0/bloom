@@ -45,6 +45,7 @@ export type MemoryCall = {
   at: number;
 };
 export type ComfyGrant = {
+  active?: boolean;
   enabled: boolean;
   confirm: boolean;
 };
@@ -153,6 +154,7 @@ export type ComfyJob = {
   values: Record<string, unknown>;
   rawOverrides: Record<string, unknown>;
   mediaIds: string[];
+  setWallpaper?: 'both' | 'desktop' | 'mobile' | null;
   error: string | null;
   createdAt: number;
   updatedAt: number;
@@ -269,6 +271,83 @@ export type Thread = {
   chat: Chat;
   turns: Turn[];
 };
+export type LlamaSwapModel = {
+  id: string;
+  name?: string;
+  description?: string;
+  state: 'ready' | 'starting' | 'stopping' | 'stopped' | 'unknown';
+  unlisted?: boolean;
+  engine?: string | null;
+  ttl?: number | null;
+  cmd?: string;
+  proxy?: string;
+  since?: number | null;
+};
+export type LlamaSwapError = {
+  model?: string;
+  message: string;
+  at: number;
+};
+export type LlamaSwapSummaryConn = {
+  id: string;
+  name: string;
+  connected: boolean;
+  error: string | null;
+  models: LlamaSwapModel[];
+  lastError: LlamaSwapError | null;
+};
+export type LlamaSwapSummary = {
+  configured: boolean;
+  connections: LlamaSwapSummaryConn[];
+};
+export type LlamaSwapInflight = {
+  id: string;
+  model: string;
+  path?: string;
+  startedAt: number;
+};
+export type LlamaSwapActivity = {
+  id: number | string;
+  timestamp?: string;
+  model: string;
+  req_path?: string;
+  resp_status_code?: number;
+  duration_ms?: number;
+  tokens?: {
+    input_tokens?: number;
+    output_tokens?: number;
+    cache_tokens?: number;
+    prompt_per_second?: number;
+    tokens_per_second?: number;
+  };
+};
+export type LlamaSwapStats = {
+  total_requests?: number;
+  total_input_tokens?: number;
+  total_output_tokens?: number;
+  total_cache_tokens?: number;
+  prompt_histogram?: { p50?: number; p95?: number };
+  gen_histogram?: { p50?: number; p95?: number };
+};
+export type LlamaSwapState = {
+  configured: boolean;
+  connections: { id: string; name: string; url: string }[];
+  selected: string | null;
+  connected?: boolean;
+  version?: string | null;
+  error?: string | null;
+  models?: LlamaSwapModel[];
+  inflight?: LlamaSwapInflight[];
+  profiles?: { active: string | null; list: string[] };
+  activity?: LlamaSwapActivity[];
+  stats?: LlamaSwapStats | null;
+  logs?: {
+    upstream: string[];
+    proxy: string[];
+    timeline?: { source: 'upstream' | 'proxy'; line: string; at: number }[];
+  };
+  lastError?: LlamaSwapError | null;
+};
 export type Connection = {
   id: string;
   name: string;
@@ -279,26 +358,81 @@ export type Connection = {
   limits?: Record<string, number>;
   capabilities?: Record<string, string[]>;
 };
-export function modelChoices(connections: Connection[]) {
+export type CustomModel = {
+  id: string;
+  name: string;
+  connection: string;
+  model: string;
+  tuning: Partial<Tuning>;
+  updated: number;
+};
+export type ModelChoice = {
+  id: string;
+  name: string;
+  baseRef: string;
+  baseModel: string;
+  connectionId: string;
+  server: string;
+  provider: string;
+  router?: string;
+  shared: boolean;
+  supported?: string[];
+  capacity?: number;
+  custom?: CustomModel;
+};
+export function modelChoices(connections: Connection[], customModels: CustomModel[] = []): ModelChoice[] {
   const counts = new Map<string, number>();
   for (const api of connections) for (const id of api.models) counts.set(id, (counts.get(id) || 0) + 1);
-  return connections.flatMap((api) => {
-    const duplicate = connections.some((other) => other.id !== api.id && other.name === api.name);
-    const server = duplicate ? api.name + ' · ' + api.url : api.name;
+  const byConn = new Map(connections.map((c) => [c.id, c]));
+  const duplicateName = (api: Connection) =>
+    connections.some((other) => other.id !== api.id && other.name === api.name);
+  const serverOf = (api: Connection) => (duplicateName(api) ? api.name + ' · ' + api.url : api.name);
+  const baseChoices: ModelChoice[] = connections.flatMap((api) => {
+    const server = serverOf(api);
     return api.models.map((name) => ({
       id: api.id + ':' + name,
       name,
+      baseRef: api.id + ':' + name,
+      baseModel: name,
+      connectionId: api.id,
       server,
       provider: api.provider ?? 'custom',
+      router: api.router,
       shared: counts.get(name)! > 1,
       supported:
         api.capabilities && Object.hasOwn(api.capabilities, name) ? api.capabilities[name] : undefined,
       capacity: api.limits && Object.hasOwn(api.limits, name) ? api.limits[name] : undefined,
     }));
   });
+  const customChoices: ModelChoice[] = [];
+  for (const cm of customModels || []) {
+    const api = byConn.get(cm.connection);
+    if (!api) continue;
+    customChoices.push({
+      id: 'custom:' + cm.id,
+      name: cm.name,
+      baseRef: cm.connection + ':' + cm.model,
+      baseModel: cm.model,
+      connectionId: cm.connection,
+      server: serverOf(api),
+      provider: api.provider ?? 'custom',
+      router: api.router,
+      shared: false,
+      supported:
+        api.capabilities && Object.hasOwn(api.capabilities, cm.model)
+          ? api.capabilities[cm.model]
+          : undefined,
+      capacity:
+        api.limits && Object.hasOwn(api.limits, cm.model) ? api.limits[cm.model] : undefined,
+      custom: cm,
+    });
+  }
+  return [...customChoices, ...baseChoices];
 }
 export type Note = { id: string; room: string; title: string; body: string };
 export type Job = {
+  connection?: string | null;
+  preset?: string | null;
   mode: string;
   id: string;
   chat: string;
@@ -324,6 +458,8 @@ export type Data = {
   rooms: Room[];
   chats: Chat[];
   connections: Connection[];
+  customModels?: CustomModel[];
+  favoriteModels?: string[];
   jobs: Job[];
   notes: Note[];
 };
@@ -352,6 +488,7 @@ export type Result = {
   asset?: MediaAsset;
   count?: number;
   url?: string;
+  customModel?: CustomModel;
   stabilityMatrix?: StabilityMatrixState;
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
@@ -499,6 +636,7 @@ export function profile(ref: string, t: Tuning, capacity?: number) {
 export const appList = {
   rooms: ['Characters', 'Users', '#ffb951'],
   models: ['Models', 'Cpu', '#61cafa'],
+  llamaswap: ['llama-swap', 'RefreshCw', '#4ade80'],
   tuning: ['Samplers', 'SlidersHorizontal', '#c2a4ff'],
   chats: ['Chats', 'GitBranch', '#ce8dfc'],
   media: ['Media Studio', 'Images', '#f0a868'],

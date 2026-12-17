@@ -1055,24 +1055,24 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
   }
 
   async function interrupt(baseUrl, promptId) {
-    try {
-      await fetcher(baseUrl + '/interrupt', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(promptId ? { prompt_id: promptId } : {}),
-        signal: AbortSignal.timeout(5000),
-      });
-    } catch {}
-    if (promptId) {
+    if (!promptId) return false;
+    const post = async (path, payload) => {
       try {
-        await fetcher(baseUrl + '/queue', {
+        const response = await fetcher(baseUrl + path, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ delete: [promptId] }),
+          body: JSON.stringify(payload),
           signal: AbortSignal.timeout(5000),
         });
-      } catch {}
-    }
+        return response.ok;
+      } catch {
+        return false;
+      }
+    };
+    // Remove a queued job before it can start, then interrupt it if already running.
+    const removed = await post('/queue', { delete: [promptId] });
+    const stopped = await post('/interrupt', { prompt_id: promptId });
+    return removed && stopped;
   }
 
   async function history(baseUrl, promptId) {

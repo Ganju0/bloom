@@ -150,6 +150,11 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await createPage.getByRole('button', { name: 'Connect & sync workflows' }).tap();
   await createPage.getByLabel('Workflow', { exact: true }).waitFor();
   await shot('comfy-create');
+  const [width, height] = await Promise.all(['Width', 'Height'].map(name => createPage.getByLabel(name, { exact: true }).boundingBox()));
+  assert.ok(Math.abs(width.y - height.y) < 2);
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await shot('comfy-desktop');
+  await p.setViewportSize({ width: 390, height: 844 });
 
   // Verify zero horizontal overflow at 390 and 320.
   assert.equal(await p.locator('.mediaStudio').evaluate((el) => el.scrollWidth > el.clientWidth + 1), false);
@@ -189,9 +194,14 @@ export async function checkComfy(p, core, shot, waitForPage) {
     await p.getByRole('button', { name: 'Workflows', exact: true }).tap();
     await waitForPage('Workflows');
     const wfPage = p.getByRole('region', { name: 'Workflows' });
+    const setup = wfPage.locator('.mediaConnectionSettings');
+    assert.equal(await setup.evaluate(el => el.open), false);
+    await setup.locator('summary').first().tap();
     await wfPage.getByLabel('Stability Matrix Data folder').fill(smDir);
     await wfPage.getByRole('button', { name: 'Connect & sync' }).tap();
     await wfPage.getByText(/1 models|1 workflows/).first().waitFor();
+    await setup.locator('summary').first().tap();
+    await shot('workflow-list');
     await wfPage.getByRole('button', { name: 'Edit UI' }).first().tap();
     await p.getByText(/Mapped controls/).waitFor();
     await shot('comfy-mapper');
@@ -218,6 +228,7 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Send', exact: true }).tap();
   await p.getByRole('button', { name: 'Open in Media Studio' }).waitFor();
   await p.getByRole('button', { name: 'Approve & run' }).waitFor();
+  await p.getByText(/also changes.*wallpaper/i).waitFor();
   await shot('comfy-chat-approve');
   await p.getByRole('button', { name: 'Approve & run' }).tap();
   await p.locator('.chatMediaItem img').waitFor();

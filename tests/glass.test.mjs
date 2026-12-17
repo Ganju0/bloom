@@ -32,4 +32,26 @@ test('Palette sampling is repeatable across 120 synthetic color gradients and ne
   assert.equal(colors.size, 120);
   assert.equal(analyze(new Uint8ClampedArray([128, 127, 129, 255]), 'neutral').tint, '#c3c8dc');
   assert.equal(analyze(new Uint8ClampedArray([245, 120, 10, 0]), 'transparent').tint, '#aab8d4');
+
+  // Top sky strip should not override a warm pink/rose mid-frame subject, and accents stay calm (not neon).
+  const scene = new Uint8ClampedArray(32 * 32 * 4);
+  for (let y = 0; y < 32; y++) {
+    for (let x = 0; x < 32; x++) {
+      const i = (y * 32 + x) * 4;
+      if (y < 7) {
+        scene[i] = 120;
+        scene[i + 1] = 180;
+        scene[i + 2] = 230;
+      } else {
+        scene[i] = 190;
+        scene[i + 1] = 132;
+        scene[i + 2] = 148;
+      }
+      scene[i + 3] = 255;
+    }
+  }
+  const rose = analyze(scene, 'sakura-scene').tint;
+  const [r, g, b] = [1, 3, 5].map((off) => parseInt(rose.slice(off, off + 2), 16));
+  assert.ok(r > b && r > g, 'Expected warm rose accent rather than sky blue, got ' + rose);
+  assert.ok(r < 245, 'Expected calm glass accent rather than neon stretch, got ' + rose);
 });

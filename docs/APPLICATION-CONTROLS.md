@@ -12,6 +12,10 @@ The Character or Assistant toggle selects permission defaults. Built-in memory i
 
 Check the caller’s memory grant and storage scope on each write. The prompt guides selection and cannot expand those permissions. Assistants save quietly by default. Optional notifications acknowledge a successful save. The owner can review, correct and delete saved entries. Keep memory management separate from permission to rewrite the conversation.
 
+### Studio and runtime boundaries
+
+Studio checks the requesting room when resolving a private image input. Sharing makes the asset available across rooms. When approval is enabled, review the workflow inputs and whether the result will change the wallpaper. A Studio draft may be reviewed without starting a job. Stop targets the submitted job ID. Runtime controls, launch commands and Ovis panes remain outside the character tool list. Treat logs as sensitive even after credential masking. The password-free development LAN is a trust boundary, so anyone with access to Bloom can operate its owner controls.
+
 ### Model-directed recall
 
 The model decides whether to call the memory search tool and what to search for. Without a call, Bloom adds no saved memories to the prompt. The editable Memory prompt can guide searches. Never preload a core memory block or automatically search on every turn.

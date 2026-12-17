@@ -131,6 +131,92 @@ async function waitFor(fn, timeout = 3000) {
   throw Error('Timed out waiting for condition.');
 }
 
+test('ComfyUI Studio keeps room media private, traverses the full Gallery, and cancels late prompt IDs', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-comfy-isolation-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let releasePrompt;
+  let submitted;
+  const promptStarted = new Promise((resolve) => (submitted = resolve));
+  const promptGate = new Promise((resolve) => (releasePrompt = resolve));
+  const calls = [];
+  const core = createCore(join(dir, 'bloom.db'), {
+    directory: dir,
+    fetcher: async (url, opts = {}) => {
+      const u = String(url);
+      if (u.includes('comfy.invalid')) {
+        if (u.endsWith('/system_stats')) return Response.json({ system: {}, devices: [] });
+        if (u.endsWith('/object_info')) return Response.json({});
+        if (u.endsWith('/prompt')) {
+          calls.push(['prompt', JSON.parse(opts.body)]);
+          submitted();
+          await promptGate;
+          return Response.json({ prompt_id: 'late-prompt-id' });
+        }
+        if (u.endsWith('/interrupt')) { calls.push(['interrupt', JSON.parse(opts.body)]); return Response.json({}); }
+        if (u.endsWith('/queue')) { calls.push(['queue', JSON.parse(opts.body)]); return Response.json({}); }
+        return Response.json({});
+      }
+      throw Error('Unexpected external request ' + u);
+    },
+  });
+  t.after(() => core.close());
+  await core.action('comfyConfig', { url: 'http://comfy.invalid:8189' });
+  const { workflow } = await core.action('comfyImport', {
+    name: 'Cancel test',
+    workflowJson: JSON.stringify({ '1': { class_type: 'CLIPTextEncode', inputs: { text: 'hello' } } }),
+  });
+  const roomA = core.state().rooms[0].id;
+  const { room: roomB } = await core.action('room', { name: 'Private room' });
+  const asset = core.uploadMedia(roomB, 'private.png', tinyPng, 'image/png');
+  const { workflow: imageWorkflow } = await core.action('comfyImport', {
+    name: 'Image flow',
+    workflowJson: JSON.stringify({
+      '1': { class_type: 'LoadImage', _meta: { title: 'Input image' }, inputs: { image: '' } },
+      '2': { class_type: 'SaveImage', inputs: { images: ['1', 0], filename_prefix: 'Bloom' } },
+    }),
+  });
+  const imageJob = await core.action('comfyRun', {
+    room: roomA,
+    workflowId: imageWorkflow.id,
+    values: { image: 'media:' + asset.id },
+  });
+  await waitFor(() => core.state().comfy.jobs.find((j) => j.id === imageJob.job.id)?.status === 'failed');
+  assert.match(core.state().comfy.jobs.find((j) => j.id === imageJob.job.id).error, /Share this image/);
+  assert.equal(calls.filter(([kind]) => kind === 'prompt').length, 0, 'private input is rejected before prompt submission');
+
+  const pageIds = [];
+  let before = '';
+  for (let i = 0; i < 6; i++) {
+    const page = core.gallery({ room: roomA, before });
+    pageIds.push(...page.items.map((m) => m.id));
+    if (!page.next) break;
+    before = page.next;
+  }
+  for (let i = 0; i < 205; i++) core.uploadMedia(roomA, 'asset-' + i + '.png', tinyPng, 'image/png');
+  const createdTimes = core.state().media.map((m) => m.createdAt);
+  assert.ok(new Set(createdTimes).size < 205, 'fixture creates tied timestamps to exercise the cursor tie-breaker');
+  before = '';
+  pageIds.length = 0;
+  for (let i = 0; i < 6; i++) {
+    const page = core.gallery({ room: roomA, before });
+    pageIds.push(...page.items.map((m) => m.id));
+    if (!page.next) break;
+    before = page.next;
+  }
+  assert.equal(pageIds.length, 205);
+  assert.equal(new Set(pageIds).size, 205, 'equal timestamps paginate without omissions or duplicates');
+  assert.ok(!pageIds.includes(asset.id), 'private media does not appear in another room gallery');
+
+  const { job } = await core.action('comfyRun', { room: roomA, workflowId: workflow.id, values: { prompt: 'stop me' } });
+  await promptStarted;
+  const stopping = core.action('comfyStop', { id: job.id });
+  releasePrompt();
+  await stopping;
+  await waitFor(() => core.state().comfy.jobs.find((j) => j.id === job.id)?.status === 'stopped');
+  assert.ok(calls.some(([kind, body]) => kind === 'interrupt' && body.prompt_id === 'late-prompt-id'));
+  assert.ok(calls.some(([kind, body]) => kind === 'queue' && body.delete.includes('late-prompt-id')));
+});
+
 test('compiles UI graphs with subgraphs, bypassed nodes, control_after_generate, and auto-maps bindings', () => {
   const compiled = compileWorkflow(subgraphUiWorkflow, sampleObjectInfo);
   assert.equal(compiled.format, 'ui');
@@ -634,7 +720,11 @@ test('AI can send prompts to Media Studio, autonomously generate and auto-set/re
   await waitFor(() =>
     core.state().comfy.jobs.some((j) => j.status === 'done' && j.promptText === 'Rainy neon alley wallpaper'),
   );
-  assert.equal(core.state().comfy.studioDrafts[room.id].promptText, 'Autumn shrine courtyard');
+  await core.action('comfyClearDraft', {room: room.id, id: 'older-draft'});
+  const latest = core.state().comfy.studioDrafts[room.id];
+  assert.equal(latest.promptText, 'Autumn shrine courtyard');
+  await core.action('comfyClearDraft', {room: room.id, id: latest.id});
+  assert.equal(core.state().comfy.studioDrafts[room.id], undefined);
   assert.ok(core.thread(chat.id).comfyJobs.some((j) => j.status === 'studio_draft'));
   assert.equal(core.state().wallpapers.filter((w) => w.room === room.id).length, 2);
 

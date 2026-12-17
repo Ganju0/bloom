@@ -448,6 +448,19 @@ test('providers rejecting tools fall back cleanly and models without tools capab
   const conn = await connect(core);
   const chat = core.state().chats.find((c) => c.room === room.id);
 
+  const inspect = (model) => core.action('inspect', {
+    chat: chat.id,
+    leaf: core.thread(chat.id).chat.leaf,
+    text: 'Hi',
+    profile: { model, connection: conn.connection, context: 16384, reserve: 512 },
+  });
+  const toolsDraft = await inspect('rejects-tools');
+  const noToolsDraft = await inspect('no-tools-cap');
+  assert.ok(toolsDraft.toolTokens > 0);
+  assert.equal(noToolsDraft.toolTokens, undefined);
+  assert.ok(noToolsDraft.omissions.some((s) => s.includes('Memory tools omitted')));
+  assert.ok(noToolsDraft.input < toolsDraft.input);
+
   // 1. Model rejecting tools via HTTP 400 retries without tools and notes it in Inspect.
   const g1 = await core.action('generate', {
     chat: chat.id,

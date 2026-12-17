@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
 import { availableFields, minimum, parameters, provider } from '../server/providers.mjs';
 import { profile, defaultsFor, tuningFor, usePref, type Tuning } from './api';
@@ -50,6 +50,7 @@ export function Samplers({
   sheetMode,
   supported,
   preview,
+  detail,
   save,
 }: {
   model: string;
@@ -59,7 +60,8 @@ export function Samplers({
   capacity?: number;
   sheetMode: string;
   supported?: string[];
-  preview: Preview;
+  preview?: Preview;
+  detail?: { label: string; editor: ReactNode; stats: ReactNode };
   save: (t: Tuning) => void;
 }) {
   const api = provider(engine);
@@ -301,11 +303,13 @@ export function Samplers({
   );
   const core = (
     <div className="stack compact">
-      <div className="row">
-        {modelLine}
-        <i />
-        {sheetMode && <button onClick={() => setLimits(true)}>Token limits</button>}
-      </div>
+      {!detail && (
+        <div className="row">
+          {modelLine}
+          <i />
+          {sheetMode && <button onClick={() => setLimits(true)}>Token limits</button>}
+        </div>
+      )}
       {fields(sampling)}
       {hasDry && (
         <details className="group samplerSection">
@@ -364,39 +368,46 @@ export function Samplers({
     .filter(([key]) => !supports(key))
     .map(([, v]) => v);
   return (
-    <Pages onPage={setActive} labels={['Core', 'Penalties', 'Thinking', 'Extras', 'JSON']}>
+    <Pages onPage={setActive} labels={detail
+      ? ['Core', detail.label, 'Penalties', 'Thinking', 'Extras', 'JSON', 'Stats']
+      : ['Core', 'Penalties', 'Thinking', 'Extras', 'JSON']}>
       <div className="stack samplerFull">
         {core}
         <h3>Generation</h3>
         {generation}
-        <h3>Presets</h3>
-        <select
-          aria-label="Preset"
-          value=""
-          onChange={(e) => {
-            save(tuningFor(engine, presets[e.target.value], capacity));
-            rename(e.target.value);
-          }}
-        >
-          <option disabled value="">
-            Load preset
-          </option>
-          {Object.keys(presets).map((k) => (
-            <option key={k}>{k}</option>
-          ))}
-        </select>
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setPresets({ ...presets, [name.trim()]: tune });
-            rename('');
-          }}
-        >
-          <input value={name} onChange={(e) => rename(e.target.value)} placeholder="Preset name" />
-          <button disabled={!name.trim()}>Save preset</button>
-        </form>
+        {detail?.label !== 'Preset' && (
+          <>
+            <h3>{detail ? 'Device presets' : 'Presets'}</h3>
+            <select
+              aria-label="Preset"
+              value=""
+              onChange={(e) => {
+                save(tuningFor(engine, presets[e.target.value], capacity));
+                rename(e.target.value);
+              }}
+            >
+              <option disabled value="">
+                Load preset
+              </option>
+              {Object.keys(presets).map((k) => (
+                <option key={k}>{k}</option>
+              ))}
+            </select>
+            <form
+              className="row"
+              onSubmit={(e) => {
+                e.preventDefault();
+                setPresets({ ...presets, [name.trim()]: tune });
+                rename('');
+              }}
+            >
+              <input value={name} onChange={(e) => rename(e.target.value)} placeholder="Preset name" />
+              <button disabled={!name.trim()}>Save preset</button>
+            </form>
+          </>
+        )}
       </div>
+      {detail?.editor}
       <div className="stack samplerFull">
         {fields(penalties)}
         {supports('dry_sequence_breakers') && (
@@ -446,14 +457,14 @@ export function Samplers({
           file={supports('chat_template')}
           variables={allowed.chat_template_kwargs === 'chat_template_kwargs'}
         />
-        <label>
+        {detail?.label !== 'Preset' && <label>
           System instructions
           <textarea
             rows={4}
             value={tune.system}
             onChange={(e) => save({ ...tune, system: e.target.value })}
           />
-        </label>
+        </label>}
       </div>
       <div className="stack samplerFull">
         {supports('stop') && (
@@ -508,13 +519,14 @@ export function Samplers({
           </>
         )}
       </div>
-      {active === 'JSON' ? (
+      {active === 'JSON' && preview ? (
         <RequestPreview
           key={preview.thread.chat.id}
-          preview={preview}
+          preview={{ ...preview, supported, requestProfile: { ...preview.requestProfile, ...current } }}
           params={parameters(engine, current.params, false, supported)}
         />
       ) : null}
+      {detail?.stats}
     </Pages>
   );
 }

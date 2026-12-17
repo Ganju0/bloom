@@ -1,6 +1,6 @@
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
-import { draftPrompt, budgetStatus } from '../server/prompt.mjs';
+import { draftPrompt, budgetStatus, promptTools } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
 import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
@@ -13,6 +13,7 @@ import {
   type Thread,
   type Job,
   type MediaAsset,
+  type ComfyJob,
   type Run,
   type Turn,
   type Look,
@@ -114,6 +115,7 @@ export type ChatProps = {
   media?: MediaAsset[];
   job?: Job;
   thinking?: string;
+  supported?: string[];
   canSwitch: boolean;
   changeThinking: (v: string) => void;
   model: string;
@@ -127,6 +129,7 @@ export type ChatProps = {
   tabs: string[];
   closeTab: (id: string) => void;
   open: (id: string) => void;
+  openStudioDraft: (job: ComfyJob) => void;
   closePopup: () => void;
   split: boolean;
   secondary?: boolean;
@@ -137,6 +140,14 @@ export type ChatProps = {
   image?: Blob;
   attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
+  swapStrip?: {
+    loading?: { model: string; since: number; stopping?: boolean };
+    error?: { model?: string; message: string };
+    vram?: string;
+    onLogs: () => void;
+    onStopSwap?: () => void;
+    onDismissError?: () => void;
+  };
   send: (mode: string, id?: string, text?: string) => Promise<boolean>;
 };
 function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; close: () => void }) {
@@ -534,7 +545,7 @@ function Message({
                     <button
                       type="button"
                       className="primary"
-                      onClick={() => p.open('media')}
+                      onClick={() => p.openStudioDraft(cj)}
                     >
                       Open in Media Studio
                     </button>
@@ -549,6 +560,14 @@ function Message({
                     <small>Approval needed</small>
                   </div>
                   {cj.promptText && <small>{cj.promptText.slice(0, 140)}</small>}
+                  {cj.setWallpaper && (
+                    <strong>Also changes {cj.setWallpaper === 'both' ? 'phone and desktop' : cj.setWallpaper === 'mobile' ? 'phone' : 'desktop'} wallpaper</strong>
+                  )}
+                  <details className="approvalInputs">
+                    <summary>Review settings</summary>
+                    <pre>{JSON.stringify({ ...cj.values, ...(Object.keys(cj.rawOverrides).length ? { overrides: cj.rawOverrides } : {}) },
+                      (_, value) => typeof value === 'string' && value.startsWith('data:') ? 'Attached image' : value, 2)}</pre>
+                  </details>
                   <div className="row">
                     <button
                       type="button"
@@ -582,7 +601,7 @@ function Message({
                   <progress max={100} value={cj.progress ?? undefined} />
                 </>
               )}
-              {cj.status === 'failed' && (
+              {(cj.status === 'failed' || cj.status === 'interrupted') && (
                 <small role="alert">
                   {cj.workflowName}: {cj.error || 'Generation failed.'}
                 </small>
@@ -762,6 +781,21 @@ export function ChatPane(p: ChatProps) {
     reportImage('');
   };
   const running = job?.status === 'running';
+  const swapLoading = p.swapStrip?.loading;
+  const swapError = p.swapStrip?.error;
+  const [swapTick, setSwapTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (!swapLoading) return;
+    setSwapTick(Date.now());
+    const t = setInterval(() => setSwapTick(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [swapLoading?.model, swapLoading?.since]);
+  const swapElapsed = swapLoading
+    ? (() => {
+        const s = Math.max(0, Math.floor((swapTick - swapLoading.since) / 1000));
+        return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      })()
+    : '';
   useLayoutEffect(() => {
     const el = input.current;
     if (!el) return;
@@ -908,6 +942,7 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
+    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -915,6 +950,8 @@ export function ChatPane(p: ChatProps) {
       { model, context, reserve, pre, system, post },
       draft,
       imagePending,
+      grants.memory,
+      grants.comfy,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -930,6 +967,9 @@ export function ChatPane(p: ChatProps) {
     path,
     draft,
     imagePending,
+    room.memory,
+    room.comfy,
+    p.supported,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
   const summaries = thread.chat.summaries || [];
@@ -1143,25 +1183,71 @@ export function ChatPane(p: ChatProps) {
           </button>
         )}
       </div>
-      {running && !summaryOpen && (
-        <div className="status runningBar" role="status">
-          <span className="dot live" />
-          <small>
-            {job.mode === 'summary'
-              ? 'Summarizing'
-              : job.mode === 'title'
-                ? 'Suggesting title'
-                : 'Generating'}{' '}
-            · {job.model}
-          </small>
+      {swapLoading && !summaryOpen ? (
+        <div className="status swapStrip" role="status">
+          <span className="swapDot starting" />
+          <span className="swapStripText">
+            {swapLoading.stopping ? 'Unloading' : 'Loading'} {swapLoading.model} · {swapElapsed}
+          </span>
+          {p.swapStrip?.vram && <small className="swapStripVram">{p.swapStrip.vram}</small>}
+          <button type="button" onClick={p.swapStrip!.onLogs}>
+            Logs
+          </button>
+          {running ? (
+            <button type="button" className="stop" onClick={() => act('stop', { job: job.id })}>
+              Stop
+            </button>
+          ) : (
+            p.swapStrip?.onStopSwap && (
+              <button type="button" className="stop" onClick={p.swapStrip.onStopSwap}>
+                Unload
+              </button>
+            )
+          )}
         </div>
+      ) : (
+        running &&
+        !summaryOpen && (
+          <div className="status runningBar" role="status">
+            <span className="dot live" />
+            <small>
+              {job.mode === 'summary'
+                ? 'Summarizing'
+                : job.mode === 'title'
+                  ? 'Suggesting title'
+                  : 'Generating'}{' '}
+              · {job.model}
+            </small>
+          </div>
+        )
       )}
-      {job?.error &&
+      {swapError ? (
+        <div className="status error swapStrip" role="alert">
+          <span className="swapStripText">{swapError.message}</span>
+          <button type="button" onClick={p.swapStrip!.onLogs}>
+            Logs
+          </button>
+          {p.swapStrip?.onDismissError && (
+            <Btn icon="X" label="Dismiss swap error" run={p.swapStrip.onDismissError} />
+          )}
+        </div>
+      ) : (
+        job?.error &&
         !(summaryOpen && job.mode === 'summary') &&
         !(
           job.status === 'interrupted' &&
           (job.target || job.mode === 'send' || job.mode === 'retry')
-        ) && <div className="status error">{job.error}</div>}
+        ) && (
+          <div className="status error swapStrip">
+            <span className="swapStripText">{job.error}</span>
+            {p.swapStrip && (
+              <button type="button" onClick={p.swapStrip.onLogs}>
+                Logs
+              </button>
+            )}
+          </div>
+        )
+      )}
       <input
         hidden
         type="file"

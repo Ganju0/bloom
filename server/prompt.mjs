@@ -1,5 +1,23 @@
 import { effectivePath, summarizedPath } from './context.mjs';
-import { effectiveMemoryPrompt } from './memory.mjs';
+import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
+import { comfyTools } from './comfy.mjs';
+
+// Shared by the send path, draft inspector and local JSON preview. The server
+// always supplies its own current permissions and model capabilities.
+export function promptTools(memory, comfy, supported) {
+  const toolsUnsupported = !!supported && !supported.includes('tools');
+  const enabled = (grant) => grant?.enabled ? { ...grant, toolsUnsupported } : null;
+  const tools = toolsUnsupported ? [] : [
+    ...(memory?.enabled ? memoryTools : []),
+    ...(comfy?.enabled ? comfyTools : []),
+  ];
+  return { memory: enabled(memory), comfy: enabled(comfy), tools: tools.length ? tools : null };
+}
+
+function schemaCost(tools) {
+  return tools.length ? Math.ceil(JSON.stringify(tools).length / 3) : 0;
+}
+const schemaCosts = [0, schemaCost(memoryTools), schemaCost(comfyTools), schemaCost([...memoryTools, ...comfyTools])];
 export function expand(text, name, user) {
   return String(text || '')
     .replace(/{{char}}/gi, () => name)
@@ -216,7 +234,10 @@ export function assemble(
     );
   }
   const note = chat.note && message('system', [{ source: 'Author’s note', text: render(chat.note) }]);
-  let input = system.tokens + (note?.tokens ?? 0) + after.reduce((n, m) => n + m.tokens, 0);
+  const toolTokens = mode === 'continue' ? 0 : schemaCosts[
+    Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported)
+  ];
+  let input = toolTokens + system.tokens + (note?.tokens ?? 0) + after.reduce((n, m) => n + m.tokens, 0);
   const history = [];
   // Keep the complete tail of an exchange even if an inserted message
   // follows the target. A correction also needs the preceding dialogue.
@@ -270,6 +291,7 @@ export function assemble(
     contextSource: profile.contextSource,
     reserve,
     input,
+    ...(toolTokens ? { toolTokens } : {}),
     trimmed,
     omissions,
     ...(memory?.enabled && !memory.toolsUnsupported && mode !== 'continue'

@@ -1,3 +1,5 @@
+import { useCustomTuning } from './custom-tuning';
+import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
@@ -18,6 +20,8 @@ import {
   usePref,
   type AppId,
   type Data,
+  type ComfyStudioDraft,
+  type LlamaSwapSummary,
   type Thread,
   type Action,
   type SystemInfo,
@@ -26,11 +30,12 @@ import {
 } from './api';
 import { Appearance, Characters, History, Models, Monitor, Notes, ModelList } from './apps';
 import { MediaStudio } from './media';
+import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';
-import { Settings, uiDefaults, LinkRow } from './menus';
+import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
 import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
@@ -44,14 +49,8 @@ function Bloom() {
   const [chosen, setChosen] = usePref<Record<string, string>>('active', {});
   const [opened, setOpened] = usePref<Record<string, string[]>>('tabs', {});
   const [model, setModel] = usePref('model', '');
-  const [favoriteModels, setFavoriteModels] = usePref<string[]>('favoriteModels', []);
-  const modelStars = {
-    ids: useMemo(() => new Set(favoriteModels), [favoriteModels]),
-    toggle: (id: string) =>
-      setFavoriteModels((current) =>
-        current.includes(id) ? current.filter((key) => key !== id) : [...current, id],
-      ),
-  };
+  const [followLoaded, setFollowLoaded] = usePref('followLoadedModel', true);
+  const [requestedDraft, setRequestedDraft] = useState<ComfyStudioDraft>();
   const [profiles, setProfiles] = usePref<Record<string, Tuning>>('tuning', {});
   const [surfaces, saveSurfaces] = usePref<Record<string, Chrome>>('surfaces', {});
   const [looks, setLooks] = usePref<Record<string, Look>>('appearance', {});
@@ -84,6 +83,12 @@ function Bloom() {
     [canvas, setCanvas] = useState('');
   const [toast, notify] = useState<{ id?: string; text: string }>();
   const [info, system] = useState<SystemInfo>();
+  const [swapSummary, setSwapSummary] = useState<LlamaSwapSummary>({
+    configured: false,
+    connections: [],
+  });
+  const [swapTab, setSwapTab] = useState({ page: 0, seq: 0, connection: '' });
+  const jobStartedAt = useRef(new Map<string, number>());
   const [ovisQuota, setOvisQuota] = useState<{
     weekly: number | null;
     fiveHour: number | null;
@@ -146,37 +151,116 @@ function Bloom() {
     look,
     mobile,
     fromBloom ? original.palette.surface : undefined,
-    room ? art(room) : '',
+    live && original?.palette?.accent ? '' : room ? art(room) : '',
     original?.palette?.accent,
   );
   const visible = mobile ? sheet !== 'peek' : chatOpen;
-  const choices = useMemo(() => modelChoices(data?.connections || []), [data?.connections]);
+  const choices = useMemo(
+    () => modelChoices(data?.connections || [], data?.customModels || []),
+    [data?.connections, data?.customModels],
+  );
   const choice = choices.find((m) => m.id === model);
-  const selectedApi = data?.connections.find((c) => model.startsWith(c.id + ':'));
+  const selectedApi = data?.connections.find((c) =>
+    choice ? c.id === choice.connectionId : model.startsWith(c.id + ':'),
+  );
   const modelName =
     choice && data && data.connections.length > 1
       ? choice.server + ' · ' + choice.name
       : choice?.name || '';
   const engine = choice?.provider || 'compatible';
-  const tune = tuningFor(engine, choice && profiles[model], choice?.capacity);
-  const saveTuning = (t: Tuning) => setProfiles((prev) => ({ ...prev, [model]: tuningFor(engine, t) }));
+  const customTuning = useCustomTuning();
+  const tune = tuningFor(
+    engine,
+    choice?.custom ? (customTuning.value(choice.custom) as Tuning) : choice && profiles[model],
+    choice?.capacity,
+  );
+  const saveTuning = (t: Tuning) => {
+    const normalized = tuningFor(engine, t);
+    if (choice?.custom) {
+      void customTuning.save(act, choice.custom, normalized);
+    } else {
+      setProfiles((prev) => ({ ...prev, [model]: normalized }));
+    }
+  };
   useEffect(() => {
     // Never silently route a draft to another API after refresh or disconnect.
     if (!model && data?.connections.length === 1 && choices.length === 1) setModel(choices[0].id);
   }, [data?.connections, choices, model]);
   useEffect(() => {
-    if (selectedApi?.router === 'llama-swap' && choice?.name) {
-      void api('probe', { id: selectedApi.id, model: choice.name }).catch(() => {});
+    if (selectedApi?.router === 'llama-swap' && choice?.baseModel) {
+      void api('probe', { id: selectedApi.id, model: choice.baseModel }).catch(() => {});
     }
-  }, [selectedApi?.id, selectedApi?.router, choice?.name]);
-  const views = useRef({ id, other, visible });
-  views.current = { id, other, visible };
+  }, [selectedApi?.id, selectedApi?.router, choice?.baseModel]);
+  const hasLlamaSwap = (data?.connections || []).some((c) => c.router === 'llama-swap');
+  useEffect(() => {
+    if (!hasLlamaSwap) {
+      setSwapSummary({ configured: false, connections: [] });
+      return;
+    }
+    let alive = true;
+    const pull = () => {
+      void api<LlamaSwapSummary>('llamaswap/summary')
+        .then((s) => {
+          if (alive) setSwapSummary(s);
+        })
+        .catch(() => {});
+    };
+    pull();
+    const onSwap = () => pull();
+    window.addEventListener('bloom-llamaswap-change', onSwap);
+    const poll = setInterval(() => {
+      if (!document.hidden) pull();
+    }, 15000);
+    return () => {
+      alive = false;
+      window.removeEventListener('bloom-llamaswap-change', onSwap);
+      clearInterval(poll);
+    };
+  }, [hasLlamaSwap, data?.connections?.length]);
+  const swapStates = useMemo(() => {
+    const map: Record<string, { state: string; since?: number | null }> = {};
+    for (const c of swapSummary.connections) {
+      for (const m of c.models) map[c.id + ':' + m.id] = { state: m.state, since: m.since };
+    }
+    return map;
+  }, [swapSummary]);
+  // Being resident in VRAM does not make an explicitly selected preset automatic.
+  useEffect(() => {
+    if (!followLoaded || !swapSummary.configured || choice?.custom) return;
+    if (model && (!choice || choice.router !== 'llama-swap')) return;
+    const ready = swapSummary.connections.flatMap((c) =>
+      c.connected ? c.models.filter((m) => m.state === 'ready').map((m) => c.id + ':' + m.id) : [],
+    );
+    if (ready.includes(model)) return;
+    const next = ready.find((ref) => choices.some((candidate) => candidate.id === ref));
+    if (next) setModel(next);
+  }, [followLoaded, swapSummary, choices, choice, model]);
+  const loadSwapModel = (connId: string, modelId: string, selectRef?: string) => {
+    const targetRef = selectRef || connId + ':' + modelId;
+    setModel(targetRef);
+    setFollowLoaded(false);
+    void api('llamaswap/load', { id: connId, model: modelId }).catch(errorOf);
+  };
+  const unloadSwapModel = (connId: string, modelId: string) => {
+    void api('llamaswap/unload', { id: connId, model: modelId }).catch(errorOf);
+  };
+  const pickChatModel = (ref: string) => {
+    setModel(ref);
+    setFollowLoaded(false);
+  };
+  const openLlamaSwapLogs = (connection: string) => {
+    setSwapTab((prev) => ({ connection, page: 1, seq: prev.seq + 1 }));
+    open('llamaswap');
+  };
+  const views = useRef({ id, other, visible, room: room?.id });
+  views.current = { id, other, visible, room: room?.id };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
   const stateRequest = useRef(0);
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
   const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
+  const modelStars = useModelFavorites(data?.favoriteModels, refresh, errorOf);
   async function load(key: string) {
     // A full read may finish after a newer checkpoint, including one replayed on wake.
     const read: { patch?: Checkpoint } = {};
@@ -227,10 +311,15 @@ function Bloom() {
     }));
     if (key === other) setSplit(id);
   };
+  const canLeaveModels = () => window.dispatchEvent(new Event('bloom-leave-models', { cancelable: true }));
+  const resetSwapTab = () => setSwapTab({ page: 0, seq: 0, connection: '' });
   const enter = (rid: string) => {
+    if (!canLeaveModels()) return;
+    resetSwapTab();
     ++navigation.current;
     desktop.reset();
     setRoom(rid);
+    setRequestedDraft(undefined);
     setCanvas('');
     attachTo('');
     assign({});
@@ -329,7 +418,7 @@ function Bloom() {
         notify({ text });
       },
       studio(_chat, patch) {
-        if (patch?.openStudio) window.dispatchEvent(new Event('bloom-open-media'));
+        if (patch?.openStudio && patch.room === views.current.room) window.dispatchEvent(new Event('bloom-open-media'));
       },
       checkpoint(chat, patch) {
         const read = reads.current.get(chat);
@@ -407,7 +496,12 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
-  const close = (key: AppId) => windows((prev) => prev.filter((w) => w.id !== key));
+  const close = (key: AppId) => {
+    if (key === 'models' && !canLeaveModels()) return;
+    if (key === 'llamaswap') resetSwapTab();
+    if (key === 'media') setRequestedDraft(undefined);
+    windows((prev) => prev.filter((w) => w.id !== key));
+  };
   function open(value: string, source = '') {
     attachTo(source);
 
@@ -426,7 +520,7 @@ function Bloom() {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
           wide - 24,
-          key === 'tuning' ? 470 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
+          key === 'tuning' ? 470 : key === 'models' ? 530 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
         ),
         h = Math.min(innerHeight - 68, key === 'plan' ? 740 : 540);
       const offset = (prev.length % 6) * 24;
@@ -470,8 +564,9 @@ function Bloom() {
     );
   };
   const requestProfile = {
-    ...profile(modelName ? model : '', tune, choice?.capacity),
+    ...profile(choice ? choice.baseRef : '', tune, choice?.capacity),
     provider: engine,
+    preset: choice?.custom?.id,
     pre: prefs.instructions,
     post: prefs.post,
   };
@@ -491,18 +586,31 @@ function Bloom() {
       case 'models':
         return (
           <Models
+            preview={{ room, thread, draft: drafts.items[thread.chat.id], requestProfile }}
             stars={modelStars}
             stats={data.modelStats || []}
             connections={data.connections}
+            customModels={data.customModels || []}
+            profiles={profiles}
+            saveModelTuning={(ref, eng, t) =>
+              setProfiles((prev) => ({ ...prev, [ref]: tuningFor(eng, t) }))
+            }
             act={act}
             model={model}
-            pick={(ref) => {
-              setModel(ref);
-              if (mobile) {
-                patch('models', { hidden: true });
-                setSheet('full');
-              }
-            }}
+            swapStates={swapStates}
+            onSwapLoad={loadSwapModel}
+            onSwapUnload={unloadSwapModel}
+            pick={(ref) => pickChatModel(ref)}
+          />
+        );
+      case 'llamaswap':
+        return (
+          <LlamaSwapApp
+            key={swapTab.seq}
+            info={info}
+            initialPage={swapTab.page}
+            initialConnection={swapTab.connection}
+            openModels={() => open('models')}
           />
         );
       case 'tuning': {
@@ -512,7 +620,7 @@ function Bloom() {
         return choice ? (
           <Samplers
             key={model}
-            model={model}
+            model={choice.baseRef}
             engine={engine}
             server={choice.server}
             capacity={choice.capacity}
@@ -542,7 +650,7 @@ function Bloom() {
             }}
             chats={chats}
             thread={managed}
-            profile={{ ...profile(modelName ? model : '', tune, choice?.capacity), provider: engine }}
+            profile={{ ...profile(choice ? choice.baseRef : '', tune, choice?.capacity), provider: engine }}
             activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
             choose={(key) => choose(key, rid, !!second)}
             act={second ? secondAct : act}
@@ -551,6 +659,7 @@ function Bloom() {
       case 'media':
         return (
           <MediaStudio
+            requestedDraft={requestedDraft}
             room={room}
             comfy={data.comfy || { url: '', workflows: [], jobs: [] }}
             media={data.media || []}
@@ -646,6 +755,60 @@ function Bloom() {
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
     const draft = drafts.items[key];
+    const paneJob = data!.jobs.find((j) => j.chat === key);
+    const running = paneJob?.status === 'running';
+    const swapId = running ? paneJob.connection : selectedApi?.id;
+    const swapTarget = running ? paneJob.model : choice?.baseModel;
+    const swapConn = swapSummary.connections.find((c) => c.id === swapId);
+    const activeSwapModel = swapConn?.models.find(
+      (m) => m.id === swapTarget && (m.state === 'starting' || m.state === 'stopping'),
+    );
+    const paneTargetTurn = paneJob?.target
+      ? t.turns.find((turn) => turn.id === paneJob.target)
+      : undefined;
+    const awaitingColdLoad =
+      paneJob?.status === 'running' &&
+      !!swapConn &&
+      !paneTargetTurn?.content &&
+      !paneTargetTurn?.thought &&
+      !swapConn?.models.some((m) => m.id === paneJob.model && m.state === 'ready');
+    if (paneJob?.status === 'running' && !jobStartedAt.current.has(paneJob.id)) {
+      jobStartedAt.current.set(paneJob.id, Date.now());
+    }
+    const swapLoadingModel = activeSwapModel
+      ? {
+          model: activeSwapModel.id,
+          stopping: activeSwapModel.state === 'stopping',
+          since: activeSwapModel.since || Date.now(),
+        }
+      : awaitingColdLoad && paneJob
+        ? {
+            model: paneJob.model,
+            since: jobStartedAt.current.get(paneJob.id) || Date.now(),
+          }
+        : undefined;
+    const gpu0 = info?.gpu?.[0];
+    const vramText =
+      gpu0 && Number(gpu0[2]) > 0
+        ? (Number(gpu0[1]) / 1024).toFixed(1) + ' / ' + Math.round(Number(gpu0[2]) / 1024) + ' GB'
+        : undefined;
+    const swapStrip =
+      swapConn
+        ? {
+            loading: swapLoadingModel,
+            error: swapConn.lastError?.model === swapTarget ? swapConn.lastError ?? undefined : undefined,
+            vram: vramText,
+            onLogs: () => openLlamaSwapLogs(swapConn.id),
+            onStopSwap: activeSwapModel?.state === 'starting'
+              ? () => unloadSwapModel(swapConn.id, activeSwapModel.id)
+              : undefined,
+            onDismissError: swapConn?.lastError
+              ? () => {
+                  void api('llamaswap/dismiss-error', { id: swapConn.id }).catch(() => {});
+                }
+              : undefined,
+          }
+        : undefined;
     return (
       <ChatPane
         key={rid + (secondary ? 'second' : 'first')}
@@ -654,8 +817,13 @@ function Bloom() {
         room={room!}
         thread={t}
         chats={chats}
+        openStudioDraft={(job) => {
+          setRequestedDraft({ ...job, updatedAt: job.createdAt });
+          open('media');
+        }}
         media={data!.media || []}
-        job={data!.jobs.find((j) => j.chat === key)}
+        job={paneJob}
+        swapStrip={swapStrip}
         thinking={
           Object.hasOwn(availableFields(engine, choice?.supported), 'chat_template_kwargs')
             ? tune.thinking
@@ -664,6 +832,7 @@ function Bloom() {
         changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
         model={modelName}
         profile={requestProfile}
+        supported={choice?.supported}
         canSwitch={choices.length > 0}
         look={look}
         act={secondary ? secondAct : act}
@@ -927,12 +1096,18 @@ function Bloom() {
             })}
           </div>
           <i />
-          <Btn label="System monitor" icon="Cpu" run={() => open('system')}>
+          <Btn
+            label={hasLlamaSwap ? 'llama-swap' : 'System monitor'}
+            icon="Cpu"
+            run={() => open(hasLlamaSwap ? 'llamaswap' : 'system')}
+          >
             {gpu
               ? (+gpu[1] / 1024).toFixed(1) + ' / ' + Math.round(+gpu[2] / 1024) + ' GB'
               : busy
                 ? 'Generating'
-                : 'System'}
+                : hasLlamaSwap
+                  ? 'llama-swap'
+                  : 'System'}
           </Btn>
           <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
           <Btn label="Settings" icon="Settings" run={() => open('settings')} />
@@ -1001,13 +1176,32 @@ function Bloom() {
           <ModelList
             stars={modelStars}
             connections={data.connections}
+            customModels={data.customModels || []}
             model={model}
+            swapStates={swapStates}
+            onSwapLoad={loadSwapModel}
+            onSwapUnload={unloadSwapModel}
             pick={(key) => {
-              setModel(key);
+              pickChatModel(key);
               popup('');
             }}
           />
-          <LinkRow icon="Settings" label="Manage models & APIs" run={() => open('models')} />
+          <div className="modelSwitcherFoot">
+            {hasLlamaSwap && (
+              <Switch
+                label="Follow loaded model"
+                checked={followLoaded && !choice?.custom && (!model || choice?.router === 'llama-swap')}
+                change={(enabled) => {
+                  setFollowLoaded(enabled);
+                  if (enabled) {
+                    const ready = choices.find((c) => !c.custom && swapStates[c.id]?.state === 'ready');
+                    setModel(ready?.id || choices.find((c) => !c.custom && c.router === 'llama-swap')?.id || '');
+                  }
+                }}
+              />
+            )}
+            <LinkRow icon="Settings" label="Manage models & APIs" run={() => open('models')} />
+          </div>
         </Pop>
       )}
       {pop === 'wallpaper' && (

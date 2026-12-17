@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createCore } from '../server/core.mjs';
-import { parameters } from '../server/providers.mjs';
+import { parameters, providerName } from '../server/providers.mjs';
 import { budgetStatus } from '../server/prompt.mjs';
 
 const model = 'studio/model:latest';
@@ -602,4 +602,12 @@ test('llama-swap detects loaded model limits without loading unloaded models and
     { url: 'http://127.0.0.1:5000/v1', provider: 'tabbyapi', key: '' },
   );
   assert.deepEqual(direct.limits, { loaded: 65536 });
+});
+test('providerName resolves known IDs and preserves raw connection labels safely', () => {
+  assert.equal(providerName('openai'), 'OpenAI');
+  assert.equal(providerName('Aes'), 'Aes');
+  assert.equal(providerName('Local models'), 'Local models');
+  assert.equal(providerName('constructor'), 'constructor');
+  assert.equal(providerName(null, 'Previous API'), 'Previous API');
+  assert.equal(providerName('', 'Previous API'), 'Previous API');
 });

@@ -11,6 +11,7 @@ import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
 import { eventStream } from './events.mjs';
 import { createOvisBridge } from './ovis.mjs';
+import { createLlamaSwapBridge } from './llamaswap.mjs';
 
 export function systemInfo() {
   return new Promise((resolve) => {
@@ -59,6 +60,12 @@ export function app({
   const documents = planDocuments(directory, events.changed, reports);
   const fonts = fontLibrary(directory, events.changed);
   const ovisBridge = ovis || createOvisBridge();
+  const llamaSwap = createLlamaSwapBridge({
+    getConnections: core.llamaSwapConnections,
+    onModelReady: core.probeLlamaSwap,
+    fetcher: fetcher || fetch,
+    changed: events.changed,
+  });
   async function handle(req, res) {
     const json = (data, status = 200) => {
       res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -80,6 +87,8 @@ export function app({
         }
         const body = Buffer.concat(chunks);
         if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, body)))
+          return;
+        if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, body)))
           return;
         if (path === '/api/plan-upload')
           return json(documents.save(url.searchParams.get('name'), body));
@@ -114,6 +123,7 @@ export function app({
       if (path === '/api/memories') return json(core.memories(id, url.searchParams.get('q') || ''));
       if (path === '/api/comfy-status') return json(await core.comfyStatus());
       if (path === '/api/comfy-workflow') return json(await core.comfyWorkflow(id));
+      if (path === '/api/gallery') return json(core.gallery(Object.fromEntries(url.searchParams)));
       if (path === '/api/media') {
         const found = core.readMedia(id);
         if (!found) return json({ error: 'Media unavailable.' }, 404);
@@ -158,6 +168,8 @@ export function app({
       if (path === '/api/thread') return json(core.thread(id));
       if (path === '/api/system') return json(await systemInfo());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
+      if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, null)))
+        return;
       if (path === '/api/events')
         return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res);
       if (path === '/canvas') {
@@ -247,6 +259,7 @@ export function app({
     handle,
     core,
     close: async () => {
+      llamaSwap.close();
       events.close();
       await core.close();
     },

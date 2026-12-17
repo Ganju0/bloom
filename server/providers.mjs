@@ -114,6 +114,16 @@ export function provider(id) {
   return providers[id];
 }
 
+/**
+ * Return the display name for a provider ID or raw source label without throwing.
+ * @param {string | null | undefined} id
+ * @param {string} [fallback]
+ */
+export function providerName(id, fallback = '') {
+  if (typeof id !== 'string' || !id) return fallback;
+  return Object.hasOwn(providers, id) ? providers[id].name : id;
+}
+
 export function minimum(id, key, fallback = -Infinity) {
   if (id === 'tabbyapi' && ['frequency_penalty', 'presence_penalty'].includes(key)) return 0;
   if (key === 'repeat_penalty' && ['tabbyapi', 'vllm', 'sglang', 'openrouter'].includes(id))
