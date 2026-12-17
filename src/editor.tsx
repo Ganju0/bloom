@@ -41,7 +41,6 @@ function Multi({
   );
 }
 function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: boolean }) {
-  const [index, select] = useState(0);
   const [advanced, show] = useState(false);
   let book: { entries: Fields[]; scan_depth?: number; name?: string; description?: string } | undefined;
   try {
@@ -74,10 +73,29 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
         </small>
       </div>
     );
+  return <LoreEntries book={book} v3={v3} update={fields => save(JSON.stringify({ ...book, ...fields }, null, 2))}
+    toggle={toggle} />;
+}
+
+export type BookFields = {
+  entries: Fields[]; scan_depth?: number; name?: string; description?: string;
+  recursive_scanning?: boolean; token_budget?: number;
+};
+
+export function LoreEntries({ book, update, v3 = false, toggle }: {
+  book: BookFields; update: (fields: Partial<BookFields>) => void;
+  v3?: boolean; toggle?: React.ReactNode;
+}) {
+  const [index, select] = useState(0);
+  const [search, find] = useState('');
+  const standalone = !toggle;
   const { entries } = book;
+  const matches = search && entries.length > 12 ? entries.flatMap((e,i) =>
+    [e.name, e.keys, e.content].join(' ').toLowerCase().includes(search.toLowerCase()) ? [i] : []
+  ) : null;
   const current = Math.max(0, Math.min(index, entries.length - 1)),
     entry = entries[current];
-  const update = (fields: Fields) => save(JSON.stringify({ ...book, ...fields }, null, 2));
+
   const patch = (fields: Fields) =>
     update({ entries: entries.map((e, i) => (i === current ? { ...e, ...fields } : e)) });
   const ext = (entry?.extensions || {}) as Fields;
@@ -85,10 +103,21 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
   const extend = (changes: Fields) => patch({ extensions: { ...ext, ...changes } });
   return (
     <div className="stack loreFields">
-      <label>
+      {toggle && <label>
         Book name
         <input value={book.name || ''} onChange={(e) => update({ name: e.target.value })} />
-      </label>
+      </label>}
+      {entries.length > 12 && <>
+        <input type="search" placeholder="Find entry by name, key or text" aria-label="Find entry"
+          value={search} onChange={e => find(e.target.value)} />
+        {matches && <div className="group">
+          {!matches.length && <small>No matching entries</small>}
+          {matches.slice(0,12).map(i => <button key={i} className="line" onClick={() => { select(i); find(''); }}>
+            {i+1} · {String(entries[i].name || entries[i].content || 'Untitled').slice(0,54)}
+          </button>)}
+          {matches.length > 12 && <small>First 12 of {matches.length} matches</small>}
+        </div>}
+      </>}
       <div className="row">
         <select
           aria-label="Lore entries"
@@ -122,12 +151,16 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
               ],
             });
           }}
-        />
+        >{standalone && (entries.length ? 'Add' : 'Add entry')}</Btn>
         {entry && (
           <Btn
             icon="Trash2"
             label="Remove lore entry"
-            run={() => update({ entries: entries.filter((_, i) => i !== current) })}
+            run={() => {
+              if (standalone && entry.content && !confirm('Remove this entry from the book?')) return;
+              select(Math.max(0,current-1));
+              update({ entries: entries.filter((_, i) => i !== current) });
+            }}
           />
         )}
       </div>
@@ -138,7 +171,7 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
             <input value={String(entry.name || '')} onChange={(e) => patch({ name: e.target.value })} />
           </label>
           <label>
-            Keys · one per line
+            {standalone ? 'Keywords' : 'Keys'} · one per line
             <textarea
               rows={2}
               value={Array.isArray(entry.keys) ? entry.keys.join('\n') : ''}
@@ -157,17 +190,24 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
             <label>
               Insert lore
               <select
-                value={rules.before ? 'before_char' : 'after_char'}
-                onChange={(e) => patch({
-                  position: e.target.value,
-                  extensions: {
-                    ...ext,
-                    position: e.target.value === 'before_char' ? 0 : 1,
-                  },
-                })}
+                value={standalone && Number(ext.position) >= 2 ? String(ext.position) :
+                  rules.before ? 'before_char' : 'after_char'}
+                onChange={(e) => {
+                  const pos = e.target.value;
+                  patch({
+                    position: pos === 'before_char' ? pos : 'after_char',
+                    extensions: { ...ext, position: pos === 'before_char' ? 0 : pos === 'after_char' ? 1 : Number(pos) },
+                  });
+                }}
               >
                 <option value="before_char">Before character</option>
                 <option value="after_char">After character</option>
+                {standalone && <>
+                  <option value="2">Before author’s note</option>
+                  <option value="3">After author’s note</option>
+                  <option value="4">In chat</option>
+                  {Number(ext.position) > 4 && <option value={String(ext.position)}>Unsupported · skipped</option>}
+                </>}
               </select>
             </label>
             <label>
@@ -179,6 +219,13 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
               />
             </label>
           </div>
+          {standalone && ext.position === 4 && <div className="row loreOrder">
+            <label>Message role<select value={Number(ext.role ?? 0)} onChange={e=>extend({role:+e.target.value})}>
+              <option value="0">System</option><option value="1">User</option><option value="2">Assistant</option>
+            </select></label>
+            <label>Depth<input type="number" min="0" value={Number(ext.depth ?? 4)}
+              onChange={e=>extend({depth:+e.target.value})}/></label>
+          </div>}
           <div className="group">
             <Switch
               label="Enabled"
@@ -254,6 +301,19 @@ function Lore({ raw, save, v3 }: { raw: string; save: (s: string) => void; v3: b
               </div>
             </details>
           )}
+          {standalone && <details key={'limits'+current} className="loreRules">
+            <summary>Activation limits</summary>
+            <div className="stack">
+              <label>Chance (%)<input type="number" min={0} max={100}
+                value={ext.useProbability === false ? 100 : Number(ext.probability ?? 100)}
+                onChange={e=>extend({probability:+e.target.value, useProbability:true})}/></label>
+              <label>Group<input value={String(ext.group ?? '')} onChange={e=>extend({group:e.target.value})}/></label>
+              <small>The first matching entry in each group wins, in insertion order. Chance stays the same for the same message.</small>
+              <Switch label="Ignore book budget" checked={!!ext.ignore_budget} change={ignore_budget=>extend({ignore_budget})}/>
+              {book.recursive_scanning && <Switch label="Can trigger other entries" checked={!ext.prevent_recursion}
+                change={yes=>extend({prevent_recursion:!yes})}/>}
+            </div>
+          </details>}
         </>
       )}
       {toggle}

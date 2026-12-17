@@ -78,6 +78,10 @@ export function RunInfo({ run: r }: { run: Run }) {
       <small>
         {new Date(r.at).toLocaleString()} · {time(r.firstMs)} first · {time(r.elapsed)} total
       </small>
+      {r.settings?.round != null && <small>
+        Run {r.settings.round} · {typeof r.settings.params.seed === 'number'
+          ? 'Seed ' + r.settings.params.seed : 'Seed unavailable for this model'}
+      </small>}
       {r.settings ? (
         <details className="runSettings" key={r.id}>
           <summary>Generation settings</summary>

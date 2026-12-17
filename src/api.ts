@@ -201,6 +201,10 @@ export type ContextEdit = {
   insert?: { role: 'user' | 'assistant' | 'system'; position: 'before' | 'after'; text: string };
 };
 export type ContextEdits = Record<string, ContextEdit>;
+export type BookInfo = {
+  id: string; name: string; size: number; revision: string; global: boolean;
+  rooms: string[]; chats: string[];
+};
 export type Chat = {
   summaries?: { ids: string[]; text: string }[];
   edits?: ContextEdits;
@@ -249,6 +253,7 @@ export type Run = Job &
     archived?: boolean;
     settings?: {
       comparison?: string;
+      round?: number;
       candidate?: string;
       cost?: number;
       provider: string;
@@ -268,6 +273,8 @@ export type ModelStats = Counts &
     latest: number;
   };
 export type Candidate = {
+  round?: number;
+  seed?: number;
   name: string;
   model: string;
   server: string;
@@ -506,6 +513,7 @@ export type Data = {
   favoriteModels?: string[];
   jobs: Job[];
   notes: Note[];
+  lorebooks?: BookInfo[];
 };
 export type SystemInfo = {
   cpu: string;
@@ -685,6 +693,7 @@ export const appList = {
   chats: ['Chats', 'GitBranch', '#ce8dfc'],
   media: ['Media Studio', 'Images', '#f0a868'],
   canvas: ['Canvas', 'PanelsTopLeft', '#50c9ef'],
+  lorebooks: ['Lorebooks', 'BookMarked', '#d7b1ff'],
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],
   ovis: ['Ovis', 'Terminal', '#ff9874'],

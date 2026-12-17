@@ -214,12 +214,21 @@ export async function checkRegens(p, core, requests, shot, story) {
   await shot('queue');
   await group.getByRole('button',{name:'Regenerate all'}).waitFor({timeout:8000});
   assert.equal(requests.length,15);
+  assert.ok(Number.isInteger(requests[4].seed));
+  assert.equal(requests[4].seed,requests[5].seed);
+  const seeds=requests.slice(9,12).map(r=>r.seed);
+  assert.deepEqual(requests.slice(12,15).map(r=>r.seed),seeds);
+  assert.equal(new Set(requests.slice(5,12).map(r=>r.seed)).size,7);
   assert.deepEqual(requests.slice(9).map(r=>r.temperature),
     [requests[4].temperature,requests[4].temperature,requests[4].temperature,0.82,0.82,0.82]);
   for (const r of requests.slice(6)) assert.deepEqual(r.messages,requests[4].messages);
   await group.getByLabel('Compared model').selectOption({index:1});
   assert.equal(await runs.locator('option').count(),7);
   await active.getByText('Result 15').waitFor();
+  await tap('Prompt & settings',group);
+  await dialog.getByText('Run 7 · Seed '+seeds[2],{exact:true}).waitFor();
+  await shot('seed');
+  await tap('Dismiss',dialog);
   assert.equal(await compose.inputValue(),'A draft for later');
   for (const width of [320,360,768,1280,1920,390]) {
     await p.setViewportSize({width,height:width===320?568:844});
@@ -230,6 +239,11 @@ export async function checkRegens(p, core, requests, shot, story) {
   await active.getByText('Result 6').waitFor();
   await tap('Previous model',group);
   assert.equal(await runs.locator('option').count(),4);
+  await active.getByText('Result 5',{exact:true}).waitFor();
+  await runs.selectOption('2');
+  await tap('Next model',group);
+  await active.getByText('Result 14',{exact:true}).waitFor();
+  assert.equal(await runs.inputValue(),'5');
 
   // Start another comparison on the phone while the first is still streaming.
   await tap('Regenerate all',group);

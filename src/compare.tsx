@@ -181,6 +181,17 @@ export function ComparisonReplies({ owner, group, thread, runs, turns, selected,
     return items[versions[key]] ?? live ?? (!picked && kept ? kept : items[items.length - 1]);
   };
   const entries = lanes.get(id)!;
+  function showRun(index: number) {
+    const round = entries[index].item.round;
+    const next = { ...versions, [id]: index };
+    if (round != null) {
+      for (const [key, options] of lanes) {
+        const match = options.findIndex(x => x.item.round === round);
+        if (match >= 0) next[key] = match;
+      }
+    }
+    version(next);
+  }
   const entry = entryFor(id);
   const { turn, run, item } = entry;
   useLayoutEffect(() => {
@@ -219,9 +230,11 @@ export function ComparisonReplies({ owner, group, thread, runs, turns, selected,
       {!running && chosen && !isActive && (
         <small className="testPreview">
           Preview · Current branch follows {lanes.get(chosen)!.find((e) => e.turn?.id === selected)?.item.name}
-          {chosen === id && ' · Run ' + (entries.findIndex((e) => e.turn?.id === selected) + 1)}
+          {chosen === id && ' · Run ' + (entries.find(e=>e.turn?.id===selected)?.item.round ?? entries.findIndex((e) => e.turn?.id === selected) + 1)}
         </small>
       )}
+      {run?.status === 'done' && run.settings?.round && run.settings.params.seed == null &&
+        <small className="testPreview">Seed unavailable for this model</small>}
       <div className="testTrack" ref={track}
         onScroll={(e) => {
           const el = e.currentTarget;
@@ -244,8 +257,8 @@ export function ComparisonReplies({ owner, group, thread, runs, turns, selected,
       <div className="testFoot">
         {entries.length > 1 &&
           <select aria-label="Model run" value={entries.indexOf(entry)}
-            onChange={(e) => version({ ...versions, [id]: Number(e.target.value) })}>
-            {entries.map((x,i) => <option value={i} key={i}>Run {i+1}{x.run?.status === 'done' ? '' : ' · ' + (x.run?.status || (running && !x.item.error ? 'Queued' : 'Skipped'))}</option>)}
+            onChange={(e) => showRun(Number(e.target.value))}>
+            {entries.map((x,i) => <option value={i} key={i}>Run {x.item.round ?? i+1}{x.run?.status === 'done' ? '' : ' · ' + (x.run?.status || (running && !x.item.error ? 'Queued' : 'Skipped'))}</option>)}
           </select>}
         {run && <Btn label="Prompt & settings" icon="ScrollText" cls="testInfo" run={() => inspect(run)}>
           {entries.length === 1 && <span>Prompt</span>}

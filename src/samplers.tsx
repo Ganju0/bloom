@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
-import { availableFields, minimum, parameters, provider } from '../server/providers.mjs';
+import { availableFields, maxSeed, minimum, parameters, provider } from '../server/providers.mjs';
 import { profile, defaultsFor, tuningFor, usePref, type Tuning } from './api';
 import { Pages, trackFill } from './menus';
 import { Btn } from './ui';
@@ -29,7 +29,7 @@ const special: Field[] = [
 ];
 const limits: Field[] = [
   ['max_tokens', 'Reply limit', 1, 65536, 1],
-  ['seed', 'Seed', 0, 999999, 1],
+  ['seed', 'Seed', 0, maxSeed, 1],
 ];
 const penalties: Field[] = [
   ['repeat_penalty', 'Repeat penalty', 0, 2, 0.01],

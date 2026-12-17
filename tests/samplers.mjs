@@ -145,6 +145,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   const replyLimit = field('Core', 'Reply limit value');
   assert.equal(await replyLimit.inputValue(), '');
   await replyLimit.fill('4096');
+  await field('Core', 'Seed value').fill('2147483647');
   await page('Core').getByPlaceholder('Preset name').fill('Railway');
   await tap('Save preset');
   await tap('Neutralize');
@@ -154,6 +155,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   const hidden = await read();
   assert.ok(!hidden.messages);
   assert.equal(hidden.max_tokens, 4096);
+  assert.equal(hidden.seed, 2147483647);
   assert.equal(hidden.cache_prompt, false);
   assert.equal(hidden.mirostat_tau, 4.2);
   assert.equal(hidden.dynatemp_range, 0.45);

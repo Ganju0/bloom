@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, type ReactNode } from 'react';
+import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
 import { Btn, Icon } from './ui';
 import { appList, ids, type AppId, type Chat, type Action } from './api';
 
@@ -7,16 +7,30 @@ export function Pages({
   labels,
   children,
   initial = 0,
+  navigate,
   onPage,
 }: {
   labels: string[];
   children: ReactNode[];
   initial?: number;
+  navigate?: React.Ref<(index: number) => void>;
   onPage?: (label: string) => void;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const [active, select] = useState(initial);
   const index = useRef(initial);
+  const go = (i: number) => {
+    const el = track.current!;
+    el.scrollTo({
+      left: el.clientWidth * i,
+      behavior:
+        el.closest('[data-reduced=true]') ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth',
+    });
+  };
+  useImperativeHandle(navigate, () => go);
   useLayoutEffect(() => {
     const tabs = track.current?.previousElementSibling;
     const button = tabs?.children[active] as HTMLElement | undefined;
@@ -46,17 +60,7 @@ export function Pages({
             type="button"
             key={name}
             aria-pressed={active === i}
-            onClick={() => {
-              const el = track.current!;
-              el.scrollTo({
-                left: el.clientWidth * i,
-                behavior:
-                  el.closest('[data-reduced=true]') ||
-                  matchMedia('(prefers-reduced-motion: reduce)').matches
-                    ? 'instant'
-                    : 'smooth',
-              });
-            }}
+            onClick={() => go(i)}
           >
             {name}
           </button>

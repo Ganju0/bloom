@@ -1,5 +1,44 @@
 import { deflateSync, inflateSync } from 'node:zlib';
-import { randomUUID as uid } from 'node:crypto';
+import { randomInt, randomUUID as uid } from 'node:crypto';
+import { maxSeed } from './providers.mjs';
+
+// Assign rounds before the queue groups work by model. An added model
+// starts with the first shared seed. A single retry catches up independently,
+// while a multi-model rerun begins after the furthest selected model.
+const keyOf = (connection, model, preset) => JSON.stringify([connection, model, preset || null]);
+export function comparisonRounds(candidates, plans, repeats) {
+  const seeds = new Map();
+  const highest = new Map();
+  let legacy = 0;
+  for (const c of candidates) {
+    const key = keyOf(c.connection,c.model,c.preset);
+    const round = c.round ?? (highest.get(key) || 0) + 1;
+    highest.set(key,round);
+    if (c.round != null && c.seed != null) seeds.set(round,c.seed);
+    else legacy = Math.max(legacy,round);
+  }
+  let first = legacy + 1;
+  const manual = new Set();
+  for (const {resolved:{conn,profile}} of plans) {
+    const previous = highest.get(keyOf(conn.id, profile.model, profile.preset));
+    if (previous) first = Math.max(first,previous+1);
+    const seed = profile.params.seed;
+    if (Number.isSafeInteger(seed) && seed >= 0 && seed <= maxSeed) manual.add(seed);
+  }
+  const used = new Set(seeds.values());
+  return Array.from({length:repeats},(_,i)=>{
+    const round = first + i;
+    let seed = seeds.get(round);
+    if (seed == null) {
+      if (round === 1 && manual.size === 1) seed = [...manual][0];
+      else {
+        do { seed = randomInt(maxSeed + 1); } while (used.has(seed));
+      }
+      used.add(seed);
+    }
+    return {round,seed};
+  });
+}
 
 // One immutable prompt per user turn. The regular thread response contains
 // only the lineup and job IDs, never the potentially very long prompt.

@@ -1,4 +1,4 @@
-import { cardLore } from './lore.mjs';
+import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
 import { comfyTools } from './comfy.mjs';
@@ -162,14 +162,14 @@ export function assemble(
   add('Global instructions', profile.pre);
   add('Model instructions', profile.system);
   add('Roles', 'Play ' + card.name + '. The user is ' + user + '.');
-  const lore = cardLore(card.character_book, path, omissions);
-  for (const item of lore.before) add(item.source, item.text);
+  const lore = activeLore(card.character_book, chat.lorebooks, path, omissions, render);
+  for (const { source, text } of lore.before) parts.push({ source, text });
   const beforeCharacter = parts.length;
   add('Character instructions', card.system_prompt);
   add('Description', card.description);
   add('Personality', card.personality);
   add('Scenario', card.scenario);
-  for (const item of lore.after) add(item.source, item.text);
+  for (const { source, text } of lore.after) parts.push({ source, text });
   const afterCharacter = parts.length;
   add('Example dialogue', card.mes_example);
   add('Chat instructions', chat.system);
@@ -229,11 +229,19 @@ export function assemble(
       message('user', [{ source: correct ? 'Correction' : 'Guidance', text: prefix + instruction }]),
     );
   }
-  const note = chat.note && message('system', [{ source: 'Author’s note', text: render(chat.note) }]);
+  const noteParts = [
+    ...lore.noteTop.map(({source,text}) => ({source,text})),
+    ...(chat.note ? [{ source: 'Author’s note', text: render(chat.note) }] : []),
+    ...lore.noteBottom.map(({source,text}) => ({source,text})),
+  ];
+  const note = noteParts.length ? message('system', noteParts) : null;
+  const depthLore = lore.history.map(({source,text,role,depth}) => ({
+    item: message(role,[{source,text}]), depth: Math.max(mode === 'continue' ? 1 : 0, depth),
+  }));
   const toolTokens = mode === 'continue' ? 0 : schemaCosts[
     Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported)
   ];
-  let input = toolTokens + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
+  let input = toolTokens + depthLore.reduce((n,x) => n+x.item.tokens,0) + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
     [...instructions, ...after].reduce((n, m) => n + m.tokens, 0);
   const history = [];
   // Keep the complete tail of an exchange even if an inserted message
@@ -278,7 +286,7 @@ export function assemble(
   history.reverse();
   // Both depths count retained dialogue, independent of each other. Keep
   // the assistant prefix last when completing a raw text continuation.
-  const inserts = [];
+  const inserts = depthLore.reverse();
   if (note) inserts.push({ item: note, depth: chat.depth ?? 4 });
   if (inHistory) {
     const depth = Math.max(mode === 'continue' ? 1 : 0, chat.personaSettings.depth);

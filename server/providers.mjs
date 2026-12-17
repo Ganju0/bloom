@@ -1,5 +1,6 @@
 // Shared by Samplers and the server. Keys are Bloom settings, values are API fields.
 // These profiles cover the OpenAI-compatible endpoints, not native provider APIs.
+export const maxSeed = 2147483647;
 const fields = (...names) => Object.fromEntries(names.map((name) => [name, name]));
 const base = fields('stop', 'temperature', 'top_p', 'max_tokens', 'presence_penalty');
 const standard = { ...base, frequency_penalty: 'frequency_penalty' };

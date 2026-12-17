@@ -304,3 +304,63 @@ test('a busy endpoint leaves a second server free even for the same model names'
   }
   assert.equal((await done()).status,'done');
 });
+
+test('three models receive matching seeds by run across swaps, single reruns and uneven histories',async t=>{
+  const sent=[];
+  const {core,chat,done,variant}=await router(t,ready,async body=>{sent.push(body);});
+  const profiles=await Promise.all(['last','cold','hot'].map(m=>variant(m,0.4)));
+  profiles[0].params.seed=0;
+  const first=await core.action('compare',{...branch(core,chat),profiles,text:'Three models'});
+  await done();
+  assert.deepEqual(sent.map(r=>r.seed),[0,0,0]);
+  const repeat=async (which,repeats)=>{
+    const group=core.thread(chat).comparison;
+    await core.action('compare',{...branch(core,chat),profiles:which,comparison:first.comparison,
+      count:group.candidates.length,repeats});
+    return done();
+  };
+  await repeat(profiles,3);
+  const seeds=sent.slice(3,6).map(r=>r.seed);
+  assert.equal(new Set([0,...seeds]).size,4);
+  assert.deepEqual(sent.slice(6,9).map(r=>r.seed),seeds);
+  assert.deepEqual(sent.slice(9,12).map(r=>r.seed),seeds);
+  await repeat([profiles[0]],2);
+  await repeat([profiles[1]],1);
+  assert.equal(sent[12].seed,sent[14].seed);
+  const group=await repeat(profiles,1);
+  assert.deepEqual(group.candidates.slice(-3).map(c=>c.round),[7,7,7]);
+  assert.equal(new Set(sent.slice(-3).map(r=>r.seed)).size,1);
+  const runs=core.thread(chat).runs;
+  for (const c of group.candidates) {
+    const {settings}=runs.find(r=>r.id===c.job);
+    assert.equal(settings.params.seed,c.seed);
+    assert.equal(settings.round,c.round);
+  }
+  assert.equal(profiles[0].params.seed,0);
+  assert.equal(profiles[1].params.seed,undefined);
+  await core.action('generate',{...branch(core,chat),profile:profiles[1],text:'Plain chat'});
+  for(let n=0;n<100&&core.state().jobs.some(j=>j.status==='running');n++) await sleep(5);
+  assert.equal(sent.at(-1).seed,undefined);
+});
+
+test('comparisons honor unsupported seeds while keeping the shared round available',async t=>{
+  const sent=[];
+  const core=createCore(':memory:',{fetcher:async(url,init)=>{
+    if (url.endsWith('/models')) return Response.json({data:[
+      {id:'NoSeed',supported_parameters:['temperature']},{id:'WithSeed',supported_parameters:['seed']},
+    ]});
+    sent.push(JSON.parse(init.body));
+    return Response.json({choices:[{message:{content:'OK'}}]});
+  }});
+  t.after(()=>core.close());
+  const {connection}=await core.action('connect',{name:'Test',url:'https://example.invalid/v1',provider:'compatible'});
+  const chat=core.state().chats[0].id;
+  const profiles=['NoSeed','WithSeed'].map(model=>({connection,model,context:8192,reserve:128,params:{seed:42}}));
+  await core.action('compare',{...branch(core,chat),profiles,text:'A test'});
+  for(let i=0;i<100 && core.thread(chat).comparison.status==='running';i++) await sleep(5);
+  assert.equal(sent[0].seed,undefined);
+  assert.equal(sent[1].seed,42);
+  const run=core.thread(chat).runs.find(r=>r.model==='NoSeed');
+  assert.equal(run.settings.params.seed,undefined);
+  assert.equal(run.settings.round,1);
+});

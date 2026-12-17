@@ -55,4 +55,89 @@ export async function checkLore(p, core, shot, waitForPage) {
   assert.match(await inspect('moon gate at night'), /opens at midnight/);
   for (const text of ['moon Gate at night', 'moon gate', 'moon gateway at night'])
     assert.doesNotMatch(await inspect(text), /opens at midnight/);
+  await library(p,core,shot,waitForPage);
+}
+
+async function library(p,core,shot,waitForPage) {
+  const tap = name=>p.getByRole('button',{name,exact:true}).first().tap();
+  await p.reload();
+  await tap('Home');
+  await tap('Lorebooks');
+  const widths=[320,360,768,1280,1920,390];
+  const capture=async name=>{
+    for(const width of widths) {
+      await p.setViewportSize({width,height:width===320?568:width===360?740:844});
+      const root=p.locator('.bookLibrary, .bookEditor');
+      await root.waitFor();
+      await p.waitForTimeout(90);
+      await shot(name+'-'+width);
+      const issues=await root.evaluate(el=>[el,...el.querySelectorAll('.page:not([inert]),.row,.pageNames,.results')].filter(n=>!n.closest('[inert]')&&n.clientWidth&&n.scrollWidth>n.clientWidth+1).map(n=>[n.className,n.scrollWidth,n.clientWidth]));
+      assert.deepEqual(issues,[],name+' at '+width);
+    }
+  };
+  await capture('library');
+  const upload=(text)=>p.getByLabel('Import lorebook file').setInputFiles({name:'Northern isles.json',mimeType:'application/json',buffer:Buffer.from(text)});
+  await upload('{');
+  await p.locator('.bookLibrary [role=alert]').waitFor();
+  await capture('import-failed');
+  await tap('New book');
+  await waitForPage('Book');
+  await tap('Save');
+  await p.getByText(/Enter a book name/).waitFor();
+  await p.getByLabel('Book name',{exact:true}).fill('The lunar archive');
+  await p.getByLabel('Token budget').fill('220');
+  await p.getByRole('switch',{name:'Scan matched entries'}).tap();
+  await capture('book');
+  await tap('Entries');
+  await waitForPage('Entries');
+  await tap('Add lore entry');
+  await p.getByLabel('Entry name').fill('Moon gate');
+  await p.getByLabel('Keywords · one per line',{exact:true}).fill('moon');
+  await p.getByLabel('Lore content').fill('A silver key opens the gate.');
+  await p.getByLabel('Insert lore').selectOption('4');
+  await p.getByLabel('Depth',{exact:true}).fill('1');
+  await capture('entries');
+  await tap('Use in');
+  await p.getByText('Included via Sakura').waitFor();
+  await waitForPage('Use in');
+  await capture('scope');
+  const character=p.getByRole('switch',{name:'Sakura',exact:true});
+  assert.equal(await character.getAttribute('aria-checked'),'true');
+  await character.tap();
+  await p.locator('.bookBody .page:not([inert]) .settingRow').last().tap();
+  await tap('Save');
+  await p.getByRole('button',{name:'Saved',exact:true}).waitFor();
+  const saved=core.state().lorebooks[0];
+  assert.equal(saved.chats.length,1);
+  assert.equal(saved.rooms.length,0);
+  const chat=saved.chats[0];
+  const report=await core.action('inspect',{chat,leaf:core.thread(chat).chat.leaf,text:'moon',profile:{context:8192}});
+  assert.equal(report.messages.at(-2).parts[0].text,'A silver key opens the gate.');
+  await tap('Book');
+  await waitForPage('Book');
+  const download = p.waitForEvent('download');
+  await tap('Export');
+  assert.equal((await download).suggestedFilename(),'The lunar archive.json');
+  await tap('Back to books');
+  await upload(JSON.stringify({entries:{7:{uid:7,key:['sea'],content:'The sea is violet.',comment:'Sea',position:0}}}));
+  await waitForPage('Book');
+  assert.equal(await p.getByLabel('Book name').inputValue(),'Northern isles');
+  await p.getByRole('button',{name:'Use in Off',exact:true}).waitFor();
+  await tap('Save');
+  await p.getByRole('button',{name:'Saved',exact:true}).waitFor();
+  const original=await core.action('readLorebook',{id:saved.id});
+  await tap('Back to books');
+  await capture('saved');
+  await p.getByRole('button',{name:/The lunar archive/}).tap();
+  await waitForPage('Book');
+  await p.getByLabel('Book name').fill('My unsaved changes');
+  await core.action('saveLorebook',{...original,book:{...original.book,name:'Another device'}});
+  await p.getByText('Changed on another device').waitFor();
+  await capture('conflict');
+  await tap('Save copy');
+  await p.getByRole('button',{name:'Saved',exact:true}).waitFor();
+  p.once('dialog',async dialog=>dialog.accept());
+  await tap('Delete book');
+  await p.locator('.bookLibrary').waitFor();
+  assert.equal(core.state().lorebooks.length,2);
 }

@@ -1774,3 +1774,21 @@ label.personaChoice:not(.button) {
 .modelSwitcher .findList .tools input { min-width: 0; flex: 1; }
 .phone .modelSwitcher .modelCheck { flex-basis: 36px; min-height: 38px; }
 .phone .modelSwitcher .selectedModels button { min-height: 36px; }
+
+.bookLibrary, .bookLibrary .results { gap: 10px; }
+.bookLibrary .results { overflow-y: auto; min-height: 0; }
+.bookLibrary .line .grow { flex: 1; text-align: left; min-width: 0; }
+.bookLibrary .line :is(strong,small) {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bookBody { display: flex; flex: 1; min-height: 0; }
+.bookEditor .row > select, .bookEditor .settingRow span { min-width: 0; overflow-wrap: anywhere; }
+.bookEditor > [role="status"] { padding-inline: 12px; }
+.phone :is(.bookLibrary,.bookBody) :is(button,input,select) { min-height: 44px; }
+
+.bookEditor .loreFields .row > button { flex-shrink: 0; }
+.bookEditor .settingRow span { text-align: left; }
+.bookEditor [role=alert] { overflow-wrap: anywhere; }

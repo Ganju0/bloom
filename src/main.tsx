@@ -1,3 +1,4 @@
+import { Lorebooks } from './books';
 import { Compare } from './compare';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
@@ -315,10 +316,11 @@ function Bloom() {
     }));
     if (key === other) setSplit(id);
   };
+  const canLeaveBooks = () => window.dispatchEvent(new Event('bloom-leave-books', { cancelable: true }));
   const canLeaveModels = () => window.dispatchEvent(new Event('bloom-leave-models', { cancelable: true }));
   const resetSwapTab = () => setSwapTab({ page: 0, seq: 0, connection: '' });
   const enter = (rid: string) => {
-    if (!canLeaveModels()) return;
+    if (!canLeaveModels() || !canLeaveBooks()) return;
     resetSwapTab();
     ++navigation.current;
     desktop.reset();
@@ -502,6 +504,7 @@ function Bloom() {
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const close = (key: AppId) => {
     if (key === 'models' && !canLeaveModels()) return;
+    if (key === 'lorebooks' && !canLeaveBooks()) return;
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
     windows((prev) => prev.filter((w) => w.id !== key));
@@ -724,6 +727,9 @@ function Bloom() {
         );
       case 'canvas':
         return <Canvas selected={canvas} thread={canvasThread} act={act} />;
+      case 'lorebooks':
+        return <Lorebooks key={room.id} data={data} chat={thread.chat}
+          refresh={async () => { await Promise.all([refresh(), load(id), ...(other ? [load(other)] : [])]); }}/>;
       case 'notes':
         return (
           <Notes

@@ -18,6 +18,10 @@ Model capability detection can narrow tool exposure. It grants no character perm
 
 Checking models never sends a prompt or starts a load. Sending to multiple llama-swap models permits Bloom to warm the selected bases, check readiness and retry the warm-up once. Never replay a generation because a load failed. Stop aborts Bloom’s wait and skips subsequent work. Runtime controls and the underlying router configuration remain separate.
 
+Standalone lorebooks add prompt text only. Import opens an unassigned draft. Stored scripts, automation IDs and patterns cannot execute, request tools or change grants. Only the user can assign or edit library books. The server resolves the effective assignments for each chat. New drafts use current books while comparison snapshots keep their original text.
+
+Comparison seeds are assigned per round before scheduling. Engine capabilities determine whether the seed is included. The saved parameters record the outgoing setting. A provider may ignore it. Ordinary chat and Studio keep their own seed settings.
+
 Scheduling across chats shares endpoint availability only. Each chat keeps its own prompt, settings, permission checks and result records. Recheck queued connections before dispatch.
 
 Comparison requests omit tools for every candidate, including later additions and regenerations. Multiple regenerations of an ordinary reply also omit tools to prevent repeated side effects. A single ordinary regeneration retains the profile’s usual grants. A testing queue must never start Studio jobs, mutate memories or change wallpaper. Selecting a response and sending an ordinary chat request returns to that profile’s grants.

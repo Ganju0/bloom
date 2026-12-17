@@ -252,6 +252,7 @@ export function trees({ one, all, run, tests }) {
     const data = {
       version: 1,
       comparisons: tests.backup(chat.id),
+      lorebooks: all('SELECT book FROM lore_chats WHERE chat=?',chat.id).map(row=>row.book),
       labels: labels(chat.id),
       baseline: one(
         `SELECT c.title,c.leaf,c.persona,c.note,d.description,i.system,i.depth FROM chats c
@@ -295,6 +296,7 @@ export function trees({ one, all, run, tests }) {
       contexts,
       runs,
       labels: savedLabels = {},
+      lorebooks = [],
       revisions = [],
     } = JSON.parse(row.data);
     if (version !== 1) throw Error('Unsupported backup version.');
@@ -314,6 +316,13 @@ export function trees({ one, all, run, tests }) {
       baseline.persona,
       Date.now(),
     );
+    // Restore chat bindings only for books that still exist. Frozen prompts
+    // remain independent of the current library and its live assignments.
+    for (const book of lorebooks) {
+      if (!one('SELECT 1 FROM lorebooks WHERE id=?',book)) continue;
+      run('INSERT INTO lore_chats VALUES(?,?)',book,chat);
+      run('UPDATE lorebooks SET revision=? WHERE id=?',uid(),book);
+    }
     if (baseline.description != null)
       run('INSERT INTO persona_details VALUES(?,?)', chat, baseline.description);
     if (baseline.depth != null)

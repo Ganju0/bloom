@@ -1,5 +1,6 @@
+import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
-import { comparisons, comparisonSchema } from './comparisons.mjs';
+import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.mjs';
 import { personaSchema, personaStore } from './personas.mjs';
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
@@ -41,6 +42,7 @@ PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
 CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
 ${personaSchema}
+${bookSchema}
 CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
@@ -89,6 +91,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
   const personas = personaStore({ one, all, run, parseImage });
+  const books = bookStore({ one, all, run });
+  const withBooks = chat => ({ ...chat, lorebooks: books.active(chat) });
   const tests = comparisons({ one, all, run });
   const tree = trees({ one, all, run, tests });
   const memory = createMemoryStore({ one, all, run });
@@ -567,6 +571,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return job;
       })),
       personas: personas.list(),
+      lorebooks: books.list(),
       notes: all('SELECT * FROM notes ORDER BY title'),
     };
   }
@@ -596,7 +601,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     );
     return {
       ...(recovery && { recovery: recovery.job }),
-      chat,
+      chat: withBooks(chat),
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
       comparisons: groups,
@@ -696,7 +701,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Choose an assistant reply on the selected branch.');
     const resolved = resolveModel(input.profile, 'regen');
     const path = pathTo(chat.id, target.parent, chat);
-    const report = assemble(getRoom(chat.room).card, chat, path, resolved.profile, 'regen');
+    const report = assemble(getRoom(chat.room).card, withBooks(chat), path, resolved.profile, 'regen');
     ensure(report.input + Math.max(1, report.reserve) <= report.context,
       'Increase context or reduce the reply limit.');
     const plan = { resolved, scope: chat, parent: target.parent, source: chat.leaf, report };
@@ -744,7 +749,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
       }
-      const scope = tree.context({ ...baseline(chat.id), leaf: parent });
+      const scope = withBooks(tree.context({ ...baseline(chat.id), leaf: parent }));
       const path = old?.frozen ? null : pathTo(chat.id, parent, scope);
       const card = getRoom(chat.room).card;
       let frozen = old?.frozen;
@@ -766,9 +771,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           );
           name = custom.name;
         }
-        for (let i = 0; i < repeats; i++)
-          candidates.push({ name, model: profile.model, server: conn.name,
-            connection: conn.id, preset: profile.preset });
         // Find the narrowest common window without holding a separate copy
         // of a long prompt (or a base64 attachment) for every queued model.
         if (!old?.frozen) {
@@ -778,7 +780,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
         return { resolved, parent, scope, name };
       });
+      const rounds = comparisonRounds(candidates, plans, repeats);
       for (const plan of plans) {
+        const { conn, profile } = plan.resolved;
+        for (const round of rounds)
+          candidates.push({ name: plan.name, model: profile.model, server: conn.name,
+            connection: conn.id, preset: profile.preset, ...round });
         plan.variant = comparisonVariant(frozen, plan.resolved.profile);
         plan.report = comparisonReport(frozen, plan.variant);
         ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
@@ -894,7 +901,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       batch || ['send', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
       'Unknown action.',
     );
-    const { conn, engine, profile, supported } = batch?.plan.resolved ?? resolveModel(selection, mode);
+    const resolved = batch?.plan.resolved ?? resolveModel(selection, mode);
+    const { conn, engine, supported } = resolved;
+    const candidate = comparing ? batch.task.candidates[batch.task.index] : null;
+    // Repeats share a plan, but never mutate the preset or a previous run.
+    const profile = candidate
+      ? { ...resolved.profile, params: { ...resolved.profile.params } }
+      : resolved.profile;
+    if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
     const memProfile = !batch && !auxiliary && !continuing ? memory.profile(chat.room) : null;
     const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
@@ -963,7 +977,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
       const report = assemble(
         card,
-        scope,
+        withBooks(scope),
         path,
         profile,
         mode,
@@ -1029,7 +1043,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         job,
         JSON.stringify({
           provider: engine,
-          ...(comparing && { comparison: batch.task.comparison, candidate: batch.task.candidates[batch.task.index].name }),
+          ...(comparing && { comparison: batch.task.comparison, candidate: candidate.name, round: candidate.round }),
           context,
           contextSource: profile.contextSource,
           reserve,
@@ -1171,6 +1185,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const catalog = modelCatalog(current);
           const now = modelProvider({ ...current, ...catalog }, profile.model);
           const fields = new Set(Object.values(availableFields(now, catalog.capabilities?.[profile.model])));
+          // A cold engine may expose a narrower sampler list after loading.
+          if (candidate && fields.has('seed') !== Object.hasOwn(profile.params,'seed')) {
+            if (fields.has('seed')) profile.params.seed = candidate.seed;
+            else delete profile.params.seed;
+            run("UPDATE generation_settings SET data=json_set(data,'$.params',json(?)) WHERE job=?",
+              JSON.stringify(profile.params),job);
+          }
           const limit = JSON.parse(current.limits || '{}')[profile.model];
           ensure((engine === 'compatible' || engine === now) &&
             !Object.keys(profile.params).some((key) => !fields.has(key)) &&
@@ -1679,6 +1700,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type === 'readLorebook') return books.read(p.id, p.format === 'world');
+    if (type === 'importLorebook') return { book: normalizeBook(p.book, p.name) };
+    if (type === 'saveLorebook' || type === 'deleteLorebook') {
+      const result = transaction(() => type === 'saveLorebook' ? books.save(p) : books.remove(p));
+      changed('', 'sync');
+      return result;
+    }
     if (type === 'plan-comment') return plan.write(p);
     if (type === 'probe') return probe(p.id, p.model);
     let result = {};
@@ -1977,7 +2005,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined);
         return draftPrompt(
           getRoom(chat.room).card,
-          chat,
+          withBooks(chat),
           path,
           p.profile,
           p.text?.trim() ? clean(p.text) : '',
