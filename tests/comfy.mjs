@@ -170,6 +170,12 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Gallery', exact: true }).tap();
   await waitForPage('Gallery');
   await p.locator('.mediaMasonry .mediaTile').first().waitFor();
+  const suffix = await p.evaluate(async () => {
+    const source = document.querySelector('.mediaMasonry .mediaTile img').src;
+    const response = await fetch(source, { headers: { Range: 'bytes=-4' } });
+    return [response.status, ...new Uint8Array(await response.arrayBuffer())];
+  });
+  assert.deepEqual(suffix, [206, ...tinyPng.subarray(-4)]);
   await shot('comfy-gallery');
 
   // Open Workflows -> Edit UI and verify visual node mapper renders cleanly, plus Stability Matrix sync & trigger pills.
