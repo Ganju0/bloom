@@ -1,0 +1,28 @@
+.canvasApp select { min-width:0;flex:1 }
+.canvasApp iframe { min-height:120px }
+.canvasResult {
+  flex:none;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:6px;
+  padding-top:8px;
+  border-top:1px solid var(--line);
+  overflow-wrap:anywhere;
+  font-size:14px;
+}
+.canvasResult pre {
+  font:13px/1.45 monospace;
+  margin:0;
+  padding:7px 10px;
+  background:var(--soft);
+  border:1px solid var(--line);
+  border-radius:8px;
+  max-height:min(22dvh,160px);
+  white-space:pre-wrap;
+  overflow-wrap:anywhere;
+  overflow:auto;
+}
+.canvasResult button { font-size:13px;min-height:32px;padding:6px 10px }
+.phone .canvasResult button,.phone .canvasApp :is(select,a.button) { min-height:44px }
+.canvasResult .row { flex-wrap:wrap }
+

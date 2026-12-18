@@ -4,9 +4,11 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
+Owner direction · Implemented one reviewed Canvas result per action with inline and expanded controls. A simulated dice roller passed reload, duplicate handling, dismissal and Stop checks. Live provider and two-device testing are deferred to the owner’s later test pass. Next, let a character update an approved live view without replacing the composer. Start with a small scene, stable controls and scoped updates. Keep layout, dismissal and permissions in the shell.
+
 2026-12-17 · Owner request implemented. Characters supports portrait and separate phone and desktop wallpapers. AI proposals cover V2/V3 fields, Gallery and the current attachment. Review, approval, undo, rejection, expiry and revision checks passed against simulated requests. Try an edit on the phone while the laptop has an older draft. Verify approval with a real provider and a Studio-generated image. Generic fields in other apps remain future work.
 
-Blueprint §6.2–3 · Implemented the first registered app actions for Notes. Simulated requests verify scope, access revocation, restart, bounded reads, duplicate calls, stale IDs and disabled capabilities. Verify a harmless note over the LAN. The next implementation is the canvas bridge with explicit action results and view composition.
+Blueprint §6.2–3 · Implemented the first registered app actions for Notes. Simulated requests verify scope, access revocation, restart, bounded reads, duplicate calls, stale IDs and disabled capabilities. Verify a harmless note over the LAN.
 
 2026-12-17 · Blueprint §6.3 owner workflow implemented. Files supports verified saves, search, history and Trash. Notes supports independent copies to Files. Test a conflicting edit over the LAN. Model writes remain deferred.
 

@@ -76,3 +76,7 @@ Run `npm run test:reconnect` on the LAN to exercise phone and laptop viewports t
 Owner extension · **Characters → Edit → Profile** starts with portrait, phone wallpaper and desktop wallpaper. Select a target to upload, remove or reset, or pick a saved Gallery image. Undo a selection before Save. History lists the affected images alongside each previous card.
 
 **AI character editing** lives below the artwork and in **Settings → Apps**. Changing it takes effect immediately. **Review character edit** appears below the originating reply. Close to return later, Reject to discard, or Apply to save all listed changes. Undo stays available on that reply while it is the latest character revision.
+
+## Sharing one Canvas result
+
+Owner extension · **Chat → open a widget** or **Expand canvas → Canvas**. An offered result adds a native review beneath the widget. Scroll the bounded preview to inspect long values. **Send to chat** adds the result to the source branch and requests one reply from the displayed character and model. **Dismiss** skips it. A sent receipt replaces the controls. No new launcher, app switch or special chat mode is needed.

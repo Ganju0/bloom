@@ -1,3 +1,4 @@
+import { canvasBridge } from './canvas.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
 import { encodeCardPng } from './cards.mjs';
@@ -178,16 +179,12 @@ export function app({
         const t = core.canvas(id);
         const html = t?.content.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
-        const state = (t.state || 'null').replaceAll('<', '\\u003c');
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
           'Content-Security-Policy':
             "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
         });
-        return res.end(
-          `<!doctype html><script>window.bloom={state:${state},save(state){this.state=state;parent.postMessage({type:'bloom:save',state},'*')}}</script>` +
-            html,
-        );
+        return res.end(canvasBridge(t.state,t.lastResult)+html);
       }
       if (path === '/api/versions') return json(core.versions(id));
       if (path === '/api/card.png') {

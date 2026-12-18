@@ -27,88 +27,10 @@ import {
 import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
+import { Game, htmlOf } from './canvas';
 import './chat-mobile.css';
+export { Canvas, htmlOf } from './canvas';
 
-export const htmlOf = (text: string) => text.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
-
-
-function Game({ turn, act }: { turn: Turn; act: Action }) {
-  const frame = useRef<HTMLIFrameElement>(null);
-  const [saveError, report] = useState(false);
-  useEffect(() => {
-    const onMessage = async (e: MessageEvent) => {
-      if (
-        e.source !== frame.current?.contentWindow ||
-        e.origin !== 'null' ||
-        e.data?.type !== 'bloom:save'
-      )
-        return;
-      try {
-        if (JSON.stringify(e.data.state).length >= 100000) throw Error();
-        const result = await act('game', { turn: turn.id, chat: turn.chat, state: e.data.state });
-        report(!result);
-      } catch {
-        report(true);
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [turn.id, turn.chat, act]);
-  return (
-    <>
-      <iframe
-        title="Game canvas"
-        sandbox="allow-scripts"
-        ref={frame}
-        key={turn.revision || turn.id}
-        src={'/canvas?id=' + turn.id}
-      />
-      {saveError && <small role="alert">Game save failed.</small>}
-    </>
-  );
-}
-export function Canvas({ thread, act, selected }: { thread: Thread; act: Action; selected: string }) {
-  const list = thread.turns.filter((t) => htmlOf(t.content));
-  const [id, setId] = useState(selected);
-  useEffect(() => setId(selected), [selected]);
-  const turn = list.find((t) => t.id === id) || list.at(-1);
-  const content = turn ? htmlOf(turn.content) : '';
-  const url = useMemo(
-    () => (content ? URL.createObjectURL(new Blob([content], { type: 'text/html' })) : ''),
-    [content],
-  );
-  useEffect(
-    () => () => {
-      if (url) URL.revokeObjectURL(url);
-    },
-    [url],
-  );
-  if (!turn)
-    return (
-      <p>
-        Ask for a game or widget in a fenced HTML block. Saved canvases from this conversation will
-        appear here.
-      </p>
-    );
-  return (
-    <div className="stack fill">
-      <div className="row">
-        <select value={turn.id} aria-label="Canvas" onChange={(e) => setId(e.target.value)}>
-          {list.map((m, i) => (
-            <option key={m.id} value={m.id}>
-              {m.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'Canvas ' + (i + 1)}
-            </option>
-          ))}
-        </select>
-        <a className="button" download="canvas.html" href={url}>
-          <Icon name="Download" />
-          HTML
-        </a>
-      </div>
-      <Game turn={turn} act={act} />
-    </div>
-  );
-}
 export type Sheet = 'peek' | 'half' | 'full';
 export type ChatProps = {
   frame: import('./desktop').ChatFrame;
@@ -548,7 +470,7 @@ function Message({
                 }}
               />
             </div>
-            {inline && <Game turn={turn} act={act} />}
+            {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} />}
           </div>
         )}
         {thread.characterEdits?.filter(d=>d.turn===turn.id).map(edit=>

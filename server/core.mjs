@@ -1,3 +1,4 @@
+import { canvasResults, canvasSchema } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
 import { fileSchema, fileStore } from './files.mjs';
@@ -86,6 +87,7 @@ CREATE TABLE IF NOT EXISTS custom_models(
 ${memorySchema}
 ${mediaSchema}
 ${characterSchema}
+${canvasSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
@@ -260,6 +262,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Message not found in this chat.',
     );
+  const canvas=canvasResults({one,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],
       seen = new Set();
@@ -629,6 +632,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return {
       ...(recovery && { recovery: recovery.job }),
       chat: withBooks(chat),
+      canvasVersion: canvas.version(chat),
       characterEdits: edits.list(chat),
       appActivity: access.activity(id),
       ...(labels && { labels }),
@@ -918,7 +922,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return { chat: chat.id, comparison, job: task.job || task.queueId };
   }
 
-  async function generate(chat, options, batch) {
+  async function generate(chat, options, batch, canvasResult) {
     const comparing = !!batch?.task.comparison;
     const mode = batch ? (comparing ? 'compare' : 'regen') : options.mode || 'send';
     const selection = options.profile;
@@ -938,11 +942,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ? { ...resolved.profile, params: { ...resolved.profile.params } }
       : resolved.profile;
     if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
-    const memProfile = !batch && !auxiliary && !continuing ? memory.profile(chat.room) : null;
-    const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
+    const appTools = !batch && !auxiliary && !continuing && !canvasResult;
+    const memProfile = appTools ? memory.profile(chat.room) : null;
+    const comfyGrant = appTools ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
-    const notePermission = !batch && !auxiliary && !continuing ? access.grant(chat) : null;
-    const permission = !batch && !auxiliary && !continuing ? edits.grant(chat.room) : null;
+    const notePermission = appTools ? access.grant(chat) : null;
+    const permission = appTools ? edits.grant(chat.room) : null;
     const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
     const { character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission);
@@ -986,12 +991,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const card = getRoom(chat.room).card;
       let id = options.turn || before;
       if (mode === 'send') {
-        const text = clean(options.text);
+        const text = canvasResult ? canvas.text(chat,canvasResult) : clean(options.text);
         ensure(
           before === options.leaf,
           'This conversation changed on another device. Review it before sending.',
         );
         id = append(chat.id, before, 'user', text);
+        if (canvasResult) canvas.claim(canvasResult.result,id);
         if (options.image) attach(id, options.image);
         if (chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
@@ -1759,7 +1765,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       await task.done;
       return { job, chat: chat.id, suggestion };
     }
-    return { job, chat: chat.id };
+    return canvasResult ? {job} : { job, chat: chat.id };
   }
 
   async function action(type, p = {}) {
@@ -2102,7 +2108,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.character,
         );
       }
+      if (type === 'canvasReview') return canvas.review(chat,p);
+      if (type === 'canvasDismiss') {
+        transaction(()=>canvas.dismiss(chat,p));
+        changed(chat.id);
+        return {};
+      }
       if (type === 'game') {
+        if (p.leaf!==undefined) canvas.source(chat,p);
         const t = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
         ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
         const state = JSON.stringify(p.state);
@@ -2131,6 +2144,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           p.contextId === undefined || p.contextId === chat.contextId,
           'Branch settings changed on another device. Reopen the branch and review them.',
         );
+      }
+      if (type === 'canvasResult') {
+        const result=transaction(()=>canvas.stage(chat,p));
+        if (!result.duplicate) changed(chat.id);
+        return result;
+      }
+      if (type === 'shareCanvas') {
+        return generate(chat,{mode:'send',leaf:p.leaf,profile:p.profile},null,p);
       }
       if (type === 'compare') return compare(chat, p);
       if (type === 'keepComparison') {
@@ -2394,7 +2415,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         id,
       );
       if (!row) return;
-      return { content: tree.resolve(scopeFor(getChat(row.chat), id), row).content, state: row.state };
+      const chat=getChat(row.chat);
+      const turn=tree.resolve(scopeFor(chat,id),row);
+      return {content:turn.content,state:row.state,lastResult:onPath(chat,id)?canvas.lastResult(chat,turn):null};
     },
     picture,
     portrait: personas.portrait,

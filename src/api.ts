@@ -302,6 +302,7 @@ export type Comparison = {
   candidates: Candidate[];
 };
 export type Thread = {
+  canvasVersion?:string;
   characterEdits?:CharacterEdit[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
