@@ -219,6 +219,10 @@ export async function checkBranches(p, core, shot, waitForPage) {
   assert.equal(await draft.inputValue(), 'Keep the lantern lit');
   await p.reload();
   await last.getByText('Variation 217', { exact: true }).waitFor();
+  // Reload starts at the newest page. Bring the greeting back before switching openings.
+  assert.equal(await p.locator('.stream article').count(), 50);
+  await p.getByRole('button', { name: /Load earlier messages/ }).tap();
+  await p.locator('.loadEarlier').waitFor({state:'detached'});
   const start = p.locator('.stream article').first();
   await start.getByRole('button', { name: '1/2' }).tap();
   await results.getByText('2. A different opening').waitFor();

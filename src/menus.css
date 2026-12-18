@@ -1,4 +1,19 @@
 /* Shared settings pages and pickers */
+.stream .loadEarlier {
+  min-height: 44px;
+  flex: none;
+  align-self: center;
+  max-width: 100%;
+  background: #222a38;
+  color: #fff;
+  padding: 8px 14px;
+}
+.phone .generationPages .paginator :is(button, select) {
+  min-width: 44px;
+  min-height: 44px;
+}
+.phone .page > .stack:has(.generationPages) { overflow-y: auto; }
+.phone .page .generationPages { min-height: 300px; }
 main {
   --hairline: color-mix(in srgb, currentColor 12%, transparent);
   --paper: color-mix(in srgb, var(--accent) 6%, #12131b);

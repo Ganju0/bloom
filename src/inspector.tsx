@@ -11,7 +11,7 @@ import {
   type Room,
   type Run,
 } from './api';
-import { RunInfo } from './history';
+import { RunInfo, RunPage } from './history';
 import { MemoryPanel } from './memory';
 import { Btn } from './ui';
 import './inspector.css';
@@ -71,7 +71,7 @@ export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
           </select>
         </label>
       )}
-      <RunInfo run={run} />
+      {run.settings ? <RunInfo run={run} /> : <RunPage chat={chat.id} rows={[run]} />}
       {run.archived && !run.settings?.comparison ? (
         <small>Original prompt unavailable in a restored copy.</small>
       ) : (
