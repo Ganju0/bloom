@@ -538,7 +538,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_COMFY ||
     process.env.CHECK_DIAGNOSTICS ||
     process.env.CHECK_LLAMASWAP ||
-    process.env.CHECK_ATMOSPHERE
+    process.env.CHECK_ATMOSPHERE ||
+    process.env.CHECK_GRID
   ),
 });
 const p = await browserContext.newPage();
@@ -2776,6 +2777,7 @@ try {
   else if (process.env.CHECK_DIAGNOSTICS) await checkDiagnostics(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot);
+  else if (process.env.CHECK_GRID) await (await import('./desktop-grid.mjs')).checkDesktopGrid(p, shot);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_CONNECTIONS) await (await import('./connection-editing.mjs')).checkConnectionEditing(p, service.core, shot);
   else if (process.env.CHECK_PROVIDERS) await checkProviders();

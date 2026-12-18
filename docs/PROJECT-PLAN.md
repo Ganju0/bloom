@@ -40,9 +40,9 @@ Next • Test upward movement from the first touch, reversed gestures, URL bar c
 <!-- windows | In progress | Blueprint §0.6, §2.2 • Pins 34, 53, 56 • Owner direction -->
 The stage stays clear until the owner opens an app. Keep one baseline above a 34 px taskbar with pinned apps on the left and system controls, wallpaper, tiling, Stop, chat, split and clock on the right. A tappable notification at the top can bring back a hidden reply.
 
-Today • Windows minimize, maximize, resize, snap and tile. Chat starts on the right at 436 px. Two movable chat windows have tabs, distinct drafts and menus that follow their window. Desktop can switch model in its header.
+Today • Windows minimize, maximize, resize, snap and tile into 1, 2 or 3 columns or a 2×2 four-window grid, with predictable round-robin focus cycling (`Alt+\`` / `Alt+Shift+\`` or Window layout → `Next window`). Chat starts on the right at 436 px. Two movable chat windows have tabs, distinct drafts and menus that follow their window. Desktop can switch model in its header.
 
-Next • Test overlapping windows and the left-edge fallback for menus. Support a four-window grid and predictable focus cycling. Opening a menu in one chat must preserve the other chat’s focus, branch and work.
+Next • Test overlapping windows and the left-edge fallback for menus. Opening a menu in one chat must preserve the other chat’s focus, branch and work.
 
 ### Reading, touch and quick controls
 <!-- ergonomics | Review | Blueprint §0.2, §0.8, §2.4 • Visual guide • Pins 1–3, 7, 10–11, 14, 22–24, 27–29, 35, 38–39 -->
