@@ -45,6 +45,7 @@ const schema = `
 PRAGMA journal_mode=WAL;
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
+CREATE TABLE IF NOT EXISTS room_trash(room TEXT PRIMARY KEY REFERENCES rooms,token TEXT NOT NULL,at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
 ${personaSchema}
 ${bookSchema}
@@ -440,6 +441,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
         room = matches[0].id;
       }
+      requireActive(room);
     } else {
       const card = p.card && typeof p.card === 'object' ? p.card : null;
       ensure(card, 'Provide a room id or a character card.');
@@ -544,11 +546,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return {
       modelStats: all(modelStats),
       wallpapers,
+      trashedRooms: all(`SELECT t.room AS id,t.token,t.at,
+        coalesce(json_extract(r.card,'$.data.name'),json_extract(r.card,'$.name')) AS name,
+        (SELECT count(*) FROM chats WHERE room=t.room) AS chats
+        FROM room_trash t JOIN rooms r ON r.id=t.room ORDER BY t.at DESC,t.rowid DESC`),
       rooms: all(
         `SELECT rooms.id,openbloom.style,e.revision AS editRevision,g.revision AS grantRevision,g.selection
          FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room
          LEFT JOIN room_edits e ON e.room=rooms.id
          LEFT JOIN app_grants g ON g.room=rooms.id AND g.app='character' AND g.chat IS NULL
+         WHERE rooms.id NOT IN (SELECT room FROM room_trash)
          ORDER BY rooms.rowid`,
       ).map((r) => ({
         ...getRoom(r.id),
@@ -572,6 +579,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
+        WHERE c.room NOT IN (SELECT room FROM room_trash)
         ORDER BY c.updated DESC,c.rowid DESC`),
       connections: all('SELECT id,name,url,models,provider,limits,capabilities,router,runtime ' + connections).map(
         ({ limits, capabilities, router, runtime, ...c }) => ({
@@ -606,7 +614,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       personas: personas.list(),
       filesRevision,
       lorebooks: books.list(),
-      notes: all('SELECT * FROM notes ORDER BY title'),
+      notes: all('SELECT * FROM notes WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY title'),
     };
   }
   function summaryPreview(chat) {
@@ -1790,7 +1798,38 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return canvasResult ? {job} : { job, chat: chat.id };
   }
 
+  function requireActive(room) {
+    ensure(!one('SELECT 1 FROM room_trash WHERE room=?', room), 'Restore this character from Trash first.');
+  }
+
   async function action(type, p = {}) {
+    if (type === 'trashRoom' || type === 'recoverRoom') {
+      transaction(() => {
+        ensure(typeof p.room === 'string' && one('SELECT 1 FROM rooms WHERE id=?', p.room), 'Unknown character.');
+        if (type === 'recoverRoom') {
+          ensure(typeof p.token === 'string' &&
+            run('DELETE FROM room_trash WHERE room=? AND token=?', p.room, p.token).changes,
+            'Trash changed. Reopen Trash.');
+          return;
+        }
+        requireActive(p.room);
+        ensure(p.expectedRevision === edits.revision(p.room), 'Character changed. Reopen the editor.');
+        ensure(one('SELECT 1 FROM rooms WHERE id<>? AND id NOT IN (SELECT room FROM room_trash)', p.room),
+          'Keep at least one active character.');
+        ensure(!all('SELECT id FROM chats WHERE room=?', p.room).some(c => live.has(c.id)) &&
+          !one("SELECT 1 FROM comfy_jobs WHERE room=? AND status IN ('awaiting_approval','queued','running')", p.room),
+          'Finish or stop this character’s pending jobs first.');
+        run('INSERT INTO room_trash VALUES(?,?,?)', p.room, uid(), Date.now());
+      });
+      changed('', 'sync');
+      return {};
+    }
+    // A second device may still have the old room or a chat open.
+    if (typeof p.room === 'string' && type !== 'importChat') requireActive(p.room);
+    if (typeof p.chat === 'string' && type !== 'stop') {
+      const target = one('SELECT room FROM chats WHERE id=?', p.chat);
+      if (target) requireActive(target.room);
+    }
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
       changed('', 'sync');
