@@ -35,6 +35,7 @@ export type Prompt = {
   input: number;
   toolTokens?: number;
   omissions: string[];
+  rolls?: { expr: string; rolls: number[]; modifier: number; total: number }[];
   viewEnabled?:boolean;
   characterEnabled?:boolean;
   notesEnabled?: boolean;
@@ -368,6 +369,21 @@ function PromptView({
             </div>
           ))}
         </section>
+      )}
+      {!!result.rolls?.length && (
+        <div className="promptWarn" role="status">
+          <small>
+            Recorded rolls:{' '}
+            {result.rolls
+              .map(
+                (r) =>
+                  `${r.expr} = ${r.total} ([${r.rolls.join(', ')}]${
+                    r.modifier > 0 ? ' + ' + r.modifier : r.modifier < 0 ? ' - ' + Math.abs(r.modifier) : ''
+                  })`,
+              )
+              .join(' · ')}
+          </small>
+        </div>
       )}
       {omissions.map((reason) => (
         <p key={reason}>{reason}</p>
