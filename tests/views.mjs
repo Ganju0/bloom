@@ -10,9 +10,15 @@ const scene={title:'Lantern crossing',layout:'columns',theme:'sea',blocks:[
   {id:'map',type:'map',label:'River route',value:1,wide:true,
     points:[{name:'East bank',x:12,y:72},{name:'West bank',x:40,y:44},{name:'The market',x:68,y:54},{name:'Pine Hill',x:96,y:14}]},
 ]};
+const applyUpdate=Promise.withResolvers();
 const resume=Promise.withResolvers();
 export async function viewReply(body,requests) {
   requests.push(body);
+  if(body.tools?.[0]?.function.name==='update_block') {
+    await applyUpdate.promise;
+    const message={tool_calls:[{id:'helper',type:'function',function:{name:'update_block',arguments:'{"text":"19 coins"}'}}]};
+    return Response.json({choices:[{message,finish_reason:'tool_calls'}]});
+  }
   const first=requests.length<=2;
   if(!first) await resume.promise;
   const args=first?scene:{revision:1,changes:[
@@ -42,10 +48,10 @@ export async function checkViews(p,core,shot,requests) {
       }
       await shot(name+'-'+width);
       const bad=await p.locator(selector).first().evaluate(el=>
-        [el,...el.querySelectorAll('.viewScroll,.viewBlock,.row,button,input')].filter(n=>n.offsetWidth &&
+        [el,...el.querySelectorAll('.viewScroll,.viewBlock,.row,button,input,select,textarea')].filter(n=>n.offsetWidth &&
           (n.getBoundingClientRect().right>innerWidth+1 || n.getBoundingClientRect().left< -1 ||
            (!n.classList.contains('viewName') && n.scrollWidth>n.clientWidth+1) ||
-           (innerWidth<=390 && n.matches('button:not(.viewGrip),input') && n.offsetHeight<44)))
+           (innerWidth<=390 && n.matches('button:not(.viewGrip),input,select,textarea') && n.offsetHeight<44)))
           .map(n=>[n.className,n.innerText,n.scrollWidth,n.clientWidth,n.offsetHeight]));
       assert.deepEqual(bad,[],name+' at '+width);
     }
@@ -142,10 +148,38 @@ export async function checkViews(p,core,shot,requests) {
   await pane.getByText('21 coins').waitFor();
   assert.equal(await field.inputValue(),'');
   assert.ok(!JSON.stringify(requests).includes('Only this alternative'));
+  await field.fill('Keep this private');
+  await tap('Live view settings');
+  await tap('Update with a helper');
+  const form=p.locator('.viewUpdate');
+  const model=form.locator('select').first();
+  const control=form.locator('select').last();
+  assert.equal(await model.inputValue(),'');
+  await model.selectOption({index:1});
+  await control.selectOption('funds');
+  await form.locator('textarea').fill('Spend two coins');
+  await capture('helper','.viewUpdate');
+  await screen(process.env.VIEW_MOUSE?1280:320);
+  await tap('Update once');
+  await p.getByRole('button',{name:'Stop view update'}).waitFor();
+  await field.focus();
+  const scroll=pane.locator('.viewScroll');
+  const position=await scroll.evaluate(el=>{el.scrollTop=80;return el.scrollTop;});
+  applyUpdate.resolve();
+  await pane.getByText('19 coins').waitFor();
+  assert.ok(await field.evaluate(el=>document.activeElement===el));
+  assert.equal(await field.inputValue(),'Keep this private');
+  assert.equal(await scroll.evaluate(el=>el.scrollTop),position);
+  assert.equal(await composer.inputValue(),'Destination — Private destination');
+  const update=requests.at(-1);
+  assert.doesNotMatch(JSON.stringify(update),/private|ferry|Destination|East bank/i);
+  assert.equal(JSON.parse(update.messages[1].content).block.id,'funds');
+  await p.reload();
+  await pane.getByText('19 coins').waitFor();
   await tap('Live view settings');
   await access[press]();
   await pane.waitFor({state:'hidden'});
   await tap('Dismiss');
   assert.equal(await composer.inputValue(),'Destination — Private destination');
-  assert.equal(requests.length,6);
+  assert.equal(requests.length,7);
 }

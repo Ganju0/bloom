@@ -86,3 +86,5 @@ Owner extension · **Chat → open a widget** or **Expand canvas → Canvas**. A
 ## Live views
 
 Blueprint §0.3–4 · Implemented **Chat menu → Live view** beside Appearance. **Allow live views** applies to this chat and its branches. Tap the view title to reopen the controls. Automatic follows a desktop chat on its left when space permits. Above composer works in split view and on a phone. Drag the handle or use arrow keys. **Fill chat** keeps the native composer and latest reply. **Show conversation** returns to Automatic. **Choices** jumps down to suggestions. Selecting one or using the plus by a field adds text to the draft. **Hide on this device** leaves updates enabled. Switch permission off to stop them and retain the last saved state.
+
+**Update with a helper** opens a one-time picker for a base model and a single displayed value. Choose a control to see its current value. Enter a change and tap **Update once** to apply it directly, or **Back** to leave without sending. Use the composer’s Stop button while the helper runs. Switching local models may require a reload. The chat model, comparison lineup, draft and field inputs stay in place.

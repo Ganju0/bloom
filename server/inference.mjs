@@ -298,7 +298,7 @@ async function receive(
       response = await request();
       continue;
     }
-    if (params.tools && /tool|function/i.test(bodyText)) {
+    if (params.tools && !options.requireTools && /tool|function/i.test(bodyText)) {
       delete params.tools;
       delete params.tool_choice;
       toolsRejected = true;

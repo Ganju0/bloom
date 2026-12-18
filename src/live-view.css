@@ -149,3 +149,9 @@ main .liveView.beside {
 .viewLinks .settingRow > span {overflow:hidden;text-overflow:ellipsis}
 .viewLinks .settingRow > svg:last-child {display:none}
 .viewLinks .settingRow {min-width:0}
+.viewActions {display:grid;grid-template-columns:1fr 2fr;gap:8px}
+.viewUpdate.stack {gap:8px}
+.viewUpdate label {display:grid;grid-template-columns:minmax(0,1fr);gap:4px}
+.viewUpdate select {min-width:0;text-overflow:ellipsis}
+.viewUpdate .viewCurrent {overflow-wrap:anywhere;max-height:5em;overflow:auto}
+.phone .viewUpdate :is(select,textarea) {min-height:44px}

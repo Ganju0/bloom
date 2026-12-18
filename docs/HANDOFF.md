@@ -1,6 +1,6 @@
 # Continuing Bloom
 
-**Checkpoint · 18 December 2026** · The current milestone is branch-aware Live views. The next proposed implementation is an optional fast UI model. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
+**Checkpoint · 18 December 2026** · Branch-aware Live views now support a one-time helper. The next proposal is shared permission inspection and activity. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
 
 Bloom is a single-owner browser desktop for character and game conversations, local model testing and creative tools. Prioritize real phone use, with laptop support throughout. Keep the full-width taskbar, the phone launcher under the raised chat and desktop menus attached to their chat window. Preserve native chat, drafts, permission controls and Stop when a character changes the interface.
 
@@ -12,14 +12,16 @@ Bloom is a single-owner browser desktop for character and game conversations, lo
 4. Use a trusted LAN. Every permitted client can control the installation, including human-operated Ovis panes when configured. There is no development password. Keep the server off public networks. The default database is in `~/.bloom-a` and includes provider secrets. Stop the server before copying the data directory. Backups inside the database only protect against changes within that database.
 5. Start a chat with Sakura and a tool-capable model. Enable **Chat menu → Live view → Allow live views**. Ask for a journey with four map stops, a lantern meter and two choices. Take a route, regenerate, then revisit the first answer. Check the marker, meter and draft. Use the simulated test below if a model is unavailable.
 
+## One-time view helper
+
+Tap the view title → **Update with a helper**. Choose a tool-capable base model and one control. Ask to reduce the lantern meter by two. **Update once** applies the result directly and leaves the conversation and draft in place. The model choice lasts one request. Local swaps may unload a large dialogue model. Automatic delegation and persistent helper preferences remain open decisions.
+
+- `updateView` in [core](../server/core.mjs) shares scheduling, cancellation and generation history. The [Live view module](../server/views.mjs) restricts input, validates the response and appends a revision only at a childless assistant tip. Fork earlier turns first. [Tree backups](../server/trees.mjs) preserve revisions and omit permissions.
+- Use [server tests](../tests/views.test.mjs) for payload isolation, stale targets, duplicate calls, Stop, queue revocation and restore. [Browser checks](../tests/views.mjs) cover picker sizing, focus, scroll, private fields, draft and reload. Verify a real tool-capable provider, local swap, lock and Stop on both devices.
+
 ## Next proposed change
 
-Give the owner an optional faster model for a view update while the main model handles dialogue. No helper is wired up yet. Start with a single explicit update. Automatic delegation, model selection scope and the experience when switching a large local model are open design decisions.
-
-- Reuse the scene validator and per-chat access in [server/views.mjs](../server/views.mjs). The primary model already has `view_create`, `view_read` and `view_patch`. The current scene is inherited from the nearest saved ancestor. A new snapshot belongs to a successful reply. Preserve existing snapshots and sibling branches.
-- Send the helper only the requested change, relevant view data and allowed operations. Keep private field contents, drafts, unrelated messages, character instructions, secrets and other app grants out of the payload. Capture a simulated provider request to prove this.
-- Use existing scheduling and cancellation. Check the target chat, branch, scene identity, revision and current permission again before applying. Decide where a helper-only revision belongs before allowing writes at a turn with descendants.
-- Prove that stale work, duplicate responses, Stop, revoked access and provider failure leave the prior view intact. Check focus, scroll position, composer, reload, restart and restore. A disabled helper must leave normal chat and comparisons unchanged.
+Start with a shared read-only list of active grants and recent actions in Settings → Apps. Show the affected chat, scope and duration on narrow screens. Reuse existing revocation paths and redacted receipts. Check a stale grant, revocation on another device and an action still waiting for a model. Preserve the current individual controls.
 
 ## Implementation backlog
 
@@ -27,7 +29,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 | Area | Already in the checkout | Remaining work |
 | --- | --- | --- |
-| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views and local state | Optional helper above. Unify permission inspection, activity, cancellation, scoped file edits and opt-in diagnostics for one failed job. |
+| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, one-time helper and local state | Unify permission inspection, activity, cancellation, scoped file edits and opt-in diagnostics for one failed job. |
 | Canvas and reusable apps | Inline and expanded HTML, per-turn saves, a conversation picker and a reviewed result bridge | Versioned saves and undo, download, delete, Save to Apps, HTML Vault, package import/export, installation list, background tools, rules, event limits and rollback. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
@@ -50,7 +52,9 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 ## Verification
 
-The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
+The one-time helper passed the build, manifest verification, TypeScript, 177 Node tests, Firefox Project Plan, comparison and both Live view scenarios, plus the two-session HTTPS reconnect test. On a proxied host, include the host’s own private test address in both `NO_PROXY` and `no_proxy` for reconnect testing. The helper still needs live model and hardware checks.
+
+The earlier December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 
 Run from the repository root. The default browser scenario and each named scenario run separately. Firefox uses a disposable database and simulated endpoints. The publishing test uses a local Git remote.
 

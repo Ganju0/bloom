@@ -18,6 +18,7 @@ import {
   type Thread,
   type Comparison,
   type Job,
+  type ModelChoice,
   type MediaAsset,
   type ComfyJob,
   type Run,
@@ -44,6 +45,7 @@ export type ChatProps = {
   job?: Job;
   thinking?: string;
   supported?: string[];
+  choices: ModelChoice[];
   canSwitch: boolean;
   changeThinking: (v: string) => void;
   model: string;
@@ -976,7 +978,7 @@ export function ChatPane(p: ChatProps) {
   const tests = new Map((thread.comparisons || []).map((g) => [g.parent, g]));
   const tooLarge = !p.models && budget?.warning === 'over';
   const stopLabel =
-    job?.mode === 'compare' ? 'Stop comparison' : job?.mode === 'summary'
+    job?.mode === 'view' ? 'Stop view update' : job?.mode === 'compare' ? 'Stop comparison' : job?.mode === 'summary'
       ? 'Stop summary'
       : job?.mode === 'title'
         ? 'Stop title suggestion'
@@ -1246,7 +1248,7 @@ export function ChatPane(p: ChatProps) {
               <small>Waiting for server · {job.queue.position - 1}/{job.queue.total} finished</small>
             ) : (
               <small>
-                {job.queue ? 'Queue' : job.mode === 'summary'
+                {job.queue ? 'Queue' : job.mode === 'view' ? 'Updating view' : job.mode === 'summary'
                   ? 'Summarizing'
                   : job.mode === 'title'
                     ? 'Suggesting title'
@@ -1497,7 +1499,7 @@ export function ChatPane(p: ChatProps) {
               </div>
             </div>
           ) : menu === 'Live view' ? (
-            <ViewSettings thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported}/>
+            <ViewSettings choices={p.choices} running={running} thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported}/>
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
               key={thread.chat.id}

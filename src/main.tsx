@@ -913,6 +913,7 @@ function Bloom() {
         model={modelName}
         profile={requestProfile}
         supported={choice?.supported}
+        choices={choices}
         canSwitch={choices.length > 0}
         look={look}
         act={secondary ? secondAct : act}
