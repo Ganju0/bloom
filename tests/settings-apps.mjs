@@ -1,0 +1,46 @@
+import assert from 'node:assert/strict';
+
+export async function checkSettingsApps(p, shot) {
+  // 1. Desktop (1280px): open Settings -> Apps, inspect built-in tool, pause/resume, register & remove custom tool
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await p.goto('https://127.0.0.1:3003/');
+  await p.waitForSelector('nav.taskbar');
+  await p.getByRole('button', { name: 'Apps', exact: true }).click();
+  await p.locator('.pop').getByRole('button', { name: 'Settings', exact: true }).first().click();
+
+  const win = p.locator('.glass.window').last();
+  await win.getByText('Installed tools').waitFor();
+
+  // Open Notes lookup background tool and inspect metadata
+  await win.getByRole('button', { name: /Notes lookup/ }).click();
+  await win.getByText('Background').first().waitFor();
+  await win.getByText('1.0.0').first().waitFor();
+  await win.getByText('Bloom').first().waitFor();
+  await win.getByText('Last run').first().waitFor();
+  await win.getByRole('button', { name: 'Pause', exact: true }).click();
+  await win.getByRole('button', { name: 'Resume', exact: true }).waitFor();
+  await shot('settings-apps-detail-1280');
+  await win.getByRole('button', { name: 'Resume', exact: true }).click();
+  await win.getByRole('button', { name: 'Pause', exact: true }).waitFor();
+  await win.getByRole('button', { name: 'Back to installed tools', exact: true }).click();
+
+  // Register custom background tool, verify it appears, then remove it
+  await win.getByRole('button', { name: '+ Register', exact: true }).click();
+  await win.getByLabel('Tool name').fill('Journal watcher');
+  await win.getByLabel('Rule trigger').fill('On new message');
+  await win.getByLabel('Rule effect').fill('Track promised dates');
+  await win.getByRole('button', { name: 'Install tool', exact: true }).click();
+  await win.getByText('Journal watcher').first().waitFor();
+  await win.getByText('Track promised dates').first().waitFor();
+  await win.getByRole('button', { name: 'Remove', exact: true }).click();
+  await win.getByText('Installed tools').waitFor();
+  await win.getByText('Removed Journal watcher').waitFor();
+  assert.equal(await win.getByRole('button', { name: /Journal watcher/ }).count(), 0, 'Removed tool should disappear from list');
+
+  // 2. Phone (320px): resize into phone layout and verify Settings -> Apps renders cleanly with no horizontal overflow
+  await p.setViewportSize({ width: 320, height: 640 });
+  await p.getByText('Installed tools').waitFor();
+  await shot('settings-apps-320');
+  const overflow = await p.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(overflow <= 2, `320px viewport should not overflow horizontally (got ${overflow}px)`);
+}

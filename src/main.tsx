@@ -776,6 +776,7 @@ function Bloom() {
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
               diagnostics:data.diagnostics,
               notes:data.notes.filter(n=>n.room===room.id)}}
+            installedApps={data.installedApps || []}
             theme={
               <Theme
                 look={look}

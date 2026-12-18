@@ -521,6 +521,28 @@ export type Persona = PersonaSettings & {
   isDefault: number;
 };
 export const portraitUrl = (id: string) => '/api/portrait?id=' + encodeURIComponent(id);
+export type InstalledAppRule = {
+  trigger: string;
+  condition?: string;
+  effect: string;
+};
+
+export type InstalledApp = {
+  id: string;
+  name: string;
+  kind: 'window' | 'background' | 'hybrid';
+  builtin: boolean;
+  version: string;
+  author: string;
+  description: string;
+  rules: InstalledAppRule[];
+  access: string[];
+  paused: boolean;
+  lastRunAt: number | null;
+  installedAt: number;
+  updatedAt: number;
+};
+
 export type Data = {
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string }[];
@@ -543,6 +565,7 @@ export type Data = {
   favoriteModels?: string[];
   jobs: Job[];
   filesRevision: string;
+  installedApps?: InstalledApp[];
   notes: Note[];
   lorebooks?: BookInfo[];
 };
