@@ -1,0 +1,45 @@
+import assert from 'node:assert/strict';
+
+export async function checkConnectionEditing(page, core, shot) {
+  await core.action('connect', {
+    name: 'Local Test',
+    url: 'https://test.invalid/v1',
+    provider: 'auto',
+    key: 'sk-test-secret',
+  });
+
+  await page.setViewportSize({ width: 320, height: 660 });
+  await page.goto('https://127.0.0.1:3003/');
+  await page.waitForSelector('.composer textarea');
+
+  // Open Models app -> verify top-level Add API action is visible on Models tab at 320px
+  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Models', exact: true }).first().click();
+  await page.getByRole('button', { name: 'Add API', exact: true }).first().waitFor({ state: 'visible' });
+  const overflowModels = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  assert.equal(overflowModels, false, 'Models tab with Add API must not overflow at 320px');
+
+  // Switch to APIs tab and edit connection in place
+  await page.getByRole('button', { name: 'APIs', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit connection', exact: true }).first().click();
+  await page.waitForFunction(() => document.body.innerText.includes('Edit API connection'));
+  await shot('connection-edit-320');
+
+  const overflowEdit = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  assert.equal(overflowEdit, false, 'Edit API connection form must not overflow at 320px');
+
+  // Verify Clear saved API key checkbox is shown because hasKey is true
+  await page.getByText('Clear saved API key').waitFor({ state: 'visible' });
+
+  // Rename connection and save without re-entering key
+  const nameInput = page.locator('input[name="name"]');
+  await nameInput.fill('Renamed Local');
+  await page.getByRole('button', { name: 'Save connection', exact: true }).click();
+  await page.waitForFunction(() => document.body.innerText.includes('Renamed Local'));
+
+  // Verify connection ID and saved key were preserved
+  const conns = core.state().connections;
+  assert.equal(conns.length, 1);
+  assert.equal(conns[0].name, 'Renamed Local');
+  assert.equal(conns[0].hasKey, true);
+}
