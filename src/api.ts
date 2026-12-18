@@ -727,6 +727,13 @@ export const appList = {
 } as const;
 export type AppId = keyof typeof appList;
 export const ids = Object.keys(appList) as AppId[];
+export type WallFit = '' | 'cover' | 'contain';
+export type WallFrame = {
+  x: number;
+  y: number;
+  zoom: number;
+  fit: WallFit;
+};
 export const lookDefaults = {
   adaptive: true,
   autoTint: true,
@@ -740,6 +747,8 @@ export const lookDefaults = {
   x: 50,
   y: 42,
   zoom: 100,
+  fit: '' as WallFit,
+  frames: {} as Partial<Record<'desktop' | 'mobile', Partial<WallFrame>>>,
   accent: '#aab8d4',
   icons: false,
   cards: true,
