@@ -34,7 +34,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Canvas and reusable apps | Inline and expanded HTML, versioned per-turn saves with undo/restore/clear, branch-isolated save history, room-wide picker, download, soft delete/Trash, Save to Apps (single-file HTML Vault with versions and rollback) and a reviewed result bridge | Multi-file HTML Vault bundles, package import/export (`.bloomapp`/zip), installation list, background tools, rules, event limits and rollback. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, remembered descendants, independent split-view branch cursors, versions separate from swipes, context-only edits (including pinning, reordering and role changes), summaries, inspector, backups and persistent run statistics | Conditional context rules, finer token counts and large-history performance. |
-| Cards and lore | V2/V3 editing, CHARX import/export, portraits and separate wallpapers, history, personas, card lore and standalone books | Richer asset editing and visual artwork comparisons, trash and version conventions. Check imported lore placement and round trips. |
+| Cards and lore | V2/V3 editing, CHARX import/export, portraits and separate wallpapers, history, personas, card lore, standalone books and character Trash | Richer asset editing and visual artwork comparisons, version conventions. Check imported lore placement and round trips. |
 | Models and Studio | Shared stars, presets, top-level Add API, in-place connection editing, direct local engine detection, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Remaining engine-specific constraints and coordinated media recovery. Local server config editing and stage audio, video and Live2D are later goals. |
 | Shell and release | Mobile and desktop layouts, two chat windows, theme controls, curated theme presets, wallpaper Gallery picker with independent crop and fit, server jobs, event replay and SQLite | Window focus and tiling, notifications, room isolation checks, server paging for message bodies, physical playback checks, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
 
@@ -52,6 +52,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+Character Trash · Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_TRASH=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. Restart, stale revision and restore token, pending generation, last active character and recovery checks passed. Trash hides rooms without erasing data or revoking access. Verify competing edits and lock-screen recovery on a physical phone and laptop.
 
 Paging long chats · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.
 

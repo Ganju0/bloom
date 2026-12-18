@@ -367,11 +367,13 @@ export function LoreEntries({ book, update, v3 = false, toggle }: {
 }
 
 export function CardEditor({
+  canTrash,
   room,
   close,
   act,
   versions,
 }: {
+  canTrash: boolean;
   room?: Room;
   close: () => void;
   act: Action;
@@ -568,6 +570,17 @@ export function CardEditor({
             </a>
           )}
           <small>Saving keeps additional fields. Existing chats retain their opening message.</small>
+          {room && <>
+            <button className="trashRoom" disabled={!canTrash || saving || dirty || stale}
+              onClick={async () => {
+                if (!confirm('Move ' + room.card.name + ' to Trash? Chats, artwork, notes and permissions are kept. Restore from Characters → Trash.')) return;
+                save(true);
+                if (await act('trashRoom', { room: room.id, expectedRevision: original?.editRevision })) close();
+                save(false);
+              }}>Move to Trash</button>
+            {!canTrash ? <small>Keep at least one active character.</small> :
+              dirty && <small>Save your edits or reopen this character before moving it to Trash.</small>}
+          </>}
         </div>
       </Pages>
     </div>

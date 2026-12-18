@@ -54,6 +54,7 @@ const versionSourceLabel = (source?: Version['source']) =>
         ? 'Restore'
         : 'User edit';
 export function Characters({
+  trash,
   rooms,
   chat,
   personas,
@@ -61,6 +62,7 @@ export function Characters({
   enter,
   act,
 }: {
+  trash: Data['trashedRooms'];
   rooms: Room[];
   chat: Chat;
   personas: Persona[];
@@ -68,6 +70,7 @@ export function Characters({
   enter: (id: string) => void;
   act: Action;
 }) {
+  const [showTrash, viewTrash] = useState(false);
   const [edit, setEdit] = useState(''),
     [query, setQuery] = useState('');
   const [versions, history] = useState<Version[]>();
@@ -133,12 +136,40 @@ export function Characters({
     )}
     <CardEditor
       key={edit}
+      canTrash={rooms.length > 1}
       room={room}
       close={() => setEdit('')}
       act={act}
       versions={openHistory}
     />
   </>;
+  if (showTrash)
+    return (
+      <div className="stack">
+        <div className="row">
+          <Btn icon="ArrowLeft" label="Back to characters" run={() => viewTrash(false)} />
+          <strong>Trash · {trash.length}</strong>
+        </div>
+        <small>Restoring brings back chats, notes, artwork and saved permissions.</small>
+        {!trash.length ? <p>Trash is empty.</p> : (
+          <FindList items={trash} search="Search Trash" extract={r => r.name}
+            row={r => (
+              <div className="row trashItem" key={r.token}>
+                <span>{r.name}<small>{r.chats} {r.chats === 1 ? 'chat' : 'chats'} · {new Date(r.at).toLocaleString()}</small></span>
+                <button aria-label={'Restore ' + r.name} onClick={async () => {
+                  if (await act('recoverRoom', { room: r.id, token: r.token })) {
+                    reset();
+                    setQuery('');
+                    filterStars(false);
+                    viewTrash(false);
+                  }
+                }}>Restore</button>
+              </div>
+            )}
+          />
+        )}
+      </div>
+    );
   return (
     <Pages labels={['Characters', 'Personas']}>
       <div className="library">
@@ -187,6 +218,7 @@ export function Characters({
           >
             Favorites
           </button>
+          <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)} />
           <i />
           <Btn
             icon={list ? 'Grid2X2' : 'Menu'}

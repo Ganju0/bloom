@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Character Trash
+
+Requested checkpoint · Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_TRASH=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. Restart, stale revision and restore token, pending generation, last active character and recovery checks passed. Trash hides rooms without erasing data or revoking access. Verify competing edits and lock-screen recovery on a physical phone and laptop.
+
 ### Paging long chats
 
 Requested checkpoint · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.

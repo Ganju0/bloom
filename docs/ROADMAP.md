@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Character Trash · Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.
+
 Paging long chats · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.
 
 CHARX cards · Characters → Import accepts V3 CHARX archives with card.json and embedded assets. Edit → Data downloads the saved V3 card, portrait and referenced embedded files. Never fetch remote references or unpack paths on disk. Test round trips, invalid archives and downloads on both devices.

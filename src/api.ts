@@ -560,6 +560,7 @@ export type Data = {
   media?: MediaAsset[];
   diagnostics?: DiagnosticState;
   rooms: Room[];
+  trashedRooms: { id: string; token: string; at: number; name: string; chats: number }[];
   chats: Chat[];
   connections: Connection[];
   customModels?: CustomModel[];
