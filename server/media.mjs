@@ -1,3 +1,4 @@
+import { open } from 'node:fs/promises';
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -765,6 +766,16 @@ export function createMediaSystem({
     return { room };
   }
 
+  async function openMedia(id) {
+    const row = one('SELECT filename,mime FROM media_assets WHERE id=?', id);
+    if (!mediaDir || !row || !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(row.filename)) return null;
+    try {
+      return { file: await open(join(mediaDir, row.filename), 'r'), mime: row.mime };
+    } catch {
+      return null;
+    }
+  }
+
   function readMedia(id, { thumb = false } = {}) {
     const row = one('SELECT * FROM media_assets WHERE id=?', id);
     if (!row) return null;
@@ -1219,6 +1230,7 @@ export function createMediaSystem({
     saveStudioDraft,
     clearStudioDraft,
     readMedia,
+    openMedia,
     saveUploadedMedia,
     shareMedia,
     deleteMedia,

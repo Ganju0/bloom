@@ -2808,6 +2808,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       })),
     probeLlamaSwap: (id, model) => action('probe', { id, model }),
     gallery: (filters) => media.gallery(filters),
+    openMedia: media.openMedia,
     readMedia: (id, opts) => media.readMedia(id, opts),
     uploadMedia: (room, name, bytes, mime) => media.saveUploadedMedia(room, name, bytes, mime),
     state,
