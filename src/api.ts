@@ -206,6 +206,9 @@ export interface Room {
 }
 export type ContextEdit = {
   excluded?: boolean;
+  pinned?: boolean;
+  role?: 'user' | 'assistant' | 'system';
+  order?: number;
   text?: string;
   insert?: { role: 'user' | 'assistant' | 'system'; position: 'before' | 'after'; text: string };
 };

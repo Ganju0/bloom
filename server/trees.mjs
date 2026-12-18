@@ -157,8 +157,14 @@ export function trees({ one, all, run, tests }) {
     const revisions = { ...chat.revisions, [turn.id]: head };
     const edits = { ...chat.edits };
     if (!continuing && edits[turn.id]) {
-      const { insert, excluded } = edits[turn.id];
-      if (insert && !excluded) edits[turn.id] = { insert };
+      const { insert, excluded, pinned, role, order } = edits[turn.id];
+      const kept = {
+        ...(pinned ? { pinned: true } : {}),
+        ...(role ? { role } : {}),
+        ...(order !== undefined ? { order } : {}),
+        ...(insert ? { insert } : {}),
+      };
+      if (!excluded && Object.keys(kept).length) edits[turn.id] = kept;
       else delete edits[turn.id];
     }
     setContext(chat, { revisions, ...(chat.edits && { edits }) });

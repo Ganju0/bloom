@@ -240,3 +240,22 @@
   display: block;
   margin-top: 2px;
 }
+
+.contextEditor .checkRow {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.contextEditor .checkRow input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.phone .contextEditor .checkRow {
+  min-height: 44px;
+}
