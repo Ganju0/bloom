@@ -4,7 +4,7 @@ import { checkCharacter, characterReply } from './character.mjs';
 import { checkAccess, notesReply } from './access.mjs';
 import { checkCompare, checkRegens } from './compare.mjs';
 import { createRequire } from 'node:module';
-import { Readable } from 'node:stream';
+import { Readable, Writable } from 'node:stream';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -599,7 +599,16 @@ await p.context().route('**/*', async (route) => {
       this.body = body;
     },
   };
-  await service.handle(req, res);
+  if (url.pathname === '/api/media') {
+    const chunks = [];
+    const stream = new Writable({
+      write(chunk, encoding, done) { chunks.push(chunk); done(); },
+    });
+    stream.setHeader = res.setHeader.bind(res);
+    stream.writeHead = res.writeHead.bind(res);
+    await service.handle(req, stream);
+    res.body = Buffer.concat(chunks);
+  } else await service.handle(req, res);
   if (process.env.CHECK_COMPOSER && url.pathname === '/api/generate') await story.acknowledge();
   if (res.status > 399) console.log(url.pathname, res.status, res.body);
   await route.fulfill({

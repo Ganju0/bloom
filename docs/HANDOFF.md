@@ -33,7 +33,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
 | Cards and lore | V2/V3 editing, portraits and separate wallpapers, history, personas, card lore and standalone books | CHARX, richer asset editing and history comparisons, trash and version conventions. Check imported lore placement and round trips. |
 | Models and Studio | Shared stars, presets, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Connection editing, remaining engine-specific constraints, direct-engine detection, coordinated media recovery, diagnostics and thumbnails. Local server config editing and stage audio, video and Live2D are later goals. |
-| Shell and release | Mobile and desktop layouts, two chat windows, theme controls, server jobs, event replay and SQLite | Window focus and tiling, notifications, wallpaper crop and presets, room isolation checks, server pagination, media range delivery, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
+| Shell and release | Mobile and desktop layouts, two chat windows, theme controls, server jobs, event replay and SQLite | Window focus and tiling, notifications, wallpaper crop and presets, room isolation checks, server pagination, physical playback checks, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
 
 **Owner boundaries** · Ship only Sakura and Pi. Keep imported characters private. Preserve ordinary model selection for comparisons and avoid a dedicated RPG switch. No generic shell or Ovis tools for models. Elevated operation is deferred to one owner-designated Pi profile behind authenticated, restricted access. Character names and Assistant presets confer no such privilege. The reference project's filler apps are out of scope.
 
@@ -49,6 +49,8 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+Gallery media streaming · TypeScript, build, 174 automated tests, simulated Herdr, local publication and Firefox (default, Studio, character editing and plan) passed. Release plan proposal implemented for original media. GET streams from one open file and supports a single closed, open-ended or suffix byte range. HEAD returns metadata only. Firefox verified a suffix read in Gallery. Disposable HTTPS checks covered ten cancelled streams followed by seeks, HEAD and unsatisfiable ranges. Malformed or multipart requests fall back to full downloads. Check large video playback and repeated seeks on the physical phone and laptop.
 
 The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 

@@ -109,6 +109,10 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Gallery media streaming
+
+Release plan proposal implemented for original media. GET streams from one open file and supports a single closed, open-ended or suffix byte range. HEAD returns metadata only. Firefox verified a suffix read in Gallery. Disposable HTTPS checks covered ten cancelled streams followed by seeks, HEAD and unsatisfiable ranges. Malformed or multipart requests fall back to full downloads. Check large video playback and repeated seeks on the physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.
