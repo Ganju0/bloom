@@ -2178,3 +2178,7 @@ main[data-glass='openbloom'] .chat :is(.prose, .prose em, .actions button:has(sv
 [data-glass='openbloom'] .prose {
   line-height: 1.5;
 }
+
+@media print {
+  .popupAssistantTrigger, .popupAssistantDialog { display: none !important; }
+}
