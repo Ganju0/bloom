@@ -1,0 +1,55 @@
+.appActivity { min-width: 0; overflow-wrap: anywhere; }
+.appActivity .row strong { flex: 1; min-width: 0; }
+.activityTabs, .activityFilters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.activityFilters select { width: 100%; min-width: 0; }
+.interior .activityTabs button:not(.primary,.cover,.pin) {
+  border: 0;
+  border-bottom: 2px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+}
+.interior .activityTabs button[aria-pressed=true]:not(.primary,.cover,.pin) {
+  color: var(--accent);
+  border-color: currentColor;
+}
+.permissionRows details, .activityList li { border-bottom: 1px solid var(--line); }
+.permissionRows summary, .actionGroup > div, .activityList li > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.permissionRows details { margin: 0; font-size: inherit; color: inherit; }
+.permissionRows summary {
+  width: 100%;
+  border: 0;
+  margin: 0;
+  background: none;
+  padding: 9px 0;
+}
+.permissionRows summary::-webkit-details-marker { display: none; }
+.permissionRows summary::before { content: '▸'; color: var(--muted); }
+.permissionRows details[open] summary::before { content: '▾'; }
+.permissionRows summary span { flex: 1; }
+.permissionRows summary strong, .activityList strong {
+  color: var(--accent);
+  font-size: .92em;
+  text-align: right;
+  max-width: 53%;
+}
+.permissionRows p { margin: 0 0 6px; }
+.permissionRows details > small { display: block; padding-bottom: 12px; }
+.activityList { list-style: none; margin: 0; padding: 0; }
+.activityList li { display: grid; gap: 4px; padding: 8px 0; }
+.activityList strong::first-letter { text-transform: uppercase; }
+.phone .appActivity :is(button,select,summary) { min-height: 44px; min-width: 44px; }
+.menuRows .inspectionLinks { grid-template-columns: 3fr 2fr; }
+.actionGroup > div { flex-wrap: wrap; }
+.toolNames summary { display: flex; align-items: center; width: 100%; gap: 6px; }
+.toolNames summary::before { content: '+'; }
+.toolNames[open] summary::before { content: '−'; }
+.toolNames code { line-height: 1.65; }

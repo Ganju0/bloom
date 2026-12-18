@@ -119,7 +119,10 @@ test('Stopping or revoking an in-flight grant prevents publication',async t=>{
   const {job}=await f.send();
   await started.promise;
   assert.equal(f.scene(),null);
+  assert.equal(f.thread().recentActions[0].status,'staged');
   await f.act('stop',{job});
+  assert.equal(f.thread().recentActions[0].status,'discarded');
+  assert.equal(f.thread().recentActions[0].reply,'stopped');
   assert.equal(f.scene(),null);
   f.script(async body=>{
     if(!results(body).length) return tools(call('view_create',start));
@@ -140,6 +143,7 @@ test('A failed final response leaves the previous scene intact. Older settings c
     tools(call('view_patch',{revision:1,changes:[{id:'light',value:1}]})));
   await f.send();
   await assert.rejects(f.done(),/No visible answer/);
+  assert.equal(f.thread().recentActions[0].status,'discarded');
   assert.deepEqual(f.scene(),saved);
   await f.allow(false);
   await assert.rejects(f.act('viewAccess',{chat:f.chat,enabled:true,expected}),/access changed/);

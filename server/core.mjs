@@ -1,3 +1,4 @@
+import { appHistory } from './activity.mjs';
 import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
@@ -102,6 +103,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const run = (s, ...v) => db.prepare(s).run(...v);
   const personas = personaStore({ one, all, run, parseImage });
   const views = liveViews({one,run});
+  const history = appHistory({all,run});
   const access = appAccess({one,all,run});
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
@@ -297,8 +299,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (onPath(chat, target)) return chat;
     return tree.context({ ...baseline(chat.id), leaf: target });
   }
-  function finishJob(job, status, error, restarted = false) {
+  function finishJob(job, status, error, restarted = false, viewSaved = false) {
     access.finish(job);
+    history.finishViews(job,viewSaved);
     edits.finish(job,status);
     const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
     let recovery = request.target;
@@ -640,6 +643,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       liveView: views.access(chat),
       characterEdits: edits.list(chat),
       appActivity: access.activity(id),
+      recentActions: history.recent(id),
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
       comparisons: groups,
@@ -1079,6 +1083,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      if (canvasResult) history.record(chat.id,job,id,'canvas_share','shared');
       if (prepared.report.notesEnabled) access.claim(notePermission,job);
       if (batch) batch.task.candidates[batch.task.index].job = job;
       if (comparing) {
@@ -1194,8 +1199,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const MAX_TOOL_CALLS = 8;
       const conversation = [...messages];
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
-      const characterSession=edits.session(chat,job,answer,info.report.characterEnabled ? characterPermission : null,controller.signal,apps.log,info.report.messages);
-      const viewSession=views.session(chat,answer,info.report.viewEnabled ? viewGrant : null,controller.signal,apps.log);
+      const recordCall=entry=>{
+        apps.log.push(entry);
+        history.record(chat.id,job,answer,entry.tool,entry.status);
+      };
+      const characterSession=edits.session(chat,job,answer,info.report.characterEnabled ? characterPermission : null,controller.signal,recordCall,info.report.messages);
+      const viewSession=views.session(chat,answer,info.report.viewEnabled ? viewGrant : null,controller.signal,recordCall);
       const memoryCalls = [];
       const comfyCalls = [];
       let totalCalls = 0;
@@ -1578,6 +1587,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     awaitApproval: liveComfy.confirm,
                     setWallpaper: wp,
                   });
+                  history.record(chat.id,job,answer,fn,'queued',{media:created.id});
                   let submitOutcome = null;
                   if (!liveComfy.confirm) {
                     submitOutcome = await media.awaitJobSubmission(created.id);
@@ -1721,6 +1731,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
               }
             }
+            // A submitted Studio job already has a receipt linked to its own lifecycle.
+            if (entryLog && !(fn==='comfy_generate' && payload.jobId))
+              history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
             if (isComfyTool) comfyCalls.push(entryLog);
             else if (!isNotesTool && !isCharacterTool && !isViewTool) memoryCalls.push(entryLog);
             conversation.push({
@@ -1733,6 +1746,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls, appCalls:apps.log });
           for (const notice of notices) changed(chat.id, 'memory', notice);
           if (mutatedMemory) changed('');
+          changed(chat.id);
           round++;
           if (round >= MAX_TOOL_ROUNDS || totalCalls >= MAX_TOOL_CALLS) roundTools = null;
         }
@@ -1766,8 +1780,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           if (status === 'done' && !auxiliary && !continuing && info.report.loreStarts?.length)
             run('INSERT INTO lore_events VALUES(?,?)', answer, JSON.stringify(info.report.loreStarts));
-          if(status==='done') viewSession.commit();
-          finishJob(job, status, error, controller.signal.reason === shutdown);
+          const viewSaved = status==='done' && viewSession.commit();
+          finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
@@ -2138,7 +2152,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       if (type === 'canvasReview') return canvas.review(chat,p);
       if (type === 'canvasDismiss') {
-        transaction(()=>canvas.dismiss(chat,p));
+        transaction(()=>{
+          canvas.dismiss(chat,p);
+          history.record(chat.id,'',chat.leaf,'canvas_dismiss','dismissed');
+        });
         changed(chat.id);
         return {};
       }
@@ -2174,7 +2191,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
       }
       if (type === 'canvasResult') {
-        const result=transaction(()=>canvas.stage(chat,p));
+        const result=transaction(()=>{
+          const staged=canvas.stage(chat,p);
+          if (!staged.duplicate) history.record(chat.id,'',chat.leaf,'canvas_result','offered');
+          return staged;
+        });
         if (!result.duplicate) changed(chat.id);
         return result;
       }

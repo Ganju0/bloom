@@ -45,6 +45,8 @@ test('Canvas hands one structured result to one reply. Draft and private save ne
   assert.equal((await read()).status,'shared');
   await f.restart();
   assert.equal(core().canvas(turn).lastResult.status,'shared');
+  assert.deepEqual(f.thread().recentActions.map(a=>a.status),['shared','offered']);
+  assert.doesNotMatch(JSON.stringify(f.thread().recentActions),/lighthouse|roll|ignore me/);
   await assert.rejects(share(pending.id),/waiting/);
   assert.deepEqual(await stage(),{duplicate:true});
   assert.equal(requests.length,2);
@@ -68,6 +70,7 @@ test('Canvas results validate source, size, ID and branch. Dismiss and failed ge
   await act('canvasDismiss',{...target(),result:id});
   await f.restart();
   assert.equal(await read(),undefined);
+  assert.deepEqual(f.thread().recentActions.map(a=>a.status),['dismissed','offered']);
   assert.deepEqual(await stage(),{duplicate:true});
   await assert.rejects(share(id),/waiting/);
   await stage('fresh',{roll:6});

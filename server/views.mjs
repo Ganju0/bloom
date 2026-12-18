@@ -97,7 +97,7 @@ export function liveViews({one,run}) {
     const revision=permission(chat);
     return revision ? {enabled:true,revision,scene:current(chat,leaf)} : null;
   }
-  function session(chat,turn,grant,signal,log) {
+  function session(chat,turn,grant,signal,recordCall) {
     let scene=grant?.scene;
     let changed=false;
     const seen=new Map();
@@ -129,16 +129,18 @@ export function liveViews({one,run}) {
           changed=true;
           value={revision:scene.revision,staged:true,appliesAfterReply:true};
         }
-        log.push({tool,status:'ok',summary:tool==='view_read'?'Read view':'Staged revision '+scene.revision,at:Date.now()});
+        recordCall({tool,status:'ok',summary:tool==='view_read'?'Read view':'Staged revision '+scene.revision,at:Date.now()});
         if(call.id) seen.set(call.id,{signature,value});
         return value;
       } catch(error) {
-        log.push({tool,status:'blocked',summary:error.message,at:Date.now()});
+        recordCall({tool,status:'blocked',summary:error.message,at:Date.now()});
         return {error:error.message};
       }
     }
     function commit() {
-      if(changed && valid()) run('INSERT INTO live_views VALUES(?,?)',turn,JSON.stringify(scene));
+      if(!changed || !valid()) return false;
+      run('INSERT INTO live_views VALUES(?,?)',turn,JSON.stringify(scene));
+      return true;
     }
     return {valid,execute,commit};
   }

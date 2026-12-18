@@ -1,3 +1,4 @@
+import { AppActivity } from './activity';
 import { LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
 import { ComparisonReplies, modelRef } from './compare';
@@ -1411,7 +1412,7 @@ export function ChatPane(p: ChatProps) {
           title={menu === 'Summarize first half' ? summaryLabel : menu}
           close={closeMenu}
           position={menu === 'Chat' ? 'bottom' : ''}
-          focusOnOpen={menu === 'Chat' || menu === 'Prompt inspector'}
+          focusOnOpen={menu === 'Chat' || menu === 'Activity' || menu === 'Prompt inspector'}
         >
           {summaryOpen ? (
             <Summary
@@ -1461,11 +1462,10 @@ export function ChatPane(p: ChatProps) {
               )}
               <RegenCount key={thread.chat.id} regens={p.regens} setRegens={p.setRegens} />
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
-              <LinkRow
-                icon="ScrollText"
-                label="Prompt inspector"
-                run={() => setMenu('Prompt inspector')}
-              />
+              <div className="viewLinks inspectionLinks">
+                <LinkRow icon="ScrollText" label="Prompt inspector" run={()=>setMenu('Prompt inspector')}/>
+                <LinkRow icon="Activity" label="Activity" run={()=>setMenu('Activity')}/>
+              </div>
               <LinkRow
                 icon="GitBranch"
                 label="Chats & branches"
@@ -1496,6 +1496,10 @@ export function ChatPane(p: ChatProps) {
                 <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
               </div>
             </div>
+          ) : menu === 'Activity' ? (
+            <AppActivity key={thread.chat.id} fromChat room={room} thread={thread} back={()=>setMenu('Chat')}
+              model={model} supported={p.supported} comparing={!!p.models}
+              stop={running ? {label:stopLabel,run:()=>void act('stop',{job:job.id})} : undefined}/>
           ) : menu === 'Live view' ? (
             <ViewSettings thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported}/>
           ) : menu === 'Prompt inspector' ? (

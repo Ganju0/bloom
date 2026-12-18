@@ -1,0 +1,139 @@
+import { useState } from 'react';
+import { promptTools } from '../server/prompt.mjs';
+import { notesGrant } from '../server/app-tools.mjs';
+import { branch, type NoteGrant, type Room, type Thread } from './api';
+import { Btn } from './ui';
+import './activity.css';
+
+type Props = {
+  room: Room;
+  thread: Thread;
+  model: string;
+  supported?: string[];
+  comparing?: boolean;
+  back: () => void;
+  fromChat?: boolean;
+  stop?: {label:string;run:()=>void};
+};
+
+const names: Record<string,string> = {
+  notes:'Notes', character:'Character', view:'Live view', memory:'Memory',
+  comfy:'Media Studio', canvas:'Canvas', unknown:'Other',
+};
+
+function Permissions({room,thread,model,supported,comparing}:Props) {
+  const note:NoteGrant|undefined=notesGrant(room.noteGrants,thread.chat.id);
+  const card=room.characterGrant;
+  const studio=room.comfy;
+  const duration={once:'Next reply',chat:'This chat',room:'All chats'};
+  const tools=model && !comparing ? promptTools(room.memory,studio?.active ? studio : null,
+    supported,note,card,thread.liveView).tools : null;
+  const availability=comparing ? 'Comparisons run without tools.' :
+    !model ? 'Choose a model to use tools.' :
+    supported && !supported.includes('tools') ? 'This model reports no tool support.' :
+    tools ? 'Ordinary replies can use '+tools.length+' tools if the provider accepts them.' :
+    'No app tools are enabled for the next reply.';
+  const rows=[
+    ['Notes',note ? note.enabled ? duration[note.scope]+' · '+note.notes.length+' selected' : 'In use this reply'
+      : room.noteGrants?.length ? 'Off here' : 'Off',
+      'With access, the provider can receive selected titles and passages on request, including future edits. No writes.',
+      'Settings → Apps → Notes access'],
+    ['Character editing',card ? card.images?'Card + images':'Card only' : 'Off',
+      'When enabled, the provider can read saved fields including prompts and creator notes, across all chats. Image access adds Gallery references and artwork proposals. You review each edit in chat.',
+      'Settings → Apps → AI character editing'],
+    ['Live view',thread.liveView ? 'This chat' : 'Off',
+      'When enabled, the provider receives a scene outline. The model can read and change the scene on each branch. Only successful replies save changes. Private fields stay local unless you add them to a message and send it.',
+      'Chat menu → Live view'],
+    ['Memory',room.memory?.enabled?'All chats':'Off',
+      'When enabled, the provider receives your memory instructions. The model can search, save, change and delete memories across this character’s chats. Searches can send matching entries to the provider. This grants no transcript access.',
+      'Characters → Edit → Memory'],
+    ['Media Studio',!studio?.enabled?'Off':!studio.active?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
+      'When enabled across this character’s chats, the model can inspect and import workflows, configure controls, list models and Gallery media, prepare drafts and request generation. The provider can receive workflow inputs and Gallery prompts. '+
+      (card?'Character editing blocks direct Studio wallpaper changes.':'Studio access allows direct wallpaper changes. Approval for generation is separate.'),
+      'Characters → Edit → Memory → ComfyUI tools'],
+    ['Canvas','Review each time',
+      'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
+      'Review below the widget'],
+  ];
+  return <>
+    <small>{model && !comparing && <strong>{model} · </strong>}{availability} Hiding apps leaves access unchanged.</small>
+    <div className="permissionRows">
+      {rows.map(([name,state,scope,manage])=><details key={name}>
+        <summary><span>{name}</span><strong>{state}</strong></summary>
+        <p>{scope}</p><small>{manage}</small>
+      </details>)}
+    </div>
+    {tools && <details className="toolNames">
+      <summary>Tools for an ordinary reply</summary>
+      <code>{tools.map(t=>t.function.name).join(', ')}</code>
+    </details>}
+    <small>No automatic turns. Comparisons, repeated regenerations and continuations omit tools. Files, Ovis, terminal access and raw logs stay outside model tools.</small>
+  </>;
+}
+
+const statuses:Record<string,string>={
+  ok:'Completed',done:'Completed',error:'Failed',pending:'Needs review',awaiting_approval:'Needs approval',
+  interrupted:'Interrupted · check queue',staged:'Staged',discarded:'Discarded',
+};
+
+function Recent({thread}:{thread:Thread}) {
+  const [app,select]=useState('');
+  const [current,filter]=useState(false);
+  const path=new Map(branch(thread).map((turn,index)=>[turn.id,index+1]));
+  const turns=new Set(thread.turns.map(t=>t.id));
+  const history=thread.recentActions||[];
+  const entries=history.filter(e=>(!current || path.has(e.turn)) && (!app || e.tool.split('_')[0]===app));
+  const groups=new Map<string,typeof entries>();
+  for(const entry of entries) {
+    const key=entry.job || 'event-'+entry.receipt;
+    const group=groups.get(key);
+    if(group) group.push(entry);
+    else groups.set(key,[entry]);
+  }
+  return <>
+    <div className="activityFilters">
+      <select aria-label="Filter by app" value={app} onChange={e=>select(e.target.value)}>
+        <option value="">All apps</option>
+        {Object.entries(names).map(([id,name])=><option key={id} value={id}>{name}</option>)}
+      </select>
+      <select aria-label="Filter by branch" value={current?'current':''} onChange={e=>filter(!!e.target.value)}>
+        <option value="">All branches</option>
+        <option value="current">This branch</option>
+      </select>
+    </div>
+    <small>Latest 30 actions in this chat. Private inputs and results are omitted.</small>
+    {!entries.length && <p>{history.length?'No recent matches.':'No app activity yet.'}</p>}
+    {Array.from(groups,([key,group])=>{
+      const first=group[0];
+      const index=path.get(first.turn);
+      const where=index?'Message #'+index:turns.has(first.turn)?'Other branch':'Message unavailable';
+      return <section className="actionGroup" key={key}>
+        <div><strong>{where}</strong><small>{new Date(first.at).toLocaleString()}</small></div>
+        {first.reply && first.reply!=='done' && <small>Reply {first.reply}</small>}
+        <ol className="activityList">
+          {group.map(entry=><li key={entry.receipt}>
+            <div><small>{names[entry.tool.split('_')[0]]}</small>
+              <strong>{statuses[entry.status]||entry.status}</strong></div>
+            <span>{entry.summary}</span>
+          </li>)}
+        </ol>
+      </section>;
+    })}
+  </>;
+}
+
+export function AppActivity(props:Props) {
+  const [recent,show]=useState(!!props.fromChat);
+  return <section className="appActivity stack" aria-label="Permissions and activity">
+    <div className="row">
+      <Btn label={props.fromChat?'Back to chat menu':'Back to apps'} icon="ArrowLeft" run={props.back}/>
+      <strong>{props.room.card.name} · {props.thread.chat.title}</strong>
+      {props.stop && <button onClick={props.stop.run}>{props.stop.label}</button>}
+    </div>
+    <div className="activityTabs">
+      <button aria-pressed={!recent} onClick={()=>show(false)}>Permissions</button>
+      <button aria-pressed={recent} onClick={()=>show(true)}>Activity</button>
+    </div>
+    {recent?<Recent thread={props.thread}/>:<Permissions {...props}/>}
+  </section>;
+}

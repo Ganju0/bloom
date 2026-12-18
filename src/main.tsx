@@ -748,7 +748,7 @@ function Bloom() {
       case 'settings':
         return (
           <Settings
-            access={{character:room, chat, chats, refresh, activity:thread.appActivity,
+            access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
               notes:data.notes.filter(n=>n.room===room.id)}}
             theme={
               <Theme

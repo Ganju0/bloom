@@ -1,0 +1,97 @@
+import assert from 'node:assert/strict';
+
+export function activityReply(body,requests,signal) {
+  requests.push(body);
+  if(requests.length===4) return new Promise((_,reject)=>{
+    signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+  });
+  const message=body.messages.at(-1).role==='tool' ? {content:'Trip planned.'} : {
+    tool_calls:[
+      ['notes_list',{query:'private query'}],
+      ['memory_search',{query:'private query'}],
+      ['character_read',{field:'creator_notes'}],
+      ['view_read',{}],
+    ].map(([name,args],i)=>({id:'call-'+i,type:'function',function:{name,arguments:JSON.stringify(args)}})),
+  };
+  return Response.json({choices:[{message,finish_reason:message.tool_calls?'tool_calls':'stop'}]});
+}
+
+export async function checkActivity(p,core,shot,requests) {
+  const tap=name=>p.getByRole('button',{name,exact:true}).first().tap();
+  const panel=p.getByRole('region',{name:'Permissions and activity'});
+  const draft=p.locator('.composer textarea').first();
+  const capture=async name=>{
+    for(const width of [320,360,768,1280,1920,390]) {
+      await p.setViewportSize({width,height:width===320?568:width===768?390:844});
+      await panel.waitFor();
+      await shot(name+'-'+width);
+      const bad=await panel.evaluate(el=>[el,...el.querySelectorAll('button,select,summary,li,strong')].filter(n=>
+        n.offsetWidth && ((n.clientWidth && n.scrollWidth>n.clientWidth+1) || n.getBoundingClientRect().right>innerWidth+1 ||
+        n.getBoundingClientRect().left< -1 || (innerWidth<=390 && n.matches('button,select,summary') && (n.offsetHeight<44 || n.offsetWidth<44))))
+        .map(n=>[n.innerText,n.offsetHeight,n.scrollWidth,n.clientWidth]));
+      assert.deepEqual(bad,[],name+' at '+width);
+    }
+  };
+  await core.action('connect',{name:'Test',url:'https://activity.invalid/v1'});
+  const {id:chat,room}=core.state().chats[0];
+  const note=await core.action('note',{room,title:'Private note',body:'private query'});
+  await core.action('notesAccess',{chat,room,scope:'once',notes:[note.id],expected:[]});
+  await core.action('memoryProfile',{room,enabled:true});
+  await core.action('viewAccess',{chat,enabled:true,expected:null});
+  await core.action('characterAccess',{room,mode:'images',expected:null});
+  await core.action('comfyGrant',{room,enabled:true,confirm:true});
+  await p.setViewportSize({width:320,height:568});
+  await p.goto('https://127.0.0.1:3003/');
+  await tap('Home');await tap('Settings');await tap('Permissions & activity');
+  await panel.getByText('Next reply · 1 selected').waitFor();
+  await panel.getByText('Ask to generate').waitFor();
+  await panel.getByText('Card + images').waitFor();
+  await capture('overview');
+  await panel.getByText('Media Studio',{exact:true}).tap();
+  await panel.getByText(/blocks direct Studio/).waitFor();
+  await capture('permissions');
+  await panel.getByText('Tools for an ordinary reply').tap();
+  const tools=await panel.locator('code').innerText();
+  assert.match(tools,/notes_read/);
+  assert.doesNotMatch(tools,/comfy_set_wallpaper/);
+  await tap('Activity');
+  await panel.getByText('No app activity yet.').waitFor();
+  assert.equal(requests.length,0);
+  await tap('Back to apps');await tap('Chat');
+  await draft.fill('Plan a trip');await tap('Send');
+  await p.getByText('Trip planned.',{exact:true}).waitFor();
+  await draft.fill('Unsent draft');
+  await tap('Chat menu');await tap('Activity');
+  await panel.getByText('Read live view').waitFor();
+  assert.equal(await panel.locator('li').count(),4);
+  assert.equal(await panel.locator('.actionGroup').count(),1);
+  assert.equal(tools,requests[0].tools.map(t=>t.function.name).join(', '));
+  assert.doesNotMatch(await panel.innerText(),/Private note|private query|Unsent draft/);
+  await capture('activity');
+  await panel.getByLabel('Filter by app').selectOption('memory');
+  assert.equal(await panel.locator('li').count(),1);
+  await tap('Permissions');
+  await panel.locator('summary').filter({hasText:'Notes'}).getByText('Off').waitFor();
+  await core.action('memoryProfile',{room,enabled:false});
+  await panel.locator('summary').filter({hasText:'Memory'}).getByText('Off').waitFor();
+  await tap('Activity');
+  const answer=core.thread(chat).chat.leaf;
+  await core.action('select',{chat,turn:core.thread(chat).turns.find(t=>t.id===answer).parent});
+  await panel.getByText(/Other branch/).first().waitFor();
+  await panel.getByLabel('Filter by branch').selectOption('current');
+  await panel.getByText('No recent matches.').waitFor();
+  await core.action('select',{chat,turn:answer});
+  await panel.getByText('Read live view').waitFor();
+  await tap('Back to chat menu');await tap('Dismiss');
+  assert.equal(await draft.inputValue(),'Unsent draft');
+  assert.equal(requests.length,2);
+  await p.setViewportSize({width:320,height:568});
+  await tap('Send');
+  await tap('Chat menu');await tap('Activity');
+  await panel.getByText('Reply running').waitFor();
+  await panel.getByRole('button',{name:'Stop reply'}).tap();
+  await panel.getByText('Reply stopped').waitFor();
+  await panel.getByText('Message unavailable').waitFor();
+  assert.equal(core.thread(chat).recentActions[0].reply,'stopped');
+  assert.equal(requests.length,4);
+}

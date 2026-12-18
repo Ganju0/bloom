@@ -1,3 +1,4 @@
+import { activityReply, checkActivity } from './activity.mjs';
 import { checkViews, viewReply } from './views.mjs';
 import { canvasReply, checkCanvas } from './canvas.mjs';
 import { checkCharacter, characterReply } from './character.mjs';
@@ -449,6 +450,7 @@ const service = app({
     if (process.env.CHECK_VIEWS) return viewReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_CANVAS) return canvasReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_CHARACTER) return characterReply(JSON.parse(options.body));
+    if (process.env.CHECK_ACTIVITY) return activityReply(JSON.parse(options.body),requests,options.signal);
     if (process.env.CHECK_ACCESS) return notesReply(JSON.parse(options.body));
     if (process.env.CHECK_MEMORY) return memoryReply(JSON.parse(options.body));
     if (process.env.CHECK_COMFY) return comfyFetch(url, options);
@@ -524,6 +526,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
     (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
+    process.env.CHECK_ACTIVITY ||
     process.env.CHECK_MEMORY ||
     process.env.CHECK_PERSONAS ||
     process.env.CHECK_FILES ||
@@ -2724,6 +2727,7 @@ try {
   else if (process.env.CHECK_VIEWS) await checkViews(p,service.core,shot,requests);
   else if (process.env.CHECK_CANVAS) await checkCanvas(p,service.core,shot,requests);
   else if (process.env.CHECK_CHARACTER) await checkCharacter(p,service.core,shot,fixture);
+  else if (process.env.CHECK_ACTIVITY) await checkActivity(p,service.core,shot,requests);
   else if (process.env.CHECK_ACCESS) await checkAccess(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);

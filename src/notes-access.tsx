@@ -1,3 +1,4 @@
+import { AppActivity } from './activity';
 import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
 import { notesGrant } from '../server/app-tools.mjs';
@@ -10,7 +11,10 @@ type Props = {
   chat: Chat;
   chats: Chat[];
   notes: Note[];
-  activity: Thread['appActivity'];
+  thread: Thread;
+  model: string;
+  supported?: string[];
+  comparing?: boolean;
   refresh: () => Promise<void>;
 };
 
@@ -23,13 +27,16 @@ function describe(grant?:NoteGrant){
 
 export function AppPermissions({access,children}:{access:Props;children:ReactNode}) {
   const [editing,show]=useState(false);
+  const [inspecting,inspect]=useState(false);
   const [status,tell]=useState('');
   const active=notesGrant(access.character.noteGrants,access.chat.id);
   const elsewhere=!active && access.character.noteGrants?.length;
+  if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
   if(editing) return <NotesAccess {...access} close={text=>{tell(text);show(false);}}/>;
   return <div>
     <h3>AI access · {access.character.card.name}</h3>
     <div className="group">
+      <LinkRow label="Permissions & activity" icon="Activity" detail={access.chat.title} run={()=>inspect(true)}/>
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
         run={()=>{tell('');show(true);}}/>
     </div>
@@ -68,7 +75,8 @@ function Receipt({chat,entry}:{chat:string;entry:NonNullable<Thread['appActivity
   </div>;
 }
 
-function NotesAccess({character,chat,chats,notes,activity,refresh,close}:Props & {close:(text:string)=>void}) {
+function NotesAccess({character,chat,chats,notes,thread,refresh,close}:Props & {close:(text:string)=>void}) {
+  const activity=thread.appActivity;
   const grants=character.noteGrants||[];
   const [history,showHistory]=useState(false);
   const current:NoteGrant|undefined=notesGrant(grants,chat.id);
