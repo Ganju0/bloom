@@ -2730,6 +2730,7 @@ try {
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
+  else if (process.env.CHECK_THEME) await (await import('./theme-wallpaper.mjs')).checkThemeWallpaper(p, service.core, shot);
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
   else await checkDefault();
   assert.deepEqual(errors, []);

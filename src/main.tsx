@@ -1015,6 +1015,20 @@ function Bloom() {
     <Btn label="Hard Stop" icon="Square" size={14} active={busy} cls="stop" run={() => act('stop')} />
   );
   const roomFont = chatFontFamily(look.font, data.fonts || []);
+  const frameView = view as 'desktop' | 'mobile';
+  const savedFrame = look.frames?.[frameView];
+  const wallX = savedFrame?.x ?? look.x;
+  const wallY = savedFrame?.y ?? look.y;
+  const wallZoom = savedFrame?.zoom ?? look.zoom;
+  const wallFit: 'cover' | 'contain' =
+    (savedFrame?.fit || look.fit || (fromBloom && !custom ? original.fit : 'cover')) as 'cover' | 'contain';
+  const updateFrame = (patch: Partial<{ x: number; y: number; zoom: number; fit: '' | 'cover' | 'contain' }>) => {
+    const nextFrames = {
+      ...(look.frames || {}),
+      [frameView]: { x: wallX, y: wallY, zoom: wallZoom, fit: savedFrame?.fit ?? look.fit ?? '', ...patch },
+    };
+    updateLook({ ...look, frames: nextFrames });
+  };
   const vars = {
     ...glass.vars,
     fontFamily: roomFont || prefs.font + ', system-ui,sans-serif',
@@ -1031,7 +1045,6 @@ function Bloom() {
       '--veil': glass.balance,
       '--text': original.palette.text,
       '--muted': original.palette.textMuted,
-      '--fit': custom ? 'cover' : original.fit,
       '--middle': look[mobile ? 'mobile' : 'opacity'] === 100 ? 1 : 0.92,
       '--top': look[mobile ? 'mobile' : 'opacity'] === 100 ? 1 : 0.78,
     }),
@@ -1041,8 +1054,9 @@ function Bloom() {
     '--pop-alpha': theme.popOpacity + '%',
     '--menu-blur': theme.menuBlur + 'px',
     '--pop-blur': theme.popBlur + 'px',
-    '--position': look.x + '% ' + look.y + '%',
-    '--zoom': look.zoom / 100,
+    '--fit': wallFit,
+    '--position': wallX + '% ' + wallY + '%',
+    '--zoom': wallZoom / 100,
     '--blur': look.blur + 'px',
     '--frost': look.frost + 'px',
     '--size': look.size + 'px',
@@ -1335,17 +1349,23 @@ function Bloom() {
         <Pop title={room.card.name + ' · Wallpaper'} close={() => popup('')}>
           <Wallpaper
             room={rid}
-            view={view}
+            view={frameView}
             custom={!!custom}
+            frame={{ x: wallX, y: wallY, zoom: wallZoom, fit: wallFit }}
+            updateFrame={updateFrame}
             act={act}
-            reset={(restore) =>
+            reset={(restore) => {
+              const nextFrames = { ...(look.frames || {}) };
+              delete nextFrames[frameView];
               updateLook({
                 ...look,
+                frames: nextFrames,
                 x: restore ? (original?.look?.x ?? 50) : 50,
-                y: restore ? (original?.look?.y ?? 50) : 50,
+                y: restore ? (original?.look?.y ?? 42) : 50,
                 zoom: restore ? (original?.look?.zoom ?? 100) : 100,
-              })
-            }
+                fit: '',
+              });
+            }}
             close={() => popup('')}
           />
         </Pop>

@@ -1007,7 +1007,8 @@ main[data-glass='room'] .chat:after {
   background-image: var(--wallpaper, radial-gradient(ellipse at 33% 25%, #544348, #1b1b2b 68%, #0d1117));
   background-position: var(--position);
   transform: scale(var(--zoom));
-  background-size: cover;
+  background-size: var(--fit, cover);
+  background-repeat: no-repeat;
 }
 main:before {
   content: '';
@@ -2177,4 +2178,55 @@ main[data-glass='openbloom'] .chat :is(.prose, .prose em, .actions button:has(sv
 }
 [data-glass='openbloom'] .prose {
   line-height: 1.5;
+}
+
+.themePresets {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+}
+.themePreset {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  justify-content: flex-start;
+  min-width: 0;
+  padding: 6px 9px;
+  text-align: left;
+}
+.themePreset[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--soft));
+}
+.themeDot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  flex: none;
+  border: 1px solid color-mix(in srgb, var(--text) 24%, transparent);
+}
+.themePreset span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wallActions,
+.wallFit {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wallFit button {
+  flex: 1 1 0;
+}
+.wallFit button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, var(--soft));
+}
+.wallGallery {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+.phone :is(.themePreset, .wallFit button, .wallActions :is(button, .button)) {
+  min-height: 44px;
 }

@@ -56,9 +56,9 @@ Next • Compare quick controls near the composer with the top appearance previe
 <!-- atmosphere | In progress | Blueprint §2.1–2.4 • Pins 2, 12–14, 24, 35, 37, 44, 46–47 -->
 Let the room change the stage without washing out words. Sample artwork deterministically, target at least 4.5 to 1 text contrast and keep a neutral fallback. Support manual changes and optionally let a character propose a palette with a preview, contrast check and reset. No character-specific color rules.
 
-Today • Imported styles, Room glass, Classic, accent, app and popup color, opacity and blur, display-specific chat settings, per-room UI font selection (nine bundled SIL OFL fonts plus private custom `.otf`/`.ttf`/`.woff2`/`.woff` uploads), wallpaper upload and reset work. Auto tint can sample a still or portrait. Browser checks covered six profiles. A separate test sampled 120 synthetic gradients.
+Today • Imported styles, Room glass, Classic, accent, curated theme presets (Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, One Dark and Solarized), app and popup color, opacity and blur, display-specific chat settings, per-room UI font selection (nine bundled SIL OFL fonts plus private custom `.otf`/`.ttf`/`.woff2`/`.woff` uploads), wallpaper upload, room/shared Gallery picker, independent per-display crop (horizontal, vertical, zoom) and fit (`Cover` / `Contain`), and reset work. Auto tint can sample a still or portrait. Browser checks covered six profiles plus phone-to-desktop preset and framing checks (`320 px`–`1280 px`). A separate test sampled 120 synthetic gradients.
 
-Next • Extend the character editor’s Gallery picker to Wallpaper, add independent crop and fit, and presets such as Catppuccin, Gruvbox, Nord, Dracula, Tokyo Night, One Dark and Solarized. Test optional CRT, hearth, vignette and paper treatments as whole scenes. Keep effects off by default and controls stable during preview.
+Next • Test optional CRT, hearth, vignette and paper treatments as whole scenes. Keep effects off by default and controls stable during preview. Verify theme presets and wallpaper crop/fit on the physical phone and laptop.
 
 ### Room isolation and sharing
 <!-- isolation | In progress | Blueprint §0.5, §4 • Owner direction -->
