@@ -1,3 +1,4 @@
+import { CharacterReview } from './character-edit';
 import { ComparisonReplies, modelRef } from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
@@ -550,6 +551,8 @@ function Message({
             {inline && <Game turn={turn} act={act} />}
           </div>
         )}
+        {thread.characterEdits?.filter(d=>d.turn===turn.id).map(edit=>
+          <CharacterReview key={edit.id} edit={edit} room={room} chat={thread.chat.id} owner={p.owner} act={act}/>)}
         {(thread.comfyJobs || [])
           .filter((cj) => cj.turn === turn.id && cj.status !== 'dismissed')
           .map((cj) => (
@@ -994,7 +997,7 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
-    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id));
+    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1005,6 +1008,7 @@ export function ChatPane(p: ChatProps) {
       grants.memory,
       grants.comfy,
       grants.notes,
+      grants.character,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -1023,6 +1027,7 @@ export function ChatPane(p: ChatProps) {
     room.memory,
     room.comfy,
     room.noteGrants,
+    room.characterGrant,
     p.supported,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);

@@ -1,3 +1,4 @@
+import { checkCharacter, characterReply } from './character.mjs';
 import { checkAccess, notesReply } from './access.mjs';
 import { checkCompare, checkRegens } from './compare.mjs';
 import { createRequire } from 'node:module';
@@ -405,6 +406,7 @@ const service = app({
     : [
         {
           ...fixture,
+          ...(process.env.CHECK_CHARACTER ? {portrait:null}:{}),
           style: { configured: false },
           live: null,
           card: { name: 'Sakura', first_mes: 'Welcome to Bloom.' },
@@ -442,6 +444,7 @@ const service = app({
             : [{ id: 'Qwen-27B' }],
       });
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
+    if (process.env.CHECK_CHARACTER) return characterReply(JSON.parse(options.body));
     if (process.env.CHECK_ACCESS) return notesReply(JSON.parse(options.body));
     if (process.env.CHECK_MEMORY) return memoryReply(JSON.parse(options.body));
     if (process.env.CHECK_COMFY) return comfyFetch(url, options);
@@ -516,7 +519,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
-    process.env.CHECK_ACCESS ||
+    process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
     process.env.CHECK_MEMORY ||
     process.env.CHECK_PERSONAS ||
     process.env.CHECK_FILES ||
@@ -621,7 +624,7 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
+  if (process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY) {
     const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
@@ -2714,6 +2717,7 @@ try {
   else if (process.env.CHECK_FILES) await (await import('./files.mjs')).checkFiles(p,service.core,shot);
   else if (process.env.CHECK_LORE) await (await import('./lore.mjs')).checkLore(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_PERSONAS) await (await import('./personas.mjs')).checkPersonas(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_CHARACTER) await checkCharacter(p,service.core,shot,fixture);
   else if (process.env.CHECK_ACCESS) await checkAccess(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);

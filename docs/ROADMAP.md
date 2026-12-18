@@ -4,7 +4,9 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
-Blueprint §6.2–3 · Implemented the first registered app actions for Notes. Simulated requests verify scope, access revocation, restart, bounded reads, duplicate calls, stale IDs and disabled capabilities. Verify a harmless note over the LAN. Next, propose character field changes as drafts, require approval against a specific revision and test undo and conflicting edits before the canvas bridge.
+2026-12-17 · Owner request implemented. Characters supports portrait and separate phone and desktop wallpapers. AI proposals cover V2/V3 fields, Gallery and the current attachment. Review, approval, undo, rejection, expiry and revision checks passed against simulated requests. Try an edit on the phone while the laptop has an older draft. Verify approval with a real provider and a Studio-generated image. Generic fields in other apps remain future work.
+
+Blueprint §6.2–3 · Implemented the first registered app actions for Notes. Simulated requests verify scope, access revocation, restart, bounded reads, duplicate calls, stale IDs and disabled capabilities. Verify a harmless note over the LAN. The next implementation is the canvas bridge with explicit action results and view composition.
 
 2026-12-17 · Blueprint §6.3 owner workflow implemented. Files supports verified saves, search, history and Trash. Notes supports independent copies to Files. Test a conflicting edit over the LAN. Model writes remain deferred.
 

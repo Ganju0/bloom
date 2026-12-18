@@ -1,3 +1,4 @@
+import { Artwork, CharacterAccess, type Images } from './character-edit';
 import { patternWarning } from '../server/lore-pattern.mjs';
 import { entryRules, secondaryRules } from '../server/lore.mjs';
 import { useEffect, useState } from 'react';
@@ -402,9 +403,12 @@ export function CardEditor({
       active = false;
     };
   }, [room?.id]);
-  const d: Fields = room?.card || {};
+  const [original]=useState(room);
+  const [images,setImages]=useState<Images>({});
+  const stale=original?.editRevision!==room?.editRevision;
+  const d: Fields = original?.card || {};
   const [draft, edit] = useState<Fields>({});
-  const dirty = Object.keys(draft).length > 0 || !room || (!!initialFormat && format !== initialFormat);
+  const dirty = Object.keys(images).length>0 || Object.keys(draft).length > 0 || !room || (!!initialFormat && format !== initialFormat);
   const value = (key: string) => (Object.hasOwn(draft, key) ? draft[key] : d[key]);
   const update = (key: string, v: unknown) => edit((prev) => ({ ...prev, [key]: v }));
   const text = (key: string, label: string, rows = 0) => {
@@ -471,7 +475,7 @@ export function CardEditor({
         }
       }
     save(true);
-    if (await act('saveCard', { room: room?.id, fields, version: format })) close();
+    if (await act('saveCard', { room: room?.id, fields, version: format, images, expectedRevision:original?.editRevision })) close();
     save(false);
   };
   return (
@@ -486,16 +490,19 @@ export function CardEditor({
         )}
         <button
           type="button"
-          disabled={!format || saving}
+          disabled={!format || saving || stale}
           onClick={submit}
           className={dirty ? 'primary' : undefined}
         >
           Save
         </button>
       </div>
+      {stale && <p role="alert">Character or artwork changed elsewhere. Copy any unsaved text and reopen this editor.</p>}
       {(issue || error) && <p role="alert">{issue || error}</p>}
       <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
+          <Artwork room={room} images={images} update={setImages}/>
+          {room && <CharacterAccess room={room} act={act}/>}
           {text('name', 'Name')}
           {format === 3 && text('nickname', 'Nickname')}
           {text('description', 'Description', 5)}

@@ -190,7 +190,11 @@ export type NoteGrant = {
   revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; notes: string[]; enabled: boolean;
 };
 export type AppCall = {tool:string; status:string; summary:string; at:number};
+export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
 export interface Room {
+  editRevision?:string;
+  backgrounds?:Record<string,string>;
+  characterGrant?:{enabled:boolean;images:boolean;revision:string}|null;
   noteGrants?: NoteGrant[];
   original?: Original;
   memory?: MemoryProfile;
@@ -298,6 +302,7 @@ export type Comparison = {
   candidates: Candidate[];
 };
 export type Thread = {
+  characterEdits?:CharacterEdit[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
   comparisons?: Comparison[];
@@ -582,7 +587,7 @@ export function usePref<T>(key: string, initial: T) {
   }, [name, state[0]]);
   return state;
 }
-export const art = (room: Room) => (room.art ? '/api/art?id=' + room.id : '');
+export const art = (room: Room) => (room.art ? '/api/art?id=' + room.id + '&v=' + (room.editRevision || 'initial') : '');
 export function branch(thread: Thread) {
   const map = new Map(thread.turns.map((t) => [t.id, t]));
   const path: Turn[] = [];

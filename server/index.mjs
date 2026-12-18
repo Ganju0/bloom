@@ -80,9 +80,11 @@ export function app({
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
         const chunks = [];
         let size = 0;
+        // A new character can include three base64 encoded 8 MiB images.
+        const limit=path==='/api/saveCard'?34:24;
         for await (const chunk of req) {
-          if ((size += chunk.length) > 24 * 1024 * 1024)
-            throw Error('Maximum upload size is 24 MB.');
+          if ((size += chunk.length) > limit * 1024 * 1024)
+            throw Error('Maximum upload size is '+limit+' MB.');
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
@@ -217,7 +219,7 @@ export function app({
         const art = core.art(id, url.searchParams.get('view'));
         if (!art) return json({ error: 'No artwork.' }, 404);
         res.writeHead(200, {
-          'Content-Type': art[0] === 0xff ? 'image/jpeg' : 'image/png',
+          'Content-Type': art[0] === 0xff ? 'image/jpeg' : art[0] === 0x52 ? 'image/webp' : 'image/png',
           'Cache-Control': 'private,max-age=86400',
         });
         return res.end(art);

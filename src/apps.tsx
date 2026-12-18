@@ -33,7 +33,7 @@ const form = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
   return Object.fromEntries(new FormData(e.currentTarget));
 };
-type Version = { id: number; at: number; name: string; description?: string; first_mes?: string };
+type Version = { artwork?:string[]; id: number; at: number; name: string; description?: string; first_mes?: string };
 export function Characters({
   rooms,
   chat,
@@ -84,13 +84,14 @@ export function Characters({
                 <summary>
                   {v.name} · {new Date(v.at).toLocaleString()}
                 </summary>
+                {!!v.artwork?.length && <small>Also restores {v.artwork.map(s=>s==='mobile'?'phone wallpaper':s==='desktop'?'desktop wallpaper':s).join(', ')}</small>}
                 <p>{v.description}</p>
                 <p>{v.first_mes}</p>
                 <button
                   onClick={async () => {
                     if (
                       confirm('Restore this card? Your current version will stay in history.') &&
-                      (await act('restoreCard', { room: room.id, version: v.id }))
+                      (await act('restoreCard', { room: room.id, version: v.id, expectedRevision:room.editRevision }))
                     ) {
                       history(undefined);
                       setEdit('');

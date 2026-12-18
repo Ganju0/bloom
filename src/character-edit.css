@@ -1,0 +1,55 @@
+.artSlots,.artChoices,.artPair {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:8px;
+}
+.artSlots button,.artChoices button {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  grid-template-rows:auto 1fr;
+  padding:0;
+  overflow:hidden;
+  min-width:0;
+  border:1px solid var(--line);
+  border-radius:9px;
+}
+.artSlots button[aria-pressed=true] {border-color:var(--accent)}
+.artSlots button > span:last-child {padding:5px 3px;font-size:12px;text-wrap:balance;white-space:normal;align-self:center}
+.artSlots img,.artEmpty,.artPair img,.artChoices img {
+  width:100%;
+  height:clamp(62px,10dvh,98px);
+  object-fit:cover;
+  display:grid;
+  place-items:center;
+  background:var(--soft);
+}
+.artSlots button:first-child img {object-position:center 25%}
+.artPicker,.editReview section {border-block-end:1px solid var(--line);padding-block:10px}
+.artPicker,.editReview section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.artPicker input[hidden] {display:none}
+.artPicker .row {flex-wrap:wrap}
+.artChoices {grid-template-columns:repeat(auto-fill,minmax(62px,1fr));max-height:34dvh;overflow:auto;overscroll-behavior:contain}
+.artChoices img {height:auto;aspect-ratio:1}
+.artChoices button:disabled {opacity:.4}
+.characterAccess {border-block:1px solid var(--line)}
+.characterAccess summary {min-height:44px;cursor:pointer;line-height:1.35;font-size:14px;width:100%;border:0;background:none;padding:12px 0;margin:0}
+.characterAccess summary small {float:right;margin-left:8px}
+.characterAccess[open] summary small {display:none}
+.characterAccess > small,.characterAccess select {display:block;margin-bottom:10px;line-height:1.45}
+.characterAccess select {width:100%}
+.editReceipt {margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.editReceipt button {background:var(--soft);border:1px solid var(--line);padding:6px 12px;border-radius:8px;font-size:14px}
+.editReview {overflow-wrap:anywhere;font-size:14px;line-height:1.45}
+.editReview section > div {white-space:pre-wrap}
+.editReview section > small {color:var(--accent)}
+.editReview section > small:first-of-type {color:inherit;opacity:.75}
+.artPair {grid-template-columns:repeat(2,minmax(0,1fr))}
+.artPair img,.artPair .artEmpty {height:clamp(84px,15dvh,140px);object-fit:contain;border-radius:6px;margin-top:6px}
+.phone :is(.editReceipt,.editReview,.characterArt,.characterAccess) :is(button,select) {min-height:44px}
+
+
+.characterReview .pop .interior {display:flex;flex-direction:column;overflow:hidden}
+.characterReview .editReview {overflow-y:auto;overscroll-behavior:contain;min-height:0}
+.editReview > small {display:block;margin-bottom:6px}
+.reviewActions {flex:none;padding-top:8px;border-top:1px solid var(--line)}
+.phone .reviewActions button {min-height:44px}

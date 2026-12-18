@@ -153,7 +153,7 @@ Show exactly what would be sent and which model would receive it, including whet
 
 | User goal | Allowed steps | Evidence of completion |
 | --- | --- | --- |
-| Help edit a character | Read selected fields, propose changes to description, tags or greetings, show diff, apply on approval | Read-back of saved revision, linked previous version, undo |
+| Help edit a character | Read card fields, propose text and artwork changes, show diff, apply on approval | Read-back of saved revision, linked previous version, undo |
 | Help with a ComfyUI workflow | Inspect selected graph JSON, describe available inputs, patch named nodes in a draft, validate node types, resources and output limits, preview diff, submit to the configured provider after approval | Job ID, queue status, cancel, redacted diagnostics, stored Album asset ID and thumbnail |
 | Debug a failed generation | Read selected job summary and recent app diagnostics, suggest a parameter change, ask before retry | New job linked to original, actual response or failure |
 | Play an interactive story | Create a canvas, declare actions and state, present choices, consume a player action, draw a new scene | Saved scene revision, action receipt, branch-specific snapshot that survives reload |
@@ -173,7 +173,7 @@ An RPG can consist of a character, narrative history, a map and inventory drawn 
 ## Delivery order and release checks
 
 1. Implemented the first registry and saved Notes lookup. Automated checks cover denial, stale IDs, closed Notes, pagination, cancellation and duplicates. Check real devices and a tool-capable provider.
-2. Add draft fields and versioned character edits. Test simultaneous edits from both devices, approval expiry, rejected drafts and undo.
+2. Implemented versioned character and artwork proposals. Verify simultaneous edits from both physical devices. Generic app draft fields remain planned.
 3. Add view composition and the canvas action bridge. Test state restoration, screen lock, branch isolation and a generated app attempting an undeclared action.
 4. Add ComfyUI graph inspection, validation and approved jobs. Test interrupted requests, job recovery, cancellation, and one persisted asset per submission.
 5. Extend the same contract to more apps only after each has documented effects and test coverage. Keep PC management opt-in and separately authorized.
@@ -184,3 +184,11 @@ An RPG can consist of a character, narrative history, a map and inventory drawn 
 - An optional secondary model may prepare UI patches. Its inputs contain only the view, task and permitted state. Validate the result against the current revision. It inherits no authority from the primary model or the user.
 - Cover readiness, state changes, scoped storage, user actions, semantic events and requested images in the host bridge. Keep reactivity disabled until opted in. Start with the blueprint’s proposed 15-second cooldown and 120-token limit, then test against event storms. Hard Stop pauses it until user input.
 - Keep project feedback, uploaded HTML and local reports outside the character tool registry, chat history and model context. Owner review of plan comments is a separate development step.
+
+## Character editing and artwork
+
+Owner request · A character may help edit the whole card and artwork. The implementation uses a separate character grant for all its chats. Off by default. Card only enables `character_read` for one named field at a time and `character_propose` for one patch per eligible reply. The provider may receive prompts, lore and creator metadata. Reads return up to 6,000 UTF-16 units of JSON text with an offset. A proposal can replace any of the 22 editor fields, including entire arrays and objects, and change the V2/V3 format. No owner settings, access grants, chat edits or memory tools are included. Comparison batches, continuations, helper jobs and models known to lack tool support skip these tools.
+
+Card + images adds `character_images` for pages of eligible Gallery IDs, timestamps and source types, including shared images. No files, paths, pixels or generation prompts are sent by this lookup. A proposal may reference an available image ID, the current user attachment already in the request or reset for each of portrait, mobile and desktop. An ordinary chat attachment still goes to the chat provider. With character editing enabled, direct model wallpaper changes through Studio are disabled, including the automatic wallpaper option on queued model jobs. Existing standalone Studio permissions still govern generation. With editing off, Studio retains its independent wallpaper behavior.
+
+Bloom binds each proposal to the room, grant revision, original chat, reply and card and wallpaper revision. The server validates the patch at proposal, review and approval, including current Gallery sharing and image hashes. Only successful replies on the selected path can be approved. Stop, interruption, failure or grant changes discard pending edits. Pending proposals expire after 24 hours. Prompt inspector shows tool summaries. The reply holds the review and decision. Approval snapshots the previous card and affected artwork together in SQLite. Undo checks the applied revision to protect subsequent changes. The model cannot invoke approval or restore through its tools. Owner actions assume the trusted development LAN, which has no authentication.

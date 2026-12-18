@@ -1,3 +1,4 @@
+import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
 import { notesGrant } from '../server/app-tools.mjs';
 import { api, type Chat, type Note, type NoteGrant, type Room, type Thread } from './api';
@@ -32,6 +33,7 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
         run={()=>{tell('');show(true);}}/>
     </div>
+    <CharacterAccess key={access.character.id} room={access.character} refresh={access.refresh}/>
     {status && <small role="status">{status}</small>}
     {children}
   </div>;

@@ -1,3 +1,4 @@
+import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
 import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
@@ -84,6 +85,7 @@ CREATE TABLE IF NOT EXISTS custom_models(
 );
 ${memorySchema}
 ${mediaSchema}
+${characterSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
@@ -122,6 +124,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
     },
   });
+  const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath});
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id)';
@@ -290,6 +293,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   function finishJob(job, status, error, restarted = false) {
     access.finish(job);
+    edits.finish(job,status);
     const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
     let recovery = request.target;
     const fork = one(
@@ -382,15 +386,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   function parseImage(data) {
     const match = /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(data);
     ensure(match, 'Choose a JPEG, PNG or WebP image.');
-    const bytes = Buffer.from(match[2], 'base64');
-    const valid =
-      match[1] === 'image/png'
-        ? bytes.subarray(0, 8).toString('hex') === '89504e470d0a1a0a'
-        : match[1] === 'image/jpeg'
-          ? bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255
-          : bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP';
+    return validateImage(match[1],Buffer.from(match[2], 'base64'));
+  }
+  function validateImage(mime,bytes) {
+    const valid = (mime==='image/png' && bytes.subarray(0,8).toString('hex')==='89504e470d0a1a0a') ||
+      (mime==='image/jpeg' && bytes[0]===255 && bytes[1]===216 && bytes[2]===255) ||
+      (mime==='image/webp' && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP');
     ensure(valid && bytes.length <= 8 * 1024 * 1024, 'Choose a valid image up to 8 MB.');
-    return { mime: match[1], bytes };
+    return {mime,bytes};
   }
   function attach(id, data) {
     const { mime, bytes } = parseImage(data);
@@ -519,6 +522,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
   }
   function state() {
+    const wallpapers=all('SELECT room,view,revision FROM wallpapers');
+    const backgrounds=new Map();
+    for (const {room,view,revision} of wallpapers) {
+      if (!backgrounds.has(room)) backgrounds.set(room,{});
+      backgrounds.get(room)[view]=revision;
+    }
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
     const studioReady = media.isReady();
@@ -527,11 +536,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const waiting = [...live.values()].map(t => t.waiting).filter(Boolean);
     return {
       modelStats: all(modelStats),
-      wallpapers: all('SELECT room,view,revision FROM wallpapers'),
+      wallpapers,
       rooms: all(
-        'SELECT rooms.id,openbloom.style FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room ORDER BY rooms.rowid',
+        `SELECT rooms.id,openbloom.style,e.revision AS editRevision,g.revision AS grantRevision,g.selection
+         FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room
+         LEFT JOIN room_edits e ON e.room=rooms.id
+         LEFT JOIN app_grants g ON g.room=rooms.id AND g.app='character' AND g.chat IS NULL
+         ORDER BY rooms.rowid`,
       ).map((r) => ({
         ...getRoom(r.id),
+        characterGrant: r.grantRevision ? {enabled:true,revision:r.grantRevision,images:r.selection==='images'} : null,
+        editRevision: r.editRevision || 'initial',
+        backgrounds: backgrounds.get(r.id) || {},
         noteGrants: access.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
         comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id) },
@@ -613,6 +629,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return {
       ...(recovery && { recovery: recovery.job }),
       chat: withBooks(chat),
+      characterEdits: edits.list(chat),
       appActivity: access.activity(id),
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
@@ -925,8 +942,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
     const notePermission = !batch && !auxiliary && !continuing ? access.grant(chat) : null;
-    const { notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission);
+    const permission = !batch && !auxiliary && !continuing ? edits.grant(chat.room) : null;
+    const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
+    const { character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -999,6 +1018,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         comfyForPrompt,
         0,
         notesForPrompt,
+        characterForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1157,6 +1177,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const MAX_TOOL_CALLS = 8;
       const conversation = [...messages];
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
+      const characterSession=edits.session(chat,job,answer,info.report.characterEnabled ? characterPermission : null,controller.signal,apps.log,info.report.messages);
       const memoryCalls = [];
       const comfyCalls = [];
       let totalCalls = 0;
@@ -1216,8 +1237,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'The loaded model has different limits or settings. Review them and run it again.');
         }
         while (true) {
+          if (info.report.characterEnabled && !characterSession.valid()) {
+            ensure(!apps.log.some(entry=>entry.tool.startsWith('character_') && entry.status==='ok'),
+              'Character or access changed. Send again to continue.');
+            roundTools=roundTools?.filter(tool=>!tool.function.name.startsWith('character_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (info.report.notesEnabled && !apps.valid()) {
-            ensure(!apps.log.some(entry=>entry.status==='ok'),'Notes access changed. Send again to continue.');
+            ensure(!apps.log.some(entry=>entry.tool.startsWith('notes_') && entry.status==='ok'),'Notes access changed. Send again to continue.');
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('notes_'));
             if (!roundTools?.length) roundTools=null;
           }
@@ -1314,7 +1341,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             const liveComfy = media.grant(chat.room);
             let payload;
             let entryLog;
-            if (isNotesTool) {
+            const isCharacterTool=fn.startsWith('character_');
+            if (isCharacterTool) {
+              payload=characterSession.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+            } else if (isNotesTool) {
               payload=apps.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
             } else if (parseError) {
               payload = { error: parseError };
@@ -1333,6 +1363,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else {
               try {
+                if ((fn==='comfy_set_wallpaper' || (fn==='comfy_generate' && args?.setWallpaper)) &&
+                    (permission || edits.grant(chat.room))) throw Error('Wallpaper requires character artwork review.');
                 if (fn === 'comfy_list_workflows') {
                   const workflows = media.listWorkflows().map((w) => ({
                     id: w.id,
@@ -1663,7 +1695,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               }
             }
             if (isComfyTool) comfyCalls.push(entryLog);
-            else if (!isNotesTool) memoryCalls.push(entryLog);
+            else if (!isNotesTool && !isCharacterTool) memoryCalls.push(entryLog);
             conversation.push({
               role: 'tool',
               tool_call_id: call.id,
@@ -1731,6 +1763,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type==='characterAccess') {
+      transaction(()=>edits.configure(p));
+      changed('', 'sync');
+      return {};
+    }
+    if (['reviewCharacterEdit','approveCharacterEdit','rejectCharacterEdit','undoCharacterEdit'].includes(type)) {
+      const result=transaction(()=>edits.decide(getChat(p.chat),p.id,type));
+      if(type!=='reviewCharacterEdit') changed('', 'sync');
+      return result;
+    }
     if (type === 'noteReceipt') return access.receipt(getChat(p.chat),p.receipt);
     if (type === 'notesAccess') {
       const chat=getChat(p.chat);
@@ -1841,12 +1883,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           )
         : undefined;
       const card = editedCard(old, p.fields, p.version);
-      if (p.room)
-        transaction(() => {
-          run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
-          run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(card), p.room);
-        });
-      else result = transaction(() => addRoom({ card, image: null }));
+      if (p.room) transaction(()=>edits.save(p.room,card,p));
+      else result = transaction(() => {
+        const created=addRoom({card,image:null});
+        edits.save(created.room,null,p,true);
+        return created;
+      });
     } else if (type === 'room')
       result = transaction(() =>
         addRoom({
@@ -1871,14 +1913,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     else if (type === 'defaultPersona') personas.setDefault(p);
     else if (type === 'deletePersona') transaction(() => personas.remove(p));
     else if (type === 'restoreCard') {
-      const version = ensure(
-        one('SELECT card FROM versions WHERE rowid=? AND room=?', p.version, p.room),
-        'Version unavailable.',
-      );
-      transaction(() => {
-        run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
-        run('UPDATE rooms SET card=? WHERE id=?', version.card, p.room);
-      });
+      transaction(()=>edits.restore(p));
     } else if (type === 'card') {
       const old = JSON.parse(one('SELECT card FROM rooms WHERE id=?', p.room).card);
       const fields = character(old);
@@ -2053,7 +2088,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat));
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room));
         return draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -2064,6 +2099,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.memory,
           preview.comfy,
           preview.notes,
+          preview.character,
         );
       }
       if (type === 'game') {
@@ -2363,11 +2399,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     picture,
     portrait: personas.portrait,
     versions: (id) =>
-      all('SELECT rowid AS id,at,card FROM versions WHERE room=? ORDER BY rowid DESC', id).map((v) => {
+      all(`SELECT rowid AS id,at,card,
+        (SELECT json_group_array(slot) FROM version_art WHERE version=versions.rowid) AS artwork
+        FROM versions WHERE room=? ORDER BY rowid DESC`, id).map((v) => {
         const data = character(JSON.parse(v.card));
         return {
           id: v.id,
           at: v.at,
+          artwork: JSON.parse(v.artwork),
           name: data.name,
           description: data.description,
           first_mes: data.first_mes,

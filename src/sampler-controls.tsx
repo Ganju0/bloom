@@ -19,10 +19,10 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
-  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id));
+  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant);
   const report =
     include && ready
-      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy, grants.notes)
+      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy, grants.notes, grants.character)
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;
   const body = JSON.stringify(completionBody(requestProfile.model, params, messages, false, grants.tools), null, 2);
