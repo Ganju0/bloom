@@ -643,6 +643,9 @@ export const tuningDefaults = {
   samplers: [] as string[],
   cache_prompt: '',
   grammar: '',
+  json_schema: '',
+  logit_bias: {} as Record<string, number>,
+  banned_strings: [] as string[],
   chat_template: '',
   template_values: {} as Record<string, string | boolean | number>,
   reasoning_effort: '',
@@ -692,7 +695,7 @@ export function profile(ref: string, t: Tuning, capacity?: number) {
     else if (typeof v === 'object') {
       if (Object.keys(v).length) params[key] = v;
     } else if (
-      ['reasoning_budget_message', 'reasoning_effort', 'grammar', 'chat_template'].includes(key)
+      ['reasoning_budget_message', 'reasoning_effort', 'grammar', 'json_schema', 'chat_template'].includes(key)
     )
       params[key] = v;
     else params[key] = Number(v);

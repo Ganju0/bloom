@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { branch, type Thread, type Room, type Tuning, type profile } from './api';
-import { samplerOrder, templateValues } from '../server/providers.mjs';
+import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
 import { notesGrant } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
@@ -312,5 +312,85 @@ export function Templates({
         </div>
       )}
     </>
+  );
+}
+
+export function LogitBias({
+  values,
+  change,
+}: {
+  values: Record<string, number>;
+  change: (values: Record<string, number>) => void;
+}) {
+  const [tokenId, setTokenId] = useState('');
+  const [bias, setBias] = useState('');
+  const clean = parseLogitBias(values);
+  const id = tokenId.trim();
+  const num = bias.trim() === '' ? NaN : Number(bias);
+  const validId = /^\d{1,10}$/.test(id);
+  const validBias = Number.isFinite(num) && num >= -100 && num <= 100;
+  const entries = Object.entries(clean);
+  return (
+    <div className="stack compact">
+      <strong>Logit bias</strong>
+      <small>Token ID (integer) and bias (-100 to 100).</small>
+      {entries.map(([k, v]) => (
+        <div key={k} className="row stringItem">
+          <code>
+            {k}: {v}
+          </code>
+          <i />
+          <Btn
+            icon="X"
+            label={'Remove token bias ' + k}
+            run={() => {
+              const next = { ...clean };
+              delete next[k];
+              change(next);
+            }}
+          />
+        </div>
+      ))}
+      <form
+        className="row"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!validId || !validBias) return;
+          if (!Object.hasOwn(clean, id) && entries.length >= 64) return;
+          change({ ...clean, [id]: num });
+          setTokenId('');
+          setBias('');
+        }}
+      >
+        <input
+          aria-label="Token ID"
+          placeholder="Token ID"
+          inputMode="numeric"
+          maxLength={10}
+          value={tokenId}
+          onChange={(e) => setTokenId(e.target.value)}
+        />
+        <input
+          aria-label="Token bias"
+          placeholder="-100 to 100"
+          type="number"
+          min={-100}
+          max={100}
+          step="any"
+          value={bias}
+          onChange={(e) => setBias(e.target.value)}
+        />
+        <button
+          disabled={
+            !validId || !validBias || (!Object.hasOwn(clean, id) && entries.length >= 64)
+          }
+        >
+          {Object.hasOwn(clean, id) ? 'Update' : 'Add'}
+        </button>
+      </form>
+      {(id && !validId) || (bias.trim() !== '' && !validBias) ? (
+        <small role="status">Enter an integer token ID and a bias between -100 and 100.</small>
+      ) : null}
+    </div>
   );
 }
