@@ -722,6 +722,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'chat_template',
         'stop',
         'grammar',
+        'json_schema',
+        'logit_bias',
+        'banned_strings',
       ])
         delete values[key];
     }

@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
-import { Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
-import { availableFields, maxSeed, minimum, parameters, provider } from '../server/providers.mjs';
+import { LogitBias, Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
+import { availableFields, maxSeed, minimum, parameters, parseJsonSchema, provider } from '../server/providers.mjs';
 import { profile, defaultsFor, tuningFor, usePref, type Tuning } from './api';
 import { Pages, trackFill } from './menus';
 import { Btn } from './ui';
@@ -485,6 +485,36 @@ export function Samplers({
             ['mirostat_tau', 'Target entropy', 0.1, 10, 0.1],
             ['mirostat_eta', 'Learning rate', 0.01, 1, 0.01],
           ])}
+        {supports('banned_strings') && (
+          <Strings
+            label="Banned strings"
+            limit={32}
+            values={tune.banned_strings}
+            change={(banned_strings) => save({ ...tune, banned_strings })}
+          />
+        )}
+        {supports('logit_bias') && (
+          <LogitBias
+            values={tune.logit_bias}
+            change={(logit_bias) => save({ ...tune, logit_bias })}
+          />
+        )}
+        {supports('json_schema') && (
+          <label>
+            JSON schema (response_format)
+            <textarea
+              rows={5}
+              spellCheck={false}
+              maxLength={32768}
+              placeholder='{"type":"object","properties":{"reply":{"type":"string"}},"required":["reply"],"additionalProperties":false}'
+              value={tune.json_schema}
+              onChange={(e) => save({ ...tune, json_schema: e.target.value })}
+            />
+            {tune.json_schema.trim() && !parseJsonSchema(tune.json_schema) && (
+              <small role="status">Enter a valid JSON object schema (omitted until valid).</small>
+            )}
+          </label>
+        )}
         {supports('grammar') && (
           <label>
             GBNF grammar
