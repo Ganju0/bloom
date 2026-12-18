@@ -4,7 +4,8 @@ export const maxSeed = 2147483647;
 const fields = (...names) => Object.fromEntries(names.map((name) => [name, name]));
 const base = fields('stop', 'temperature', 'top_p', 'max_tokens', 'presence_penalty');
 const standard = { ...base, frequency_penalty: 'frequency_penalty' };
-const common = { ...standard, seed: 'seed' };
+const constraints = { json_schema: 'response_format', logit_bias: 'logit_bias' };
+const common = { ...standard, ...constraints, seed: 'seed' };
 const sampling = fields('top_k', 'min_p');
 const extended = { ...sampling, repeat_penalty: 'repetition_penalty' };
 const template = { chat_template_kwargs: 'chat_template_kwargs' };
@@ -57,7 +58,18 @@ const local = {
 export const providers = {
   compatible: { name: 'OpenAI-compatible', fields: common },
   llamacpp: { name: 'llama.cpp', fields: { ...local, ...budget, nsigma: 'top_n_sigma' } },
-  tabbyapi: { name: 'TabbyAPI', fields: { ...standard, ...extended, ...template, ...dry, ...budget } },
+  tabbyapi: {
+    name: 'TabbyAPI',
+    fields: {
+      ...standard,
+      ...constraints,
+      ...extended,
+      ...template,
+      ...dry,
+      ...budget,
+      banned_strings: 'banned_strings',
+    },
+  },
   vllm: {
     name: 'vLLM',
     fields: {
@@ -81,6 +93,7 @@ export const providers = {
       nsigma: 'nsigma',
       repeat_penalty: 'rep_pen',
       reasoning_budget: 'thinking_budget_tokens',
+      banned_strings: 'banned_strings',
     },
   },
   ollama: { name: 'Ollama', fields: { ...common, chat_template_kwargs: 'reasoning_effort' } },
@@ -104,7 +117,7 @@ export const providers = {
     name: 'Custom (all controls)',
     fields: {
       ...local,
-      ...fields('chat_template', 'nsigma', 'reasoning_budget', 'reasoning_budget_message'),
+      ...fields('chat_template', 'nsigma', 'reasoning_budget', 'reasoning_budget_message', 'banned_strings'),
     },
   },
 };
@@ -170,6 +183,40 @@ function stringList(value, limit, chars) {
   )
     return;
   return [...new Set(value)];
+}
+/**
+ * Parse and validate a JSON Schema string for `response_format`.
+ * Returns the parsed schema object or null if unset/invalid.
+ * @param {unknown} value
+ */
+export function parseJsonSchema(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 32768) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+/**
+ * Sanitize a token-ID -> bias map (up to 64 integer token IDs, finite bias in [-100, 100]).
+ * @param {unknown} values
+ * @returns {Record<string, number>}
+ */
+export function parseLogitBias(values) {
+  if (!values || Array.isArray(values) || typeof values !== 'object') return {};
+  const entries = [];
+  for (const [key, raw] of Object.entries(values)) {
+    if (entries.length >= 64) break;
+    if (!/^\d{1,10}$/.test(key)) continue;
+    const num = Number(raw);
+    if (!Number.isFinite(num) || num < -100 || num > 100) continue;
+    entries.push([key, num]);
+  }
+  return Object.fromEntries(entries);
 }
 export function templateValues(values) {
   if (!values || Array.isArray(values) || typeof values !== 'object') return {};
@@ -238,10 +285,30 @@ export function parameters(id, values, continuing = false, supported = undefined
         value.length <= 65536
       )
         result[field] = value;
+    } else if (key === 'json_schema') {
+      if (!continuing) {
+        const schema = parseJsonSchema(value);
+        if (schema) {
+          result[field] = {
+            type: 'json_schema',
+            json_schema: { name: 'bloom_response', strict: true, schema },
+          };
+        }
+      }
+    } else if (key === 'logit_bias') {
+      const bias = parseLogitBias(value);
+      if (Object.keys(bias).length) result[field] = bias;
     } else if (key === 'cache_prompt') {
       if (typeof value === 'boolean') result[field] = value;
-    } else if (key === 'stop' || key === 'dry_sequence_breakers' || key === 'samplers') {
-      const items = stringList(value, key === 'stop' ? 4 : 64, 512);
+    } else if (
+      key === 'stop' ||
+      key === 'dry_sequence_breakers' ||
+      key === 'samplers' ||
+      key === 'banned_strings'
+    ) {
+      const limit = key === 'stop' ? 4 : key === 'banned_strings' ? 32 : 64;
+      const chars = key === 'banned_strings' ? 256 : 512;
+      const items = stringList(value, limit, chars);
       if (items && (key !== 'samplers' || items.every((s) => samplerOrder.includes(s))))
         result[field] = items;
     } else if (key === 'mirostat') {
