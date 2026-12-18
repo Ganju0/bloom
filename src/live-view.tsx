@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { art, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
+import { art, type ModelChoice, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
 import { Btn, Icon } from './ui';
 import { Switch } from './menus';
 import './live-view.css';
@@ -29,12 +29,77 @@ export function useViewLayout(chat:string,mobile:boolean) {
 }
 type Layout=ReturnType<typeof useViewLayout>;
 
-export function ViewSettings({thread,layout,act,close,supported}:{
+function ViewUpdate({thread,choices,act,close,back,running}:{
+  thread:Thread;choices:ModelChoice[];act:Action;close:()=>void;back:()=>void;running:boolean;
+}) {
+  const {chat,turns}=thread;
+  const access=thread.liveView!;
+  const scene=access.scene!;
+  const blocks=scene.blocks.filter(b=>b.type!=='field' && b.type!=='image');
+  const models=choices.filter(m=>!m.custom && (!m.supported || m.supported.includes('tools')));
+  const [model,setModel]=useState('');
+  const [block,setBlock]=useState('');
+  const [instruction,write]=useState('');
+  const [busy,wait]=useState(false);
+  const selected=models.find(m=>m.id===model);
+  const target=blocks.find(b=>b.id===block);
+  const tip=turns.find(t=>t.id===chat.leaf);
+  const reason=running?'Wait for the current job or use Stop.':
+    tip?.role!=='assistant' || turns.some(t=>t.parent===chat.leaf)?'Choose the last reply or fork this branch first.':
+    !blocks.length?'This view has no values to update. Fields and images stay private.':
+    !models.length?'Connect a model with tool support in Models first.':'';
+  async function update() {
+    if(busy || reason || !selected || !target || !instruction.trim()) return;
+    wait(true);
+    const result=await act('updateView',{
+      chat:chat.id,leaf:chat.leaf,contextId:chat.contextId,expected:access.revision,
+      scene:scene.id,revision:scene.revision,block,instruction,
+      connection:selected.connectionId,model:selected.baseModel,provider:selected.provider,
+    });
+    wait(false);
+    if(result) close();
+  }
+  return <div className="stack viewPrefs viewUpdate">
+    <strong>{scene.title} · v{scene.revision}</strong>
+    {reason?<p>{reason}</p>:<>
+      <small>Only the chosen control and your request go to the helper. Updates apply immediately. Your chat model stays selected.</small>
+      <label>Helper model
+        <select value={model} onChange={e=>setModel(e.target.value)}>
+          <option value="">Choose for this update</option>
+          {models.map(m=><option key={m.id} value={m.id}>{m.server} · {m.name}</option>)}
+        </select>
+      </label>
+      {selected?.router==='llama-swap' && <small>Loading this model may unload the current one.</small>}
+      <label>Control
+        <select value={block} onChange={e=>setBlock(e.target.value)}>
+          <option value="">Choose a value</option>
+          {blocks.map(b=><option key={b.id} value={b.id}>{b.label || b.type} · {b.id}</option>)}
+        </select>
+      </label>
+      {target && <small className="viewCurrent">{target.points?.map((p,i)=>i+1===target.value?'● '+p.name:p.name).join(' → ') ||
+        target.items?.join(' · ') || target.text || (target.value+' / '+target.max)}</small>}
+      <label>Requested change
+        <textarea rows={2} maxLength={500} value={instruction} placeholder="Set lantern oil to 6" onChange={e=>write(e.target.value)}/>
+      </label>
+    </>}
+    <div className="viewActions">
+      <button onClick={back}>Back</button>
+      {!reason && <button className="primary" disabled={busy || !selected || !target || !instruction.trim()} onClick={update}>Update once</button>}
+    </div>
+  </div>;
+}
+
+export function ViewSettings({thread,layout,act,close,supported,choices,running}:{
+  choices:ModelChoice[];running:boolean;
   thread:Thread;layout:Layout;act:Action;close:()=>void;supported?:string[];
 }) {
   const access=thread.liveView;
   const scene=access?.scene;
   const [busy,wait]=useState(false);
+  const [editing,edit]=useState(false);
+  if(editing && scene) return <ViewUpdate
+    key={[thread.chat.id,thread.chat.leaf,thread.chat.contextId,access.revision,scene.id,scene.revision].join(':')}
+    thread={thread} act={act} choices={choices} running={running} close={close} back={()=>edit(false)}/>;
   async function toggle(enabled:boolean) {
     if(busy) return;
     wait(true);
@@ -49,6 +114,7 @@ export function ViewSettings({thread,layout,act,close,supported}:{
     {access && !scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
     {scene && <>
       <strong>{scene.title} · v{scene.revision}</strong>
+      <button onClick={()=>edit(true)}>Update with a helper</button>
       <div className="viewModes">
         {([['auto','Automatic'],['inline','Above composer'],['focus','Fill chat'],['hidden','Hide on this device']] as const).map(([mode,label])=>
           <button key={mode} aria-pressed={layout.mode===mode}

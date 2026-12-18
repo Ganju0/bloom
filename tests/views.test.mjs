@@ -149,3 +149,149 @@ test('A failed final response leaves the previous scene intact. Older settings c
   await assert.rejects(f.act('viewAccess',{chat:f.chat,enabled:true,expected}),/access changed/);
   assert.equal(f.thread().liveView,null);
 });
+
+async function withHelper(t) {
+  const f=await setup(t);
+  await f.allow();
+  await f.ask([call('view_create',start)]);
+  const input=()=>({
+    chat:f.chat,leaf:f.thread().chat.leaf,contextId:f.thread().chat.contextId,
+    expected:f.thread().liveView.revision,scene:f.scene().id,revision:f.scene().revision,
+    block:'light',instruction:'Use three units',connection:f.profile.connection,model:'two',
+  });
+  const update=(p={})=>f.act('updateView',{...input(),...p});
+  const job=()=>f.core().state().jobs.find(j=>j.chat===f.chat);
+  f.script(()=>tools(call('update_block',{value:7})));
+  return {...f,input,update,job};
+}
+
+test('One explicit helper call receives only one block, keeps dialogue and persists across restart and restore',async t=>{
+  const f=await withHelper(t);
+  await f.grant('chat');
+  const before=f.thread(), original=f.input();
+  await f.update({params:{chat_template:'private'},draft:'private',profile:f.profile});
+  await f.done();
+  const request=f.requests.at(-1);
+  assert.equal(request.model,'two');
+  assert.equal(request.messages.length,2);
+  assert.deepEqual(JSON.parse(request.messages[1].content),{request:original.instruction,block:start.blocks[0]});
+  assert.deepEqual(request.tools.map(t=>t.function.name),['update_block']);
+  assert.deepEqual(Object.keys(request.tools[0].function.parameters.properties),['value']);
+  assert.doesNotMatch(JSON.stringify(request),/private|Destination|Look up my map|Moon gate|Hidden orchard|Lantern crossing|Sakura|Apple/);
+  assert.deepEqual(f.thread().turns,before.turns);
+  assert.equal(f.thread().chat.leaf,before.chat.leaf);
+  assert.equal(f.scene().revision,2);
+  assert.equal(f.scene().blocks[0].value,7);
+  await assert.rejects(f.update(original),/changed/);
+  assert.equal(f.requests.length,3);
+  const saved=f.scene();
+  await f.restart();
+  assert.deepEqual(f.scene(),saved);
+  const {id}=await f.act('backupTree',{chat:f.chat});
+  const {chat}=await f.act('restoreTree',{chat:f.chat,id});
+  assert.equal(f.thread(chat).liveView,null);
+  await f.allow(true,chat);
+  assert.deepEqual(f.thread(chat).liveView.scene,saved);
+});
+
+test('Helpers reject stale targets, fields and unsupported models. A fork keeps its own updates',async t=>{
+  const f=await withHelper(t);
+  const original=f.input();
+  for(const p of [{leaf:'old'},{contextId:'old'},{scene:'other'},{revision:0},{expected:null},
+    {block:'note'},{model:'basic'},{instruction:' '}]) await assert.rejects(f.update(p));
+  assert.equal(f.requests.length,2);
+  await f.update(); await f.done();
+  const saved=f.scene();
+  await f.ask([call('view_patch',{revision:2,changes:[{id:'light',value:5}]})]);
+  const descendant=f.input().leaf;
+  const choose=turn=>f.act('select',{chat:f.chat,turn});
+  await choose(original.leaf);
+  await assert.rejects(f.update(),/fork/);
+  await f.act('branch',{chat:f.chat,turn:original.leaf});
+  assert.deepEqual(f.scene(),saved);
+  f.script(()=>tools(call('update_block',{items:['Torch']})));
+  await f.update({block:'bag'}); await f.done();
+  assert.deepEqual(f.scene().blocks[1].items,['Torch']);
+  await choose(original.leaf);
+  assert.deepEqual(f.scene(),saved);
+  await choose(descendant);
+  assert.equal(f.scene().blocks[0].value,5);
+  assert.deepEqual(f.scene().blocks[1],start.blocks[1]);
+});
+
+test('Malformed, duplicate, out-of-scope and failed helper responses cannot publish',async t=>{
+  const f=await withHelper(t);
+  const saved=f.scene(), valid=call('update_block',{value:7},'same');
+  for(const result of [reply,tools(valid,valid),tools(call('view_create',start)),
+    tools(call('update_block',{value:7,id:'other'})),tools(call('update_block',{value:15})),null]) {
+    f.script(()=>{if(!result) throw Error('private error');return result;});
+    await f.update();
+    for(let i=0;i<100 && f.job().status==='running';i++) await new Promise(r=>setTimeout(r,5));
+    assert.equal(f.job().status,'failed');
+    assert.doesNotMatch(f.job().error,/private/);
+    assert.deepEqual(f.scene(),saved);
+  }
+});
+
+test('Stop, Hard Stop, revocation and shutdown discard even late helper results',async t=>{
+  const f=await withHelper(t);
+  const saved=f.scene();
+  for(const mode of ['stop','all','revoke','restart']) {
+    const late=Promise.withResolvers();
+    f.script(()=>late.promise);
+    const {job}=await f.update();
+    await assert.rejects(f.update(),/Stop/);
+    if(mode==='revoke') { await f.allow(false); await f.allow(); }
+    else if(mode==='restart') await f.restart();
+    else await f.act('stop',mode==='all'?{}:{job});
+    late.resolve(tools(call('update_block',{value:7})));
+    await new Promise(r=>setImmediate(r));
+    assert.equal(f.job().status,mode==='restart'?'interrupted':'stopped');
+    assert.deepEqual(f.scene(),saved);
+  }
+});
+
+test('A queued update can be revoked without sending data or disturbing another chat’s comparison',async t=>{
+  const f=await withHelper(t);
+  const {chat}=await f.act('new',{room:f.room});
+  const hold=Promise.withResolvers(), started=Promise.withResolvers();
+  f.script(body=>{
+    assert.ok(!body.tools);
+    started.resolve();
+    return hold.promise;
+  });
+  await f.act('compare',{...f.prompt(chat),profiles:[f.profile,{...f.profile,model:'two'}]});
+  await started.promise;
+  await f.update();
+  assert.ok(f.job().queue.waiting);
+  await f.allow(false);
+  assert.equal(f.job().status,'stopped');
+  hold.resolve(reply);
+  for(let i=0;i<100 && f.thread(chat).comparison.status==='running';i++)
+    await new Promise(r=>setTimeout(r,5));
+  assert.equal(f.thread(chat).comparison.status,'done');
+  assert.equal(f.requests.length,4);
+  await f.allow();
+  assert.equal(f.scene().revision,1);
+});
+
+test('Helpers can move a marker and replace text or choices without changing layout or executing a choice',async t=>{
+  const f=await withHelper(t);
+  const points=[{name:'Inn',x:15,y:20},{name:'Port',x:75,y:80}];
+  await f.ask([call('view_create',{title:'Journey',blocks:[
+    {id:'route',type:'map',points,value:1},
+    {id:'story',type:'text',text:'A long road'},
+    {id:'action',type:'choices',items:['Wait']},
+  ]})]);
+  const original=f.thread().turns;
+  for(const [block,delta] of [['route',{value:2}],['story',{text:'At the port'}],['action',{items:['Sail','Rest']}]]) {
+    f.script(()=>tools(call('update_block',delta)));
+    await f.update({block}); await f.done();
+  }
+  assert.deepEqual(f.scene().blocks,[
+    {id:'route',type:'map',points,value:2},
+    {id:'story',type:'text',text:'At the port'},
+    {id:'action',type:'choices',items:['Sail','Rest']},
+  ]);
+  assert.deepEqual(f.thread().turns,original);
+});

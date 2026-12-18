@@ -98,6 +98,8 @@ The native Ovis app talks to the local Ovis bridge from Bloom's server and uses 
 
 Enable **Chat menu → Live view → Allow live views** with a tool-capable model. Try “Build a river journey with a route map, a lantern meter and two choices. Update them as we travel.” Drag the top edge or fill the chat on a phone. On desktop the view follows the chat when there’s space. Choices and field values are added to your draft when you choose. Sending stays under your control.
 
+For a one-time change, tap the view title → **Update with a helper**. Choose a tool-capable model and a control, then describe the change (for example, “Spend two coins”). **Update once** sends your request and that control to the chosen provider. The result applies immediately without sending a chat message or changing your chat model. A local router may reload models. Use Stop to cancel. Only the last assistant reply on a branch with no later messages is eligible. Fork an earlier reply before updating it.
+
 Views follow the branch and each successful change is saved with its reply. Hiding a view only changes this device. Turn off access to pause the model’s reads and updates. See the [live view controls](docs/MENU-PARITY.md#live-views).
 
 ## A first game
