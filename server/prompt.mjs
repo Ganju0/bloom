@@ -1,6 +1,6 @@
 import { notesTools, characterTools, viewTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
-import { effectivePath, summarizedPath } from './context.mjs';
+import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
 import { comfyTools } from './comfy.mjs';
 
@@ -359,13 +359,18 @@ export function assemble(
   const depthLore = lore.history.map(({source,text,role,depth}) => ({
     item: message(role,[{source,text}]), depth: Math.max(mode === 'continue' ? 1 : 0, depth),
   }));
+  const ruleEval = evaluateContextRules(chat.rules, path, mode);
+  const depthRules = ruleEval.matched.map((r) => ({
+    item: message(r.role, [{ source: 'Rule · ' + r.name + ' (' + r.reason + ')', text: render(r.text) }]),
+    depth: r.depth,
+  }));
   const toolTokens = mode === 'continue' ? 0 : schemaCosts[
     Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported) +
     4 * Number(!!notes?.enabled && !notes.toolsUnsupported) +
     32 * Number(!!view?.enabled && !view.toolsUnsupported) +
     (editing?.enabled && !editing.toolsUnsupported ? (editing.images ? 24 : 8) : 0)
   ];
-  let input = toolTokens + depthLore.reduce((n,x) => n+x.item.tokens,0) + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
+  let input = toolTokens + depthLore.reduce((n,x) => n+x.item.tokens,0) + depthRules.reduce((n,x) => n+x.item.tokens,0) + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
     [...instructions, ...after].reduce((n, m) => n + m.tokens, 0);
   const history = [];
   // Keep the complete tail of an exchange even if an inserted message
@@ -504,7 +509,7 @@ export function assemble(
   }
   // Both depths count retained dialogue, independent of each other. Keep
   // the assistant prefix last when completing a raw text continuation.
-  const inserts = depthLore.reverse();
+  const inserts = [...depthLore.reverse(), ...depthRules.reverse()];
   if (note) inserts.push({ item: note, depth: chat.depth ?? 4 });
   if (inHistory) {
     const depth = Math.max(mode === 'continue' ? 1 : 0, chat.personaSettings.depth);
@@ -519,6 +524,7 @@ export function assemble(
     messages.sort((a, b) => Number(b.role === 'system') - Number(a.role === 'system'));
   return {
     mode,
+    contextRules: ruleEval,
     model,
     context,
     contextSource: profile.contextSource,

@@ -9,7 +9,7 @@ import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
 import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.mjs';
 import { personaSchema, personaStore } from './personas.mjs';
-import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
+import { validateEdits, validateContextRules, dialogue, summarySource, validSummaries } from './context.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
 import {
   createDiagnosticsSystem,
@@ -2499,6 +2499,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.summaries = validSummaries(chat, edits, chat.revisions);
           chat.edits = edits;
         }
+        if (p.rules !== undefined) {
+          chat.rules = validateContextRules(chat, p);
+        }
         const cg = media.grant(chat.room);
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
@@ -2694,6 +2697,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       } else if (type === 'contextEdits') {
         const edits = validateEdits(chat, pathTo(chat.id, chat.leaf), p);
         transaction(() => tree.setContext(chat, { edits }));
+      } else if (type === 'contextRules') {
+        const rules = validateContextRules(chat, p);
+        transaction(() => tree.setContext(chat, { rules }));
       } else if (type === 'backupTree') result = transaction(() => tree.backup(chat));
       else if (type === 'restoreTree') result = transaction(() => tree.restore(chat, p.id));
       else if (type === 'removeBackup') {
