@@ -4,6 +4,7 @@ import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, san
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
 import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
+import { createEventRules, eventRulesSchema } from './event-rules.mjs';
 import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
@@ -78,6 +79,7 @@ CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
 ${treeSchema}
+${eventRulesSchema}
 CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats,job TEXT REFERENCES jobs,turn TEXT REFERENCES turns ON DELETE CASCADE,contextId TEXT);
 CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
 CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
@@ -121,6 +123,23 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
+  const eventRules = createEventRules({
+    one,
+    all,
+    run,
+    transaction,
+    onAddNote: ({ room, title, body }) => {
+      const existing = one('SELECT * FROM notes WHERE room=? AND title=?', room, title);
+      if (existing) {
+        const nextBody = existing.body ? `${existing.body}\n${body}` : body;
+        run('UPDATE notes SET body=? WHERE id=?', nextBody, existing.id);
+        return one('SELECT * FROM notes WHERE id=?', existing.id);
+      }
+      const id = uid();
+      run('INSERT INTO notes VALUES(?,?,?,?)', id, room, title, body);
+      return one('SELECT * FROM notes WHERE id=?', id);
+    },
+  });
   const withBooks = chat => ({ ...chat, lorebooks: books.active(chat) });
   const tests = comparisons({ one, all, run });
   const tree = trees({ one, all, run, tests });
@@ -644,6 +663,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       installedApps: installedApps.list(),
       lorebooks: books.list(),
       notes: all('SELECT * FROM notes WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY title'),
+      eventRules: eventRules.list(),
+      eventRuleRuns: eventRules.listRuns(),
     };
   }
   function summaryPreview(chat) {
@@ -2474,6 +2495,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(note?.title === title && note.body === body,'Could not verify this note.');
         return note;
       });
+    } else if (type === 'eventRuleCreate') {
+      result = eventRules.create(p);
+    } else if (type === 'eventRuleUpdate') {
+      result = eventRules.update(p.id, p);
+    } else if (type === 'eventRulePause') {
+      result = eventRules.setPaused(p.id, Boolean(p.paused));
+    } else if (type === 'eventRuleResetBudget') {
+      result = eventRules.resetBudget(p.id);
+    } else if (type === 'eventRuleDelete') {
+      result = eventRules.remove(p.id);
+    } else if (type === 'eventRuleFire') {
+      result = eventRules.fire(p);
     } else {
       const chat = getChat(p.chat);
       if (type === 'inspect') {
