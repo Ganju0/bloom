@@ -337,6 +337,10 @@ function Bloom() {
     windows([]);
     popup('');
   };
+  useEffect(() => {
+    if (room && data?.trashedRooms?.some(r => r.id === roomId)) enter(room.id);
+    else if (!roomId && room) setRoom(room.id);
+  }, [roomId, room?.id, data?.trashedRooms]);
   const perform = async (type: string, input: object = {}, secondary = false) => {
     try {
       alert('');
@@ -629,6 +633,7 @@ function Bloom() {
             chat={thread.chat}
             active={room.id}
             rooms={data.rooms}
+            trash={data.trashedRooms || []}
             enter={enter}
             act={act}
           />

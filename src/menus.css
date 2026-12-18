@@ -281,6 +281,14 @@ main .top .pop:has(.pages) {
 .library > .row {
   flex: none;
 }
+.trashItem > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.trashItem small { display: block; }
+.trashItem button, .trashRoom, .library .libraryActions button[aria-label] { min-height: 44px; }
+.library .libraryActions { flex-wrap: wrap; gap: 4px; }
 .library .libraryActions button {
   border: none;
   background: none;
