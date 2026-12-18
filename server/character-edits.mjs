@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { randomUUID as uid, createHash } from 'node:crypto';
 import { character, editedCard } from './cards.mjs';
 import { cardFields, slots } from './app-tools.mjs';
@@ -127,6 +128,37 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     if(expectedRevision!==undefined) check(revision(room)===expectedRevision,changed);
     write(room,card,artwork(room,images,true).result,initial,source==='import'?'import':'user',at);
   }
+  // Compare exactly the card and artwork slots that restore would write.
+  // Keep large artwork in SQLite and load one version only on explicit review.
+  function compare({room, version}) {
+    check(typeof room==='string' && Number.isSafeInteger(version));
+    const row = check(one(`SELECT r.card AS current, v.card AS saved FROM versions v
+      JOIN rooms r ON r.id=v.room WHERE v.room=? AND v.rowid=?`, room, version), 'Version unavailable.');
+    const current = JSON.parse(row.current);
+    const saved = JSON.parse(row.saved);
+    const fields = [];
+    function compareFields(a, b, envelope) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        const before = Object.hasOwn(a,key) ? a[key] : undefined;
+        const after = Object.hasOwn(b,key) ? b[key] : undefined;
+        if (!isDeepStrictEqual(before, after)) fields.push({key, envelope, before, after});
+      }
+    }
+    const metadata = card => {
+      if (!card.data) return {};
+      const {data, ...rest} = card;
+      return rest;
+    };
+    compareFields(character(current), character(saved), false);
+    compareFields(metadata(current), metadata(saved), true);
+    const artwork = all(`SELECT a.slot, CASE
+      WHEN a.bytes IS CASE WHEN a.slot='portrait' THEN r.image ELSE w.bytes END
+        AND a.mime IS w.mime THEN 'Unchanged'
+      WHEN a.bytes IS NULL THEN 'Reset' ELSE 'Restore saved image' END AS effect
+      FROM version_art a JOIN rooms r ON r.id=?
+      LEFT JOIN wallpapers w ON w.room=r.id AND w.view=a.slot WHERE a.version=?`, room, version);
+    return {revision:revision(room), fields, artwork};
+  }
   function restore({room,version,expectedRevision,at}) {
     if(expectedRevision!==undefined) check(revision(room)===expectedRevision,changed);
     const saved=check(one('SELECT card FROM versions WHERE rowid=? AND room=?',version,room),'Version unavailable.');
@@ -252,5 +284,5 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     run("UPDATE character_drafts SET status='applied',patch=NULL,version=?,applied=? WHERE id=?",version,revision(room),id);
     return {};
   }
-  return {revision,grant,configure,session,snapshot,save,restore,list,finish,decide};
+  return {revision,grant,configure,session,snapshot,save,compare,restore,list,finish,decide};
 }

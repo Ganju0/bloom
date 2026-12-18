@@ -1,10 +1,11 @@
+import { CardComparison } from './character-edit';
 import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
 import { builtInFonts, type CustomFont } from './fonts';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { ModelDetail } from './model-detail';
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { modelProvider, providers, providerName } from '../server/providers.mjs';
 import {
   art,
@@ -70,6 +71,7 @@ export function Characters({
   const [edit, setEdit] = useState(''),
     [query, setQuery] = useState('');
   const [versions, history] = useState<Version[]>();
+  const [hasDraft, openHistory] = useState<boolean>();
   const [historyError, report] = useState('');
   const [favorites, star] = usePref<string[]>('favorites', []);
   const [onlyStars, filterStars] = useState(false);
@@ -83,14 +85,28 @@ export function Characters({
   );
   const { rows, controls, reset, page } = usePage(matches);
   const room = rooms.find((r) => r.id === edit);
-  if (versions && room)
-    return (
-      <div className="stack">
+  const historyRoom = hasDraft === undefined ? undefined : room?.id;
+  useEffect(() => {
+    if (!historyRoom) return;
+    let active = true;
+    api<Version[]>('versions?id=' + historyRoom)
+      .then(rows => { if (active) history(rows); })
+      .catch(() => { if (active) report('Could not load history. Go back and try again.'); });
+    return () => { active = false; };
+  }, [historyRoom]);
+  function closeHistory() {
+    openHistory(undefined);
+    history(undefined);
+    report('');
+  }
+  if (edit) return <>
+    {hasDraft !== undefined && room && (
+      <div className="cardHistory">
         <div className="row">
-          <Btn icon="ArrowLeft" label="Back to character" run={() => history(undefined)} />
+          <Btn icon="ArrowLeft" label="Back to character" run={closeHistory} />
           <strong>History · {room.card.name}</strong>
         </div>
-        {!versions.length ? (
+        {historyError ? <p role="alert">{historyError}</p> : !versions ? <p role="status">Loading history…</p> : !versions.length ? (
           <p>No saved versions yet.</p>
         ) : (
           <FindList
@@ -107,42 +123,22 @@ export function Characters({
                 {!!v.artwork?.length && <small>Also restores {v.artwork.map(s=>s==='mobile'?'phone wallpaper':s==='desktop'?'desktop wallpaper':s).join(', ')}</small>}
                 <p>{v.description}</p>
                 <p>{v.first_mes}</p>
-                <button
-                  onClick={async () => {
-                    if (
-                      confirm('Restore this card? Your current version will stay in history.') &&
-                      (await act('restoreCard', { room: room.id, version: v.id, expectedRevision:room.editRevision }))
-                    ) {
-                      history(undefined);
-                      setEdit('');
-                    }
-                  }}
-                >
-                  Restore card
-                </button>
+                <CardComparison room={room} version={v.id} hasDraft={hasDraft} act={act}
+                  done={()=>{closeHistory();setEdit('');}}/>
               </details>
             )}
           />
         )}
       </div>
-    );
-  if (edit)
-    return (
-      <CardEditor
-        key={edit}
-        room={room}
-        close={() => setEdit('')}
-        act={act}
-        error={historyError}
-        versions={async () => {
-          try {
-            history(await api<Version[]>('versions?id=' + room!.id));
-          } catch {
-            report('Could not load history.');
-          }
-        }}
-      />
-    );
+    )}
+    <CardEditor
+      key={edit}
+      room={room}
+      close={() => setEdit('')}
+      act={act}
+      versions={openHistory}
+    />
+  </>;
   return (
     <Pages labels={['Characters', 'Personas']}>
       <div className="library">
