@@ -517,6 +517,7 @@ export type Persona = PersonaSettings & {
 };
 export const portraitUrl = (id: string) => '/api/portrait?id=' + encodeURIComponent(id);
 export type Data = {
+  assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string }[];
   modelStats?: ModelStats[];

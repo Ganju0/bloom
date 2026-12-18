@@ -2,6 +2,7 @@ import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
+import { answerAssistantQuestion, normalizeAssistantConfig } from './assistant-help.mjs';
 import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
@@ -67,6 +68,7 @@ CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
 ${treeSchema}
+CREATE TABLE IF NOT EXISTS assistant_settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats,job TEXT REFERENCES jobs,turn TEXT REFERENCES turns ON DELETE CASCADE,contextId TEXT);
 CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
 CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
@@ -106,6 +108,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
+  const recentActions = [];
+  function recordRecentAction(type, scope = null) {
+    if (type === 'assistantAsk' || type === 'inspect') return;
+    recentActions.unshift({ type, scope, at: Date.now() });
+    if (recentActions.length > 20) recentActions.length = 20;
+  }
+  function getAssistantConfig() {
+    const row = one("SELECT value FROM assistant_settings WHERE key='popup_assistant_config'");
+    try {
+      return normalizeAssistantConfig(row ? JSON.parse(row.value) : null);
+    } catch {
+      return normalizeAssistantConfig(null);
+    }
+  }
   const withBooks = chat => ({ ...chat, lorebooks: books.active(chat) });
   const tests = comparisons({ one, all, run });
   const tree = trees({ one, all, run, tests });
@@ -607,6 +623,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       filesRevision,
       lorebooks: books.list(),
       notes: all('SELECT * FROM notes ORDER BY title'),
+      assistantConfig: getAssistantConfig(),
     };
   }
   function summaryPreview(chat) {
@@ -1791,6 +1808,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    recordRecentAction(type, p?.room || p?.activeApp || null);
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
       changed('', 'sync');
@@ -2087,6 +2105,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(note?.title === title && note.body === body,'Could not verify this note.');
         return note;
       });
+    } else if (type === 'assistantAsk') {
+      result = answerAssistantQuestion({
+        question: p.question,
+        activeApp: p.activeApp || 'home',
+        config: getAssistantConfig(),
+        settingsSummary: {
+          connections: all('SELECT id FROM connections').length,
+          rooms: all('SELECT id FROM rooms').length,
+        },
+        recentActions,
+      });
+    } else if (type === 'assistantConfig') {
+      const next = normalizeAssistantConfig(p);
+      run("INSERT OR REPLACE INTO assistant_settings VALUES('popup_assistant_config',?)", JSON.stringify(next));
+      result = next;
     } else {
       const chat = getChat(p.chat);
       if (type === 'inspect') {
