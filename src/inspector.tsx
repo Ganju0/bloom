@@ -39,6 +39,10 @@ export type Prompt = {
   characterEnabled?:boolean;
   notesEnabled?: boolean;
   appCalls?: AppCall[];
+  contextRules?: {
+    matched: { id: string; name: string; role: string; depth: number; reason: string }[];
+    skipped: { id: string; name: string; reason: string }[];
+  };
   memoryEnabled?: boolean;
   memoryCalls?: MemoryCall[];
   comfyEnabled?: boolean;
@@ -280,6 +284,23 @@ function PromptView({
         <strong>{result.appCalls.some(c=>!c.tool.startsWith('notes_'))?'App activity':'Notes activity'}</strong>
         {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary}</small>)}
       </div>}
+      {result.contextRules && (result.contextRules.matched.length > 0 || result.contextRules.skipped.length > 0) && (
+        <div className="stack compact" aria-label="Conditional context rules">
+          <strong>
+            Conditional rules · {result.contextRules.matched.length} matched, {result.contextRules.skipped.length} skipped
+          </strong>
+          {result.contextRules.matched.map((rule) => (
+            <small key={'m-' + rule.id}>
+              Included · {rule.name} ({rule.role} @ depth {rule.depth}) — {rule.reason}
+            </small>
+          ))}
+          {result.contextRules.skipped.map((rule) => (
+            <small key={'s-' + rule.id}>
+              Skipped · {rule.name} — {rule.reason}
+            </small>
+          ))}
+        </div>
+      )}
       {memoryEnabled && !memoryCalls?.length && (
         <p>Model-directed memory is on · no saved entries are preloaded.</p>
       )}

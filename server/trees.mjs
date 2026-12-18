@@ -72,8 +72,8 @@ export function trees({ one, all, run, tests }) {
   }
 
   function setContext(chat, values) {
-    const { persona, personaBio, personaSettings, system, note, depth, edits, revisions } = chat;
-    values = { persona, personaBio, personaSettings, system, note, depth, edits, revisions, ...values };
+    const { persona, personaBio, personaSettings, system, note, depth, edits, revisions, rules } = chat;
+    values = { persona, personaBio, personaSettings, system, note, depth, edits, revisions, rules, ...values };
     if (chat.summaries && !values.summaries)
       values.summaries = validSummaries(chat, values.edits, values.revisions);
     run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);

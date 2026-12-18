@@ -157,3 +157,115 @@ export function summarizedPath(path, summaries, mode) {
     ];
   });
 }
+
+const RULE_TYPES = new Set(['min_messages', 'max_messages', 'keyword', 'not_keyword', 'role_last']);
+const RULE_ROLES = new Set(['system', 'user', 'assistant']);
+
+export function validateContextRules(chat, request) {
+  if ((request.leaf ?? null) !== (chat.leaf ?? null) || (request.contextId ?? null) !== (chat.contextId ?? null))
+    throw Error('This branch changed. Reopen the context editor.');
+  const { rules } = request;
+  if (!Array.isArray(rules) || rules.length > 20)
+    throw Error('Up to 20 conditional context rules are allowed per branch.');
+  const seen = new Set();
+  return rules.map((raw, idx) => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      throw Error('Invalid conditional rule.');
+    const id = String(raw.id || 'rule-' + (idx + 1)).trim().slice(0, 64);
+    if (!id || seen.has(id)) throw Error('Each conditional rule needs a unique ID.');
+    seen.add(id);
+    const name = String(raw.name || '').trim().slice(0, 80);
+    if (!name) throw Error('Enter a name for each conditional rule.');
+    const enabled = raw.enabled !== false;
+    const cond = raw.condition;
+    if (!cond || typeof cond !== 'object' || !RULE_TYPES.has(cond.type))
+      throw Error('Choose a supported rule condition.');
+    let value;
+    if (cond.type === 'min_messages' || cond.type === 'max_messages') {
+      value = Number(cond.value);
+      if (!Number.isInteger(value) || value < 0 || value > 10000)
+        throw Error('Message count threshold must be a whole number.');
+    } else if (cond.type === 'role_last') {
+      value = String(cond.value || '').trim();
+      if (!['user', 'assistant'].includes(value))
+        throw Error('Choose user or assistant for last-speaker condition.');
+    } else {
+      value = String(cond.value || '').trim().slice(0, 120);
+      if (!value) throw Error('Enter a keyword for the conditional rule.');
+    }
+    const scanDepth = Math.min(50, Math.max(1, Number.isInteger(Number(cond.scanDepth)) ? Number(cond.scanDepth) : 5));
+    const caseSensitive = Boolean(cond.caseSensitive);
+    const role = RULE_ROLES.has(raw.role) ? raw.role : 'system';
+    const depth = Number(raw.depth ?? 0);
+    if (!Number.isInteger(depth) || depth < 0 || depth > 20)
+      throw Error('Rule insertion depth must be between 0 and 20.');
+    const text = String(raw.text || '').trim();
+    if (!text || text.length > 20000)
+      throw Error('Enter injected text (up to 20,000 characters) for each conditional rule.');
+    return {
+      id,
+      name,
+      enabled,
+      condition: { type: cond.type, value, scanDepth, caseSensitive },
+      role,
+      depth,
+      text,
+    };
+  });
+}
+
+export function evaluateContextRules(rules, path, mode) {
+  if (!Array.isArray(rules) || !rules.length) return { matched: [], skipped: [] };
+  const matched = [];
+  const skipped = [];
+  const count = path.length;
+  for (const rule of rules) {
+    if (!rule.enabled) {
+      skipped.push({ id: rule.id, name: rule.name, reason: 'Disabled' });
+      continue;
+    }
+    const { type, value, scanDepth = 5, caseSensitive = false } = rule.condition || {};
+    let ok = false;
+    let reason = '';
+    if (type === 'min_messages') {
+      ok = count >= Number(value);
+      reason = ok ? `message count ${count} >= ${value}` : `message count ${count} < ${value}`;
+    } else if (type === 'max_messages') {
+      ok = count <= Number(value);
+      reason = ok ? `message count ${count} <= ${value}` : `message count ${count} > ${value}`;
+    } else if (type === 'role_last') {
+      const lastRole = path.at(-1)?.role || 'none';
+      ok = lastRole === value;
+      reason = ok ? `last message is ${value}` : `last message is ${lastRole}, not ${value}`;
+    } else if (type === 'keyword' || type === 'not_keyword') {
+      const slice = path.slice(-Math.max(1, scanDepth));
+      const needle = caseSensitive ? String(value) : String(value).toLowerCase();
+      const hit = slice.some((t) => {
+        const hay = caseSensitive ? String(t.content || '') : String(t.content || '').toLowerCase();
+        return hay.includes(needle);
+      });
+      ok = type === 'keyword' ? hit : !hit;
+      reason =
+        type === 'keyword'
+          ? ok
+            ? `matched "${value}" in last ${slice.length} messages`
+            : `"${value}" not found in last ${slice.length} messages`
+          : ok
+            ? `"${value}" absent from last ${slice.length} messages`
+            : `blocked by "${value}" in last ${slice.length} messages`;
+    }
+    if (ok) {
+      matched.push({
+        id: rule.id,
+        name: rule.name,
+        role: rule.role,
+        depth: Math.max(mode === 'continue' ? 1 : 0, rule.depth ?? 0),
+        text: rule.text,
+        reason,
+      });
+    } else {
+      skipped.push({ id: rule.id, name: rule.name, reason });
+    }
+  }
+  return { matched, skipped };
+}
