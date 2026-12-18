@@ -272,7 +272,7 @@ function Bloom() {
     const read: { patch?: Checkpoint } = {};
     reads.current.set(key, read);
     try {
-      const result = await api<Thread>('thread?id=' + key);
+      const result = await api<Thread>('thread?id=' + key + '&compact=1');
       const thread = withCheckpoint(result, read.patch);
       if (reads.current.get(key) === read) setThreads((prev) => ({ ...prev, [key]: thread }));
       return thread;

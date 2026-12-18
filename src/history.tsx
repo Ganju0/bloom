@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  api,
   type Action,
   type Thread,
   type Turn,
@@ -8,7 +9,7 @@ import {
   type ModelStats,
   branch,
 } from './api';
-import { FindList, Switch } from './menus';
+import { FindList, Switch, usePage } from './menus';
 import { Btn, Pop, Star } from './ui';
 import { providerName } from '../server/providers.mjs';
 
@@ -170,15 +171,55 @@ export function totals(runs: Run[]) {
   }
   return { input, output, estimatedInput, estimatedOutput, speed: ms ? (1000 * tokens) / ms : null };
 }
-export function ChatHistory({ thread }: { thread: Thread }) {
+// Search the complete run index before requesting the visible settings.
+export function RunPage({ chat, rows, numbers }: {
+  chat: string;
+  rows: Run[];
+  numbers?: Map<string, number>;
+}) {
+  const [loaded, setLoaded] = useState<{ key: string; records?: Run[] }>();
+  const [attempt, retry] = useState(0);
+  const key = JSON.stringify([chat, rows.map(r => [r.id, r.status])]);
+  useEffect(() => {
+    if (!rows.length) return;
+    let current = true;
+    api<Run[]>('runPage', { chat, ids: rows.map(r => r.id) }).then(
+      records => { if (current) setLoaded({ key, records }); },
+      () => { if (current) setLoaded({ key }); },
+    );
+    return () => { current = false; };
+  }, [key, attempt]);
+  if (!rows.length) return null;
+  if (loaded?.key !== key) return <small role="status">Loading generations…</small>;
+  if (!loaded.records) return (
+    <button onClick={() => { setLoaded(undefined); retry(attempt + 1); }}>Retry loading generations</button>
+  );
+  const records = new Map(loaded.records.map(r => [r.id, r]));
+  return <>{rows.map(r => (
+    <div key={r.id}>
+      {numbers && <small>
+        {r.mode === 'title' ? 'Title suggestion' : r.mode === 'summary' ? 'Context summary'
+          : r.target && numbers.has(r.target) ? 'Message #' + numbers.get(r.target)
+          : r.target ? 'Other branch' : 'No saved reply'}
+      </small>}
+      {records.has(r.id) ? <RunInfo run={records.get(r.id)!} /> : <small>Generation unavailable</small>}
+    </div>
+  ))}</>;
+}
+
+export function ChatHistory({ thread, active }: { thread: Thread; active: boolean }) {
   const [all, show] = useState(true);
   const path = branch(thread);
   const numbers = new Map(path.map((t, i) => [t.id, i + 1]));
   const runs = (thread.runs || []).filter((r) => all || (r.target && numbers.has(r.target)));
+  const [query, search] = useState('');
+  const matches = runs.filter(r => !query || [r.model, r.reported, r.provider, r.status, r.mode]
+    .join(' ').toLowerCase().includes(query.toLowerCase()));
+  const { rows, controls, reset, page } = usePage(matches, 20);
   const models = new Set(runs.map((r) => r.reported || r.model)).size;
   return (
     <>
-      <Switch label="Include all branches" checked={all} change={show} />
+      <Switch label="Include all branches" checked={all} change={value => { reset(); show(value); }} />
       <div className="reading">
         <strong>
           {runs.length} generation{runs.length === 1 ? '' : 's'} · {models} model
@@ -186,27 +227,19 @@ export function ChatHistory({ thread }: { thread: Thread }) {
         </strong>
         <Counts item={totals(runs)} />
       </div>
-      <FindList
-        items={runs}
-        search="Search generation history"
-        extract={(r) => [r.model, r.reported, r.provider, r.status, r.mode].join(' ')}
-        row={(r) => (
-          <div key={r.id}>
-            <small>
-              {r.mode === 'title'
-                ? 'Title suggestion'
-                : r.mode === 'summary'
-                  ? 'Context summary'
-                  : r.target && numbers.has(r.target)
-                    ? 'Message #' + numbers.get(r.target)
-                    : r.target
-                      ? 'Other branch'
-                      : 'No saved reply'}
-            </small>
-            <RunInfo run={r} />
+      <div className="findList generationPages">
+        <div className="tools">
+          <div className="row">
+            <input type="search" aria-label="Search generation history" placeholder="Search generation history"
+              value={query} onChange={e => { reset(); search(e.target.value); }} />
           </div>
-        )}
-      />
+          {controls}
+        </div>
+        <div className="results" key={page}>
+          {rows.length ? active && <RunPage chat={thread.chat.id} rows={rows} numbers={numbers} /> :
+            <p>{query ? 'No matches' : 'Nothing here yet'}</p>}
+        </div>
+      </div>
       {legend}
     </>
   );
