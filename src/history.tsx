@@ -193,7 +193,7 @@ export function ChatHistory({ thread }: { thread: Thread }) {
         row={(r) => (
           <div key={r.id}>
             <small>
-              {r.mode === 'title'
+              {r.mode === 'view' ? 'Live view update' : r.mode === 'title'
                 ? 'Title suggestion'
                 : r.mode === 'summary'
                   ? 'Context summary'

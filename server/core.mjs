@@ -336,7 +336,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
     }
     if (restarted) {
-      if (request.mode === 'summary' || request.mode === 'title')
+      if (request.mode === 'view') error = 'Server restarted. Live view unchanged.';
+      else if (request.mode === 'summary' || request.mode === 'title')
         error = 'Server restarted before the suggestion finished.';
       else if (request.mode === 'continue') error = 'Server restarted during continuation.';
       else if (recovery === request.target) error = 'Server restarted. Partial output preserved.';
@@ -385,6 +386,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
     run('INSERT INTO live_views SELECT ?,document FROM live_views WHERE turn=?',id,turn.id);
+    run('INSERT INTO view_updates SELECT ?,revision,document FROM view_updates WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
@@ -1790,6 +1792,86 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return canvasResult ? {job} : { job, chat: chat.id };
   }
 
+  // Separate from generate: never assemble a dialogue prompt, claim other
+  // grants, create a turn or feed provider output back for another round.
+  function updateView(chat, input) {
+    const {connection, model, provider} = input;
+    const selection = {connection, model, provider, reserve: 1024};
+    const {conn, profile, supported} = resolveModel(selection, 'view');
+    ensure(!supported || supported.includes('tools'), 'Choose a model that supports tools.');
+    function recheck() {
+      const current = getChat(chat.id);
+      checkBranchVersion(current, input);
+      views.helperTarget(current, input);
+      return checkConnection(conn, model);
+    }
+    checkBranchVersion(chat, input);
+    const {messages, tools, commit} = views.helper(chat, input);
+    const estimate = Math.ceil(JSON.stringify({messages, tools}).length / 3);
+    const job = uid();
+    transaction(() => {
+      run("INSERT INTO jobs VALUES(?,?,NULL,'view',?,'running',NULL,?)", job, chat.id, model, Date.now());
+      run('INSERT INTO job_models VALUES(?,?,NULL)', job, conn.id);
+    });
+    const controller = new AbortController();
+    const {signal} = controller;
+    const slot = modelQueue.acquire([{resolved:{conn, profile}}], signal, modelQueue.ticket(),
+      conn.router !== 'llama-swap');
+    const task = {controller, job, waitingForSlot: !!slot.ready, view: true};
+    live.set(chat.id, task);
+    changed(chat.id);
+    task.done = (async () => {
+      let started, usage;
+      let error = 'Live view unchanged. Check the model and try again.';
+      function finish(status, message = null) {
+        saveMetrics(run, job, conn.name, null, usage, started ? Date.now()-started : 0, null, started ? estimate : null, null);
+        finishJob(job, status, message, signal.reason === shutdown);
+      }
+      try {
+        if (slot.ready) {
+          await slot.ready;
+          signal.throwIfAborted();
+          task.waitingForSlot = false;
+          changed(chat.id);
+        }
+        if (conn.router === 'llama-swap') {
+          recheck();
+          await awaitBase(fetcher, conn, model, signal);
+          signal.throwIfAborted();
+          await probe(conn.id, model);
+          signal.throwIfAborted();
+        }
+        const current = recheck();
+        const catalog = modelCatalog(current);
+        const fields = catalog.capabilities?.[model];
+        ensure(!fields || fields.includes('tools'), 'Tools unavailable.');
+        const limit = JSON.parse(current.limits || '{}')[model];
+        ensure(!limit || estimate + selection.reserve <= limit, 'Insufficient context.');
+        const engine = modelProvider({...current, ...catalog}, model);
+        const params = parameters(engine, {max_tokens:selection.reserve}, false, fields);
+        started = Date.now();
+        const result = await complete(fetcher, conn, {model, params}, messages, false, signal,
+          (_, __, counts) => { if (counts) usage = counts; }, {tools, requireTools:true});
+        signal.throwIfAborted();
+        error = 'Live view unchanged. Expected one valid update for the selected control.';
+        transaction(() => {
+          recheck();
+          commit(result);
+          finish('done');
+        });
+      } catch {
+        // Provider errors can echo the entire request. Keep them out of sync events.
+        transaction(() => finish(signal.aborted ? (signal.reason === shutdown ? 'interrupted' : 'stopped') : 'failed',
+          signal.aborted ? null : error));
+      } finally {
+        if (slot.entry) slot.release();
+        live.delete(chat.id);
+        changed(chat.id);
+      }
+    })();
+    return {job};
+  }
+
   async function action(type, p = {}) {
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
@@ -2133,6 +2215,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       if (type==='viewAccess') {
         transaction(()=>views.configure(chat,p));
+        const task = live.get(chat.id);
+        if (task?.view) await cancel([task]);
         changed(chat.id);
         return {};
       }
@@ -2173,6 +2257,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'Branch settings changed on another device. Reopen the branch and review them.',
         );
       }
+      if (type === 'updateView') return updateView(chat,p);
       if (type === 'canvasResult') {
         const result=transaction(()=>canvas.stage(chat,p));
         if (!result.duplicate) changed(chat.id);
