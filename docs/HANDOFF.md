@@ -1,6 +1,6 @@
 # Continuing Bloom
 
-**Checkpoint · 18 December 2026** · The current milestone is unified permission inspection and app activity, with branch-aware Live views supporting a one-time helper. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
+**Checkpoint · 18 December 2026** · The current milestone merges the open feature pull requests: unified permission inspection and activity, the one-time Live view helper, Canvas versions and HTML Vault, CHARX cards, character Trash, chat paging, job diagnostics, gallery thumbnails and media range streaming, theme presets, Atmosphere, desktop grid, prompt macros, sampler constraints, conditional context rules and reactive event rules. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
 
 Bloom is a single-owner browser desktop for character and game conversations, local model testing and creative tools. Prioritize real phone use, with laptop support throughout. Keep the full-width taskbar, the phone launcher under the raised chat and desktop menus attached to their chat window. Preserve native chat, drafts, permission controls and Stop when a character changes the interface.
 
@@ -22,7 +22,7 @@ Tap the view title → **Update with a helper**. Choose a tool-capable base mode
 
 ## Next proposed change
 
-Start with a shared read-only list of active grants and recent actions in Settings → Apps. Show the affected chat, scope and duration on narrow screens. Reuse existing revocation paths and redacted receipts. Check a stale grant, revocation on another device and an action still waiting for a model. Preserve the current individual controls.
+Run the live verification pass on the physical phone and laptop: tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
 
 ## Implementation backlog
 
@@ -52,6 +52,8 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+Merged feature branch · Production build, TypeScript and 223 automated tests passed. Firefox default, Project Plan and the Activity, Access, Canvas, Canvas Vault, Apps, Diagnostics, Pages, Trash, CHARX, Atmosphere, Grid, Theme, Connections, Character and Compare scenarios passed. `CHECK_VIEWS=1` fails at the helper scroll assertion (scrollTop 80 → 238) and fails identically on PR #8 alone, so it is pre-existing in that PR. Physical devices and live providers still need verification.
 
 Character Trash · Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.
 

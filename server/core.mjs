@@ -680,7 +680,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
-  function thread(id, { leaf, compact = false } = {}) {
+  function thread(id, opts = {}) {
+    const { leaf, compact = false } =
+      typeof opts === 'string' ? { leaf: opts }
+      : typeof opts === 'boolean' ? { compact: opts }
+      : opts;
     const base = baseline(id);
     if (leaf && leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', id, leaf))
       base.leaf = leaf;
