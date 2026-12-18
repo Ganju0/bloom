@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+2026-12-18 · Implemented versioned Canvas saves, reversible undo/restore/clear, branch-isolated fork history, room-wide Canvas picker, standalone `.html` download, soft delete/Trash with Undo, and **Save to Apps (HTML Vault)** with version history and non-destructive rollback (`server/canvas.mjs`, `src/canvas.tsx`). Backend tests verify save capping, fork isolation, cross-room boundaries, Vault versioning/rollback/Trash, HTTP sandbox CSP and attachment headers, restart persistence, and zero prompt leakage; Firefox checks cover 320, 390 and 1280 px. Physical phone/laptop and live-model checks remain due.
+
 Owner direction · Implemented one reviewed Canvas result per action with inline and expanded controls. A simulated dice roller passed reload, duplicate handling, dismissal and Stop checks. Live provider and two-device testing are deferred to the owner’s later test pass. Characters can now build and update a live view while Bloom keeps the native composer. Keep normal dialogue, credentials, private inputs and unrelated app permissions out of any helper request.
 
 2026-12-17 · Owner request implemented. Characters supports portrait and separate phone and desktop wallpapers. AI proposals cover V2/V3 fields, Gallery and the current attachment. Review, approval, undo, rejection, expiry and revision checks passed against simulated requests. Try an edit on the phone while the laptop has an older draft. Verify approval with a real provider and a Studio-generated image. Generic fields in other apps remain future work.

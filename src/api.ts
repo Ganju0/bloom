@@ -745,3 +745,56 @@ export const lookDefaults = {
   cards: true,
 };
 export type Look = typeof lookDefaults;
+
+export type CanvasLibraryEntry = {
+  turnId: string;
+  chatId: string;
+  chatTitle: string;
+  title: string;
+  createdAt: number;
+  hasSave: boolean;
+  versionCount: number;
+};
+
+export type CanvasSaveVersion = {
+  id: string;
+  kind: 'save' | 'restore' | 'clear';
+  summary: string;
+  bytes: number;
+  hasState: boolean;
+  createdAt: number;
+  current: boolean;
+};
+
+export type VaultApp = {
+  id: string;
+  room: string;
+  title: string;
+  description: string;
+  version: number;
+  bytes: number;
+  hasState: boolean;
+  sourceChat?: string;
+  sourceTurn?: string;
+  createdAt: number;
+  updatedAt: number;
+  deletedAt?: number;
+};
+
+export type VaultAppVersion = {
+  id: string;
+  version: number;
+  title: string;
+  note: string;
+  chars: number;
+  createdAt: number;
+  current: boolean;
+};
+
+export type CanvasLibrary = {
+  chatCanvases: CanvasLibraryEntry[];
+  roomCanvases: CanvasLibraryEntry[];
+  hiddenCanvases: CanvasLibraryEntry[];
+  vaultApps: VaultApp[];
+  trashedApps: VaultApp[];
+};

@@ -1,168 +1,958 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, branch, type Action, type Thread, type Turn } from './api';
+import {
+  api,
+  branch,
+  type Action,
+  type CanvasLibrary,
+  type CanvasSaveVersion,
+  type Thread,
+  type Turn,
+  type VaultApp,
+  type VaultAppVersion,
+} from './api';
 import type { PromptProfile } from './inspector';
 import { Icon } from './ui';
 import './canvas.css';
 
-export const htmlOf = (text:string) => text.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1];
+export const htmlOf = (text: string) => text.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1];
 
 type Props = {
-  thread:Thread;
-  act:Action;
-  profile:PromptProfile;
-  model:string;
-  character:string;
-  busy:boolean;
+  thread: Thread;
+  act: Action;
+  profile: PromptProfile;
+  model: string;
+  character: string;
+  busy: boolean;
 };
-type Receipt={id:string;status:'pending'|'shared';value:string};
+type Receipt = { id: string; status: 'pending' | 'shared'; value: string };
 
 // Only this component can turn a widget event into a review. Sending is a
 // separate native button action. The frame never chooses the target or model.
-export function Game({turn,thread,act,profile,model,character,busy}:Props & {turn:Turn}) {
-  const {chat}=thread;
-  const frame=useRef<HTMLIFrameElement>(null);
-  const [error,report]=useState('');
-  const [saving,wait]=useState(false);
-  const [receipt,show]=useState<Receipt>();
-  const sequence=useRef(0);
-  const path=useMemo(()=>new Set(branch(thread).map(t=>t.id)),[thread]);
-  const active=path.has(turn.id);
+export function Game({
+  turn,
+  thread,
+  act,
+  profile,
+  model,
+  character,
+  busy,
+  reloadKey = 0,
+  onSaved,
+}: Props & { turn: Turn; reloadKey?: number; onSaved?: () => void }) {
+  const { chat } = thread;
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [error, report] = useState('');
+  const [saving, wait] = useState(false);
+  const [receipt, show] = useState<Receipt>();
+  const sequence = useRef(0);
+  const path = useMemo(() => new Set(branch(thread).map((t) => t.id)), [thread]);
+  const active = path.has(turn.id);
   // Keep the live document when a reply is appended. Loading an earlier
   // branch or a sibling must restore its own result, even for a shared turn.
-  const [view,setView]=useState({leaf:chat.leaf,epoch:0});
-  if(view.leaf!==chat.leaf) setView({
-    leaf:chat.leaf,epoch:view.epoch+(path.has(view.leaf)?0:1),
-  });
-  const scope=useMemo(()=>({
-    turn:turn.id,revision:turn.revision,chat:chat.id,leaf:chat.leaf,contextId:chat.contextId,
-  }),[turn.id,turn.revision,chat.id,chat.leaf,chat.contextId]);
+  const [view, setView] = useState({ leaf: chat.leaf, epoch: 0 });
+  if (view.leaf !== chat.leaf)
+    setView({
+      leaf: chat.leaf,
+      epoch: view.epoch + (path.has(view.leaf) ? 0 : 1),
+    });
+  const scope = useMemo(
+    () => ({
+      turn: turn.id,
+      revision: turn.revision,
+      chat: chat.id,
+      leaf: chat.leaf,
+      contextId: chat.contextId,
+    }),
+    [turn.id, turn.revision, chat.id, chat.leaf, chat.contextId],
+  );
 
-  const notify=useCallback((status:'pending'|'shared'|'dismissed'|'error')=>{
+  const notify = useCallback((status: 'pending' | 'shared' | 'dismissed' | 'error') => {
     // Sandboxed frames have an opaque origin. Return only the state of
     // their own handoff, never a chat ID, model, transcript or host token.
-    frame.current?.contentWindow?.postMessage({type:'bloom:status',status},'*');
-  },[]);
-  const refresh=useCallback(async()=>{
-    const request=++sequence.current;
+    frame.current?.contentWindow?.postMessage({ type: 'bloom:status', status }, '*');
+  }, []);
+  const refresh = useCallback(async () => {
+    const request = ++sequence.current;
     try {
-      const response=await api<{result?:Receipt}>('canvasReview',scope);
-      if(request===sequence.current) {
+      const response = await api<{ result?: Receipt }>('canvasReview', scope);
+      if (request === sequence.current) {
         show(response.result);
-        if(response.result) notify(response.result.status);
+        if (response.result) notify(response.result.status);
         else notify('dismissed');
       }
-    } catch(e) {
-      if(request===sequence.current) report((e as Error).message);
+    } catch (e) {
+      if (request === sequence.current) report((e as Error).message);
     }
-  },[scope,notify]);
-  useEffect(()=>{
+  }, [scope, notify]);
+  useEffect(() => {
     show(undefined);
     report('');
-    return ()=>{sequence.current++;};
-  },[scope]);
-  useEffect(()=>{
-    if(active && thread.canvasVersion) void refresh();
-    else show(undefined);
-  },[active,refresh,thread.canvasVersion]);
-
-  useEffect(()=>{
-    let stopped=false;
-    let last=-Infinity;
-    let outstanding=false;
-    let savingStateNow=false;
-    let queuedSave:string|undefined;
-    const writeSave=async(encoded:string)=>{
-      queuedSave=encoded;
-      if(savingStateNow) return;
-      savingStateNow=true;
-      try {
-        while(!stopped && queuedSave!==undefined) {
-          const next:string=queuedSave;
-          queuedSave=undefined;
-          await api('game',{...scope,state:JSON.parse(next)});
-        }
-      } finally { savingStateNow=false; }
+    return () => {
+      sequence.current++;
     };
-    const receive=async(e:MessageEvent)=>{
-      if(!frame.current || e.source!==frame.current.contentWindow || e.origin!=='null') return;
-      const data=e.data;
-      if(!data || !['bloom:save','bloom:result'].includes(data.type)) return;
-      const savingState=data.type==='bloom:save';
-      if(!active || (!savingState && (outstanding || performance.now()-last<400))) return;
+  }, [scope]);
+  useEffect(() => {
+    if (active && thread.canvasVersion) void refresh();
+    else show(undefined);
+  }, [active, refresh, thread.canvasVersion]);
+
+  useEffect(() => {
+    let stopped = false;
+    let last = -Infinity;
+    let outstanding = false;
+    let savingStateNow = false;
+    let queuedSave: string | undefined;
+    const writeSave = async (encoded: string) => {
+      queuedSave = encoded;
+      if (savingStateNow) return;
+      savingStateNow = true;
       try {
-        if(savingState) {
-          const encoded=JSON.stringify(data.state);
-          if(!encoded || encoded.length>=100000) throw Error('Game save too large.');
-          await writeSave(encoded);
-        } else {
-          last=performance.now();
-          outstanding=true;
-          if(typeof data.id!=='string' || data.id.length>80 || JSON.stringify(data.value)?.length>2048)
-            throw Error('Use a short event ID and up to 2 KB of result data.');
-          await api('canvasResult',{...scope,event:data.id,value:data.value});
-          if(!stopped) {report('');await refresh();}
+        while (!stopped && queuedSave !== undefined) {
+          const next: string = queuedSave;
+          queuedSave = undefined;
+          await api('game', { ...scope, state: JSON.parse(next) });
+          if (!stopped) onSaved?.();
         }
-      } catch(e) {
-        if(!stopped && !savingState) notify('error');
-        if(!stopped) report(savingState?'Game save failed.':(e as Error).message);
       } finally {
-        if(!savingState) outstanding=false;
+        savingStateNow = false;
       }
     };
-    window.addEventListener('message',receive);
-    return ()=>{stopped=true;window.removeEventListener('message',receive);};
-  },[scope,active,refresh,notify]);
+    const receive = async (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
+      const data = e.data;
+      if (!data || !['bloom:save', 'bloom:result'].includes(data.type)) return;
+      const savingState = data.type === 'bloom:save';
+      if (!active || (!savingState && (outstanding || performance.now() - last < 400))) return;
+      try {
+        if (savingState) {
+          const encoded = JSON.stringify(data.state);
+          if (!encoded || encoded.length >= 100000) throw Error('Game save too large.');
+          await writeSave(encoded);
+        } else {
+          last = performance.now();
+          outstanding = true;
+          if (typeof data.id !== 'string' || data.id.length > 80 || JSON.stringify(data.value)?.length > 2048)
+            throw Error('Use a short event ID and up to 2 KB of result data.');
+          await api('canvasResult', { ...scope, event: data.id, value: data.value });
+          if (!stopped) {
+            report('');
+            await refresh();
+          }
+        }
+      } catch (e) {
+        if (!stopped && !savingState) notify('error');
+        if (!stopped) report(savingState ? 'Game save failed.' : (e as Error).message);
+      } finally {
+        if (!savingState) outstanding = false;
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => {
+      stopped = true;
+      window.removeEventListener('message', receive);
+    };
+  }, [scope, active, refresh, notify, onSaved]);
 
-  const decide=async(send:boolean)=>{
-    if(!receipt || saving) return;
+  const decide = async (send: boolean) => {
+    if (!receipt || saving) return;
     wait(true);
     report('');
-    const result=await act(send?'shareCanvas':'canvasDismiss',{
-      ...scope,result:receipt.id,...(send?{profile}:{}),
+    const result = await act(send ? 'shareCanvas' : 'canvasDismiss', {
+      ...scope,
+      result: receipt.id,
+      ...(send ? { profile } : {}),
     });
-    if(result) {
-      notify(send?'shared':'dismissed');
-      if(!send) show(undefined);
-    }
-    else await refresh();
+    if (result) {
+      notify(send ? 'shared' : 'dismissed');
+      if (!send) show(undefined);
+    } else await refresh();
     wait(false);
   };
-  return <>
-    <iframe title="Game canvas" sandbox="allow-scripts" ref={frame}
-      key={turn.id+':'+(turn.revision||'')+':'+view.epoch} src={'/canvas?id='+turn.id}/>
-    {error && <small role="alert">{error}</small>}
-    {!active && <small>Open this reply’s branch to save or share results.</small>}
-    {active && receipt && <section className="canvasResult" aria-label="Canvas result">
-      {receipt.status==='shared' ? <small role="status">Result sent to chat</small> : <>
-        <strong>Canvas result</strong>
-        <pre tabIndex={0}>{JSON.stringify(JSON.parse(receipt.value),null,2)}</pre>
-        <small>{model ? character+' will reply once using '+model+'.' : 'Choose a chat model to send this result.'}</small>
-        <div className="row">
-          <button disabled={saving} onClick={()=>decide(false)}>Dismiss</button>
-          <i/>
-          <button className="primary" disabled={saving || busy || !model} onClick={()=>decide(true)}>Send to chat</button>
-        </div>
-      </>}
-    </section>}
-  </>;
+  return (
+    <>
+      <iframe
+        title="Game canvas"
+        sandbox="allow-scripts"
+        ref={frame}
+        key={turn.id + ':' + (turn.revision || '') + ':' + view.epoch + ':' + reloadKey}
+        src={'/canvas?id=' + encodeURIComponent(turn.id) + (reloadKey ? '&r=' + reloadKey : '')}
+      />
+      {error && <small role="alert">{error}</small>}
+      {!active && <small>Open this reply’s branch to save or share results.</small>}
+      {active && receipt && (
+        <section className="canvasResult" aria-label="Canvas result">
+          {receipt.status === 'shared' ? (
+            <small role="status">Result sent to chat</small>
+          ) : (
+            <>
+              <strong>Canvas result</strong>
+              <pre tabIndex={0}>{JSON.stringify(JSON.parse(receipt.value), null, 2)}</pre>
+              <small>
+                {model ? character + ' will reply once using ' + model + '.' : 'Choose a chat model to send this result.'}
+              </small>
+              <div className="row">
+                <button disabled={saving} onClick={() => decide(false)}>
+                  Dismiss
+                </button>
+                <i />
+                <button className="primary" disabled={saving || busy || !model} onClick={() => decide(true)}>
+                  Send to chat
+                </button>
+              </div>
+            </>
+          )}
+        </section>
+      )}
+    </>
+  );
 }
 
-export function Canvas({selected,...props}:Props & {selected:string}) {
-  const list=props.thread.turns.filter(t=>t.role==='assistant' && htmlOf(t.content));
-  const [id,setId]=useState(selected);
-  useEffect(()=>setId(selected),[selected]);
-  const turn=list.find(t=>t.id===id) || list.at(-1);
-  const content=turn ? htmlOf(turn.content) : '';
-  const url=useMemo(()=>content?URL.createObjectURL(new Blob([content],{type:'text/html'})):'',[content]);
-  useEffect(()=>()=>{if(url) URL.revokeObjectURL(url);},[url]);
-  if(!turn) return <p>Ask for a game or widget in a fenced HTML block. Saved canvases from this conversation will appear here.</p>;
-  return <div className="stack fill canvasApp">
-    <div className="row">
-      <select value={turn.id} aria-label="Canvas" onChange={e=>setId(e.target.value)}>
-        {list.map((m,i)=><option key={m.id} value={m.id}>{m.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'Canvas '+(i+1)}</option>)}
-      </select>
-      <a className="button" download="canvas.html" href={url}><Icon name="Download"/>HTML</a>
+function VaultFrame({
+  roomId,
+  app,
+  reloadKey,
+  onSaved,
+}: {
+  roomId: string;
+  app: VaultApp;
+  reloadKey: number;
+  onSaved?: () => void;
+}) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let stopped = false;
+    const receive = async (e: MessageEvent) => {
+      if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
+      if (e.data?.type !== 'bloom:save') return;
+      try {
+        const encoded = JSON.stringify(e.data.state);
+        if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
+        await api('vaultSaveState', { room: roomId, appId: app.id, state: JSON.parse(encoded) });
+        if (!stopped) {
+          setError('');
+          onSaved?.();
+        }
+      } catch (err) {
+        if (!stopped) setError(err instanceof Error ? err.message : 'App save failed.');
+      }
+    };
+    window.addEventListener('message', receive);
+    return () => {
+      stopped = true;
+      window.removeEventListener('message', receive);
+    };
+  }, [roomId, app.id, onSaved]);
+
+  return (
+    <>
+      <iframe
+        title={app.title}
+        sandbox="allow-scripts"
+        ref={frame}
+        key={`vault:${app.id}:${app.version}:${reloadKey}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}`}
+      />
+      {error && <small role="alert">{error}</small>}
+    </>
+  );
+}
+
+function titleOfTurn(turn: Turn, index: number) {
+  return turn.content.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim() || 'Canvas ' + (index + 1);
+}
+
+function formatTime(ms: number) {
+  try {
+    return new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function Canvas({
+  roomId,
+  selected,
+  ...props
+}: Props & { roomId?: string; selected: string }) {
+  const effectiveRoom = roomId || props.thread.chat.room;
+  const chatId = props.thread.chat.id;
+  const allChatTurns = useMemo(
+    () => props.thread.turns.filter((t) => t.role === 'assistant' && htmlOf(t.content)),
+    [props.thread.turns],
+  );
+
+  const [library, setLibrary] = useState<CanvasLibrary | null>(null);
+  const [selection, setSelection] = useState<string>(selected ? `turn:${selected}` : '');
+  const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
+  const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
+  const [vaultVersions, setVaultVersions] = useState<VaultAppVersion[]>([]);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [statusMsg, setStatusMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [undoAction, setUndoAction] = useState<
+    | { kind: 'unhide'; turnId: string; title: string }
+    | { kind: 'restoreVault'; appId: string; title: string }
+    | null
+  >(null);
+
+  // Save-to-Apps form state
+  const [appTitle, setAppTitle] = useState('');
+  const [appDesc, setAppDesc] = useState('');
+  const [appNote, setAppNote] = useState('');
+  const [targetAppId, setTargetAppId] = useState('');
+  const [savingApp, setSavingApp] = useState(false);
+
+  const loadLibrary = useCallback(async () => {
+    try {
+      const res = await fetch(
+        `/api/canvas-library?room=${encodeURIComponent(effectiveRoom)}&chat=${encodeURIComponent(chatId)}`,
+      );
+      if (res.ok) {
+        const data = (await res.json()) as CanvasLibrary;
+        setLibrary(data);
+      }
+    } catch {
+      // Keep working with local chat turns if library fetch fails
+    }
+  }, [effectiveRoom, chatId]);
+
+  useEffect(() => {
+    void loadLibrary();
+  }, [loadLibrary, props.thread.turns.length, props.thread.chat.leaf]);
+
+  useEffect(() => {
+    if (selected) setSelection(`turn:${selected}`);
+  }, [selected]);
+
+  const hiddenIds = useMemo(
+    () => new Set((library?.hiddenCanvases || []).map((h) => h.turnId)),
+    [library?.hiddenCanvases],
+  );
+  const visibleChatTurns = useMemo(
+    () => allChatTurns.filter((t) => !hiddenIds.has(t.id)),
+    [allChatTurns, hiddenIds],
+  );
+  const roomCanvases = library?.roomCanvases || [];
+  const vaultApps = library?.vaultApps || [];
+  const hiddenCanvases = library?.hiddenCanvases || [];
+  const trashedApps = library?.trashedApps || [];
+
+  // Resolve current selection cleanly
+  const resolved = useMemo(() => {
+    if (selection.startsWith('vault:')) {
+      const appId = selection.slice(6);
+      const app = vaultApps.find((a) => a.id === appId);
+      if (app) return { kind: 'vault' as const, app };
+    }
+    if (selection.startsWith('room:')) {
+      const rest = selection.slice(5);
+      const entry = roomCanvases.find((c) => `${c.chatId}:${c.turnId}` === rest);
+      if (entry) return { kind: 'room' as const, entry };
+    }
+    if (selection.startsWith('turn:')) {
+      const turnId = selection.slice(5);
+      const turn = visibleChatTurns.find((t) => t.id === turnId);
+      if (turn) return { kind: 'chat' as const, turn };
+    }
+    if (visibleChatTurns.length) return { kind: 'chat' as const, turn: visibleChatTurns[visibleChatTurns.length - 1] };
+    if (vaultApps.length) return { kind: 'vault' as const, app: vaultApps[0] };
+    if (roomCanvases.length) return { kind: 'room' as const, entry: roomCanvases[0] };
+    return null;
+  }, [selection, visibleChatTurns, vaultApps, roomCanvases]);
+
+  const pickerValue =
+    resolved?.kind === 'chat'
+      ? `turn:${resolved.turn.id}`
+      : resolved?.kind === 'vault'
+        ? `vault:${resolved.app.id}`
+        : resolved?.kind === 'room'
+          ? `room:${resolved.entry.chatId}:${resolved.entry.turnId}`
+          : '';
+
+  const loadVersions = useCallback(async () => {
+    if (!resolved) return;
+    try {
+      if (resolved.kind === 'chat') {
+        const res = await api<{ versions: CanvasSaveVersion[] }>('canvasSaveVersions', {
+          chat: chatId,
+          turn: resolved.turn.id,
+        });
+        setSaveVersions(res.versions || []);
+      } else if (resolved.kind === 'vault') {
+        const res = await api<{ versions: VaultAppVersion[] }>('vaultAppVersions', {
+          room: effectiveRoom,
+          appId: resolved.app.id,
+        });
+        setVaultVersions(res.versions || []);
+      } else {
+        setSaveVersions([]);
+      }
+    } catch {
+      // ignore
+    }
+  }, [resolved, chatId, effectiveRoom]);
+
+  useEffect(() => {
+    if (panel === 'versions') void loadVersions();
+  }, [panel, loadVersions]);
+
+  const currentChatMeta =
+    resolved?.kind === 'chat'
+      ? library?.chatCanvases.find((c) => c.turnId === resolved.turn.id)
+      : undefined;
+
+  const openSaveToApps = () => {
+    if (!resolved || resolved.kind === 'vault') return;
+    const defaultTitle =
+      resolved.kind === 'chat'
+        ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
+        : resolved.entry.title;
+    setAppTitle(defaultTitle);
+    setAppDesc('');
+    setAppNote('');
+    setTargetAppId('');
+    setErrMsg('');
+    setPanel(panel === 'saveApp' ? 'none' : 'saveApp');
+  };
+
+  const submitSaveToApps = async () => {
+    if (!resolved || resolved.kind === 'vault' || savingApp) return;
+    setSavingApp(true);
+    setErrMsg('');
+    try {
+      const existing = targetAppId ? vaultApps.find((a) => a.id === targetAppId) : undefined;
+      const res = await api<{ app: VaultApp }>('vaultSaveApp', {
+        room: effectiveRoom,
+        title: appTitle.trim() || existing?.title || 'Saved App',
+        description: appDesc.trim(),
+        note: appNote.trim(),
+        appId: existing?.id,
+        expectedVersion: existing?.version,
+        chat: resolved.kind === 'chat' ? chatId : resolved.entry.chatId,
+        turn: resolved.kind === 'chat' ? resolved.turn.id : resolved.entry.turnId,
+      });
+      await loadLibrary();
+      setPanel('none');
+      setStatusMsg(`Saved "${res.app.title}" (v${res.app.version}) to HTML Vault.`);
+      setSelection(`vault:${res.app.id}`);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not save app.');
+    } finally {
+      setSavingApp(false);
+    }
+  };
+
+  const restoreSaveVersion = async (versionId?: string) => {
+    if (resolved?.kind !== 'chat') return;
+    setErrMsg('');
+    try {
+      await api('canvasRestoreSave', {
+        chat: chatId,
+        turn: resolved.turn.id,
+        revision: resolved.turn.revision,
+        leaf: props.thread.chat.leaf,
+        contextId: props.thread.chat.contextId,
+        ...(versionId ? { versionId } : {}),
+      });
+      setReloadKey((k) => k + 1);
+      await Promise.all([loadVersions(), loadLibrary()]);
+      setStatusMsg(versionId ? 'Restored selected save snapshot.' : 'Undid last canvas save.');
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not restore save.');
+    }
+  };
+
+  const clearSaveState = async () => {
+    if (resolved?.kind !== 'chat') return;
+    setErrMsg('');
+    try {
+      await api('canvasClearSave', {
+        chat: chatId,
+        turn: resolved.turn.id,
+        revision: resolved.turn.revision,
+        leaf: props.thread.chat.leaf,
+        contextId: props.thread.chat.contextId,
+      });
+      setReloadKey((k) => k + 1);
+      await Promise.all([loadVersions(), loadLibrary()]);
+      setStatusMsg('Cleared saved state. You can undo from Versions.');
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not clear save.');
+    }
+  };
+
+  const rollbackVault = async (versionId: string) => {
+    if (resolved?.kind !== 'vault') return;
+    setErrMsg('');
+    try {
+      const res = await api<{ app: VaultApp }>('vaultRollbackApp', {
+        room: effectiveRoom,
+        appId: resolved.app.id,
+        versionId,
+      });
+      setReloadKey((k) => k + 1);
+      await Promise.all([loadVersions(), loadLibrary()]);
+      setStatusMsg(`Rolled back "${res.app.title}" to v${res.app.version}.`);
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not roll back app.');
+    }
+  };
+
+  const deleteCurrent = async () => {
+    if (!resolved) return;
+    setErrMsg('');
+    try {
+      if (resolved.kind === 'chat') {
+        const title = titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
+        await api('canvasHide', { chat: chatId, turn: resolved.turn.id });
+        setUndoAction({ kind: 'unhide', turnId: resolved.turn.id, title });
+        setStatusMsg(`Removed "${title}" from Canvas list (chat message kept).`);
+        setPanel('none');
+        await loadLibrary();
+      } else if (resolved.kind === 'vault') {
+        const title = resolved.app.title;
+        await api('vaultDeleteApp', { room: effectiveRoom, appId: resolved.app.id, permanent: false });
+        setUndoAction({ kind: 'restoreVault', appId: resolved.app.id, title });
+        setStatusMsg(`Moved "${title}" to Vault Trash.`);
+        setPanel('none');
+        setSelection('');
+        await loadLibrary();
+      }
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Could not delete item.');
+    }
+  };
+
+  const runUndo = async () => {
+    if (!undoAction) return;
+    setErrMsg('');
+    try {
+      if (undoAction.kind === 'unhide') {
+        await api('canvasUnhide', { chat: chatId, turn: undoAction.turnId });
+        setSelection(`turn:${undoAction.turnId}`);
+        setStatusMsg(`Restored "${undoAction.title}" to Canvas list.`);
+      } else {
+        const res = await api<{ app: VaultApp }>('vaultRestoreApp', {
+          room: effectiveRoom,
+          appId: undoAction.appId,
+        });
+        setSelection(`vault:${res.app.id}`);
+        setStatusMsg(`Restored "${res.app.title}" from Vault Trash.`);
+      }
+      setUndoAction(null);
+      await loadLibrary();
+    } catch (e) {
+      setErrMsg(e instanceof Error ? e.message : 'Undo failed.');
+    }
+  };
+
+  const downloadHref =
+    resolved?.kind === 'chat'
+      ? `/api/canvas-download?id=${encodeURIComponent(resolved.turn.id)}`
+      : resolved?.kind === 'room'
+        ? `/api/canvas-download?id=${encodeURIComponent(resolved.entry.turnId)}`
+        : resolved?.kind === 'vault'
+          ? `/api/vault-download?id=${encodeURIComponent(resolved.app.id)}`
+          : '';
+
+  const trashCount = hiddenCanvases.length + trashedApps.length;
+
+  if (!resolved) {
+    return (
+      <div className="stack fill canvasApp">
+        <p>Ask for a game or widget in a fenced HTML block. Saved canvases and HTML Vault apps will appear here.</p>
+        {trashCount > 0 && (
+          <div className="stack compact canvasPanel">
+            <strong>Removed items ({trashCount})</strong>
+            {hiddenCanvases.map((h) => (
+              <div className="row canvasVersionRow" key={h.turnId}>
+                <span>{h.title}</span>
+                <i />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api('canvasUnhide', { chat: chatId, turn: h.turnId });
+                    setSelection(`turn:${h.turnId}`);
+                    await loadLibrary();
+                  }}
+                >
+                  Restore
+                </button>
+              </div>
+            ))}
+            {trashedApps.map((a) => (
+              <div className="row canvasVersionRow" key={a.id}>
+                <span>{a.title} (Vault)</span>
+                <i />
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
+                    setSelection(`vault:${a.id}`);
+                    await loadLibrary();
+                  }}
+                >
+                  Restore
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="stack fill canvasApp">
+      <div className="canvasToolbar">
+        <select
+          className="canvasPicker"
+          value={pickerValue}
+          aria-label="Canvas"
+          onChange={(e) => {
+            setSelection(e.target.value);
+            setPanel('none');
+            setErrMsg('');
+          }}
+        >
+          {visibleChatTurns.length > 0 && (
+            <optgroup label="This chat">
+              {visibleChatTurns.map((m, i) => (
+                <option key={m.id} value={`turn:${m.id}`}>
+                  {titleOfTurn(m, i)}
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {vaultApps.length > 0 && (
+            <optgroup label="HTML Vault (Saved apps)">
+              {vaultApps.map((a) => (
+                <option key={a.id} value={`vault:${a.id}`}>
+                  {a.title} (v{a.version})
+                </option>
+              ))}
+            </optgroup>
+          )}
+          {roomCanvases.length > 0 && (
+            <optgroup label="Room history">
+              {roomCanvases.map((c) => (
+                <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
+                  {c.title} · {c.chatTitle}
+                </option>
+              ))}
+            </optgroup>
+          )}
+        </select>
+
+        <div className="canvasActions">
+          {(resolved.kind === 'chat' || resolved.kind === 'vault') && (
+            <button
+              type="button"
+              aria-expanded={panel === 'versions'}
+              onClick={() => setPanel(panel === 'versions' ? 'none' : 'versions')}
+            >
+              <Icon name="RotateCcw" />
+              Versions
+              {resolved.kind === 'chat' && currentChatMeta?.versionCount ? ` (${currentChatMeta.versionCount})` : ''}
+              {resolved.kind === 'vault' ? ` (v${resolved.app.version})` : ''}
+            </button>
+          )}
+          {resolved.kind !== 'vault' && (
+            <button
+              type="button"
+              aria-expanded={panel === 'saveApp'}
+              onClick={openSaveToApps}
+            >
+              <Icon name="AppWindow" />
+              Save to Apps
+            </button>
+          )}
+          {downloadHref && (
+            <a className="button" download href={downloadHref}>
+              <Icon name="Download" />
+              HTML
+            </a>
+          )}
+          {(resolved.kind === 'chat' || resolved.kind === 'vault') && (
+            <button type="button" aria-label="Delete" onClick={deleteCurrent}>
+              <Icon name="Trash2" />
+              Delete
+            </button>
+          )}
+          {trashCount > 0 && (
+            <button
+              type="button"
+              aria-expanded={panel === 'trash'}
+              onClick={() => setPanel(panel === 'trash' ? 'none' : 'trash')}
+            >
+              Trash ({trashCount})
+            </button>
+          )}
+        </div>
+      </div>
+
+      {statusMsg && (
+        <div className="row canvasNotice" role="status">
+          <small>{statusMsg}</small>
+          <i />
+          {undoAction && (
+            <button type="button" className="primary" onClick={runUndo}>
+              Undo
+            </button>
+          )}
+          <button
+            type="button"
+            aria-label="Dismiss notice"
+            onClick={() => {
+              setStatusMsg('');
+              setUndoAction(null);
+            }}
+          >
+            <Icon name="X" />
+          </button>
+        </div>
+      )}
+      {errMsg && <small role="alert">{errMsg}</small>}
+
+      {panel === 'versions' && resolved.kind === 'chat' && (
+        <section className="stack compact canvasPanel" aria-label="Canvas save versions">
+          <div className="row">
+            <strong>Save versions</strong>
+            <i />
+            <button
+              type="button"
+              disabled={saveVersions.length < 2}
+              onClick={() => restoreSaveVersion()}
+            >
+              <Icon name="RotateCcw" />
+              Undo last
+            </button>
+            <button
+              type="button"
+              disabled={!saveVersions.some((v) => v.current && v.hasState)}
+              onClick={clearSaveState}
+            >
+              Clear save
+            </button>
+          </div>
+          {!saveVersions.length ? (
+            <small>No saved state snapshots yet for this canvas.</small>
+          ) : (
+            <div className="stack compact canvasVersionList">
+              {saveVersions.map((v) => (
+                <div className="row canvasVersionRow" key={v.id}>
+                  <div className="stack compact canvasVersionMeta">
+                    <span>
+                      {v.current ? 'Current · ' : ''}
+                      {v.kind} · {v.summary}
+                    </span>
+                    <small>
+                      {formatTime(v.createdAt)} · {v.bytes} B
+                    </small>
+                  </div>
+                  <i />
+                  {!v.current && (
+                    <button type="button" onClick={() => restoreSaveVersion(v.id)}>
+                      Restore
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {panel === 'versions' && resolved.kind === 'vault' && (
+        <section className="stack compact canvasPanel" aria-label="Vault app versions">
+          <div className="row">
+            <strong>{resolved.app.title} · Versions</strong>
+          </div>
+          {!vaultVersions.length ? (
+            <small>No version history recorded.</small>
+          ) : (
+            <div className="stack compact canvasVersionList">
+              {vaultVersions.map((v) => (
+                <div className="row canvasVersionRow" key={v.id}>
+                  <div className="stack compact canvasVersionMeta">
+                    <span>
+                      v{v.version} {v.current ? '(current) ' : ''}· {v.note || v.title}
+                    </span>
+                    <small>
+                      {formatTime(v.createdAt)} · {v.chars} chars
+                    </small>
+                  </div>
+                  <i />
+                  {!v.current && (
+                    <button type="button" onClick={() => rollbackVault(v.id)}>
+                      Rollback
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {panel === 'saveApp' && resolved.kind !== 'vault' && (
+        <section className="stack compact canvasPanel" aria-label="Save to Apps">
+          <strong>Save to Apps (HTML Vault)</strong>
+          <small>
+            Saves a standalone versioned copy in this room’s HTML Vault. Runs sandboxed with no host credentials or automatic model access.
+          </small>
+          {vaultApps.length > 0 && (
+            <label className="stack compact">
+              <small>Destination</small>
+              <select
+                aria-label="Vault app destination"
+                value={targetAppId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTargetAppId(val);
+                  const existing = vaultApps.find((a) => a.id === val);
+                  if (existing) {
+                    setAppTitle(existing.title);
+                    setAppDesc(existing.description);
+                  }
+                }}
+              >
+                <option value="">Create new Vault app</option>
+                {vaultApps.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    Update “{a.title}” (v{a.version} → v{a.version + 1})
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="stack compact">
+            <small>App title</small>
+            <input
+              type="text"
+              value={appTitle}
+              maxLength={80}
+              placeholder="Dice Roller"
+              onChange={(e) => setAppTitle(e.target.value)}
+            />
+          </label>
+          <label className="stack compact">
+            <small>Version note (optional)</small>
+            <input
+              type="text"
+              value={appNote}
+              maxLength={160}
+              placeholder="Initial save or what changed"
+              onChange={(e) => setAppNote(e.target.value)}
+            />
+          </label>
+          <div className="row">
+            <button type="button" onClick={() => setPanel('none')}>
+              Cancel
+            </button>
+            <i />
+            <button
+              type="button"
+              className="primary"
+              disabled={savingApp || !appTitle.trim()}
+              onClick={submitSaveToApps}
+            >
+              {savingApp ? 'Saving…' : targetAppId ? 'Save new version' : 'Save to Vault'}
+            </button>
+          </div>
+        </section>
+      )}
+
+      {panel === 'trash' && (
+        <section className="stack compact canvasPanel" aria-label="Canvas Trash">
+          <strong>Hidden canvases &amp; Vault Trash</strong>
+          {hiddenCanvases.map((h) => (
+            <div className="row canvasVersionRow" key={h.turnId}>
+              <span>{h.title} (hidden chat canvas)</span>
+              <i />
+              <button
+                type="button"
+                onClick={async () => {
+                  await api('canvasUnhide', { chat: chatId, turn: h.turnId });
+                  setSelection(`turn:${h.turnId}`);
+                  setPanel('none');
+                  await loadLibrary();
+                }}
+              >
+                Restore
+              </button>
+            </div>
+          ))}
+          {trashedApps.map((a) => (
+            <div className="row canvasVersionRow" key={a.id}>
+              <span>
+                {a.title} (v{a.version} · Vault)
+              </span>
+              <i />
+              <button
+                type="button"
+                onClick={async () => {
+                  await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
+                  setSelection(`vault:${a.id}`);
+                  setPanel('none');
+                  await loadLibrary();
+                }}
+              >
+                Restore
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  await api('vaultDeleteApp', { room: effectiveRoom, appId: a.id, permanent: true });
+                  await loadLibrary();
+                }}
+              >
+                Purge
+              </button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {resolved.kind === 'chat' && (
+        <Game
+          key={resolved.turn.id}
+          {...props}
+          turn={resolved.turn}
+          reloadKey={reloadKey}
+          onSaved={() => {
+            void loadLibrary();
+            if (panel === 'versions') void loadVersions();
+          }}
+        />
+      )}
+
+      {resolved.kind === 'room' && (
+        <>
+          <small>
+            Viewing room history from “{resolved.entry.chatTitle}”. Save to Apps or download HTML to reuse it.
+          </small>
+          <iframe
+            title={resolved.entry.title}
+            sandbox="allow-scripts"
+            key={`room:${resolved.entry.turnId}`}
+            src={'/canvas?id=' + encodeURIComponent(resolved.entry.turnId)}
+          />
+        </>
+      )}
+
+      {resolved.kind === 'vault' && (
+        <VaultFrame
+          roomId={effectiveRoom}
+          app={resolved.app}
+          reloadKey={reloadKey}
+          onSaved={() => {
+            void loadLibrary();
+          }}
+        />
+      )}
     </div>
-    <Game key={turn.id} {...props} turn={turn}/>
-  </div>;
+  );
 }

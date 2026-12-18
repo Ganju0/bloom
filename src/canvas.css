@@ -1,28 +1,102 @@
-.canvasApp select { min-width:0;flex:1 }
-.canvasApp iframe { min-height:120px }
+.canvasApp {
+  min-width: 0;
+  max-width: 100%;
+}
+.canvasApp iframe {
+  min-height: 120px;
+}
+.canvasToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.canvasPicker {
+  min-width: 0;
+  flex: 1 1 160px;
+  max-width: 100%;
+}
+.canvasActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.canvasActions :is(button, a.button) {
+  font-size: 13px;
+  min-height: 32px;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.canvasNotice {
+  flex-wrap: wrap;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  gap: 6px;
+}
+.canvasPanel {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.canvasPanel input,
+.canvasPanel select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.canvasVersionList {
+  max-height: min(28dvh, 200px);
+  overflow-y: auto;
+}
+.canvasVersionRow {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 0;
+  border-top: 1px solid var(--line);
+}
+.canvasVersionMeta {
+  min-width: 0;
+  flex: 1 1 140px;
+}
 .canvasResult {
-  flex:none;
-  display:grid;
-  grid-template-columns:minmax(0,1fr);
-  gap:6px;
-  padding-top:8px;
-  border-top:1px solid var(--line);
-  overflow-wrap:anywhere;
-  font-size:14px;
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+  font-size: 14px;
 }
 .canvasResult pre {
-  font:13px/1.45 monospace;
-  margin:0;
-  padding:7px 10px;
-  background:var(--soft);
-  border:1px solid var(--line);
-  border-radius:8px;
-  max-height:min(22dvh,160px);
-  white-space:pre-wrap;
-  overflow-wrap:anywhere;
-  overflow:auto;
+  font: 13px/1.45 monospace;
+  margin: 0;
+  padding: 7px 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  max-height: min(22dvh, 160px);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
 }
-.canvasResult button { font-size:13px;min-height:32px;padding:6px 10px }
-.phone .canvasResult button,.phone .canvasApp :is(select,a.button) { min-height:44px }
-.canvasResult .row { flex-wrap:wrap }
-
+.canvasResult button {
+  font-size: 13px;
+  min-height: 32px;
+  padding: 6px 10px;
+}
+.phone .canvasResult button,
+.phone .canvasApp :is(select, a.button, .canvasActions button, .canvasPanel button, .canvasNotice button) {
+  min-height: 44px;
+}
+.canvasResult .row {
+  flex-wrap: wrap;
+}
