@@ -7,6 +7,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
+import { cycleWindowFocus, gridRects } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
 import { useEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -404,13 +405,9 @@ function Bloom() {
         e.preventDefault();
         popup((p) => (p === 'apps' ? '' : 'apps'));
       }
-      if (e.altKey && e.key === '`') {
+      if (e.altKey && (e.key === '`' || e.key === '~' || e.code === 'Backquote')) {
         e.preventDefault();
-        windows((prev) =>
-          prev.length > 1
-            ? [prev.at(-1)!, ...prev.slice(0, -2), { ...prev.at(-2)!, hidden: false }]
-            : prev,
-        );
+        windows((prev) => cycleWindowFocus(prev, e.shiftKey ? -1 : 1));
       }
     };
     const unsubscribe = listen({
@@ -551,25 +548,19 @@ function Bloom() {
       ];
     });
   }
-  const tile = (cols: number) => {
+  const tile = (mode: 1 | 2 | 3 | 'grid4') => {
     popup('');
     const visible = wins.filter((w) => !w.hidden);
+    const rects = gridRects(visible.length, wide, innerHeight - 40, mode);
     let i = 0;
-    const rows = Math.ceil(visible.length / cols);
     windows(
       wins.map((w) => {
         if (w.hidden) return w;
-        const col = i % cols,
-          row = Math.floor(i++ / cols);
+        const rect = rects[i++];
         return {
           ...w,
           restore: w.restore || w.rect,
-          rect: {
-            x: 6 + (col * wide) / cols,
-            y: 6 + (row * (innerHeight - 34)) / rows,
-            w: wide / cols - 10,
-            h: (innerHeight - 34) / rows - 10,
-          },
+          rect,
         };
       }),
     );
@@ -1243,11 +1234,23 @@ function Bloom() {
       {pop === 'tile' && (
         <Pop title="Window layout" close={() => popup('')} position="tray">
           <div className="row">
-            {[1, 2, 3].map((n) => (
+            {([1, 2, 3] as const).map((n) => (
               <button key={n} disabled={!wins.some((w) => !w.hidden)} onClick={() => tile(n)}>
                 {n} {n === 1 ? 'column' : 'columns'}
               </button>
             ))}
+            <button disabled={!wins.some((w) => !w.hidden)} onClick={() => tile('grid4')}>
+              2×2 grid
+            </button>
+            <button
+              disabled={wins.length < 2}
+              onClick={() => {
+                windows((prev) => cycleWindowFocus(prev, 1));
+                popup('');
+              }}
+            >
+              Next window
+            </button>
           </div>
         </Pop>
       )}
