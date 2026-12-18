@@ -132,12 +132,63 @@ export async function probeLlamaSwapModel(fetcher, connection, model) {
   return upstreamInfo(fetcher, base, connection, model, ready.get(model));
 }
 
+function isLocalHost(host) {
+  const h = (host || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h) return false;
+  if (h === 'localhost' || h === '::1' || h.startsWith('127.') || h.startsWith('10.') || h.startsWith('192.168.'))
+    return true;
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+  return h.endsWith('.local') || h.endsWith('.lan') || h.endsWith('.internal') || h.endsWith('.invalid');
+}
+
+async function detectDirectLocalEngine(fetcher, base, key, ids, limits, runtime) {
+  if (!isLocalHost(base.hostname)) return;
+  const [props, tags, kobold, tabby] = await Promise.all([
+    fetchJson(fetcher, new URL('/props', base).href, key),
+    fetchJson(fetcher, new URL('/api/tags', base).href, key),
+    fetchJson(fetcher, new URL('/api/v1/model', base).href, key),
+    fetchJson(fetcher, new URL('/v1/model', base).href, key),
+  ]);
+  const found = [];
+  if (props && typeof props === 'object' && props.default_generation_settings && 'n_ctx' in props.default_generation_settings)
+    found.push('llamacpp');
+  if (tags && Array.isArray(tags.models)) found.push('ollama');
+  if (kobold && typeof kobold.result === 'string') found.push('koboldcpp');
+  if (tabby && typeof tabby === 'object' && (tabby.parameters?.max_seq_len || tabby.exl2 || tabby.model_name))
+    found.push('tabbyapi');
+  // Fail closed if conflicting direct-engine signatures respond.
+  if (found.length !== 1) return;
+  const engine = found[0];
+  for (const id of ids) runtime.set(id, { engine });
+  if (engine === 'llamacpp' && ids.length === 1) {
+    const n = capacity(props?.default_generation_settings?.n_ctx);
+    if (n && (!props.model_alias || props.model_alias === ids[0])) limits.set(ids[0], n);
+  } else if (engine === 'ollama') {
+    const ps = await fetchJson(fetcher, new URL('/api/ps', base).href, key);
+    if (Array.isArray(ps?.models)) {
+      for (const entry of ps.models) {
+        const n = capacity(entry?.context_length);
+        const id = entry?.name ?? entry?.model;
+        if (n && ids.includes(id)) limits.set(id, n);
+      }
+    }
+  } else if (engine === 'tabbyapi') {
+    const n = entryCapacity(tabby);
+    if (n && ids.length === 1) limits.set(ids[0], n);
+  }
+}
+
 async function runtimeLimits(fetcher, connection, ids, limits, runtime, llamaSwap = false) {
   const llama = !llamaSwap && connection.provider === 'llamacpp' && ids.length === 1;
-  if (!ids.length || (!llamaSwap && !llama && connection.provider !== 'ollama')) return;
+  const autoDirect = !llamaSwap && connection.provider === 'auto';
+  if (!ids.length || (!llamaSwap && !llama && !autoDirect && connection.provider !== 'ollama')) return;
   const base = localUrl(connection.url);
   // Do not guess sibling routes outside a configured reverse proxy prefix.
   if (base.pathname !== '/v1') return;
+  if (autoDirect) {
+    await detectDirectLocalEngine(fetcher, base, connection.key, ids, limits, runtime);
+    return;
+  }
   if (llamaSwap) {
     const ready = await llamaSwapRunning(fetcher, base, connection.key);
     const active = ids.filter((id) => ready.has(id));

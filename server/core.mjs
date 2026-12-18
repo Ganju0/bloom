@@ -573,13 +573,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all('SELECT id,name,url,models,provider,limits,capabilities,router,runtime ' + connections).map(
+      connections: all("SELECT id,name,url,models,provider,limits,capabilities,router,runtime,(key != '') AS hasKey " + connections).map(
         ({ limits, capabilities, router, runtime, ...c }) => ({
           ...modelCatalog({provider: c.provider, runtime, capabilities}),
           ...(router && { router }),
           ...c,
           ...(limits && { limits: JSON.parse(limits) }),
           provider: c.provider ?? 'custom',
+          hasKey: !!c.hasKey,
           models: JSON.parse(c.models),
         }),
       ),
@@ -1845,6 +1846,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         saveCatalog(c.id, limits, capabilities, router, runtime);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
+    } else if (type === 'editConnection') {
+      const existing = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
+      const engine = p.provider ?? existing.provider ?? 'compatible';
+      if (engine !== 'auto') provider(engine);
+      const nextName = clean(p.name, 100);
+      const nextUrl = endpoint(p.url);
+      const nextKey = p.clearKey ? '' : (typeof p.key === 'string' && p.key !== '' ? p.key : existing.key || '');
+      const updated = { id: existing.id, name: nextName, url: nextUrl, key: nextKey, provider: engine };
+      probes.delete(existing.id);
+      const request = discover(fetcher, updated, true);
+      refreshes.set(existing.id, request);
+      try {
+        const { models, limits, capabilities, router, runtime } = await request;
+        if (refreshes.get(existing.id) !== request) return {};
+        transaction(() => {
+          run(
+            'UPDATE connections SET name=?, url=?, key=?, models=? WHERE id=?',
+            updated.name,
+            updated.url,
+            updated.key,
+            JSON.stringify(models),
+            existing.id,
+          );
+          run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', existing.id, engine);
+          saveCatalog(existing.id, limits, capabilities, router, runtime);
+        });
+        result = { connection: existing.id, model: models[0], provider: engine, modelCount: models.length };
+      } finally {
+        if (refreshes.get(existing.id) === request) refreshes.delete(existing.id);
+      }
     } else if (type === 'provider' && p.provider !== 'auto') {
       provider(p.provider);
       ensure(one('SELECT id FROM connections WHERE id=?', p.id), 'Connection missing.');
