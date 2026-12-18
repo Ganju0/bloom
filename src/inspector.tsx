@@ -35,6 +35,7 @@ export type Prompt = {
   input: number;
   toolTokens?: number;
   omissions: string[];
+  viewEnabled?:boolean;
   characterEnabled?:boolean;
   notesEnabled?: boolean;
   appCalls?: AppCall[];
@@ -114,7 +115,7 @@ export function PromptInspector({
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
-  const accessKey = JSON.stringify([room?.noteGrants,room?.characterGrant]);
+  const accessKey = JSON.stringify([room?.noteGrants,room?.characterGrant,thread?.liveView?.revision]);
   const { connection, model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
@@ -269,12 +270,14 @@ function PromptView({
         </div>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
+      {result.viewEnabled && !result.appCalls?.some(c=>c.tool.startsWith('view_')) &&
+        <small>Live view enabled. No view tools used.</small>}
       {result.characterEnabled && !result.appCalls?.some(c=>c.tool.startsWith('character_')) &&
         <small>Character proposals enabled. No character tools used.</small>}
       {result.notesEnabled && !result.appCalls?.some(c=>c.tool.startsWith('notes_')) &&
         <small>Notes access enabled. No notes retrieved.</small>}
       {!!result.appCalls?.length && <div className="stack compact">
-        <strong>{result.appCalls.some(c=>c.tool.startsWith('character_'))?'App activity':'Notes activity'}</strong>
+        <strong>{result.appCalls.some(c=>!c.tool.startsWith('notes_'))?'App activity':'Notes activity'}</strong>
         {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary}</small>)}
       </div>}
       {memoryEnabled && !memoryCalls?.length && (

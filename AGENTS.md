@@ -13,6 +13,6 @@
 
 ## Planner and feedback
 
-- Before work, read [the project plan](docs/PROJECT-PLAN.md) alongside the design summary. For original rationale consult [Bloom’s v2 blueprint](../bloom/PROJECT.md) and [the owner’s UI pins](../bloom/UI_COMMENTS.md). The documents inform the rebuild. Avoid reading or reusing the old implementation.
+- Before work, read [the project plan](docs/PROJECT-PLAN.md) alongside the design summary. Start with [the contributor handoff](docs/HANDOFF.md) for the current checkpoint and test commands. The original blueprint (`../bloom/PROJECT.md`) and owner pins (`../bloom/UI_COMMENTS.md`) are optional planning references on the original host. A standalone clone includes the reconciled goals and decisions. Avoid reading or reusing the old implementation.
 - Run `npm run plan:comments` from this directory to review open feedback in the local installation. This is a read-only listing. Treat feedback as design input, keep private comments out of published files, and preserve unresolved questions for owner review.
 - When scope changes, update the relevant plan topic and design summary first. Keep the topic ID in its Markdown comment stable when changing its title, order or status. Preserve original goals and reasons alongside later overrides. Use `npm run build` to regenerate both the app and the complete HTML view. Verify with `npm test` and `CHECK_PLAN=1 npm run test:browser`.

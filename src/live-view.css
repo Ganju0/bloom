@@ -1,0 +1,151 @@
+.liveView {
+  --view-accent:var(--accent);
+  --view-bg:color-mix(in srgb,var(--accent) 9%,#101622);
+  --view-line:color-mix(in srgb,var(--view-accent) 24%,transparent);
+  color:#f7f8fd;
+  min-height:0;
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+  overflow:hidden;
+  background:linear-gradient(150deg,color-mix(in srgb,var(--view-bg) 94%,transparent),#10131cf2);
+  border-top:1px solid var(--view-line);
+  container-type:inline-size;
+}
+.liveView[data-theme=sea] { --view-accent:#83e4e2; --view-bg:#103844 }
+.liveView[data-theme=forest] { --view-accent:#b5e6a7; --view-bg:#1c392f }
+.liveView[data-theme=ember] { --view-accent:#ffbb8d; --view-bg:#482a29 }
+.liveView[data-theme=dusk] { --view-accent:#e4bdff; --view-bg:#35294b }
+.liveView.beside { position:fixed; pointer-events:auto; border:1px solid var(--view-line) }
+.liveView.focused { flex:1 }
+.chat:has(> .liveView.focused) > .streamWrap { visibility:hidden;flex:0;overflow:hidden }
+
+.liveView .viewGrip {
+  flex:none;
+  width:100%;
+  min-height:24px;
+  height:24px;
+  padding:0;
+  touch-action:none;
+  cursor:ns-resize;
+  display:grid;
+  place-items:center;
+}
+.liveView .viewGrip:after {content:'';width:42px;height:4px;border-radius:4px;background:var(--view-line)}
+.liveView .viewTitle {
+  flex:none;
+  padding:3px 8px;
+  border-bottom:1px solid var(--view-line);
+  gap:3px;
+}
+.viewTitle button {min-width:32px;min-height:32px}
+.viewTitle .viewName {min-width:0;flex:1;justify-content:flex-start;gap:9px;text-align:left}
+.viewName svg {color:var(--view-accent);flex:none}
+.viewName strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.viewScroll {
+  flex:1;
+  overflow:auto;
+  overscroll-behavior:contain;
+  scrollbar-width:thin;
+  padding:14px;
+  font-size:14px;
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+.viewGrid {display:grid;grid-template-columns:minmax(0,1fr);gap:15px}
+.viewGrid.columns {grid-template-columns:repeat(2,minmax(0,1fr))}
+.viewGrid .wide,.vb-choices,.vb-image,.vb-list,.vb-text,.vb-map,.vb-field {grid-column:1/-1}
+@container (min-width:430px) {
+  .viewGrid.columns .viewBlock:not(.wide,.vb-map) {grid-column:auto}
+  .viewScroll {padding:20px;font-size:15px}
+}
+.viewBlock {min-width:0}
+.liveView small {display:block;font-size:12px;font-weight:550;color:var(--view-accent);margin-bottom:4px}
+.liveView p {margin:0;white-space:pre-wrap;color:inherit;line-height:1.56}
+.liveView strong,.liveView button {color:inherit}
+.viewReply {margin-bottom:16px;border-bottom:1px solid var(--view-line);padding-bottom:14px}
+.vb-stat strong,.vb-meter span {font-size:20px;line-height:1.25;font-weight:600;font-variant-numeric:tabular-nums}
+.vb-meter span small {display:inline;color:inherit;opacity:.75}
+.vb-meter progress {display:block;height:7px;width:100%;margin-top:8px;accent-color:var(--view-accent);border:0;border-radius:5px;background:#ffffff20;overflow:hidden}
+.vb-meter progress::-moz-progress-bar {background:var(--view-accent)}
+.vb-meter progress::-webkit-progress-bar {background:#ffffff20}
+.vb-meter progress::-webkit-progress-value {background:var(--view-accent)}
+.vb-list ul {margin:0;padding-left:18px}
+.vb-list li::marker {color:var(--view-accent)}
+.vb-image img {display:block;object-fit:cover;object-position:center 30%;width:100%;height:clamp(100px,23dvh,220px);border-radius:10px}
+.viewChoices {display:grid;grid-template-columns:minmax(0,1fr);gap:6px}
+.viewChoices button,.vb-field button {
+  display:flex;
+  min-height:36px;
+  border:1px solid var(--view-line);
+  background:color-mix(in srgb,var(--view-accent) 8%,transparent);
+  color:inherit;
+  border-radius:9px;
+  font-size:14px;
+  text-align:left;
+  white-space:normal;
+  padding:8px 11px;
+  justify-content:space-between;
+}
+.viewChoices button:hover,.vb-field button:hover {background:var(--view-line)}
+.viewChoices button span {min-width:0;overflow-wrap:anywhere}
+.viewChoices svg,.vb-field svg {flex:none;color:var(--view-accent)}
+.vb-field .row {gap:6px}
+.vb-field input {flex:1;min-width:0;color:inherit;background:#0003;border-color:var(--view-line)}
+.vb-field button {justify-content:center;min-width:36px}
+.viewModes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.viewModes button {white-space:normal;min-height:36px}
+.viewPrefs strong {overflow-wrap:anywhere}
+.phone :is(.liveView,.viewPrefs) :is(button:not(.viewGrip),input) {min-height:44px}
+.phone .viewTitle button:not(.viewName),.phone .vb-field button {min-width:44px}
+
+
+.viewTitle .jumpChoices {font-size:12px;color:var(--view-accent);padding-inline:5px;white-space:nowrap}
+.viewTitle .viewName {gap:5px;padding-inline:4px}
+.liveView.embedded .vb-image img {height:clamp(58px,10dvh,102px)}
+.liveView.embedded .viewScroll {padding:10px 14px}
+.liveView.embedded .viewGrid {gap:10px}
+.liveView .viewChoices small {margin-bottom:0}
+.viewNotice {padding:4px 10px;flex:none}
+.viewNotice button {font-size:13px;min-height:36px}
+.phone .viewNotice button {min-height:44px}
+main .liveView.beside {
+  background:linear-gradient(150deg,color-mix(in srgb,var(--view-bg) 95%,transparent),#10131cec);
+  backdrop-filter:blur(18px);
+}
+.routePlot {
+  position:relative;
+  width:100%;
+  aspect-ratio:224/124;
+  border-radius:10px;
+  background-color:#0002;
+  background-image:radial-gradient(circle,var(--view-line) 1px,transparent 1px);
+  background-size:14px 14px;
+  color:var(--view-accent);
+}
+.routePlot svg {width:100%;height:100%}
+.routePlot span {
+  display:grid;place-items:center;position:absolute;transform:translate(-50%,-50%);
+  border-radius:50%;width:22px;height:22px;border:1px solid currentColor;background:var(--view-bg);
+  font:600 12px system-ui;
+}
+.routePlot span[data-current=true] {background:var(--view-accent);color:#10131c}
+.routePlot span[data-selected=true] {outline:2px solid var(--view-accent);outline-offset:3px}
+.routeStops {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(180px,100%),1fr));gap:2px;padding-top:6px}
+.liveView .routeStops button {
+  font-size:13px;text-align:left;white-space:normal;justify-content:flex-start;
+  background:transparent;gap:8px;padding:6px 8px;min-height:34px;
+}
+.routeStops span {min-width:0;overflow-wrap:anywhere}
+.liveView .routeStops button[aria-pressed=true] {background:var(--view-line)}
+.routeStops b {color:var(--view-accent)}
+.liveView .routeStops small {margin:0 0 0 auto}
+@container (max-width:300px) {
+  .viewGrid.columns {grid-template-columns:minmax(0,1fr)}
+}
+
+.viewLinks {display:grid;grid-template-columns:1fr 1fr}
+.viewLinks .settingRow + .settingRow {border-inline-start:1px solid var(--line)}
+.viewLinks .settingRow > span {overflow:hidden;text-overflow:ellipsis}
+.viewLinks .settingRow > svg:last-child {display:none}
+.viewLinks .settingRow {min-width:0}

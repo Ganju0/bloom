@@ -1,3 +1,4 @@
+import { LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
 import { ComparisonReplies, modelRef } from './compare';
 import { summarySource } from '../server/context.mjs';
@@ -689,6 +690,8 @@ function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens
 
 export function ChatPane(p: ChatProps) {
   const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
+  const viewLayout=useViewLayout(thread.chat.id,mobile);
+  const scene=thread.liveView?.scene;
   const modelAction = p.canSwitch ? 'switch' : 'models';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
@@ -919,7 +922,7 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
-    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant);
+    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -931,6 +934,7 @@ export function ChatPane(p: ChatProps) {
       grants.comfy,
       grants.notes,
       grants.character,
+      grants.view,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -950,6 +954,7 @@ export function ChatPane(p: ChatProps) {
     room.comfy,
     room.noteGrants,
     room.characterGrant,
+    thread.liveView,
     p.supported,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
@@ -1204,6 +1209,12 @@ export function ChatPane(p: ChatProps) {
           </button>
         )}
       </div>
+      {scene && <LiveView key={thread.chat.id+scene.id}
+        scene={scene} path={path} layout={viewLayout} room={room} mobile={mobile} split={p.split}
+        frame={p.frame} reply={recent?.role==='assistant'?visibleReply(recent.content):''}
+        open={()=>setMenu('Live view')} disabled={p.restoring}
+        append={value=>setDraft(draft+(draft && !draft.endsWith('\n')?'\n':'')+value)}
+      />}
       {swapLoading && !summaryOpen ? (
         <div className="status swapStrip" role="status">
           <span className="swapDot starting" />
@@ -1480,8 +1491,13 @@ export function ChatPane(p: ChatProps) {
                 label="System prompt & author’s note"
                 run={() => setMenu('System prompt & author’s note')}
               />
-              <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
+              <div className="viewLinks">
+                <LinkRow icon="PanelsTopLeft" label="Live view" run={()=>setMenu('Live view')}/>
+                <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
+              </div>
             </div>
+          ) : menu === 'Live view' ? (
+            <ViewSettings thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported}/>
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
               key={thread.chat.id}

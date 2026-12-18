@@ -301,7 +301,18 @@ export type Comparison = {
   status: string;
   candidates: Candidate[];
 };
+export type ViewBlock = {
+  id:string;
+  type:'text'|'stat'|'meter'|'field'|'image'|'list'|'choices'|'map';
+  points?:{name:string;x:number;y:number}[];
+  label?:string; text?:string; value?:number; max?:number; items?:string[];
+  source?:'portrait'|'wallpaper'; wide?:boolean;
+};
+export type Scene = {
+  id:string;revision:number;title:string;theme:string;layout:'stack'|'columns';blocks:ViewBlock[];
+};
 export type Thread = {
+  liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];

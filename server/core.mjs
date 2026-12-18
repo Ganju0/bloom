@@ -1,3 +1,4 @@
+import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
@@ -88,6 +89,7 @@ ${memorySchema}
 ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
+${viewSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
@@ -99,6 +101,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
   const personas = personaStore({ one, all, run, parseImage });
+  const views = liveViews({one,run});
   const access = appAccess({one,all,run});
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
@@ -381,6 +384,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const id = append(chat.id, turn.parent, turn.role, turn.content, turn.model, chat.leaf, turn.id);
     run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
+    run('INSERT INTO live_views SELECT ?,document FROM live_views WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
@@ -633,6 +637,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(recovery && { recovery: recovery.job }),
       chat: withBooks(chat),
       canvasVersion: canvas.version(chat),
+      liveView: views.access(chat),
       characterEdits: edits.list(chat),
       appActivity: access.activity(id),
       ...(labels && { labels }),
@@ -949,8 +954,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const notePermission = appTools ? access.grant(chat) : null;
     const permission = appTools ? edits.grant(chat.room) : null;
     const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
-    const { character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission);
+    // Regeneration inherits the parent, including when editing an older reply.
+    const viewBase=appTools && ['regen','correct','guided'].includes(mode)
+      ? getTurn(chat.id,options.turn || chat.leaf).parent
+      : mode==='retry' ? options.turn : chat.leaf;
+    const viewGrant=appTools ? views.access(chat,viewBase) : null;
+    const { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -1025,6 +1035,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         0,
         notesForPrompt,
         characterForPrompt,
+        viewForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1184,6 +1195,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const conversation = [...messages];
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
       const characterSession=edits.session(chat,job,answer,info.report.characterEnabled ? characterPermission : null,controller.signal,apps.log,info.report.messages);
+      const viewSession=views.session(chat,answer,info.report.viewEnabled ? viewGrant : null,controller.signal,apps.log);
       const memoryCalls = [];
       const comfyCalls = [];
       let totalCalls = 0;
@@ -1243,6 +1255,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'The loaded model has different limits or settings. Review them and run it again.');
         }
         while (true) {
+          if (info.report.viewEnabled && !viewSession.valid()) {
+            ensure(!apps.log.some(entry=>entry.tool.startsWith('view_') && entry.status==='ok'),
+              'Live view access changed. Send again to continue.');
+            roundTools=roundTools?.filter(tool=>!tool.function.name.startsWith('view_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (info.report.characterEnabled && !characterSession.valid()) {
             ensure(!apps.log.some(entry=>entry.tool.startsWith('character_') && entry.status==='ok'),
               'Character or access changed. Send again to continue.');
@@ -1348,7 +1366,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             let payload;
             let entryLog;
             const isCharacterTool=fn.startsWith('character_');
-            if (isCharacterTool) {
+            const isViewTool=fn.startsWith('view_');
+            if (isViewTool) {
+              payload=viewSession.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+            } else if (isCharacterTool) {
               payload=characterSession.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
             } else if (isNotesTool) {
               payload=apps.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
@@ -1701,7 +1722,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               }
             }
             if (isComfyTool) comfyCalls.push(entryLog);
-            else if (!isNotesTool && !isCharacterTool) memoryCalls.push(entryLog);
+            else if (!isNotesTool && !isCharacterTool && !isViewTool) memoryCalls.push(entryLog);
             conversation.push({
               role: 'tool',
               tool_call_id: call.id,
@@ -1745,6 +1766,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           if (status === 'done' && !auxiliary && !continuing && info.report.loreStarts?.length)
             run('INSERT INTO lore_events VALUES(?,?)', answer, JSON.stringify(info.report.loreStarts));
+          if(status==='done') viewSession.commit();
           finishJob(job, status, error, controller.signal.reason === shutdown);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
@@ -2094,7 +2116,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room));
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat));
         return draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -2106,7 +2128,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.comfy,
           preview.notes,
           preview.character,
+          preview.view,
         );
+      }
+      if (type==='viewAccess') {
+        transaction(()=>views.configure(chat,p));
+        changed(chat.id);
+        return {};
       }
       if (type === 'canvasReview') return canvas.review(chat,p);
       if (type === 'canvasDismiss') {

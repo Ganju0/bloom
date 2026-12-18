@@ -247,6 +247,7 @@ export function trees({ one, all, run, tests }) {
     const id = uid();
     const turns = all(
       `SELECT t.id,t.parent,t.role,t.content,t.model,t.thought,t.stats,t.at,g.state,c.revision,
+      (SELECT document FROM live_views WHERE turn=t.id) AS liveView,
       (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents FROM turns t LEFT JOIN games g ON t.id=g.turn
       LEFT JOIN turn_context c ON t.id=c.turn WHERE t.chat=? ORDER BY t.rowid`,
       chat.id,
@@ -372,6 +373,7 @@ export function trees({ one, all, run, tests }) {
         t.at,
       );
       if (t.revision) run('INSERT INTO turn_context VALUES(?,?)', id, mapped(t.revision));
+      if (t.liveView) run('INSERT INTO live_views VALUES(?,?)',id,t.liveView);
       if (t.loreEvents) run('INSERT INTO lore_events VALUES(?,?)', id, t.loreEvents);
       if (t.state != null) run('INSERT INTO games VALUES(?,?)', id, t.state);
       run(

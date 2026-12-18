@@ -52,3 +52,32 @@ export function characterTools(images) {
       properties),
   ];
 }
+
+// Host-rendered, inert components. A choice has one piece of text, used
+// both as its visible label and as the suggestion for the user's draft.
+const slot = {...text,maxLength:48};
+const block = {
+  type:'object',additionalProperties:false,required:['id'],
+  properties:{
+    id:slot, type:{...text,enum:['text','stat','meter','list','choices','field','image','map']},
+    label:text,text,value:{type:'number'},max:{type:'number'},items:strings,
+    points:{type:'array',items:{type:'object',required:['x','y','name'],additionalProperties:false,
+      properties:{x:{type:'number'},y:{type:'number'},name:text}}},
+    source:{...text,enum:['portrait','wallpaper']},wide:{type:'boolean'},
+  },
+};
+const style = {
+  title:text,theme:{...text,enum:['room','sea','forest','ember','dusk']},
+  layout:{...text,enum:['stack','columns']},
+};
+export const viewTools=[
+  definition('view_create',
+    'Build or replace the live view only on request. Up to 24 blocks with unique short IDs. text or stat uses text. meter needs label, value and max. list or choices uses items. field needs label and optional placeholder text. image uses source. map uses 2–8 spaced points {name,x,y} on a 0–100 grid, value is current point number starting at 1. wide spans columns. Choices and fields only add text to the user draft.',
+    {...style,blocks:{type:'array',items:block}},['title','blocks']),
+  definition('view_patch',
+    'Update the active view at the supplied revision. Each change has id and only the fields that changed. New IDs append complete blocks. Remove by ID. Preserve unrelated blocks.',
+    {...style,revision:{type:'integer'},changes:{type:'array',items:block},remove:strings},['revision']),
+  definition('view_read',
+    'Read the current view, or one block by id. Local input and drafts are never returned.',
+    {id:slot}),
+];

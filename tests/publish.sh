@@ -6,6 +6,9 @@ bash -n publish-github.sh
 
 list=$(./publish-github.sh --list)
 grep -Fxq 'server/starters.json' <<<"$list"
+for file in docs/HANDOFF.md build-manifest.json server/views.mjs src/live-view.tsx src/live-view.css tests/views.mjs tests/views.test.mjs; do
+  grep -Fxq "$file" <<<"$list"
+done
 grep -Fxq 'tests/publish.sh' <<<"$list"
 grep -Fxq '.agents/skills/herdr/SKILL.md' <<<"$list"
 if grep -Eq '(^|/)(data|node_modules)/' <<<"$list"; then
@@ -71,6 +74,43 @@ remote_head() { git --git-dir="$TEST_REMOTE" rev-parse main; }
 first=$(remote_head)
 [[ $(git rev-list --count HEAD) == 1 && $(git rev-parse HEAD) == "$first" ]]
 diff -u <(sort <<<"$list") <(git ls-files | sort)
+# A subscriber can load the backend and read the plan without local user data.
+git clone -q --no-local "$TEST_REMOTE" standalone
+(
+  cd standalone
+  [[ ! -e data && ! -e node_modules && ! -e .commandcode ]]
+  node --input-type=module <<'NODE'
+import './server/index.mjs';
+import {readPlan} from './server/plan.mjs';
+import {documentHTML} from './plan-html.mjs';
+import {readFileSync, statSync} from 'node:fs';
+import {dirname, resolve, sep} from 'node:path';
+import assert from 'node:assert/strict';
+assert.equal(documentHTML(readPlan()), readFileSync('public/project-plan.html', 'utf8'));
+for (const doc of ['README.md', 'AGENTS.md', 'docs/HANDOFF.md', 'docs/PROJECT-PLAN.md',
+  'docs/ROADMAP.md', 'docs/design/language.md', 'docs/MENU-PARITY.md', 'docs/APPLICATION-CONTROLS.md']) {
+  for (const [, href] of readFileSync(doc, 'utf8').matchAll(/\]\(([^)]+)\)/g)) {
+    if (/^(https?:|#)/.test(href)) continue;
+    const target = resolve(dirname(doc), href.split('#')[0]);
+    assert.ok(target.startsWith(process.cwd() + sep) && statSync(target, {throwIfNoEntry:false})?.isFile(),
+      'Missing link in ' + doc + ': ' + href);
+  }
+}
+NODE
+)
+for changed in docs/PROJECT-PLAN.md src/live-view.tsx server/app-tools.mjs public/bloom.css public/bloom.js public/project-plan.html; do
+  printf '\n' >> "$changed"
+  if ./publish-github.sh --dry-run > rejected.log 2>&1; then exit 1; fi
+  grep -Fq "Stale build: $changed" rejected.log
+  [[ $(git rev-parse HEAD) == "$first" && $(remote_head) == "$first" ]]
+  git restore --worktree -- "$changed"
+done
+rm docs/HANDOFF.md
+if ./publish-github.sh > rejected.log 2>&1; then exit 1; fi
+grep -Fq 'Missing release file: docs/HANDOFF.md' rejected.log
+./publish-github.sh --committed-only --dry-run > committed.log
+grep -q 'Verified the packaged client' committed.log
+git restore --worktree -- docs/HANDOFF.md
 # Later runs must never create a repository or ask GitHub CLI to log in.
 printf '#!/bin/sh\nexit 99\n' > bin/gh
 printf '\nSecond release\n' >> README.md

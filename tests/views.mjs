@@ -1,0 +1,151 @@
+import assert from 'node:assert/strict';
+
+const scene={title:'Lantern crossing',layout:'columns',theme:'sea',blocks:[
+  {id:'banner',type:'image',source:'wallpaper',wide:true},
+  {id:'oil',type:'meter',label:'Lantern oil',value:8,max:10},
+  {id:'funds',type:'stat',label:'Silver',text:'24 coins'},
+  {id:'place',type:'text',label:'East bank',text:'The last ferry leaves at dusk. A path follows the river north.',wide:true},
+  {id:'route',type:'choices',label:'Next move',items:['Board the ferry','Walk along the river'],wide:true},
+  {id:'destination',type:'field',label:'Destination',text:'Enter a place',wide:true},
+  {id:'map',type:'map',label:'River route',value:1,wide:true,
+    points:[{name:'East bank',x:12,y:72},{name:'West bank',x:40,y:44},{name:'The market',x:68,y:54},{name:'Pine Hill',x:96,y:14}]},
+]};
+const resume=Promise.withResolvers();
+export async function viewReply(body,requests) {
+  requests.push(body);
+  const first=requests.length<=2;
+  if(!first) await resume.promise;
+  const args=first?scene:{revision:1,changes:[
+    {id:'oil',value:6},{id:'funds',text:requests.length>4?'17 coins':'21 coins'},{id:'map',value:2},
+    {id:'place',label:'West bank',text:'The ferry docks under the willows.'},
+    {id:'route',items:['Visit the market','Look for the inn']}]};
+  const message=body.messages.at(-1).role==='tool'
+    ? {content:first?'A warm light glows across the water. Which way do you go?':'You reach the far shore as the sun sets.'}
+    : {tool_calls:[{id:'call-1',type:'function',function:{name:first?'view_create':'view_patch',arguments:JSON.stringify(args)}}]};
+  return Response.json({choices:[{message,finish_reason:message.tool_calls?'tool_calls':'stop'}]});
+}
+export async function checkViews(p,core,shot,requests) {
+  const press=process.env.VIEW_MOUSE?'click':'tap';
+  const tap=name=>p.getByRole('button',{name,exact:true}).first()[press]();
+  const composer=p.locator('.composer textarea').first();
+  const pane=p.locator('.liveView').first();
+  const field=pane.getByLabel('Destination',{exact:true}).first();
+  const access=p.getByRole('switch',{name:'Allow live views'});
+  const screen=width=>p.setViewportSize({width,height:width===320?568:width===360?740:844});
+  const capture=async(name,selector,widths=[320,360,768,1280,1920,390])=>{
+    for(const width of process.env.FAST_VIEWS?[390]:widths) {
+      await screen(width);
+      await p.locator(selector).first().waitFor();
+      if(name==='map') {
+        await p.waitForTimeout(180);
+        await pane.locator('.viewScroll').evaluate(el=>el.scrollTop=el.scrollHeight);
+      }
+      await shot(name+'-'+width);
+      const bad=await p.locator(selector).first().evaluate(el=>
+        [el,...el.querySelectorAll('.viewScroll,.viewBlock,.row,button,input')].filter(n=>n.offsetWidth &&
+          (n.getBoundingClientRect().right>innerWidth+1 || n.getBoundingClientRect().left< -1 ||
+           (!n.classList.contains('viewName') && n.scrollWidth>n.clientWidth+1) ||
+           (innerWidth<=390 && n.matches('button:not(.viewGrip),input') && n.offsetHeight<44)))
+          .map(n=>[n.className,n.innerText,n.scrollWidth,n.clientWidth,n.offsetHeight]));
+      assert.deepEqual(bad,[],name+' at '+width);
+    }
+  };
+  const open=async()=>{await tap('Chat menu');await tap('Live view');};
+  await core.action('connect',{name:'Test',url:'https://view.invalid/v1'});
+  await screen(390);
+  await p.goto('https://127.0.0.1:3003/');
+  await open();
+  await capture('access','.viewPrefs');
+  await access[press]();
+  await p.getByText(/Try asking/).waitFor();
+  await shot('enabled-390');
+  await tap('Dismiss');
+  await composer.fill('Create a live view of our journey.');
+  await tap('Send');
+  await pane.waitFor();
+  await capture('scene','.liveView');
+  // Run CHECK_VIEWS=1 VIEW_MOUSE=1 separately for real pointer drags in Firefox.
+  if(process.env.VIEW_MOUSE) {
+    const drag=async(el,dx,dy)=>{
+      const r=await el.boundingBox();
+      const x=r.x+r.width/2,y=r.y+r.height/2;
+      await p.mouse.move(x,y);
+      await p.mouse.down();
+      await p.mouse.move(x+dx,y+dy,{steps:6});
+      await p.mouse.up();
+    };
+    await screen(1280);
+    await p.locator('.liveView.beside').waitFor();
+    const before=await pane.boundingBox();
+    const title=p.locator('.chat > header strong').first();
+    await drag(title,-108,0);
+    await p.waitForFunction(x=>Math.abs(document.querySelector('.liveView').getBoundingClientRect().left-x)<2,before.x-108);
+    await title.dblclick();
+    await tap('Split chat');
+    await p.locator('.chat > .liveView.embedded').waitFor();
+    await tap('Close split');
+    await p.locator('.liveView.beside').waitFor();
+    await screen(390);
+    const grip=pane.locator('.viewGrip');
+    await grip.waitFor();
+    const height=async()=>(await pane.boundingBox()).height;
+    const initial=await height();
+    await drag(grip,0,-65);
+    assert.ok(await height()>initial+40,'drag enlarges view');
+    const tall=await height();
+    await grip.press('ArrowDown');
+    assert.ok(await height()<tall-10,'keyboard shrinks view');
+  }
+  await tap('Choices ↓');
+  await shot('choices-390');
+  await pane.locator('.viewScroll').evaluate(el=>el.scrollTop=0);
+  await tap('Fill chat with view');
+  await capture('expanded','.liveView');
+  await field.fill('Private destination');
+  await composer.fill('My plan');
+  await tap('Board the ferry');
+  assert.equal(await composer.inputValue(),'My plan\nBoard the ferry');
+  assert.equal(requests.length,2);
+  await tap('Send');
+  const map=await pane.locator('.routePlot').elementHandle();
+  await field.focus();
+  resume.resolve();
+  await pane.getByText('21 coins').waitFor();
+  assert.ok(await field.evaluate(el=>document.activeElement===el),'patch keeps field focus');
+  assert.equal(await field.inputValue(),'Private destination');
+  assert.ok(!JSON.stringify(requests).includes('Private destination'));
+  await shot('patched-390');
+  assert.ok(await map.evaluate(el=>el.isConnected),'keep map mounted across route updates');
+  assert.match(await pane.locator('[aria-current=location]').innerText(),/West bank/);
+  await pane.locator('.viewScroll').evaluate(el=>el.scrollTop=el.scrollHeight);
+  await capture('map','.liveView');
+  await pane.getByRole('button',{name:/Pine Hill/})[press]();
+  assert.equal(await pane.locator('.routePlot span[data-selected=true]').innerText(),'4');
+  await tap('Add Destination to message');
+  assert.equal(await composer.inputValue(),'Destination — Private destination');
+  await tap('Show conversation');
+  await tap('Hide live view');
+  await pane.waitFor({state:'hidden'});
+  await open();
+  await capture('hidden','.viewPrefs');
+  await tap('Automatic');
+  await pane.waitFor();
+  await p.reload();
+  await pane.getByText('21 coins').waitFor();
+  assert.equal(await field.inputValue(),'');
+  await field.fill('Only this alternative');
+  await p.getByRole('button',{name:'Regenerate',exact:true}).last()[press]();
+  await pane.getByText('17 coins').waitFor();
+  assert.equal(await field.inputValue(),'');
+  await field.fill('Unshared alternative');
+  await p.getByRole('button',{name:'Previous alternative',exact:true}).last()[press]();
+  await pane.getByText('21 coins').waitFor();
+  assert.equal(await field.inputValue(),'');
+  assert.ok(!JSON.stringify(requests).includes('Only this alternative'));
+  await tap('Live view settings');
+  await access[press]();
+  await pane.waitFor({state:'hidden'});
+  await tap('Dismiss');
+  assert.equal(await composer.inputValue(),'Destination — Private destination');
+  assert.equal(requests.length,6);
+}

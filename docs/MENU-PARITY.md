@@ -1,11 +1,11 @@
 # Menu parity with OpenBloom
 
-Use the [design audit](../../OPENBLOOM-DESIGN-AUDIT.md) and [reference captures](../../design-audit/screenshots/) alongside this map. The focus is character and game conversations, app switching and model controls. MiniMax’s bundled social and casual game apps are outside this pass.
+Use the design audit (local `../../OPENBLOOM-DESIGN-AUDIT.md`) and reference captures (local `../../design-audit/screenshots/`) alongside this map. The focus is character and game conversations, app switching and model controls. MiniMax’s bundled social and casual game apps are outside this pass.
 
 | Entry point | Implemented in Bloom A | Remaining differences |
 | --- | --- | --- |
 | Composer + | Attach or paste one image. Preview and remove it before sending. | Additional file types and multiple attachments |
-| Chat menu · m21–m23 | Quick model search, Number of regens, 3-way Thinking selector (`Auto \| On \| Off`) for supported providers, samplers, Prompt inspector, recent chats, new chat, correction or guided generation, chat instructions and author’s note depth | Agent mode is deliberately excluded. Future agent access belongs only to the designated Pi power-user profile. Thinking support depends on the provider and model. |
+| Chat menu · m21–m23 | Quick model search, Live view, Number of regens, 3-way Thinking selector (`Auto \| On \| Off`) for supported providers, samplers, Prompt inspector, recent chats, new chat, correction or guided generation, chat instructions and author’s note depth | Agent mode is deliberately excluded. Future agent access belongs only to the designated Pi power-user profile. Thinking support depends on the provider and model. |
 | Chat menu → Appearance · 51 | Chat and Framing & text pages, card or bubble layout, home icons, Sheet opacity and message controls, paired Accent and Auto tint row, room UI font selector (nine bundled open-source fonts plus custom uploads), size, position, zoom and recenter | Album selection, animated stage editor, video sound and HTML scene import |
 | Apps → Settings · m04, 30, 31 | Per-room app visibility, theme colors, app and popup opacity and blur, UI scale (80%–125%), Prevent iOS input zoom toggle, local fonts, reduced motion, model management, wallpaper shortcut, monitor, device-wide pre- and post-history instructions | Uploaded fonts in Settings, follow-up suggestions and privileged device controls |
 | Ovis → Chats | Drag the top grip, expand at upper right, double-click to reset. Local Codex shows recent dialogue during transcript fallback. The terminal is available separately. Show terminal switches explicitly. | Owner confirmed the Codex fix. Check keyboard clearance |
@@ -59,6 +59,8 @@ The reference exposes a chat list and token history. The searchable tree and per
 
 ## Verification
 
+See [the handoff](HANDOFF.md) for current phone, desktop and provider checks. The reference audit and captures are optional local sources.
+
 Use `CHECK_PROMPT=1 npm run test:browser` to compare the phone preview with a simulated provider request and check generation selection, keyboard navigation and split chat.
 
 Run `npm run check`, `npm run build`, `npm test` and `npm run test:browser`, then `CHECK_FEATURES=1 npm run test:browser`. With the local character snapshot, run `CHECK_OPENBLOOM=1 npm run test:browser` and `CHECK_OPENBLOOM=1 CHECK_MENUS=1 npm run test:browser`. Add `SHOTS=/tmp/bloom-review` to keep captures. Menu fixtures use a disposable database and simulated model. Verify touch, keyboard, safe areas, model-specific parameters, image support, lock and reconnect on the actual phone and laptop separately.
@@ -80,3 +82,7 @@ Owner extension · **Characters → Edit → Profile** starts with portrait, pho
 ## Sharing one Canvas result
 
 Owner extension · **Chat → open a widget** or **Expand canvas → Canvas**. An offered result adds a native review beneath the widget. Scroll the bounded preview to inspect long values. **Send to chat** adds the result to the source branch and requests one reply from the displayed character and model. **Dismiss** skips it. A sent receipt replaces the controls. No new launcher, app switch or special chat mode is needed.
+
+## Live views
+
+Blueprint §0.3–4 · Implemented **Chat menu → Live view** beside Appearance. **Allow live views** applies to this chat and its branches. Tap the view title to reopen the controls. Automatic follows a desktop chat on its left when space permits. Above composer works in split view and on a phone. Drag the handle or use arrow keys. **Fill chat** keeps the native composer and latest reply. **Show conversation** returns to Automatic. **Choices** jumps down to suggestions. Selecting one or using the plus by a field adds text to the draft. **Hide on this device** leaves updates enabled. Switch permission off to stop them and retain the last saved state.

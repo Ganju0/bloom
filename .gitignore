@@ -4,6 +4,7 @@ data/
 .agents/
 .klp/
 .codex/
+.commandcode/
 .bloom-a/
 .env
 .env.*

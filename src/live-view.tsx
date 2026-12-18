@@ -1,0 +1,225 @@
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { art, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
+import { Btn, Icon } from './ui';
+import { Switch } from './menus';
+import './live-view.css';
+
+type Mode='auto'|'focus'|'inline'|'hidden';
+type Placement={mode:Mode;height:number};
+
+export function useViewLayout(chat:string,mobile:boolean) {
+  const key='bloom-a.view.'+chat+(mobile?'.phone':'.desktop');
+  const [local,update]=useState<{key:string;value:Placement}>();
+  let layout:Placement={mode:'auto',height:43};
+  if(local?.key===key) layout=local.value;
+  else try {
+    const saved=JSON.parse(localStorage.getItem(key)||'null');
+    if(saved && ['auto','focus','inline','hidden'].includes(saved.mode) &&
+       saved.height>=22 && saved.height<=78) layout=saved;
+  } catch {}
+  return {
+    ...layout,
+    set(mode:Mode,height=layout.height) {
+      const value={mode,height};
+      update({key,value});
+      try {localStorage.setItem(key,JSON.stringify(value));} catch {}
+    },
+  };
+}
+type Layout=ReturnType<typeof useViewLayout>;
+
+export function ViewSettings({thread,layout,act,close,supported}:{
+  thread:Thread;layout:Layout;act:Action;close:()=>void;supported?:string[];
+}) {
+  const access=thread.liveView;
+  const scene=access?.scene;
+  const [busy,wait]=useState(false);
+  async function toggle(enabled:boolean) {
+    if(busy) return;
+    wait(true);
+    const result=await act('viewAccess',{chat:thread.chat.id,enabled,expected:access?.revision??null});
+    if(enabled && result) layout.set('auto');
+    wait(false);
+  }
+  return <div className="stack viewPrefs">
+    <Switch label="Allow live views" checked={!!access} change={toggle} icon="PanelsTopLeft" detail="This chat and its branches"/>
+    <small>The model can build and update a view and read its displayed content. Choices and fields go into your draft only when you add them.</small>
+    {supported && !supported.includes('tools') && <small role="alert">Choose a model that supports tools to create or update views.</small>}
+    {access && !scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
+    {scene && <>
+      <strong>{scene.title} · v{scene.revision}</strong>
+      <div className="viewModes">
+        {([['auto','Automatic'],['inline','Above composer'],['focus','Fill chat'],['hidden','Hide on this device']] as const).map(([mode,label])=>
+          <button key={mode} aria-pressed={layout.mode===mode}
+            onClick={()=>{layout.set(mode);close();}}>{label}</button>)}
+      </div>
+      <small>Automatic places the view beside chat when there’s space. Hiding it leaves updates on. Turn off access to pause updates and keep the saved view.</small>
+    </>}
+  </div>;
+}
+
+function image(room:Room,block:ViewBlock,mobile:boolean) {
+  const view=mobile?'mobile':'desktop';
+  const custom=room.backgrounds?.[view];
+  if(block.source==='wallpaper') {
+    if(custom) return '/api/background?id='+room.id+'&view='+view+'&v='+custom;
+    if(room.original?.[view]) return '/api/art?id='+room.id+'&view='+view;
+  }
+  return art(room);
+}
+
+function RouteMap({block}:{block:ViewBlock}) {
+  const points=block.points!;
+  const current=block.value!-1;
+  const [selection,select]=useState<{current:number;index:number}>();
+  const index=selection?.current===current && points[selection.index]?selection.index:current;
+  if(selection && selection.current!==current) select(undefined);
+  const line=points.map(p=>p.x*2+','+p.y).join(' ');
+  return <div className="routeMap">
+    <div className="routePlot" aria-hidden="true">
+      <svg viewBox="-12 -12 224 124" preserveAspectRatio="none">
+        <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1" strokeDasharray="3 3"/>
+        <polyline points={line.split(' ').slice(0,current+1).join(' ')} fill="none" stroke="currentColor" strokeWidth="2"/>
+      </svg>
+      {points.map((point,i)=><span key={i} data-current={i===current} data-selected={i===index}
+        style={{left:(point.x*2+12)*100/224+'%',top:(point.y+12)*100/124+'%'}}>{i+1}</span>)}
+    </div>
+    <div className="routeStops">
+      {points.map((point,i)=><button key={i} type="button" aria-pressed={i===index}
+        aria-current={i===current?'location':undefined} onClick={()=>select(i===index?undefined:{current,index:i})}>
+        <b>{i+1}</b><span>{point.name}</span>{i===current && <small>Here</small>}
+      </button>)}
+    </div>
+  </div>;
+}
+
+type BlockProps={value:string;edit:(value:string)=>void;block:ViewBlock;room:Room;mobile:boolean;append:(text:string)=>void;disabled:boolean};
+function Block({block:b,room,mobile,append,disabled,value,edit}:BlockProps) {
+  const src=b.type==='image' && image(room,b,mobile);
+  return <div className={'viewBlock vb-'+b.type+(b.wide?' wide':'')} data-block={b.id}>
+    {b.label && b.type!=='field' && b.type!=='choices' && <small>{b.label}</small>}
+    {b.type==='stat' && <strong>{b.text}</strong>}
+    {b.type==='text' && <p>{b.text}</p>}
+    {b.type==='image' && (src?<img src={src} alt={b.label||room.card.name}/>:<strong>{room.card.name}</strong>)}
+    {b.type==='meter' && <>
+      <span>{b.value} <small>/ {b.max}</small></span>
+      <progress aria-label={b.label} value={b.value} max={b.max}/>
+    </>}
+    {b.type==='map' && <RouteMap block={b}/>}
+    {b.type==='list' && <ul>{b.items?.map((item,i)=><li key={i}>{item}</li>)}</ul>}
+    {b.type==='choices' && <div className="viewChoices">
+      <small>{b.label ? b.label+' · ' : ''}Tap to add to draft</small>
+      {b.items?.map((item,i)=><button key={i} type="button" title="Add to message" disabled={disabled}
+        onClick={()=>append(item)}><span>{item}</span><Icon name="Plus" size={15}/></button>)}
+    </div>}
+    {b.type==='field' && <label>
+      <small>{b.label} · Optional</small>
+      <span className="row">
+        <input value={value} placeholder={b.text} autoComplete="off" maxLength={1000}
+          aria-label={b.label} onChange={e=>edit(e.target.value)}/>
+        <Btn label={'Add '+b.label+' to message'} icon="Plus" disabled={!value.trim() || disabled}
+          run={()=>{append(b.label+' — '+value.trim());edit('');}}/>
+      </span>
+    </label>}
+  </div>;
+}
+
+type Props={
+  path:Turn[];scene:Scene;room:Room;layout:Layout;mobile:boolean;split:boolean;
+  frame:import('./desktop').ChatFrame;append:(text:string)=>void;
+  disabled:boolean;reply:string;open:()=>void;
+};
+export function LiveView({path,scene,room,layout,mobile,split,frame,reply,append,disabled,open}:Props) {
+  const left=Number(frame.style.left);
+  const side=!mobile && !split && layout.mode==='auto' && left>=322;
+  const focus=layout.mode==='focus';
+  const [size,resize]=useState<number>();
+  const scroll=useRef<HTMLDivElement>(null);
+  const [notice,tell]=useState(false);
+  useEffect(()=>{
+    if(!notice) return;
+    const timeout=setTimeout(()=>tell(false),3500);
+    return ()=>clearTimeout(timeout);
+  },[notice]);
+  function jumpToChoices() {
+    const el=scroll.current;
+    const choices=el?.querySelector('.vb-choices');
+    if(!choices || !el) return;
+    el.scrollTop+=choices.getBoundingClientRect().top-el.getBoundingClientRect().top-8;
+    choices.querySelector('button')?.focus({preventScroll:true});
+  }
+  // A local value belongs to this field on this path only. It is never in a scene.
+  const leaf=path.at(-1)?.id;
+  const [local,setLocal]=useState({leaf,scene,values:{} as Record<string,string>});
+  if(local.leaf!==leaf || local.scene!==scene) {
+    const values:Record<string,string>={};
+    if(path.some(turn=>turn.id===local.leaf)) {
+      for(const block of scene.blocks) {
+        if(block.type==='field' && Object.hasOwn(local.values,block.id) &&
+          local.scene.blocks.find(old=>old.id===block.id)?.label===block.label)
+          values[block.id]=local.values[block.id];
+      }
+    }
+    setLocal({leaf,scene,values});
+  }
+  const drag=useRef<{pointer:number;y:number;height:number;available:number}|null>(null);
+  function pull(e:PointerEvent<HTMLButtonElement>) {
+    if(e.button!==0 || drag.current) return;
+    const panel=e.currentTarget.closest('aside')!;
+    e.currentTarget.setPointerCapture(e.pointerId);
+    drag.current={pointer:e.pointerId,y:e.clientY,height:panel.getBoundingClientRect().height,
+      available:panel.parentElement!.clientHeight};
+  }
+  function adjust(e:PointerEvent<HTMLButtonElement>) {
+    const start=drag.current;
+    if(!start || e.pointerId!==start.pointer) return;
+    const delta=start.y-e.clientY;
+    const height=Math.max(22,Math.min(78,Math.round(100*(start.height+delta)/start.available)));
+    if(e.type==='pointermove') resize(height);
+    else {
+      if(e.type==='pointerup' && Math.abs(delta)>3) layout.set('inline',height);
+      drag.current=null;
+      resize(undefined);
+    }
+  }
+  const width=Math.min(560,left-14);
+  const style:CSSProperties=side ? {
+    top:frame.style.top,left:left-width-7,width,height:frame.style.height,zIndex:frame.style.zIndex,
+  }:{flexBasis:focus?'0%':(size??layout.height)+'%'};
+  if(layout.mode==='hidden') return notice?<div className="viewNotice row" role="status">
+    <small>View hidden · updates on</small>
+    <i/><button onClick={()=>{tell(false);layout.set('auto');}}>Show</button>
+  </div>:null;
+  const view=<aside className={'liveView '+(side?'glass beside':focus?'focused':'embedded')}
+    data-theme={scene.theme} aria-label="Live view" style={style}>
+    {!side && !focus && <button className="viewGrip" aria-label="Resize live view"
+      onPointerDown={pull} onPointerMove={adjust} onPointerUp={adjust}
+      onPointerCancel={adjust} onLostPointerCapture={adjust} onKeyDown={e=>{
+        if(e.key==='ArrowUp' || e.key==='ArrowDown') {
+          e.preventDefault();
+          layout.set('inline',Math.max(22,Math.min(78,layout.height+(e.key==='ArrowUp'?5:-5))));
+        }
+      }}/>}
+    <div className="row viewTitle">
+      <button className="viewName" onClick={open} aria-label="Live view settings">
+        <Icon name="PanelsTopLeft"/><strong>{scene.title}</strong><Icon name="ChevronDown" size={13}/>
+      </button>
+      {!side && !focus && scene.blocks.some(b=>b.type==='choices') &&
+        <button type="button" className="jumpChoices" onClick={jumpToChoices}>Choices ↓</button>}
+      <Btn icon={focus?'Minimize2':'Maximize2'} label={focus?'Show conversation':'Fill chat with view'}
+        run={()=>layout.set(focus?'auto':'focus')}/>
+      <Btn icon="X" label="Hide live view" run={()=>{tell(true);layout.set('hidden');}}/>
+    </div>
+    <div className="viewScroll" ref={scroll}>
+      {focus && reply && <div className="viewReply"><small>{room.card.name}</small><p>{reply}</p></div>}
+      <div className={'viewGrid '+scene.layout}>
+        {scene.blocks.map(block=><Block key={block.id} block={block} room={room}
+          mobile={mobile} append={append} disabled={disabled}
+          value={Object.hasOwn(local.values,block.id)?local.values[block.id]:''}
+          edit={value=>setLocal(prev=>({...prev,values:{...prev.values,[block.id]:value}}))}/>)}
+      </div>
+    </div>
+  </aside>;
+  return side?createPortal(view,document.querySelector('main')!):view;
+}

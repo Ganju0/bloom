@@ -2,6 +2,8 @@
 
 A fresh, single-owner browser desktop for character and game conversations. New databases start with Sakura and Pi. See the [living design](docs/design/language.md) for scope and current status. The build runs independently of OpenBloom and other project directories.
 
+**Continuing development?** Start with the [handoff](docs/HANDOFF.md) for the next proposed change, shipped features, remaining work, code map and real-device test list. The reconciled [project plan](docs/PROJECT-PLAN.md) and [application controls](docs/APPLICATION-CONTROLS.md) travel with this repository.
+
 ## Project Plan
 
 On a phone, tap **Home** and swipe vertically through the app icons in the bottom half of the screen. Raising chat covers them. **Recents** lists open and minimized apps and offers Wallpaper. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
@@ -26,15 +28,21 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
 3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
 4. Use **Characters** to load a PNG or JSON card. Use **Chats** to select a branch. Change the persona name or author’s note from the composer menu.
-5. Open **Ovis**. [omp] Bloom now provides a native Ovis app backed by the local Ovis herdr plugin bridge, with three swipe pages: **Workspaces** (tap a connected device to open its workspaces/panes, enable/disable devices, create/rename/close workspaces), **Ovis** (agent conversation or terminal scrollback, approval/question prompts, replies and terminal keys; refresh and terminal controls are in the top bar) and **Chats** (open agent chats only, with Herdr status dots). Swipe left-to-right from Ovis for Workspaces, right-to-left for Chats, or use the page tabs. Pane names show the folder name instead of long paths, and conversation text renders safe Markdown. The Bloom server reads the Ovis token from the plugin config (or `OVIS_TOKEN`/`OVIS_URL`) and calls local or machine-scoped Ovis endpoints on `127.0.0.1:7317`; the browser never sees the token. No Ovis certificate or browser login is needed. The Herdr socket is discovered from `HERDR_SOCKET`, `HERDR_SOCKET_PATH`, `$XDG_CONFIG_HOME/herdr/herdr.sock`, `~/.config-herdr-top/herdr/herdr.sock` (herdr-top) or `~/.config/herdr/herdr.sock` (stock Herdr), so the same code works with either. Because Bloom has no password on the LAN, anyone who can open Bloom can operate Ovis panes; keep Bloom on trusted networks.
+5. If you have the Ovis bridge running, open **Ovis** to browse Herdr workspaces, read agent chats and respond to prompts. The terminal is available separately. See the LAN access notes below.
 
 ## Switching models and providers
 
-Use **Chat menu → Switch model** on a phone or the chat header on a laptop. Tap a star to keep a model at the top of the switcher and the Models app in this browser. Favorites are separate for each connection. Tap the model name to switch. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
+Use **Chat menu → Switch model** on a phone or the chat header on a laptop. Stars sync across devices for each connection. Loaded models and favorites appear first. Open an older browser once to import its saved stars. Tap the model name to switch. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
 
-Set the provider for an existing connection in **Models → APIs**. This setting is shared across devices. Existing installations start with **Custom (all controls)** to preserve earlier sampler settings. New connections default to **OpenAI-compatible** for a smaller common set. Use **Refresh models** on existing connections to pick up the optional `supported_parameters` list for each exact model. A missing list uses the provider profile. An empty list suppresses optional model fields. Bloom retains a reply cap. Provider routing belongs to the connection. For OpenRouter, zero reasoning budget switches Thinking off. Turning it on again clears that zero. Individual models, templates and server versions can impose further limits.
+Set the provider for an existing connection in **Models → APIs**. This setting is shared across devices. Existing connections keep their provider. New connections default to **Auto-detect**. Unidentified models start with OpenAI-compatible controls. Use **Refresh models** on existing connections to pick up the optional `supported_parameters` list for each exact model. A missing list uses the provider profile. An empty list suppresses optional model fields. Bloom retains a reply cap. Provider routing belongs to the connection. For OpenRouter, zero reasoning budget switches Thinking off. Turning it on again clears that zero. Individual models, templates and server versions can impose further limits.
 
 The [provider profiles](server/providers.mjs) target OpenAI-compatible endpoints. For example, the [OpenAI chat API](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create) uses `max_completion_tokens`. Bloom leaves temperature and Top P unset by default for OpenAI. [Ollama](https://docs.ollama.com/api/openai-compatibility) uses reasoning effort and [OpenRouter](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) uses a reasoning object. For local model servers, select [llama.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md), [TabbyAPI](https://github.com/theroyallab/tabbyAPI/blob/main/common/sampling.py), [vLLM](https://docs.vllm.ai/en/latest/features/reasoning_outputs/), [SGLang](https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/sampling/sampling_params.py) or [KoboldCpp](https://github.com/LostRuins/koboldcpp/blob/concedo/koboldcpp.py) to use the matching controls.
+
+### Comparing models in chat
+
+Check several models or custom presets in **Switch model**, tap **Done**, then send from the ordinary composer. Swipe between results. Pick the answer to continue from. **Chat menu → Number of regens** sets how many attempts the regeneration button requests. **Regen all** repeats every model in that comparison. A round shares one seed where supported. The local queue groups work by loaded base model across chats and finishes a preset’s repeats before moving on. Tools are off for comparison runs.
+
+**Switch model → Comparison history** finds old tests. **Prompt & settings** shows a run’s saved input and parameters. **+ Model** tests another model on the saved prompt. New comparison records survive restarts. Earlier tests can lack a saved prompt. Keep the original answer and branch when adding candidates.
 
 ### Tuning a model
 
@@ -50,7 +58,7 @@ On supported profiles, **Thinking** accepts a local Jinja file or pasted templat
 
 Use **Models → APIs → Refresh models** once for existing connections and after changing the provider or local model allocation. Bloom saves the last reported capacity per API and model. Discovery reads model metadata, including [OpenRouter’s catalog](https://openrouter.ai/docs/api/api-reference/models/get-models). For a direct `/v1` endpoint Bloom also checks [llama.cpp server properties](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#readme) for a single model or [Ollama’s running models](https://docs.ollama.com/api/ps) when the corresponding provider is selected.
 
-Open **Chat menu → Samplers → Limits** or **Samplers app → Core → Generation** to check the source. Auto falls back to **16,384 tokens** when the API gives no usable size. Clear Auto to use the slider or type an exact value. A manual limit changes Bloom’s prompt budget. It cannot resize a running model. Older saved limits other than 16,384 remain manual.
+Open **Chat menu → Samplers → Token limits** or **Samplers app → Core → Generation** to check the source. Auto falls back to **16,384 tokens** when the API gives no usable size. Clear Auto to use the slider or type an exact value. A manual limit changes Bloom’s prompt budget. It cannot resize a running model. Older saved limits other than 16,384 remain manual.
 
 While composing, the header estimates the input plus the reserved reply. Bloom calculates this locally. At 85% a warning appears above the draft. **Prompt** sends the draft to the Bloom host for prompt inspection. **Limits** opens the context and reply controls. Older messages may drop out of a request and remain in the chat. If the required input and reply still exceed the estimate, shorten the draft or adjust the limits to enable Send.
 
@@ -58,13 +66,20 @@ While composing, the header estimates the input plus the reserved reply. Bloom c
 
 Edit the preview and tap **Apply summary**, or **Discard**. The generated preview survives a reload on the same branch version. Apply saves your edits. Original messages stay visible. Tap the divider or **Prompt inspector → Branch summaries** to undo the latest summary. Editing or excluding a source message removes its summary from that branch.
 
+## Characters, memory and app access
+
+- **Characters → Edit → Profile** sets a portrait and separate phone and desktop wallpapers. Upload images or use Gallery on a saved card. History can restore a card and the artwork touched by that save.
+- **Characters → Edit → Memory** controls cross-chat memories for this character. Review entries and edit the memory prompt there. Assistant defaults to memory on. It grants no operator access.
+- **Characters → Personas** lets you copy a persona onto a branch. **Lorebooks** manages independent books for the installation, selected characters or chats. Review imports and assignments before enabling them.
+- **Settings → Apps** separates app visibility from Notes access and AI character editing. Notes grants cover future edits to selected notes. Character access can expose saved fields to your provider. Changes to cards or artwork require review. See [permissions and limits](docs/APPLICATION-CONTROLS.md).
+
 ## OpenBloom characters
 
 Existing databases keep their rooms. Only Sakura and Pi ship in `server/starters.json`. Private snapshots and captures stay in the ignored data directory. Startup ignores the private snapshot by default.
 
 The **OpenBloom** appearance option uses saved palette colors, chat and bubble settings, and text size. It starts selected for rooms with saved transparency settings unless the browser already has an appearance preference. Switch to **Room glass** for adaptive tint or **Classic** for the original flat look. Wallpapers follow the phone or desktop layout. The two local HTML backgrounds run in sandboxed frames. Video, Live2D, app permissions, conversation history and model configuration are outside this import.
 
-For an explicit private local migration run `BLOOM_A_IMPORT_LOCAL=1 node server/openbloom.mjs`, then `BLOOM_A_IMPORT_LOCAL=1 ./start.sh`. Staging replaces the local snapshot. Without that flag the staging command selects only Sakura and Pi. It reads the character list in `~/.openroom` and copies the referenced local media into the ignored snapshot. Previously imported IDs are skipped. Use `CHECK_OPENBLOOM=1 npm run test:browser` to check this snapshot against a temporary database.
+Only the optional migration needs the original character store and sibling OpenRoom assets. For an explicit private local migration run `BLOOM_A_IMPORT_LOCAL=1 node server/openbloom.mjs`, then `BLOOM_A_IMPORT_LOCAL=1 ./start.sh`. Staging replaces the local snapshot. Without that flag the staging command selects only Sakura and Pi. It reads the character list in `~/.openroom` and copies the referenced local media into the ignored snapshot. Previously imported IDs are skipped. Use `CHECK_OPENBLOOM=1 npm run test:browser` to check this snapshot against a temporary database.
 
 ## Connect your phone and laptop
 
@@ -76,13 +91,21 @@ For a device outside the LAN, open `https://<tailscale-ip>:3003`. To print the t
 
 If the host has several interfaces, select the address printed in the URL and used on the certificate with `BLOOM_LAN_IP=192.168.1.194 ./start.sh`. The bind address stays `0.0.0.0`.
 
-[omp] The native Ovis app talks to the local Ovis bridge from Bloom's server and uses Herdr's unix socket for `agent.prompt`. It does not expose Herdr directly to the network beyond Bloom's existing LAN listener, but it does give every Bloom client on the trusted LAN the ability to operate Ovis panes through the host's Ovis token. Keep Bloom on private networks until owner authentication is added.
+The native Ovis app talks to the local Ovis bridge from Bloom's server and uses Herdr's unix socket for `agent.prompt`. It does not expose Herdr directly to the network beyond Bloom's existing LAN listener, but it does give every Bloom client on the trusted LAN the ability to operate Ovis panes through the host's Ovis token. Keep Bloom on private networks until owner authentication is added.
+
+## Live views
+
+Enable **Chat menu → Live view → Allow live views** with a tool-capable model. Try “Build a river journey with a route map, a lantern meter and two choices. Update them as we travel.” Drag the top edge or fill the chat on a phone. On desktop the view follows the chat when there’s space. Choices and field values are added to your draft when you choose. Sending stays under your control.
+
+Views follow the branch and each successful change is saved with its reply. Hiding a view only changes this device. Turn off access to pause the model’s reads and updates. See the [live view controls](docs/MENU-PARITY.md#live-views).
 
 ## A first game
 
 Try asking a connected model to make a small interactive game as a single fenced HTML block with inline CSS and JavaScript. Have it read its initial state from `window.bloom.state` and call `window.bloom.save({ ... })` on each move. A game needs to use that interface for saves to persist. No external libraries or network resources are available in the sandbox.
 
 Select the game title in the reply for inline play, or expand it into Canvas. The Canvas picker covers HTML replies in the current conversation. A fork of the game message copies its save. Subsequent updates to those two copies are independent. Later model requests include a canvas marker and omit the saved state. The canvas can still load its save. Anyone with access to this password-free development server can open the canvas. Earlier requests may already have included saved data. This first version does not take an automatic snapshot of every ancestor's game at every dialogue turn.
+
+A widget can offer a result with `window.bloom.result(actionId, value)`, using a unique action ID and a small JSON object. Review it inline or in Canvas. **Send to chat** creates one visible message and requests a reply. **Dismiss** skips it. Both preserve the draft. See the [Canvas contract](docs/APPLICATION-CONTROLS.md#sharing-one-canvas-result).
 
 ## Storage and behavior
 
@@ -93,7 +116,7 @@ Select the game title in the reply for inline play, or expand it into Canvas. Th
 - Stop reply cancels one generation. Hard Stop cancels all current generations, including title and summary requests. Bloom releases the chat and ignores late data even if a provider keeps computing.
 - For a stopped or interrupted reply, tap Retry on the unanswered prompt or Continue on the saved text. An empty regeneration returns to the previous branch. These actions use the currently selected model. Continue uses the provider’s text completions endpoint. Nothing resubmits automatically. A server shutdown saves the partial reply. After a crash, Bloom recovers the last SQLite checkpoint.
 - Retry and regeneration use the selected ancestry. Guided generation excludes the old reply. Correction includes it. Continue uses raw `/completions`, which some providers do not offer.
-- Context estimates use character counts. Embedded card lore uses simple keyword matching. GPU values appear when the host can run nvidia-smi.
+- Context estimates use character counts. Embedded card lore uses literal keys and matching rules. Standalone lorebooks also support bounded patterns, weighted groups and branch timers. GPU values appear when the host can run nvidia-smi.
 
 Use **+** beside the message box to attach an image. Paste also works. The palette in **Chat menu → Appearance** opens chat and framing controls.
 
@@ -101,7 +124,7 @@ Use **+** beside the message box to attach an image. Paste also works. The palet
 
 The persona, author’s note, depth and system prompt follow the selected path. New branches inherit those settings. Use the pencil to edit a user or assistant message in place on this branch. Save keeps later messages and makes no model request. Choose Regenerate on the reply to answer the revised prompt. Open the pencil again for **Version history**. Restoring earlier text saves another version. Use **Branch from here** to create a separate path. Continuing an earlier reply with descendants also creates an alternative so later messages keep their original parent.
 
-Use **Chats → Stats → Local backups** to save every path, message version, attachment, canvas save, branch setting and generation record in one conversation. **Restore as new chat** creates a separate copy in the same room. The copy references the current room card. Its historical runs do not increase model-wide totals. These backups live in the same database and cannot recover a lost database file. JSON export is separate and does not include binary images or private canvas saves.
+Use **Chats → Stats → Local backups** to save every path, message version, attachment, canvas save, live view snapshot, branch setting and generation record in one conversation. **Restore as new chat** creates a separate copy in the same room. The copy references the current room card. Re-enable live view access to see a restored scene. Its historical runs do not increase model-wide totals. These backups live in the same database and cannot recover a lost database file. JSON export is separate and does not include binary images or private canvas saves.
 
 **Generation settings** shows each new call’s API type, context size, reply limit and translated sampler fields. This survives a server restart, even when a reply was continued or the API disconnected. Older calls may have no settings. The model has no debug-log access.
 
@@ -115,7 +138,7 @@ Use **Chat menu → Prompt inspector** beside the composer to preview the select
 
 In **Prompt inspector → Edit context**, search by message number or text, or use **Edit for model** inside an expanded message. Exclude a message or range, replace its text, or insert a system, user or assistant message before or after it. **Preview** checks the proposed input on the host without contacting the provider. **Save to branch** applies it to future requests on this path. The visible chat stays unchanged. Use the Edited filter to re-include a range or reset one message. Excluding a message also hides its image and insertion. Replacing text keeps its image. To continue an assistant reply, keep the original end of that reply in context.
 
-Tap a reply’s avatar or token count to see the prompt sent for that generation. Choose a generation if you continued a reply. Bloom keeps up to 64 recent inputs across chats in server memory, capped at 8 MiB. Restarting the server clears those inputs. Usage statistics remain in SQLite.
+Tap a reply’s avatar or token count to see the prompt sent for that generation. Choose a generation if you continued a reply. Bloom keeps up to 64 recent inputs across chats in server memory, capped at 8 MiB. Restarting the server clears this recent-input cache. Saved comparison inputs have separate persistent records. Usage statistics remain in SQLite.
 
 **Models → Stats** reports usage by API display name and model across all rooms. It remains available without a connected API. A generation keeps its requested model and any reported model ID. Counts marked ~ are estimates. Missing values show a dash and are omitted from sums. First output measures the delay to visible or reasoning content. Speed divides output tokens by total elapsed time including prompt processing. Aggregate speed uses completed calls only. Earlier databases recover available usage for unambiguous single-call replies. Lost historical data cannot be reconstructed.
 
@@ -150,11 +173,13 @@ For a fresh development machine run `npm install` and `npx playwright install fi
 
 ## Publishing
 
-Run `./publish-github.sh` from the Bloom project directory. On `main` it checks the release files, creates a commit for additions, edits and deletions, and pushes to `origin/main`. When there are no release changes it pushes existing commits. Run the same command again after a connection failure. If the remote has moved ahead, reconcile the branches first. The script never force-pushes.
+**For the current checkout**, run `./publish-github.sh`. A dry run is optional. After changing the plan, browser sources or shared modules, run `npm run build` to regenerate the packaged app, printable plan and `build-manifest.json`. The publisher checks those files against the exact proposed Git snapshot. If a build is stale it lists the affected files and stops before committing. The manifest tracks build inputs and outputs by hash. It cannot check for private content in screenshots or verify app behavior.
+
+On `main` the script checks the release files, creates a commit for additions, edits and deletions, and pushes to `origin/main`. When there are no release changes it pushes existing commits. Run the same command again after a connection failure. If the remote has moved ahead, reconcile the branches first. The script never force-pushes.
 
 `./publish-github.sh --dry-run` previews the proposed commit and checks outgoing history against the last known `origin/main` offline. The checks cover release paths, starter IDs, private character names from your local snapshot and absolute home paths. Review screenshots and source for sensitive content before publishing. `--list` prints the release paths.
 
-Files outside the release list stay local, including unrelated staged files. If a release file has both staged and unstaged changes, the script stops so you can finish staging it. Use `./publish-github.sh --committed-only` to push existing commits and leave all edits alone.
+Files outside the release list stay local, including unrelated staged files, host reports, imported cards and editor settings. Outgoing commits containing excluded paths are rejected. If a release file has both staged and unstaged changes, the script stops so you can finish staging it. Use `./publish-github.sh --committed-only` to push existing commits and leave all edits alone.
 
 In a fresh folder without Git metadata, `./publish-github.sh` creates an independent public `bloom` repository under your active GitHub account. Use `--private` for a private first release. Run `bash tests/publish.sh` to test both workflows locally.
 

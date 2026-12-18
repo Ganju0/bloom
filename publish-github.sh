@@ -9,7 +9,7 @@ usage() {
   echo 'Existing checkout: check release changes, commit them and push main to origin.'
   echo '--committed-only pushes existing commits without including local edits.'
   echo 'New folder: create bloom under your active GitHub account (public by default).'
-  echo '--dry-run previews locally. --list prints the release file list.'
+  echo '--dry-run checks the build and previews locally. --list prints the release file list.'
 }
 
 dry=false
@@ -36,7 +36,7 @@ command -v node >/dev/null || fail 'Install Node.js 22.13 or newer first.'
 
 # First release and later updates share the same release paths.
 files=(
-  .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs plan-html.mjs
+  .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs build-manifest.json plan-html.mjs
   start.sh start-herdr.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
   src/*.{ts,tsx,css} server/*.mjs server/starters.json scripts/*.mjs
@@ -66,6 +66,7 @@ release_path() {
 stage=$(mktemp -d "$root/.publish.XXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 existing=false
+proposed=
 changes=()
 additions=()
 if [[ -e .git || -L .git ]]; then
@@ -139,11 +140,22 @@ else
   git diff --cached --stat
 fi
 
+# Verify the proposed tip even when there are no new commits.
+if $existing; then
+  tip=${proposed:-$head}
+else
+  tip=$(cat "$stage/trees")
+fi
+git ls-tree -r "$tip" > "$stage/tip"
+
 # Check every outgoing tree, including merged commits and subsequently deleted files.
 # Read immutable blobs once so local edits cannot mask a committed private file.
-while read -r tree; do
-  git ls-tree -r "$tree"
-done < "$stage/trees" | LC_ALL=C sort -u > "$stage/entries"
+{
+  cat "$stage/tip"
+  while read -r tree; do
+    git ls-tree -r "$tree"
+  done < "$stage/trees"
+} | LC_ALL=C sort -u > "$stage/entries"
 mkdir "$stage/blobs"
 while IFS=$'\t' read -r metadata file; do
   read -r mode _ oid <<< "$metadata"
@@ -154,9 +166,45 @@ while IFS=$'\t' read -r metadata file; do
   fi
 done < "$stage/entries"
 
-node - "$stage" "$root" <<'NODE'
+node - "$stage" "$root" "$committed_only" <<'NODE'
 const { existsSync, readFileSync } = require('node:fs');
-const [stage, root] = process.argv.slice(2);
+const [stage, root, committedOnly] = process.argv.slice(2);
+const { createHash } = require('node:crypto');
+const files = new Map(readFileSync(stage + '/tip', 'utf8').trimEnd().split('\n').map(line => {
+  const [meta, name] = line.split('\t');
+  return [name, meta.split(' ')[2]];
+}));
+const blob = name => readFileSync(stage + '/blobs/' + files.get(name));
+function fail(message) {
+  console.error(message);
+  process.exit(1);
+}
+function checkBuild() {
+  if (committedOnly === 'true' && !files.has('build-manifest.json') &&
+      files.has('build.mjs') && !blob('build.mjs').includes('build-manifest.json')) {
+    console.log('Older committed build has no manifest. Only release privacy checks apply.');
+    return;
+  }
+  for (const name of [
+    'README.md', 'AGENTS.md', 'docs/HANDOFF.md', 'docs/ROADMAP.md', 'docs/design/language.md',
+    'docs/APPLICATION-CONTROLS.md', 'docs/MENU-PARITY.md', 'server/starters.json',
+    'server/index.mjs', 'server/core.mjs', 'public/index.html', 'start.sh', 'publish-github.sh',
+  ]) {
+    if (!files.has(name)) fail('Missing release file: ' + name);
+  }
+  if (!files.has('build-manifest.json')) fail('Missing build-manifest.json. Run npm run build before publishing.');
+  const hashes = JSON.parse(blob('build-manifest.json'));
+  const required = ['build.mjs', 'package.json', 'tsconfig.json', 'plan-html.mjs', 'server/plan.mjs',
+    'docs/PROJECT-PLAN.md', 'src/main.tsx', 'public/project-plan.html', 'public/bloom.js', 'public/bloom.css'];
+  const stale = new Set(required.filter(file => !Object.hasOwn(hashes, file)));
+  for (const [file, digest] of Object.entries(hashes)) {
+    if (!files.has(file) || createHash('sha256').update(blob(file)).digest('hex') !== digest)
+      stale.add(file);
+  }
+  if (stale.size) fail('Stale build: ' + [...stale].join(', ') + '. Run npm run build and retry.');
+  console.log('Verified the packaged client, project plan and handoff.');
+}
+checkBuild();
 const allowed = new Set(['sakura', 'pi']);
 const terms = new Set();
 const snapshot = root + '/data/openbloom.json';
