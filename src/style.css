@@ -2178,3 +2178,96 @@ main[data-glass='openbloom'] .chat :is(.prose, .prose em, .actions button:has(sv
 [data-glass='openbloom'] .prose {
   line-height: 1.5;
 }
+
+.scenePills {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+}
+.scenePills button {
+  width: 100%;
+  min-width: 0;
+}
+.atmosphere {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  opacity: var(--scene-strength, 0.55);
+  transition: opacity 180ms ease;
+}
+.atmosphere[data-scene='vignette'] {
+  background: radial-gradient(
+    ellipse at center,
+    transparent 44%,
+    rgba(6, 7, 12, 0.42) 78%,
+    rgba(4, 5, 10, 0.78) 100%
+  );
+}
+.atmosphere[data-scene='hearth'] {
+  background:
+    radial-gradient(
+      ellipse 90% 55% at 50% 108%,
+      rgba(255, 136, 52, 0.34),
+      rgba(214, 82, 28, 0.16) 46%,
+      transparent 78%
+    ),
+    radial-gradient(ellipse at center, transparent 52%, rgba(28, 12, 6, 0.44) 100%);
+  animation: hearthGlow 6.5s ease-in-out infinite alternate;
+}
+.atmosphere[data-scene='paper'] {
+  background-color: rgba(235, 220, 192, 0.14);
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(120, 96, 68, 0.04) 0px,
+      rgba(120, 96, 68, 0.04) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(120, 96, 68, 0.03) 0px,
+      rgba(120, 96, 68, 0.03) 1px,
+      transparent 1px,
+      transparent 4px
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(62, 44, 24, 0.28) 100%);
+}
+.atmosphere[data-scene='crt'] {
+  background-image:
+    repeating-linear-gradient(
+      0deg,
+      rgba(0, 0, 0, 0.24) 0px,
+      rgba(0, 0, 0, 0.24) 1px,
+      transparent 1px,
+      transparent 3px
+    ),
+    radial-gradient(
+      ellipse at center,
+      rgba(120, 255, 190, 0.03) 0%,
+      transparent 56%,
+      rgba(0, 8, 6, 0.56) 100%
+    );
+}
+@keyframes hearthGlow {
+  0% {
+    filter: brightness(0.96);
+  }
+  50% {
+    filter: brightness(1.06);
+  }
+  100% {
+    filter: brightness(0.98);
+  }
+}
+main[data-reduced] .atmosphere {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .atmosphere {
+    animation: none !important;
+    transition: none !important;
+  }
+}

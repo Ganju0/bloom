@@ -76,6 +76,44 @@ export function Theme({
           </div>
         );
       })}
+      <div className="stack compact">
+        <strong>Atmosphere</strong>
+        <small>Optional whole-scene treatment (off by default).</small>
+        <div className="scenePills" role="group" aria-label="Atmosphere scene">
+          {(
+            [
+              ['', 'Off'],
+              ['vignette', 'Vignette'],
+              ['hearth', 'Hearth'],
+              ['paper', 'Paper'],
+              ['crt', 'CRT'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id || 'off'}
+              type="button"
+              className={(look.scene || '') === id ? 'primary' : undefined}
+              aria-pressed={(look.scene || '') === id}
+              onClick={() => update({ ...look, scene: id })}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <label className="range simple">
+          Strength
+          <input
+            type="range"
+            min={0}
+            max={100}
+            disabled={!look.scene}
+            value={look.sceneStrength ?? 55}
+            style={trackFill(look.sceneStrength ?? 55, 0, 100)}
+            onChange={(e) => update({ ...look, sceneStrength: +e.target.value })}
+          />
+          <small>{look.scene ? `${look.sceneStrength ?? 55}%` : 'Off'}</small>
+        </label>
+      </div>
       <button onClick={() => save(chromeDefaults)}>Reset menus and apps</button>
     </>
   );

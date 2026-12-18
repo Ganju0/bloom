@@ -1049,6 +1049,7 @@ function Bloom() {
     '--ui': String(prefs.uiScale / 100),
     '--width': width + 'px',
     '--stage': mobile && sheet === 'half' ? '50%' : mobile ? 'calc(100% - 24px)' : '100%',
+    '--scene-strength': String(Math.max(0, Math.min(100, look.sceneStrength ?? 55)) / 100),
   } as CSSProperties;
   return (
     <main
@@ -1072,6 +1073,9 @@ function Bloom() {
         />
       ) : (
         <div className="wall" />
+      )}
+      {look.scene && (
+        <div className="atmosphere" data-scene={look.scene} aria-hidden="true" />
       )}
       {(mobile ? !active : look.icons) && (
         <div
