@@ -10,6 +10,12 @@ import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.m
 import { personaSchema, personaStore } from './personas.mjs';
 import { validateEdits, dialogue, summarySource, validSummaries } from './context.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
+import {
+  createDiagnosticsSystem,
+  diagnosticsSchema,
+  DIAGNOSTIC_SYSTEM_PROMPT,
+  isRemoteEndpoint,
+} from './diagnostics.mjs';
 import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema } from './trees.mjs';
 import { planStorage } from './plan.mjs';
@@ -91,6 +97,7 @@ ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
 ${viewSchema}
+${diagnosticsSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
@@ -112,6 +119,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const tests = comparisons({ one, all, run });
   const tree = trees({ one, all, run, tests });
   const memory = createMemoryStore({ one, all, run });
+  const diagnostics = createDiagnosticsSystem({ one, all, run, transaction });
   const media = createMediaSystem({
     one,
     all,
@@ -130,6 +138,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         bytes,
       );
     },
+    onJobFailed: (jobId, meta) => diagnostics.recordFailureMeta(jobId, meta),
   });
   const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath});
   // Connections saved before provider selection retain Bloom's original sampler fields.
@@ -573,6 +582,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         stabilityMatrix: media.getStabilityMatrix(),
       },
       media: media.listMedia(),
+      diagnostics: {
+        ...diagnostics.getSettings(),
+        disclosures: diagnostics.listDisclosures(30),
+      },
       chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,
         coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
@@ -2150,6 +2163,115 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = await media.stopJob(p.id);
     } else if (type === 'comfyClearDraft') {
       result = media.clearStudioDraft(p.room, p.id);
+    } else if (type === 'diagnosticSettings') {
+      result = {
+        diagnostics: {
+          ...diagnostics.setEnabled(!!p.enabled, p.expectedRevision),
+          disclosures: diagnostics.listDisclosures(30),
+        },
+      };
+    } else if (type === 'diagnosticPreview') {
+      getRoom(p.room);
+      const conns = all('SELECT id,name,url,models,provider ' + connections);
+      let conn = p.connectionId ? conns.find((c) => c.id === p.connectionId) : null;
+      let modelId = String(p.modelId || '').trim();
+      if (!conn) {
+        conn = conns.find((c) => {
+          try {
+            return JSON.parse(c.models || '[]').length > 0;
+          } catch {
+            return false;
+          }
+        }) || conns[0];
+      }
+      ensure(conn, 'Connect a model API before explaining a failed job.');
+      const models = JSON.parse(conn.models || '[]');
+      if (!modelId) modelId = models[0] || '';
+      ensure(modelId && (!models.length || models.includes(modelId)), 'Choose an available model on the selected connection.');
+      return diagnostics.preview({
+        room: p.room,
+        jobId: p.jobId,
+        connection: conn,
+        modelId,
+      });
+    } else if (type === 'diagnosticExplain') {
+      getRoom(p.room);
+      const claimed = diagnostics.claimApproval({
+        approvalId: p.approvalId,
+        room: p.room,
+        jobId: p.jobId,
+        connectionId: p.connectionId,
+        modelId: p.modelId,
+      });
+      const conn = one('SELECT * ' + connections + ' WHERE id=?', claimed.connectionId);
+      ensure(conn, 'The approved model connection is no longer available.');
+      const models = JSON.parse(conn.models || '[]');
+      ensure(
+        !models.length || models.includes(claimed.modelId),
+        'The approved model is no longer available on this connection.',
+      );
+      ensure(
+        isRemoteEndpoint(conn.url) === claimed.destinationRemote,
+        'The connection endpoint changed between local and remote. Preview again.',
+      );
+      const messages = [
+        { role: 'system', content: DIAGNOSTIC_SYSTEM_PROMPT },
+        { role: 'user', content: JSON.stringify(claimed.report, null, 2) },
+      ];
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(Error('Diagnostic request timed out.')), 60000);
+      let text = '';
+      try {
+        await complete(
+          fetcher,
+          conn,
+          { model: claimed.modelId, maxTokens: 450, temperature: 0.2 },
+          messages,
+          false,
+          controller.signal,
+          (fragment) => {
+            text += fragment;
+          },
+          { tools: null },
+        );
+        const explanation = clean(text, 4000) || 'No explanation was returned by the model.';
+        const summary = `Explained ${claimed.report.stage} (${claimed.report.errorCode}) via ${claimed.destinationRemote ? 'Remote' : 'Local'} · ${claimed.modelId}`;
+        const disclosure = diagnostics.recordDisclosure({
+          approvalId: claimed.approvalId,
+          room: claimed.room,
+          chat: claimed.chat,
+          turn: claimed.turn,
+          jobId: claimed.jobId,
+          workflowName: claimed.workflowName,
+          destinationLabel: claimed.destinationLabel,
+          destinationRemote: claimed.destinationRemote,
+          status: 'ok',
+          summary,
+          payloadJson: claimed.payloadJson,
+          explanation,
+        });
+        changed(claimed.chat || '');
+        return { explanation, disclosure };
+      } catch (err) {
+        const summary = `Diagnostic failed (${claimed.report.errorCode}) via ${claimed.destinationRemote ? 'Remote' : 'Local'} · ${claimed.modelId}`;
+        diagnostics.recordDisclosure({
+          approvalId: claimed.approvalId,
+          room: claimed.room,
+          chat: claimed.chat,
+          turn: claimed.turn,
+          jobId: claimed.jobId,
+          workflowName: claimed.workflowName,
+          destinationLabel: claimed.destinationLabel,
+          destinationRemote: claimed.destinationRemote,
+          status: 'failed',
+          summary,
+          payloadJson: claimed.payloadJson,
+        });
+        changed(claimed.chat || '');
+        throw err;
+      } finally {
+        clearTimeout(timeout);
+      }
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'mediaDelete') {

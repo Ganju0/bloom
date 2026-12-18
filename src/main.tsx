@@ -714,6 +714,10 @@ function Bloom() {
             room={room}
             comfy={data.comfy || { url: '', workflows: [], jobs: [] }}
             media={data.media || []}
+            connections={data.connections}
+            diagnostics={data.diagnostics}
+            defaultModel={choice ? { connectionId: choice.connectionId, modelId: choice.baseModel } : undefined}
+            refresh={refresh}
             act={act}
           />
         );
@@ -749,6 +753,7 @@ function Bloom() {
         return (
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
+              diagnostics:data.diagnostics,
               notes:data.notes.filter(n=>n.room===room.id)}}
             theme={
               <Theme

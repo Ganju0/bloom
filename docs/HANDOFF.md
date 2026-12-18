@@ -30,7 +30,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 | Area | Already in the checkout | Remaining work |
 | --- | --- | --- |
-| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity, and the one-time helper with local state | Extend per-job cancellation, scoped file edits and opt-in diagnostics for one failed job. |
+| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity, the one-time helper with local state, and opt-in single-job diagnostics (`server/diagnostics.mjs`) | Extend per-job cancellation and scoped file edits. |
 | Canvas and reusable apps | Inline and expanded HTML, per-turn saves, a conversation picker and a reviewed result bridge | Versioned saves and undo, download, delete, Save to Apps, HTML Vault, package import/export, installation list, background tools, rules, event limits and rollback. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
@@ -48,7 +48,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Chat state, snapshots and prompts | `server/trees.mjs`, `server/context.mjs`, `server/prompt.mjs`, `server/memory.mjs`, `src/chat.tsx`, `src/inspector.tsx`, `src/drafts.ts` |
 | Apps and view rendering | `server/activity.mjs`, `src/activity.tsx`, `server/app-access.mjs`, `server/app-tools.mjs`, `server/character-edits.mjs`, `server/canvas.mjs`, `server/views.mjs`, `src/live-view.tsx`, `src/live-view.css` |
 | Comparison and routing | `server/comparisons.mjs`, `server/swap-queue.mjs`, `server/inference.mjs`, `server/providers.mjs`, `server/engines.mjs`, `src/compare.tsx` |
-| Media and local services | `server/media.mjs`, `server/comfy.mjs`, `server/llamaswap.mjs`, `server/ovis.mjs` |
+| Media and local services | `server/media.mjs`, `server/comfy.mjs`, `server/diagnostics.mjs`, `server/llamaswap.mjs`, `server/ovis.mjs` |
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
@@ -77,7 +77,7 @@ bash tests/publish.sh
 ./publish-github.sh --dry-run
 ```
 
-For related changes, use one flag at a time with `npm run test:browser`. Examples include `CHECK_ACCESS=1`, `CHECK_CHARACTER=1`, `CHECK_CANVAS=1`, `CHECK_COMPARE=1`, `CHECK_LLAMASWAP=1` and `CHECK_COMFY=1`. Run `npm run test:reconnect` on a host able to bind a LAN port. See [publishing](../README.md#publishing) for the owner's push command.
+For related changes, use one flag at a time with `npm run test:browser`. Examples include `CHECK_ACCESS=1`, `CHECK_CHARACTER=1`, `CHECK_CANVAS=1`, `CHECK_COMPARE=1`, `CHECK_LLAMASWAP=1`, `CHECK_COMFY=1` and `CHECK_DIAGNOSTICS=1`. Run `npm run test:reconnect` on a host able to bind a LAN port. See [publishing](../README.md#publishing) for the owner's push command.
 
 ### Still needs live verification
 

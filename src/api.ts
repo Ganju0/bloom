@@ -528,8 +528,10 @@ export type Data = {
     jobs: ComfyJob[];
     studioDrafts?: Record<string, ComfyStudioDraft>;
     stabilityMatrix?: StabilityMatrixState;
+  diagnostics?: DiagnosticState;
   };
   media?: MediaAsset[];
+  diagnostics?: DiagnosticState;
   rooms: Room[];
   chats: Chat[];
   connections: Connection[];
@@ -539,6 +541,56 @@ export type Data = {
   filesRevision: string;
   notes: Note[];
   lorebooks?: BookInfo[];
+};
+export type DiagnosticReport = {
+  schema: string;
+  jobKind: string;
+  workflowKind: 'image' | 'video';
+  jobStatus: 'failed' | 'interrupted';
+  stage: string;
+  nodeType: string | null;
+  errorCode: string;
+  reason: string;
+  expectedType: string | null;
+  actualType: string | null;
+  timing: { durationMs: number };
+  retryStatus: { attempted: number; retried: boolean; cancelled: boolean };
+  httpStatus?: number;
+};
+export type DiagnosticPreview = {
+  approvalId: string;
+  jobId: string;
+  jobRevision: string;
+  settingsRevision: string;
+  expiresAt: number;
+  destination: {
+    connectionId: string;
+    connectionName: string;
+    modelId: string;
+    remote: boolean;
+    label: string;
+  };
+  report: DiagnosticReport;
+  systemPrompt: string;
+};
+export type DiagnosticDisclosure = {
+  id: string;
+  room: string;
+  chat: string | null;
+  jobId: string;
+  workflowName: string;
+  destinationLabel: string;
+  destinationRemote: boolean;
+  status: string;
+  summary: string;
+  payloadHash: string;
+  createdAt: number;
+};
+export type DiagnosticState = {
+  enabled: boolean;
+  revision: string;
+  updatedAt: number;
+  disclosures: DiagnosticDisclosure[];
 };
 export type SystemInfo = {
   cpu: string;

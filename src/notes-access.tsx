@@ -2,8 +2,8 @@ import { AppActivity } from './activity';
 import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
 import { notesGrant } from '../server/app-tools.mjs';
-import { api, type Chat, type Note, type NoteGrant, type Room, type Thread } from './api';
-import { LinkRow, usePage } from './menus';
+import { api, type Chat, type DiagnosticState, type Note, type NoteGrant, type Room, type Thread } from './api';
+import { LinkRow, Switch, usePage } from './menus';
 import { Btn, Icon } from './ui';
 
 type Props = {
@@ -15,6 +15,7 @@ type Props = {
   model: string;
   supported?: string[];
   comparing?: boolean;
+  diagnostics?: DiagnosticState;
   refresh: () => Promise<void>;
 };
 
@@ -26,23 +27,84 @@ function describe(grant?:NoteGrant){
 }
 
 export function AppPermissions({access,children}:{access:Props;children:ReactNode}) {
-  const [editing,show]=useState(false);
+  const [editing,show]=useState<'notes'|'diagnostics'|''>('');
   const [inspecting,inspect]=useState(false);
   const [status,tell]=useState('');
   const active=notesGrant(access.character.noteGrants,access.chat.id);
   const elsewhere=!active && access.character.noteGrants?.length;
+  const diag=access.diagnostics;
+  const diagDetail=diag?.enabled
+    ? (diag.disclosures.length ? `On · ${diag.disclosures.length} ${diag.disclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
+    : 'Off';
   if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
-  if(editing) return <NotesAccess {...access} close={text=>{tell(text);show(false);}}/>;
+  if(editing==='notes') return <NotesAccess {...access} close={text=>{tell(text);show('');}}/>;
+  if(editing==='diagnostics') return <JobDiagnosticsSettings diagnostics={diag} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
   return <div>
     <h3>AI access · {access.character.card.name}</h3>
     <div className="group">
       <LinkRow label="Permissions & activity" icon="Activity" detail={access.chat.title} run={()=>inspect(true)}/>
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
-        run={()=>{tell('');show(true);}}/>
+        run={()=>{tell('');show('notes');}}/>
+      <LinkRow label="Job diagnostics" icon="Activity" detail={diagDetail}
+        run={()=>{tell('');show('diagnostics');}}/>
     </div>
     <CharacterAccess key={access.character.id} room={access.character} refresh={access.refresh}/>
     {status && <small role="status">{status}</small>}
     {children}
+  </div>;
+}
+
+function JobDiagnosticsSettings({diagnostics,refresh,close}:{diagnostics?:DiagnosticState;refresh:()=>Promise<void>;close:(text:string)=>void}) {
+  const [busy,setBusy]=useState(false);
+  const [err,setErr]=useState('');
+  const enabled=!!diagnostics?.enabled;
+  const disclosures=diagnostics?.disclosures||[];
+  async function toggle(next:boolean){
+    setBusy(true);setErr('');
+    try{
+      await api('diagnosticSettings',{enabled:next,expectedRevision:diagnostics?.revision});
+      await refresh();
+    }catch(e){
+      setErr(e instanceof Error?e.message:'Could not update job diagnostics.');
+    }finally{setBusy(false);}
+  }
+  return <div className="stack">
+    <div className="row">
+      <Btn icon="ArrowLeft" label="Back" run={()=>close('')}/>
+      <strong>Job diagnostics</strong>
+    </div>
+    <small>
+      Default off. Allows previewing and sending a redacted summary of one failed Media Studio job to a chosen model.
+      Excludes raw logs, stack traces, arbitrary error text, prompts, attachments, paths, URLs, credentials and other jobs.
+    </small>
+    <div className="group">
+      <Switch
+        label="Allow single-job diagnostics"
+        detail="Requires per-job preview and approval. Grants no workflow edit, retry or host access."
+        checked={enabled}
+        change={toggle}
+      />
+    </div>
+    {busy && <small>Saving…</small>}
+    {err && <small role="alert">{err}</small>}
+    <div className="stack compact">
+      <strong>Disclosure activity</strong>
+      {!disclosures.length ? (
+        <small>No diagnostic disclosures yet.</small>
+      ) : (
+        disclosures.map(d=>(
+          <div className="stack compact noteReceipt" key={d.id}>
+            <div className="row">
+              <strong>{d.workflowName}</strong>
+              <i/>
+              <small>{d.destinationRemote?'Remote':'Local'} · {d.status}</small>
+            </div>
+            <small>{d.summary}</small>
+            <small>{d.destinationLabel} · {new Date(d.createdAt).toLocaleString()}</small>
+          </div>
+        ))
+      )}
+    </div>
   </div>;
 }
 
