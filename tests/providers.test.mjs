@@ -199,6 +199,7 @@ test('changing a legacy API keeps its models and key, persists the provider and 
       url: 'https://custom.invalid/v1',
       models: [model],
       provider: 'openai',
+      hasKey: true,
     },
   ]);
   await reopened.close();

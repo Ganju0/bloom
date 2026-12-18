@@ -2775,6 +2775,7 @@ try {
   else if (process.env.CHECK_DIAGNOSTICS) await checkDiagnostics(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_MENUS) await checkMenus();
+  else if (process.env.CHECK_CONNECTIONS) await (await import('./connection-editing.mjs')).checkConnectionEditing(p, service.core, shot);
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_THEME) await (await import('./theme-wallpaper.mjs')).checkThemeWallpaper(p, service.core, shot);
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();

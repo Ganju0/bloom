@@ -413,6 +413,7 @@ export type Connection = {
   name: string;
   url: string;
   provider: string;
+  hasKey?: boolean;
   router?: string;
   models: string[];
   limits?: Record<string, number>;

@@ -283,6 +283,8 @@ export function Models({
   onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
   const [adding, add] = useState(!connections.length && !stats.length),
+    [editing, setEditing] = useState<Connection | null>(null),
+    [clearKey, setClearKey] = useState(false),
     [busy, setBusy] = useState(false),
     [newProvider, setNewProvider] = useState('auto'),
     [inspecting, setInspecting] = useState('');
@@ -325,73 +327,141 @@ export function Models({
       />
     );
   }
-  if (adding)
+  if (adding || editing) {
+    const activeProvider = editing ? newProvider : newProvider;
     return (
       <form
+        key={editing ? 'edit-' + editing.id : 'add'}
         className="stack apiForm"
         onSubmit={async (e) => {
           const values = form(e);
           setBusy(true);
-          const r = await act('connect', values);
+          const r = editing
+            ? await act('editConnection', {
+                id: editing.id,
+                name: values.name,
+                provider: values.provider,
+                url: values.url,
+                ...(values.key ? { key: values.key } : {}),
+                ...(clearKey ? { clearKey: true } : {}),
+              })
+            : await act('connect', values);
           setBusy(false);
           if (r) {
-            if (!model && !connections.length && r.modelCount === 1) pick(r.connection + ':' + r.model);
+            if (!editing && !model && !connections.length && r.modelCount === 1)
+              pick(r.connection + ':' + r.model);
             setNewProvider('auto');
+            setClearKey(false);
+            setEditing(null);
             add(false);
           }
         }}
       >
         <div className="row apiHead">
-          {(!!connections.length || !!stats.length) && (
-            <Btn label="Back" icon="ArrowLeft" run={() => add(false)} />
+          {(!!editing || !!connections.length || !!stats.length) && (
+            <Btn
+              label="Back"
+              icon="ArrowLeft"
+              run={() => {
+                setEditing(null);
+                setClearKey(false);
+                add(false);
+              }}
+            />
           )}
-          <strong>Add API connection</strong>
+          <strong>{editing ? 'Edit API connection' : 'Add API connection'}</strong>
         </div>
         <label>
           Connection name
-          <input required name="name" defaultValue="Local models" />
+          <input required name="name" defaultValue={editing ? editing.name : 'Local models'} />
         </label>
         <label>
           Provider
-          <select name="provider" value={newProvider} onChange={(e) => setNewProvider(e.target.value)} aria-describedby="provider-hint">
+          <select
+            name="provider"
+            value={activeProvider}
+            onChange={(e) => setNewProvider(e.target.value)}
+            aria-describedby="provider-hint"
+          >
             {providerOptions}
           </select>
         </label>
         <small id="provider-hint" className="modelQuiet">
-          {newProvider === 'auto'
-            ? 'Detects loaded llama-swap models, OpenAI and OpenRouter. Other APIs use OpenAI-compatible settings.'
+          {activeProvider === 'auto'
+            ? 'Detects llama-swap, direct local engines (llama.cpp, Ollama, KoboldCpp, TabbyAPI), OpenAI and OpenRouter. Other APIs use OpenAI-compatible settings.'
             : 'This provider applies to every model on the connection.'}
         </small>
         <label>
           API base URL
-          <input type="url" name="url" placeholder="http://127.0.0.1:8888/v1" required />
+          <input
+            type="url"
+            name="url"
+            defaultValue={editing ? editing.url : ''}
+            placeholder="http://127.0.0.1:8888/v1"
+            required
+          />
         </label>
         <label>
-          API key (optional)
-          <input type="password" name="key" autoComplete="off" />
+          {editing ? 'Replace API key (optional)' : 'API key (optional)'}
+          <input
+            type="password"
+            name="key"
+            autoComplete="off"
+            disabled={clearKey}
+            placeholder={editing?.hasKey ? 'Leave blank to keep saved key' : ''}
+          />
         </label>
+        {editing?.hasKey && (
+          <label className="row">
+            <input
+              type="checkbox"
+              checked={clearKey}
+              onChange={(e) => setClearKey(e.target.checked)}
+            />
+            <span>Clear saved API key</span>
+          </label>
+        )}
         <div className="row apiFormFoot">
           <i />
           <button disabled={busy} className="primary">
-            {busy ? 'Looking for models…' : 'Connect'}
+            {busy ? 'Looking for models…' : editing ? 'Save connection' : 'Connect'}
           </button>
         </div>
       </form>
     );
+  }
   return (
     <Pages labels={['Models', 'APIs', 'Stats']}>
       {connections.some((c) => c.models.length) ? (
-        <ModelList
-          manage
-          stars={stars}
-          connections={connections}
-          customModels={customModels}
-          model={model}
-          pick={(ref) => setInspecting(ref)}
-          swapStates={swapStates}
-          onSwapLoad={onSwapLoad}
-          onSwapUnload={onSwapUnload}
-        />
+        <div className="stack">
+          <div className="row apiHead">
+            <strong>Models</strong>
+            <i />
+            <Btn
+              label="Add API"
+              icon="Plus"
+              run={() => {
+                setEditing(null);
+                setNewProvider('auto');
+                add(true);
+              }}
+              cls="primary"
+            >
+              Add API
+            </Btn>
+          </div>
+          <ModelList
+            manage
+            stars={stars}
+            connections={connections}
+            customModels={customModels}
+            model={model}
+            pick={(ref) => setInspecting(ref)}
+            swapStates={swapStates}
+            onSwapLoad={onSwapLoad}
+            onSwapUnload={onSwapUnload}
+          />
+        </div>
       ) : connections.length ? (
         <div className="stack modelEmpty">
           <p>No models returned by your connected APIs.</p>
@@ -430,6 +500,16 @@ export function Models({
             <div className="row connectionHead">
               <strong title={c.name}>{c.name}</strong>
               <i />
+              <Btn
+                label="Edit connection"
+                icon="Pencil"
+                disabled={busy}
+                run={() => {
+                  setNewProvider(c.provider || 'auto');
+                  setClearKey(false);
+                  setEditing(c);
+                }}
+              />
               <Btn
                 label="Refresh models"
                 icon="RefreshCw"
