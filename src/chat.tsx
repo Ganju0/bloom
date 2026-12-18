@@ -650,7 +650,7 @@ function Message({
                   {turn.model || author} · ~{Math.ceil(turn.content.length / 3)} tokens
                 </p>
               )}
-              {turn.stats && !runs.some((run) => run.settings) && (
+              {turn.stats && !(p.thread.pagedSettings && runs.length) && !runs.some((run) => run.settings) && (
                 <details>
                   <summary>Saved message details</summary>
                   <pre>{JSON.stringify(JSON.parse(turn.stats), null, 2)}</pre>
@@ -701,6 +701,8 @@ export function ChatPane(p: ChatProps) {
   const modelAction = p.canSwitch ? 'switch' : 'models';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
+  const [start, setStart] = useState(() => Math.max(0, path.length - 50));
+  const prepend = useRef<number | null>(null);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
     for (const t of thread.turns) {
@@ -800,20 +802,29 @@ export function ChatPane(p: ChatProps) {
   useLayoutEffect(() => {
     const el = stream.current;
     if (lastLeaf.current !== thread.chat.leaf) {
-      if (sending || !path.some((turn) => turn.id === lastLeaf.current)) {
+      const switched = !path.some((turn) => turn.id === lastLeaf.current);
+      if (switched) {
+        prepend.current = null;
+        setStart(Math.max(0, path.length - 50));
+      }
+      if (sending || switched) {
         stick.current = true;
         setStuck(true);
       }
       lastLeaf.current = thread.chat.leaf;
     }
-    if (el && stick.current) {
+    if (el && prepend.current !== null) {
+      el.scrollTop = el.scrollHeight - prepend.current;
+      readingTop.current = el.scrollTop;
+      prepend.current = null;
+    } else if (el && stick.current) {
       el.scrollTop = el.scrollHeight;
       setStuck(true);
     } else if (el && el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70) {
       stick.current = true;
       setStuck(true);
     }
-  }, [thread, path, p.sheet, job, sending, draft, imageURL]);
+  }, [thread, path, start, p.sheet, job, sending, draft, imageURL]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
@@ -980,6 +991,8 @@ export function ChatPane(p: ChatProps) {
   const runById = new Map((thread.runs || []).map((r) => [r.id, r]));
   const turnById = new Map(thread.turns.map((turn) => [turn.id, turn]));
   const tests = new Map((thread.comparisons || []).map((g) => [g.parent, g]));
+  // A comparison reply is rendered by its parent. Keep the pair together.
+  const first = start && tests.has(path[start - 1]?.id) ? start - 1 : start;
   const tooLarge = !p.models && budget?.warning === 'over';
   const stopLabel =
     job?.mode === 'view' ? 'Stop view update' : job?.mode === 'compare' ? 'Stop comparison' : job?.mode === 'summary'
@@ -1136,7 +1149,19 @@ export function ChatPane(p: ChatProps) {
             }
           }}
         >
-          {path.map((turn, index) => {
+          {first > 0 && (
+            <button className="loadEarlier" onClick={() => {
+              const el = stream.current!;
+              prepend.current = el.scrollHeight - el.scrollTop;
+              stick.current = false;
+              setStuck(false);
+              setStart(Math.max(0, first - 50));
+            }}>
+              Load earlier messages · {first} left
+            </button>
+          )}
+          {path.slice(first).map((turn, offset) => {
+            const index = first + offset;
             const group = tests.get(turn.id);
             const previous = turn.parent && tests.get(turn.parent);
             const belongs = previous && previous.candidates.some((c) =>

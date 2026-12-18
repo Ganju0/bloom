@@ -277,15 +277,25 @@ export function trees({ one, all, run, tests }) {
     run('INSERT INTO turn_context SELECT ?,revision FROM turn_context WHERE turn=?', turn, source);
   }
 
-  function runs(chat) {
+  function runs(chat, { compact = false, ids } = {}) {
+    // Comparison cards need seeds and rounds inline. Other settings are read
+    // for just the visible page. Backups always use the complete records.
+    const settings = compact
+      ? "CASE WHEN json_extract(s.data,'$.comparison') IS NOT NULL THEN s.data END"
+      : 's.data';
+    const filter = ids ? ' AND r.id IN (SELECT value FROM json_each(?))' : '';
+    const args = ids ? [chat, JSON.stringify(ids)] : [chat];
     const records = all(
-      `SELECT r.*,s.data AS settings FROM runs r
-      LEFT JOIN generation_settings s ON r.id=s.job WHERE r.chat=? ORDER BY r.at DESC`,
-      chat,
+      `SELECT r.*,${settings} AS settings FROM runs r
+      LEFT JOIN generation_settings s ON r.id=s.job WHERE r.chat=?${filter} ORDER BY r.at DESC,r.id`,
+      ...args,
     );
     for (const record of records) record.settings = JSON.parse(record.settings);
     // Historical copies never enter the jobs table or inflate model-wide usage.
-    const archived = all('SELECT * FROM restored_runs WHERE chat=?', chat);
+    const data = compact
+      ? "CASE WHEN json_extract(data,'$.settings.comparison') IS NULL THEN json_remove(data,'$.settings') ELSE data END"
+      : 'data';
+    const archived = all(`SELECT id,target,${data} AS data FROM restored_runs r WHERE chat=?${filter}`, ...args);
     if (!archived.length) return records;
     for (const { id, target, data } of archived)
       records.push({ ...JSON.parse(data), chat, id, target, archived: true });

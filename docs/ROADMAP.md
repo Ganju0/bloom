@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Paging long chats · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.
+
 CHARX cards · Characters → Import accepts V3 CHARX archives with card.json and embedded assets. Edit → Data downloads the saved V3 card, portrait and referenced embedded files. Never fetch remote references or unpack paths on disk. Test round trips, invalid archives and downloads on both devices.
 
 Compare a saved card before restoring · Card history proposal implemented. Characters → Edit → History → Compare loads only the selected comparison. Read changed fields as text, check affected artwork slots and return without losing the editor draft. Restore requires confirmation and the reviewed revision. Firefox checked widths from 320 to 1920 px, draft retention, long text, cancellation and a remote edit that required another comparison. Check the keyboard, artwork and conflicting edits on a physical phone and laptop.

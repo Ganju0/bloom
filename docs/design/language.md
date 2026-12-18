@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Paging long chats
+
+Requested checkpoint · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_PAGES=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The 122-message fixture loads 50 messages initially and keeps the reading position while adding earlier messages. Stats requests up to 20 records per page. Export retained all 21 sets of generation settings. The complete text and generation index still load with the thread. Profile larger libraries on a physical phone and laptop.
+
 ### CHARX cards
 
 Requested checkpoint · Characters → Import accepts V3 CHARX archives with card.json and embedded assets. Edit → Data downloads the saved V3 card, portrait and referenced embedded files. Never fetch remote references or unpack paths on disk. Test round trips, invalid archives and downloads on both devices.

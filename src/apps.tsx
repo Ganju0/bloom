@@ -1057,17 +1057,27 @@ export function History({
     wait(false);
     if (result?.suggestion) setTitle({ value: result.suggestion, previous: c.title });
   };
-  const exportChat = () => {
+  const [statsOpen, setStatsOpen] = useState(false);
+  const [exportError, setExportError] = useState('');
+  const exportChat = async () => {
+    setExportError('');
+    let complete: Thread;
+    try {
+      complete = await api<Thread>('thread?id=' + encodeURIComponent(c.id));
+    } catch {
+      setExportError('Could not download the complete chat. Try again.');
+      return;
+    }
     const a = document.createElement('a');
     a.download = c.title + '.json';
     a.href = URL.createObjectURL(
-      new Blob([JSON.stringify(thread, null, 2)], { type: 'application/json' }),
+      new Blob([JSON.stringify(complete, null, 2)], { type: 'application/json' }),
     );
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   return (
-    <Pages labels={['Chats', 'Branches', 'Stats']}>
+    <Pages labels={['Chats', 'Branches', 'Stats']} onPage={page => setStatsOpen(page === 'Stats')}>
       <div className="stack">
         <div className="row">
           <strong>{chats.length} conversations</strong>
@@ -1212,7 +1222,8 @@ export function History({
           </div>
         )}
         <TreeBackups thread={thread} act={act} close={close} />
-        <ChatHistory thread={thread} />
+        {exportError && <small role="alert">{exportError}</small>}
+        <ChatHistory key={c.id} thread={thread} active={statsOpen} />
       </div>
     </Pages>
   );

@@ -651,7 +651,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
-  function thread(id, leaf) {
+  function thread(id, { leaf, compact = false } = {}) {
     const base = baseline(id);
     if (leaf && leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', id, leaf))
       base.leaf = leaf;
@@ -677,7 +677,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(preview && { summaryPreview: preview }),
       comparisons: groups,
       comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
-      runs: tree.runs(id),
+      runs: tree.runs(id, { compact }),
+      ...(compact && { pagedSettings: true }),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
       turns: tree.transcript(chat),
@@ -1918,6 +1919,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   async function action(type, p = {}) {
     if (type==='compareCard') return edits.compare(p);
+    if (type === 'runPage') {
+      ensure(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 20 &&
+        p.ids.every(id => typeof id === 'string' && id.length <= 100), 'Choose 1 to 20 generations.');
+      const chat = getChat(p.chat);
+      return tree.runs(chat.id, { ids: p.ids });
+    }
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
       changed('', 'sync');

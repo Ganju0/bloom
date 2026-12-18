@@ -156,7 +156,10 @@ export function app({
         });
         return res.end(font.bytes);
       }
-      if (path === '/api/thread') return json(core.thread(id, url.searchParams.get('leaf') || undefined));
+      if (path === '/api/thread') return json(core.thread(id, {
+        leaf: url.searchParams.get('leaf') || undefined,
+        compact: url.searchParams.get('compact') === '1',
+      }));
       if (path === '/api/system') return json(await systemInfo());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
       if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, null)))

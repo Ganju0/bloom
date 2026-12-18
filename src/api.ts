@@ -315,6 +315,7 @@ export type Scene = {
   id:string;revision:number;title:string;theme:string;layout:'stack'|'columns';blocks:ViewBlock[];
 };
 export type Thread = {
+  pagedSettings?: boolean;
   liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];

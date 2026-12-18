@@ -36,7 +36,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Chat and prompt | Branch tree, remembered descendants, independent split-view branch cursors, versions separate from swipes, context-only edits (including pinning, reordering and role changes), summaries, inspector, backups and persistent run statistics | Conditional context rules, finer token counts and large-history performance. |
 | Cards and lore | V2/V3 editing, CHARX import/export, portraits and separate wallpapers, history, personas, card lore and standalone books | Richer asset editing and visual artwork comparisons, trash and version conventions. Check imported lore placement and round trips. |
 | Models and Studio | Shared stars, presets, top-level Add API, in-place connection editing, direct local engine detection, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Remaining engine-specific constraints and coordinated media recovery. Local server config editing and stage audio, video and Live2D are later goals. |
-| Shell and release | Mobile and desktop layouts, two chat windows, theme controls, curated theme presets, wallpaper Gallery picker with independent crop and fit, server jobs, event replay and SQLite | Window focus and tiling, notifications, room isolation checks, server pagination, physical playback checks, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
+| Shell and release | Mobile and desktop layouts, two chat windows, theme controls, curated theme presets, wallpaper Gallery picker with independent crop and fit, server jobs, event replay and SQLite | Window focus and tiling, notifications, room isolation checks, server paging for message bodies, physical playback checks, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
 
 **Owner boundaries** · Ship only Sakura and Pi. Keep imported characters private. Preserve ordinary model selection for comparisons and avoid a dedicated RPG switch. No generic shell or Ovis tools for models. Elevated operation is deferred to one owner-designated Pi profile behind authenticated, restricted access. Character names and Assistant presets confer no such privilege. The reference project's filler apps are out of scope.
 
@@ -52,6 +52,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+Paging long chats · Chat opens at the newest messages. Load earlier messages in batches without changing the active branch or prompt. Chats → Stats requests generation details in pages of 20. Search and branch filtering apply before paging. Test scroll position, restored history and device reconnects.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_PAGES=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The 122-message fixture loads 50 messages initially and keeps the reading position while adding earlier messages. Stats requests up to 20 records per page. Export retained all 21 sets of generation settings. The complete text and generation index still load with the thread. Profile larger libraries on a physical phone and laptop.
 
 CHARX cards · Characters → Import accepts V3 CHARX archives with card.json and embedded assets. Edit → Data downloads the saved V3 card, portrait and referenced embedded files. Never fetch remote references or unpack paths on disk. Test round trips, invalid archives and downloads on both devices.
 
