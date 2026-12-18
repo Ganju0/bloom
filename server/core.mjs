@@ -25,6 +25,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { availableFields, modelProvider, parameters, provider } from './providers.mjs';
+import { writeCharx } from './charx.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
 import { complete, discover, endpoint, probeLlamaSwapModel, restrictParameters, StreamInterrupted } from './inference.mjs';
 import {
@@ -59,6 +60,7 @@ ${bookSchema}
 ${fileSchema}
 ${accessSchema}
 CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS card_assets(room TEXT REFERENCES rooms, path TEXT, bytes BLOB, PRIMARY KEY(room,path));
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
 CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,system TEXT,depth INTEGER);
@@ -435,10 +437,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (initial) tree.setContext({ id, leaf }, initial);
     return { room, chat: id };
   }
-  function addRoom({ card, image }) {
+  function addRoom({ card, image, attachments = [] }) {
     const id = uid();
     character(card);
     run('INSERT INTO rooms VALUES(?,?,?)', id, JSON.stringify(card), image);
+    for (const [path, bytes] of attachments) run('INSERT INTO card_assets VALUES(?,?,?)', id, path, bytes);
     return newChat(id);
   }
   // Imports a linear transcript. An existing room is matched by id or card name.
@@ -2875,6 +2878,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;
       if (view === 'desktop') return one('SELECT desktop FROM openbloom WHERE room=?', id)?.desktop;
       return one('SELECT image FROM rooms WHERE id=?', id)?.image;
+    },
+    exportCharx(id) {
+      const row = ensure(one('SELECT card,image FROM rooms WHERE id=?', id), 'Unknown character.');
+      const files = all('SELECT path,bytes FROM card_assets WHERE room=?', id);
+      const original = JSON.parse(row.card);
+      const card = original.spec === 'chara_card_v3' ? original : editedCard(original, {}, 3);
+      return writeCharx(card, row.image && Buffer.from(row.image),
+        new Map(files.map(file => [file.path, file.bytes])));
     },
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {

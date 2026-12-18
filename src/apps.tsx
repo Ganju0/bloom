@@ -158,7 +158,7 @@ export function Characters({
             <input
               hidden
               type="file"
-              accept=".json,.png"
+              accept=".json,.png,.charx" aria-label="Import JSON, PNG or CHARX"
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void act('import', file);

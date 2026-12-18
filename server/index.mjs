@@ -198,6 +198,11 @@ export function app({
         return res.end(file.html);
       }
       if (path === '/api/versions') return json(core.versions(id));
+      if (path === '/api/card.charx') {
+        const bytes = core.exportCharx(id);
+        res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': 'attachment' });
+        return res.end(bytes);
+      }
       if (path === '/api/card.png') {
         const png = encodeCardPng(core.art(id), JSON.parse(core.exportCard(id)));
         res.writeHead(200, { 'Content-Type': 'image/png' });

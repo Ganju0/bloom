@@ -2760,7 +2760,8 @@ async function checkProviders() {
 
 let code = 0;
 try {
-  if (process.env.CHECK_CODEX) await checkCodex();
+  if (process.env.CHECK_CHARX) await (await import('./charx.mjs')).checkCharx(p,service.core,shot,waitForPage,fixture);
+  else if (process.env.CHECK_CODEX) await checkCodex();
   else if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_REGEN) await checkRegens(p,service.core,requests,shot,story);
   else if (process.env.CHECK_COMPARE) await checkCompare(p,service.core,story,requests,shot);
