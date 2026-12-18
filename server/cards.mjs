@@ -1,5 +1,7 @@
 import { crc32 } from 'node:zlib';
+import { readCharx } from './charx.mjs';
 export function parseCard(bytes) {
+  if (bytes.length >= 4 && bytes.readUInt32LE(0) === 0x04034b50) return readCharx(bytes);
   if (!bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
     return { card: JSON.parse(bytes.toString()), image: null };
   }
