@@ -1,3 +1,4 @@
+import { patternWarning } from '../server/lore-pattern.mjs';
 import { entryRules, secondaryRules } from '../server/lore.mjs';
 import { useEffect, useState } from 'react';
 import { api, type Action, type Room } from './api';
@@ -101,6 +102,15 @@ export function LoreEntries({ book, update, v3 = false, toggle }: {
   const ext = (entry?.extensions || {}) as Fields;
   const rules = entry && entryRules(entry);
   const extend = (changes: Fields) => patch({ extensions: { ...ext, ...changes } });
+  const warning = standalone && entry && !entry.constant && !!ext.bloom_patterns &&
+    patternWarning([...(Array.isArray(entry.keys) ? entry.keys : []),
+      ...(entry.selective && Array.isArray(entry.secondary_keys) ? entry.secondary_keys : [])]);
+  const numberRule = (key: string, label: string, placeholder = '0', max = 10000) => (
+    <label>{label}<input type="number" inputMode="numeric" min={0} max={max} placeholder={placeholder}
+      value={String(ext[key] ?? '')} onChange={e => extend({
+        [key]: e.target.value === '' ? null : Math.min(max, Math.max(0, Math.floor(+e.target.value))),
+      })}/></label>
+  );
   return (
     <div className="stack loreFields">
       {toggle && <label>
@@ -226,6 +236,10 @@ export function LoreEntries({ book, update, v3 = false, toggle }: {
             <label>Depth<input type="number" min="0" value={Number(ext.depth ?? 4)}
               onChange={e=>extend({depth:+e.target.value})}/></label>
           </div>}
+          {standalone && ext.position === 4 && <small>
+            Send as {['a system instruction','a user message','an assistant message'][Number(ext.role ?? 0)]}.
+            Depth counts back from the newest message. Lower orders go first.
+          </small>}
           <div className="group">
             <Switch
               label="Enabled"
@@ -269,8 +283,13 @@ export function LoreEntries({ book, update, v3 = false, toggle }: {
                     change={(value) => extend({ match_whole_words: value })}
                   />
                 </div>
+                {standalone && <>
+                  <Switch label="Pattern keys" checked={!!ext.bloom_patterns}
+                    change={bloom_patterns => extend({bloom_patterns})}/>
+                  {!!ext.bloom_patterns && <small><code>{'/moon\\s+gate/i'}</code> matches “Moon Gate” with one or more spaces, ignoring case. Plain keywords still work.</small>}
+                </>}
                 <label>
-                  Secondary condition
+                  {standalone ? 'After a keyword matches' : 'Secondary condition'}
                   <select
                     value={entry.selective ? String(rules.logic) : ''}
                     onChange={(e) => patch({
@@ -297,21 +316,46 @@ export function LoreEntries({ book, update, v3 = false, toggle }: {
                     />
                   </label>
                 )}
-                {!!entry.use_regex && <small>Bloom treats regular expressions as literal text.</small>}
+                {!!entry.use_regex && !standalone && <small>Card keys match literal text.</small>}
               </div>
             </details>
           )}
+          {warning && <small role="alert">{warning}. This entry will be skipped.</small>}
           {standalone && <details key={'limits'+current} className="loreRules">
             <summary>Activation limits</summary>
             <div className="stack">
-              <label>Chance (%)<input type="number" min={0} max={100}
-                value={ext.useProbability === false ? 100 : Number(ext.probability ?? 100)}
-                onChange={e=>extend({probability:+e.target.value, useProbability:true})}/></label>
-              <label>Group<input value={String(ext.group ?? '')} onChange={e=>extend({group:e.target.value})}/></label>
-              <small>The first matching entry in each group wins, in insertion order. Chance stays the same for the same message.</small>
-              <Switch label="Ignore book budget" checked={!!ext.ignore_budget} change={ignore_budget=>extend({ignore_budget})}/>
+              <div className="row loreOrder">
+                <label>Group<input placeholder="None" value={String(ext.group ?? '')}
+                  onChange={e=>extend({group:e.target.value})}/></label>
+                <label>Chance (%)<input type="number" inputMode="numeric" min={0} max={100}
+                  value={ext.useProbability === false ? 100 : Number(ext.probability ?? 100)}
+                  onChange={e=>extend({probability:+e.target.value, useProbability:true})}/></label>
+              </div>
+              {String(ext.group ?? '').trim() ? <>
+                <div className="loreWeight">
+                  {numberRule('group_weight','Weight','Auto',1000000)}
+                  <Switch label="Priority" checked={!!ext.group_override}
+                    change={group_override=>extend({group_override})}/>
+                </div>
+                <small>Chance filters new matches before the group picks one.
+                  {ext.group_override ? ' Sticky wins, then priority. Lower insertion order breaks ties. Priority ignores weight.' :
+                    ' The first match wins unless you add weights. A weight of 200 wins twice as often as 100. Blank counts as 100 in a draw.'}</small>
+              </> : <small>Give competing entries the same group name to include just one.</small>}
+              <Switch label="Ignore book token limit" checked={!!ext.ignore_budget} change={ignore_budget=>extend({ignore_budget})}/>
               {book.recursive_scanning && <Switch label="Can trigger other entries" checked={!ext.prevent_recursion}
                 change={yes=>extend({prevent_recursion:!yes})}/>}
+            </div>
+          </details>}
+          {standalone && <details key={'timing'+current} className="loreRules">
+            <summary>Timing</summary>
+            <div className="stack">
+              <div className="loreTimes">
+                {numberRule('delay','Delay')}
+                {numberRule('sticky','Sticky')}
+                {numberRule('cooldown','Cooldown')}
+              </div>
+              <small>Delay sets the first eligible message on this branch, counting your draft. Zero turns a setting off.</small>
+              <small>Sticky 2 keeps the match for the reply and your next message. Cooldown 2 then skips the following pair.</small>
             </div>
           </details>}
         </>

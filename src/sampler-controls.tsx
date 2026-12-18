@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { branch, type Thread, type Room, type Tuning, type profile } from './api';
 import { samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
+import { notesGrant } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
 
@@ -18,10 +19,10 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
-  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported);
+  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id));
   const report =
     include && ready
-      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy)
+      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy, grants.notes)
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;
   const body = JSON.stringify(completionBody(requestProfile.model, params, messages, false, grants.tools), null, 2);

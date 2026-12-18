@@ -1,3 +1,5 @@
+import { appAccess, accessSchema } from './app-access.mjs';
+import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
 import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.mjs';
@@ -43,6 +45,8 @@ CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BL
 CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
 ${personaSchema}
 ${bookSchema}
+${fileSchema}
+${accessSchema}
 CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
@@ -91,6 +95,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
   const personas = personaStore({ one, all, run, parseImage });
+  const access = appAccess({one,all,run});
+  const files = fileStore(directory, { one, all, run });
+  let filesRevision = uid();
   const books = bookStore({ one, all, run });
   const withBooks = chat => ({ ...chat, lorebooks: books.active(chat) });
   const tests = comparisons({ one, all, run });
@@ -244,7 +251,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const getTurn = (chat, id) =>
     ensure(
       one(
-        'SELECT t.*,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t WHERE t.chat=? AND t.id=?',
+        'SELECT t.*,(SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture FROM turns t WHERE t.chat=? AND t.id=?',
         chat,
         id,
       ),
@@ -282,6 +289,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return tree.context({ ...baseline(chat.id), leaf: target });
   }
   function finishJob(job, status, error, restarted = false) {
+    access.finish(job);
     const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
     let recovery = request.target;
     const fork = one(
@@ -367,6 +375,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
+    run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
   const picture = (id) => one('SELECT mime,bytes FROM pictures WHERE turn=?', id);
@@ -523,6 +532,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'SELECT rooms.id,openbloom.style FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room ORDER BY rooms.rowid',
       ).map((r) => ({
         ...getRoom(r.id),
+        noteGrants: access.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
         comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id) },
         original: r.style ? JSON.parse(r.style) : undefined,
@@ -571,6 +581,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return job;
       })),
       personas: personas.list(),
+      filesRevision,
       lorebooks: books.list(),
       notes: all('SELECT * FROM notes ORDER BY title'),
     };
@@ -602,6 +613,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return {
       ...(recovery && { recovery: recovery.job }),
       chat: withBooks(chat),
+      appActivity: access.activity(id),
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
       comparisons: groups,
@@ -912,8 +924,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const memProfile = !batch && !auxiliary && !continuing ? memory.profile(chat.room) : null;
     const comfyGrant = !batch && !auxiliary && !continuing ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
-    const { memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported);
+    const notePermission = !batch && !auxiliary && !continuing ? access.grant(chat) : null;
+    const { notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -984,6 +997,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         options.instruction,
         memoryForPrompt,
         comfyForPrompt,
+        0,
+        notesForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1027,6 +1042,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         profile.model,
         Date.now(),
       );
+      if (prepared.report.notesEnabled) access.claim(notePermission,job);
       if (batch) batch.task.candidates[batch.task.index].job = job;
       if (comparing) {
         const { task } = batch;
@@ -1140,6 +1156,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const MAX_TOOL_ROUNDS = 4;
       const MAX_TOOL_CALLS = 8;
       const conversation = [...messages];
+      const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
       const memoryCalls = [];
       const comfyCalls = [];
       let totalCalls = 0;
@@ -1199,6 +1216,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'The loaded model has different limits or settings. Review them and run it again.');
         }
         while (true) {
+          if (info.report.notesEnabled && !apps.valid()) {
+            ensure(!apps.log.some(entry=>entry.status==='ok'),'Notes access changed. Send again to continue.');
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('notes_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (conversation.length > messages.length) {
             const extra = conversation.slice(messages.length).reduce(
               (cost, item) => cost + 6 + Math.ceil(JSON.stringify(item).length / 3), 0);
@@ -1263,7 +1285,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               ...(info.report.omissions || []),
               'Model tools were not accepted by this provider and were omitted.',
             ];
-            if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls });
+            if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls, appCalls:apps.log });
           }
           const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
           if (!calls.length) break;
@@ -1286,11 +1308,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               parseError = 'Invalid JSON tool arguments.';
             }
             const isComfyTool = fn.startsWith('comfy_');
+            const isNotesTool = fn.startsWith('notes_');
+            const offered = roundTools.some(tool=>tool.function.name===fn);
             const liveProfile = memory.profile(chat.room);
             const liveComfy = media.grant(chat.room);
             let payload;
             let entryLog;
-            if (parseError) {
+            if (isNotesTool) {
+              payload=apps.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+            } else if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
             } else if (isComfyTool && !liveComfy.enabled) {
@@ -1298,6 +1324,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (!isComfyTool && !liveProfile.enabled) {
               payload = { error: 'Memory is turned off for this profile.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+            } else if (!offered) {
+              payload = { error: 'This action was not offered for this reply.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (totalCalls > MAX_TOOL_CALLS) {
               payload = { error: 'Tool call limit reached for this turn.' };
@@ -1634,7 +1663,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               }
             }
             if (isComfyTool) comfyCalls.push(entryLog);
-            else memoryCalls.push(entryLog);
+            else if (!isNotesTool) memoryCalls.push(entryLog);
             conversation.push({
               role: 'tool',
               tool_call_id: call.id,
@@ -1642,7 +1671,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               content: JSON.stringify(payload),
             });
           }
-          if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls });
+          if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls, appCalls:apps.log });
           for (const notice of notices) changed(chat.id, 'memory', notice);
           if (mutatedMemory) changed('');
           round++;
@@ -1676,6 +1705,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             batch.task.candidates[batch.task.index].cost = usage.cost;
             run("UPDATE generation_settings SET data=json_set(data,'$.cost',?) WHERE job=?", usage.cost, job);
           }
+          if (status === 'done' && !auxiliary && !continuing && info.report.loreStarts?.length)
+            run('INSERT INTO lore_events VALUES(?,?)', answer, JSON.stringify(info.report.loreStarts));
           finishJob(job, status, error, controller.signal.reason === shutdown);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
@@ -1700,6 +1731,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type === 'noteReceipt') return access.receipt(getChat(p.chat),p.receipt);
+    if (type === 'notesAccess') {
+      const chat=getChat(p.chat);
+      ensure(p.room===chat.room,'Open the current character’s settings.');
+      const grants=transaction(()=>access.update(chat,p));
+      changed('', 'sync');
+      return {grants};
+    }
+    if (files.handles(type)) {
+      const result = await files.action(type, p);
+      if (['saveFile','trashFile','restoreFile'].includes(type)) {
+        filesRevision = uid();
+        changed('', 'sync');
+      }
+      return result;
+    }
     if (type === 'readLorebook') return books.read(p.id, p.format === 'world');
     if (type === 'importLorebook') return { book: normalizeBook(p.book, p.name) };
     if (type === 'saveLorebook' || type === 'deleteLorebook') {
@@ -1965,14 +2012,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'new') result = transaction(() => newChat(p.room));
     else if (type === 'note') {
       const id = p.id || uid();
-      run(
-        'INSERT INTO notes VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET title=excluded.title,body=excluded.body WHERE notes.room=excluded.room',
-        id,
-        p.room,
-        clean(p.title, 160),
-        String(p.body || ''),
-      );
-      result = { id };
+      const title = clean(p.title,160), body = String(p.body ?? '');
+      result = transaction(() => {
+        if (p.id) {
+          const before = one('SELECT * FROM notes WHERE id=? AND room=?',id,p.room);
+          ensure(before && before.title === p.base?.title && before.body === p.base?.body,
+            'This note changed. Reopen it or save a copy.');
+          run('UPDATE notes SET title=?,body=? WHERE id=?',title,body,id);
+        } else run('INSERT INTO notes VALUES(?,?,?,?)',id,p.room,title,body);
+        const note = one('SELECT * FROM notes WHERE id=? AND room=?',id,p.room);
+        ensure(note?.title === title && note.body === body,'Could not verify this note.');
+        return note;
+      });
     } else {
       const chat = getChat(p.chat);
       if (type === 'inspect') {
@@ -2002,7 +2053,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined);
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat));
         return draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -2012,6 +2063,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           !!p.image,
           preview.memory,
           preview.comfy,
+          preview.notes,
         );
       }
       if (type === 'game') {

@@ -320,7 +320,7 @@ async function receive(
       if (!tc || typeof tc !== 'object') continue;
       const idx = Number.isInteger(tc.index) ? tc.index : i;
       const entry = calls.get(idx) || {
-        id: tc.id || 'call_' + idx,
+        id: tc.id || 'call_' + globalThis.crypto.randomUUID(),
         type: tc.type || 'function',
         function: { name: '', arguments: '' },
       };

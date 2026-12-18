@@ -186,7 +186,12 @@ export type MediaAsset = {
   turnId: string | null;
   createdAt: number;
 };
+export type NoteGrant = {
+  revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; notes: string[]; enabled: boolean;
+};
+export type AppCall = {tool:string; status:string; summary:string; at:number};
 export interface Room {
+  noteGrants?: NoteGrant[];
   original?: Original;
   memory?: MemoryProfile;
   comfy?: ComfyGrant;
@@ -293,6 +298,7 @@ export type Comparison = {
   candidates: Candidate[];
 };
 export type Thread = {
+  appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
   comparisons?: Comparison[];
   recovery?: string;
@@ -512,6 +518,7 @@ export type Data = {
   customModels?: CustomModel[];
   favoriteModels?: string[];
   jobs: Job[];
+  filesRevision: string;
   notes: Note[];
   lorebooks?: BookInfo[];
 };
@@ -556,7 +563,7 @@ export async function api<T = Result>(type: string, input?: object): Promise<T> 
         },
   );
   const data = await res.json();
-  if (!res.ok) throw Error(data.error);
+  if (!res.ok) throw Object.assign(Error(data.error), { status:res.status });
   return data;
 }
 export function usePref<T>(key: string, initial: T) {
@@ -694,6 +701,7 @@ export const appList = {
   media: ['Media Studio', 'Images', '#f0a868'],
   canvas: ['Canvas', 'PanelsTopLeft', '#50c9ef'],
   lorebooks: ['Lorebooks', 'BookMarked', '#d7b1ff'],
+  files: ['Files', 'Folder', '#f1c073'],
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],
   ovis: ['Ovis', 'Terminal', '#ff9874'],

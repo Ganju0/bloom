@@ -806,35 +806,6 @@ export function Appearance({
     </Pages>
   );
 }
-export function Notes({ notes, room, act }: { notes: Data['notes']; room: string; act: Action }) {
-  const [id, select] = useState(notes[0]?.id || '');
-  const note = notes.find((n) => n.id === id);
-  return (
-    <form
-      className="stack"
-      key={id}
-      onSubmit={async (e) => {
-        const r = await act('note', { ...form(e), id, room });
-        if (r?.id) select(r.id);
-      }}
-    >
-      <div className="row">
-        <select value={id} aria-label="Notes" onChange={(e) => select(e.target.value)}>
-          <option value="">New note</option>
-          {notes.map((n) => (
-            <option key={n.id} value={n.id}>
-              {n.title}
-            </option>
-          ))}
-        </select>
-        <Btn icon="Plus" label="New note" run={() => select('')} />
-      </div>
-      <input placeholder="Title" name="title" required defaultValue={note?.title} />
-      <textarea name="body" rows={13} placeholder="Write a note…" defaultValue={note?.body} />
-      <button className="primary">Save</button>
-    </form>
-  );
-}
 export function Monitor({ info, jobs }: { info?: SystemInfo; jobs: Data['jobs'] }) {
   if (!info) return <p>Reading system information…</p>;
   return (

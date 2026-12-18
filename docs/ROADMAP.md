@@ -4,6 +4,12 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 ## Suggested next checkpoint
 
+Blueprint §6.2–3 · Implemented the first registered app actions for Notes. Simulated requests verify scope, access revocation, restart, bounded reads, duplicate calls, stale IDs and disabled capabilities. Verify a harmless note over the LAN. Next, propose character field changes as drafts, require approval against a specific revision and test undo and conflicting edits before the canvas bridge.
+
+2026-12-17 · Blueprint §6.3 owner workflow implemented. Files supports verified saves, search, history and Trash. Notes supports independent copies to Files. Test a conflicting edit over the LAN. Model writes remain deferred.
+
+2026-12-17 · Blueprint §4 and §5.2 implemented for standalone Lorebooks. Simulated requests cover stable group draws, World Info rule conversion, bounded pattern scans, preview, failed reply and retry, sibling regeneration, a later comparison candidate and restored branch timers. Verify on LAN with a real import, a rotation and a device switch.
+
 2026-12-17 · Owner request implemented. Every comparison round has a shared seed. A single distinct explicit seed, including zero, sets the first round. With no seed or conflicting seeds, Bloom picks one. Later rounds get distinct random seeds. Repeating one candidate catches up to existing rounds. Regen all starts after the highest run among the selected models. A new model added on its own starts at the earliest seeded round. Earlier unseeded generations stay unchanged. Preserve rounds in the comparison, per-job settings and tree backups. Skip seed submission when the provider or catalog excludes it. Check actual payloads and live backend behavior separately.
 
 2026-12-17 · Owner request implemented · Cross-chat scheduling passed a simulated run with 20 new replies, reversed model lists, three bases, one preset and two swaps. Checks covered single replies, stopping either chat, Hard Stop and independent servers. Firefox showed a queued second chat through reload at phone and laptop sizes. Verify two physical clients submitting to the same LAN endpoint, live GPU loads and Stop after locking the phone. Live LAN and Herdr access remain unavailable in this sandbox.
@@ -14,7 +20,7 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 Owner revision · Implemented inline comparison before standalone lorebooks. Each prompt holds its own test, model runs, saved input and settings. Add models to old tests without moving the active conversation. Keep the preferred answer and compare the next message with the same lineup. The latest-only popup and four-model limit are retired. Local Ovis now keeps Codex in chat across a fallback poll. The owner marked the Codex fix complete.
 
-Personas and card lore · Implemented with automated coverage for shared defaults, portraits, branch copies, prompt placement, keyword conditions and ordering. Verify on the LAN with two devices. Standalone books now share matching rules with card lore. Simulated tests cover global, room and chat assignment, export, restart, cross-device conflicts, tree restore, prompt parity and frozen comparisons. Check real World Info files and phone downloads, then finish safe pattern matching and branch-local timing.
+Personas and card lore · Implemented with automated coverage for shared defaults, portraits, branch copies, prompt placement, keyword conditions and ordering. Verify on the LAN with two devices. Standalone books now share matching rules with card lore. Simulated tests cover global, room and chat assignment, export, restart, cross-device conflicts, tree restore, prompt parity and frozen comparisons. The advanced rules pass covers bounded patterns, optional weights, priority and branch-local timers. Check real World Info files and phone downloads.
 
 Provider detection · Implemented and tested with simulated APIs, including mixed engines, manual overrides, cold Compare, request previews and persistence. Verify on the phone and laptop with a live llama-swap connection and check real GPU use. Extend detection to direct local engines when reliable metadata is available.
 

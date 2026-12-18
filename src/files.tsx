@@ -1,0 +1,317 @@
+import { useEffect, useRef, useState } from 'react';
+import { api, type Note } from './api';
+import { Btn, Icon } from './ui';
+
+type Entry = { name: string; bytes: number; at: number; id?: string };
+type Document = Entry & { body: string; revision?: string };
+type Listing = { items: Entry[]; total: number };
+const empty = {name:'',body:'',bytes:0,at:0};
+const message = (e:unknown) => e instanceof Error ? e.message : 'Check the connection and retry.';
+const stamp = (at:number) => new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
+const filename = (name:string) => /\.[^.]+$/.test(name.trim()) ? name.trim() : name.trim()+'.md';
+const copyName = (name:string) => name.replace(/(\.(?:md|txt))$/i,' copy$1');
+
+function useExitGuard(app:string,dirty:boolean,busy:boolean) {
+  useEffect(()=>{
+    if (!dirty && !busy) return;
+    function leave(e:Event) {
+      if (busy || !confirm('Discard unsaved changes in '+app+'?')) e.preventDefault();
+    }
+    const unload=(e:BeforeUnloadEvent)=>e.preventDefault();
+    const event='bloom-leave-'+app.toLowerCase();
+    window.addEventListener(event,leave);
+    window.addEventListener('beforeunload',unload);
+    return ()=>{
+      window.removeEventListener(event,leave);
+      window.removeEventListener('beforeunload',unload);
+    };
+  },[dirty,busy,app]);
+}
+
+// Only text nodes and known elements. Neither HTML nor remote resources are active.
+function inline(text:string) {
+  return text.split(/(\*\*[^*\n]+\*\*|\x60[^\x60\n]+\x60|\*[^*\n]+\*)/g).map((s,i)=>
+    !(i%2) ? s : s.startsWith('**') ? <strong key={i}>{s.slice(2,-2)}</strong> :
+    s.startsWith('*') ? <em key={i}>{s.slice(1,-1)}</em> : <code key={i}>{s.slice(1,-1)}</code>);
+}
+function Preview({body,markdown}:{body:string;markdown:boolean}) {
+  if(!body) return <small>Nothing to preview yet.</small>;
+  if(!markdown || body.length>100000) return <>
+    {markdown && <small>Showing plain text for a large document.</small>}<pre>{body}</pre>
+  </>;
+  const nodes=[];
+  let code:string[]|undefined;
+  const lines=body.split(/\r?\n/);
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i];
+    if(line.startsWith('\x60\x60\x60')){
+      if(code) nodes.push(<pre key={i}><code>{code.join('\n')}</code></pre>);
+      code=code ? undefined : [];
+    } else if(code) code.push(line);
+    else if(/^#{1,6} /.test(line)){
+      const level=line.indexOf(' ');
+      nodes.push(<div key={i} role="heading" aria-level={level}>{inline(line.slice(level+1))}</div>);
+    } else if(line.startsWith('> ')) nodes.push(<blockquote key={i}>{inline(line.slice(2))}</blockquote>);
+    else if(/^[-*+] /.test(line)) nodes.push(<div key={i}>• {inline(line.slice(2))}</div>);
+    else nodes.push(line ? <div key={i}>{inline(line)}</div> : <br key={i}/>);
+    if(nodes.length>4000) return <pre>{body}</pre>;
+  }
+  if(code) nodes.push(<pre key="last">{code.join('\n')}</pre>);
+  return <>{nodes}</>;
+}
+
+export function Files({revision}:{revision:string}) {
+  const upload=useRef<HTMLInputElement>(null);
+  const [view,go]=useState<'files'|'edit'|'trash'|'history'>('files');
+  const [base,setBase]=useState<Document>(empty);
+  const [draft,set]=useState<Document>(empty);
+  const [dirty,mark]=useState(false);
+  const [preview,show]=useState(false);
+  const [snapshot,review]=useState<Document>();
+  const [query,search]=useState('');
+  const [offset,page]=useState(0);
+  const [reload,retry]=useState(0);
+  const [list,results]=useState<Listing>();
+  const [busy,wait]=useState('');
+  const [issue,error]=useState('');
+  const [status,tell]=useState('');
+  const [conflict,setConflict]=useState(false);
+  useExitGuard('Files',dirty,!!busy);
+  const history=view==='history', trash=view==='trash';
+  useEffect(()=>{
+    if(view==='edit'||snapshot) return;
+    let current=true;
+    results(undefined);
+    const timer=setTimeout(async()=>{
+      try {
+        const value=await api<Listing>(view==='files'?'listFiles':'fileHistory',
+          {query,offset,name:view==='history'?base.name:undefined});
+        if(!current) return;
+        if(offset && !value.items.length) page(0);
+        else results(value);
+      } catch(e) { if(current) error(message(e)); }
+    },query && view==='files'?200:0);
+    return ()=>{current=false;clearTimeout(timer);};
+  },[view,base.name,snapshot,query,offset,reload,revision]);
+  async function run(task:string,work:()=>Promise<void>){
+    if(busy) return;
+    wait(task);error('');tell('');
+    try { await work(); }
+    catch(e){
+      if(view==='edit' && base.revision && e instanceof Error && 'status' in e && e.status===409)
+        setConflict(true);
+      error(message(e));
+    } finally{wait('');}
+  }
+  function navigate(next:typeof view){
+    error('');tell('');setConflict(false);review(undefined);page(0);results(undefined);go(next);
+  }
+  function open(doc:Document,changed=false){
+    setBase(doc);set(doc);mark(changed);show(false);navigate('edit');
+  }
+  function update(fields:Partial<Document>){
+    set({...draft,...fields});mark(true);tell('');error('');
+  }
+  function duplicate(){
+    open({...empty,name:copyName(base.name),body:draft.body},true);
+    tell('Choose a name and save to keep both files.');
+  }
+  function save(){
+    if(conflict) return duplicate();
+    void run('Saving…',async()=>{
+      const saved=await api<Document>('saveFile',{name:filename(draft.name),body:draft.body,revision:base.revision});
+      open(saved);
+      tell('Saved · '+saved.bytes+' bytes verified on the server');
+    });
+  }
+  function importText(file:File){
+    void run('Reading…',async()=>{
+      if(!/\.(md|txt)$/i.test(file.name)||file.size>1048576) throw Error('Choose a .md or .txt file up to 1 MB.');
+      let body;
+      try { body=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true}).decode(await file.arrayBuffer()); }
+      catch { throw Error('Choose a UTF-8 text file.'); }
+      if(body.includes('\0')) throw Error('This file contains binary data.');
+      open({...empty,name:file.name,body},true);
+    });
+  }
+  function download(){
+    const url=URL.createObjectURL(new Blob([draft.body],{type:'text/plain;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;link.download=filename(draft.name);link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  const notice=issue ? <small role="alert">{issue}</small> :
+    (busy || status) ? <small role="status">{busy || status}</small> : null;
+  const back=(run:()=>void)=><Btn label="Back" icon="ArrowLeft" disabled={!!busy} run={run}/>;
+  const wrap=(children:React.ReactNode)=><div className="library fileApp">{children}</div>;
+  if(view==='edit') return wrap(<>
+    <div className="row">
+      {back(()=>{if(!dirty||confirm('Discard unsaved file changes?')){mark(false);navigate('files');}})}
+      {base.revision ? <strong title={base.name}>{base.name}</strong> :
+        <input aria-label="Filename" autoComplete="off" placeholder="Name.md" value={draft.name} disabled={!!busy}
+          onChange={e=>update({name:e.target.value})}/>}
+      <button className="primary" disabled={!!busy||(!dirty&&!conflict)||!draft.name.trim()} onClick={save}>{conflict?'Save a copy':'Save'}</button>
+    </div>
+    <div className="row fileTools">
+      <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
+      <i/>
+      {conflict && <button disabled={!!busy} onClick={()=>{
+        if(!dirty || confirm('Discard this draft and load the saved file?'))
+          void run('Opening…',async()=>open(await api<Document>('readFile',{name:base.name})));
+      }}>Reopen</button>}
+      {base.revision && !conflict && <button aria-label="Version history" disabled={dirty||!!busy}
+        onClick={()=>navigate('history')}>History</button>}
+      {base.revision && !conflict && <Btn label="Save a copy" icon="Copy" disabled={!!busy} run={duplicate}/>}
+      <Btn label="Download file" icon="Download" disabled={!draft.name.trim()||!!busy} run={download}/>
+      {base.revision && !conflict && <Btn label="Move to trash" icon="Trash2" disabled={dirty||!!busy}
+        run={()=>{if(confirm('Move '+base.name+' to Trash?')) void run('Moving…',async()=>{
+          await api('trashFile',{name:base.name,revision:base.revision});
+          navigate('files');tell('Moved to Trash');
+        });}}/>}
+    </div>
+    {conflict ? <small role="alert">The saved file changed or was removed. Your draft is shown here. Reopening discards it.</small> :
+      notice || <small>{dirty?'Unsaved changes':base.revision?base.bytes+' bytes · '+stamp(base.at):'Shared across rooms · .md or .txt · 1 MB max'}</small>}
+    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body}
+      markdown={/\.md$/i.test(filename(draft.name))}/></article> :
+      <textarea className="fileText" aria-label="File contents" placeholder="Start writing…" value={draft.body}
+        disabled={!!busy} onChange={e=>update({body:e.target.value})}
+        onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){
+          e.preventDefault();if(dirty && draft.name.trim()) save();
+        }}}/>}
+  </>);
+  if(snapshot) return wrap(<>
+    <div className="row">
+      {back(()=>{review(undefined);error('');})}
+      {trash ? <input aria-label="Restore filename" value={snapshot.name} disabled={!!busy}
+        onChange={e=>{error('');review({...snapshot,name:e.target.value});}}/> : <strong>{snapshot.name}</strong>}
+      <button className="primary" disabled={!!busy || !snapshot.name.trim()} onClick={()=>{
+        if(trash) void run('Restoring…',async()=>{
+          const doc=await api<Document>('restoreFile',{id:snapshot.id,name:filename(snapshot.name)});
+          open(doc);tell('Restored · '+doc.bytes+' bytes verified');
+        });
+        else {
+          navigate('edit');update({body:snapshot.body});show(false);tell('Earlier text loaded. Save to replace the current version.');
+        }
+      }}>{trash?'Restore':'Use version'}</button>
+    </div>
+    {notice || <small>{stamp(snapshot.at)} · {snapshot.bytes} bytes</small>}
+    {trash && <small>Restore keeps existing files intact. You can change the name above.</small>}
+    <article className="fileText" tabIndex={0}><Preview body={snapshot.body} markdown={/\.md$/i.test(snapshot.name)}/></article>
+  </>);
+
+  return wrap(<>
+    {history||trash ? <div className="row">
+      {back(()=>navigate(history?'edit':'files'))}
+      <strong>{trash?'Trash':'History · '+base.name}</strong>
+    </div> : <>
+      <div className="row">
+        <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
+        <Btn label="Import" icon="Upload" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
+        <input ref={upload} type="file" hidden aria-label="Import text file" accept=".md,.txt"
+          onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importText(f);}}/>
+        <i/><button disabled={!!busy} onClick={()=>navigate('trash')}>Trash</button>
+      </div>
+      <input type="search" aria-label="Search files" placeholder="Search names and text" maxLength={256}
+        value={query} onChange={e=>{search(e.target.value);page(0);error('');tell('');}}/>
+    </>}
+    {notice}
+    {issue && !list && <button onClick={()=>{error('');retry(reload+1);}}>Retry</button>}
+    {!list && !issue && <small role="status">Loading…</small>}
+    {list && !list.total && <p>{history?'No earlier versions of this filename.':trash?'Trash is empty.':
+      query?'No matching files.':'Write a Markdown or text file, or import one up to 1 MB. Files are shared across all rooms.'}</p>}
+    {!!list?.total && <>
+      <small>{trash?'Open a deleted file to restore it.':history?'Select a version to review before saving.':'Shared across rooms'}</small>
+      <div className="results" key={offset}>
+        {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
+          onClick={()=>void run('Opening…',async()=>{
+            if(item.id) review(await api<Document>('fileVersion',{id:item.id}));
+            else open(await api<Document>('readFile',{name:item.name}));
+          })}>
+          <Icon name={history?'RotateCcw':'FileText'}/>
+          <span><strong>{history?stamp(item.at):item.name}</strong>
+            <small>{!history && stamp(item.at)+' · '}{item.bytes} bytes</small></span>
+          <Icon name="ChevronRight"/>
+        </button>)}
+      </div>
+      {list.total>40 && <div className="row paginator">
+        <Btn label="Previous page" icon="ChevronLeft" disabled={!offset} run={()=>page(offset-40)}/>
+        <small>{offset+1}–{offset+list.items.length} of {list.total}</small>
+        <Btn label="Next page" icon="ChevronRight" disabled={offset+40>=list.total} run={()=>page(offset+40)}/>
+      </div>}
+    </>}
+  </>);
+}
+
+export function Notes({room,notes,refresh}:{room:string;notes:Note[];refresh:()=>Promise<void>}) {
+  const blank={room,id:'',title:'',body:''};
+  const [base,select]=useState(notes[0]||blank);
+  const [draft,set]=useState(base);
+  const [preview,show]=useState(false);
+  const [target,copy]=useState<string>();
+  const [busy,wait]=useState(false);
+  const [issue,error]=useState('');
+  const [status,tell]=useState('');
+  const dirty=base.title!==draft.title || base.body!==draft.body;
+  useExitGuard('Notes',dirty,busy);
+  const current=notes.find(n=>n.id===base.id);
+  const stale=current && (current.title!==base.title||current.body!==base.body);
+  function open(note:Note){
+    if(dirty && !confirm('Discard unsaved note changes?')) return;
+    select(note);set(note);show(false);copy(undefined);tell('');error('');
+  }
+  function update(fields:Partial<Note>){
+    set({...draft,...fields});tell('');error('');
+  }
+  async function save(asCopy=false){
+    wait(true);tell('');error('');
+    try {
+      if(target!==undefined){
+        const doc=await api<Document>('saveFile',{name:filename(target),body:draft.body});
+        tell('Copied to Files · '+doc.name+' · '+doc.bytes+' bytes verified');
+        copy(undefined);
+      } else {
+        const note=await api<Note>('note',{...draft,base,id:asCopy?'':draft.id});
+        select(note);set(note);tell('Saved in this room');
+      }
+      await refresh().catch(()=>error('Saved. Reconnect to refresh the list.'));
+    } catch(e){error(message(e));}
+    finally {wait(false);}
+  }
+  return <div className="library fileApp">
+    <div className="row">
+      <select aria-label="Notes" value={base.id} disabled={busy}
+        onChange={e=>open(notes.find(n=>n.id===e.target.value)||blank)}>
+        <option value="">New note</option>
+        {notes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
+      </select>
+      <Btn label="New note" icon="Plus" disabled={busy} run={()=>open(blank)}/>
+      <button className="primary" disabled={busy||!dirty||!draft.title.trim()||target!==undefined||!!stale}
+        onClick={()=>void save()}>Save</button>
+    </div>
+    <input aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
+      disabled={busy} onChange={e=>update({title:e.target.value})}/>
+    {target===undefined ? <div className="row">
+      <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
+      <i/><Btn label="Copy to Files" icon="Folder" disabled={busy||!draft.body} run={()=>{
+        error('');tell('');copy(filename(draft.title.replace(/[\\/:]/g,'-').replace(/^\.+/,'') || 'Note'));
+      }}>Copy to Files</Btn>
+    </div> : <>
+      <small>Copy the current text to a file shared across all rooms.</small>
+      <div className="row">
+        <input aria-label="Copy filename" value={target} disabled={busy} onChange={e=>copy(e.target.value)}/>
+        <button disabled={busy||!target.trim()} onClick={()=>void save()}>Copy</button>
+        <Btn label="Cancel copy" icon="X" disabled={busy} run={()=>{copy(undefined);error('');}}/>
+      </div>
+    </>}
+    {stale && current && <div className="row">
+      <small>Changed elsewhere</small>
+      <button disabled={busy} onClick={()=>open(current)}>Reopen</button>
+      {dirty && <button disabled={busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
+    </div>}
+    {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
+      <small role="status">{busy?'Saving…':status|| (dirty?'Unsaved note · This room':'This room only')}</small>}
+    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
+      <textarea className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={busy}
+        value={draft.body} onChange={e=>update({body:e.target.value})}/>}
+  </div>;
+}

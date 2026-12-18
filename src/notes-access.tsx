@@ -1,0 +1,163 @@
+import { useState, type ReactNode } from 'react';
+import { notesGrant } from '../server/app-tools.mjs';
+import { api, type Chat, type Note, type NoteGrant, type Room, type Thread } from './api';
+import { LinkRow, usePage } from './menus';
+import { Btn, Icon } from './ui';
+
+type Props = {
+  character: Room;
+  chat: Chat;
+  chats: Chat[];
+  notes: Note[];
+  activity: Thread['appActivity'];
+  refresh: () => Promise<void>;
+};
+
+const labels = {once:'Next reply',chat:'This chat until revoked',room:'All chats until revoked'};
+function describe(grant?:NoteGrant){
+  if(!grant) return 'Off';
+  if(!grant.enabled) return 'In use for one reply';
+  return labels[grant.scope]+' · '+grant.notes.length+(grant.notes.length===1?' note':' notes');
+}
+
+export function AppPermissions({access,children}:{access:Props;children:ReactNode}) {
+  const [editing,show]=useState(false);
+  const [status,tell]=useState('');
+  const active=notesGrant(access.character.noteGrants,access.chat.id);
+  const elsewhere=!active && access.character.noteGrants?.length;
+  if(editing) return <NotesAccess {...access} close={text=>{tell(text);show(false);}}/>;
+  return <div>
+    <h3>AI access · {access.character.card.name}</h3>
+    <div className="group">
+      <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
+        run={()=>{tell('');show(true);}}/>
+    </div>
+    {status && <small role="status">{status}</small>}
+    {children}
+  </div>;
+}
+
+type Source = {changed?:boolean;title?:string;content?:string};
+function Receipt({chat,entry}:{chat:string;entry:NonNullable<Thread['appActivity']>[number]}) {
+  const [sources,set]=useState<Source[]>();
+  const [busy,wait]=useState(false);
+  const [error,fail]=useState(false);
+  async function toggle(){
+    if(sources) return set(undefined);
+    wait(true);fail(false);
+    try {set(await api<Source[]>('noteReceipt',{chat,receipt:entry.receipt}));}
+    catch {fail(true);}
+    finally {wait(false);}
+  }
+  return <div className="stack compact noteReceipt">
+    <div className="row">
+      <div><strong>{entry.summary}</strong><br/><small>{new Date(entry.at).toLocaleString()}</small></div>
+      <i/>
+      {entry.status==='ok' && <button disabled={busy} aria-expanded={!!sources} onClick={toggle}>
+        {sources?'Hide':'View'}</button>}
+    </div>
+    {error && <small role="alert">Could not load this lookup.</small>}
+    {sources?.length===0 && <small>No matching notes.</small>}
+    {sources?.map((source,i)=>source.changed ?
+      <small key={i}>Note changed or unavailable. Original text was not retained.</small> :
+      <div key={i}><strong>{source.title}</strong>
+        {source.content!==undefined && <pre>{source.content||'Empty note'}</pre>}
+      </div>)}
+  </div>;
+}
+
+function NotesAccess({character,chat,chats,notes,activity,refresh,close}:Props & {close:(text:string)=>void}) {
+  const grants=character.noteGrants||[];
+  const [history,showHistory]=useState(false);
+  const current:NoteGrant|undefined=notesGrant(grants,chat.id);
+  const [initial,reset]=useState(grants);
+  const [scope,duration]=useState<NoteGrant['scope']>(current?.scope||'once');
+  const [selected,choose]=useState<string[]>(current?.notes||[]);
+  const [query,search]=useState('');
+  const [busy,wait]=useState(false);
+  const [issue,error]=useState('');
+  const expected=initial.map(g=>g.revision);
+  const stale=expected.join()!==grants.map(g=>g.revision).join();
+  const matches=notes.filter(n=>n.title.toLowerCase().includes(query.trim().toLowerCase()));
+  const page=usePage(matches,10);
+  const changed=current?.scope!==scope || selected.length!==current.notes.length ||
+    selected.some(id=>!current.notes.includes(id));
+  const replaces=scope==='room' && grants.some(g=>g.chat!==null);
+  const others=grants.filter(g=>g.chat && g.chat!==chat.id);
+  const otherPage=usePage(others,8);
+  async function apply(off=false,target=chat.id){
+    if(busy || stale) return;
+    wait(true);error('');
+    try {
+      await api('notesAccess',{room:character.id,chat:target,expected,scope:off?'off':scope,notes:off?[]:selected});
+      await refresh();
+      close(off?'Access revoked':'Access saved');
+    } catch(e) {
+      error(e instanceof Error?e.message:'Could not update access.');
+      await refresh().catch(()=>{});
+    } finally {wait(false);}
+  }
+  function reload(){
+    reset(grants);choose(current?.notes||[]);duration(current?.scope||'once');error('');
+  }
+  return <div className="stack notesAccess">
+    <div className="row">
+      <Btn label="Back to apps" icon="ArrowLeft" disabled={busy} run={()=>close('')}/>
+      <strong className="accessTitle">Notes access</strong>
+      <button aria-pressed={history} onClick={()=>showHistory(!history)}>{history?'Access':'Activity'}</button>
+      {current && !stale && !history && <button disabled={busy} onClick={()=>void apply(true)}>Revoke</button>}
+    </div>
+    <small>Current access · {describe(current)}</small>
+    {history ? <>
+      <strong>Recent lookups · {chat.title}</strong>
+      {!activity?.length ? <small>No lookups yet.</small> : activity.map(entry=>
+        <Receipt key={entry.receipt} chat={chat.id} entry={entry}/>)}
+    </> : <>
+    <small>{character.card.name} can request selected notes and future edits through your model provider. Files and drafts stay private.</small>
+    {!!others.length && !stale && <details>
+      <summary>Other chats with access · {others.length}</summary>
+      {otherPage.rows.map(g=>{
+        const title=chats.find(c=>c.id===g.chat)?.title||'Untitled chat';
+        return <div key={g.revision} className="row noteReceipt">
+          <div><strong>{title}</strong><br/><small>{describe(g)}</small></div>
+          <i/><button disabled={busy} aria-label={'Revoke access for '+title}
+            onClick={()=>void apply(true,g.chat!)}>Revoke</button>
+        </div>;
+      })}
+      {otherPage.controls}
+    </details>}
+    {stale ? <div role="alert" className="stack">
+      Access changed. Review the current settings.
+      <button onClick={reload}>Review access</button>
+    </div> : !notes.length ? <p>Save a note in this room to make it available here.</p> :
+      current && !current.enabled ? <small role="status">This permission expires when the reply ends.</small> : <>
+        <label>Allow reading for
+          <select value={scope} disabled={busy} onChange={e=>duration(e.target.value as NoteGrant['scope'])}>
+            <option value="once">Next reply in this chat</option>
+            <option value="chat">This chat until revoked</option>
+            <option value="room">All chats with this character</option>
+          </select>
+        </label>
+        <small>{scope==='room' ? 'All chats with '+character.card.name : 'Chat · '+chat.title}
+          {replaces?' · Replaces existing chat permissions.':current?.scope==='room' && scope!=='room'?
+            ' · Removes access from other chats.':''}</small>
+        {notes.length>10 && <input type="search" aria-label="Find notes" placeholder="Find notes by title"
+          value={query} onChange={e=>{search(e.target.value);page.reset();}}/>}
+        <div className="group">
+          {page.rows.map(n=><button key={n.id} className="settingRow" role="checkbox" aria-checked={selected.includes(n.id)}
+            disabled={busy} onClick={()=>choose(prev=>prev.includes(n.id)?prev.filter(id=>id!==n.id):[...prev,n.id])}>
+            <Icon name={selected.includes(n.id)?'Check':'Square'}/><span>{n.title}</span>
+          </button>)}
+        </div>
+        {!matches.length && <small>No matching titles.</small>}
+        {page.controls}
+        <div className="row">
+          <small>{selected.length} selected</small><i/>
+          <button className="primary" disabled={busy||!selected.length||!changed}
+            onClick={()=>void apply()}>{current?'Save changes':'Allow reading'}</button>
+        </div>
+      </>}
+    {issue && <small role="alert">{issue}</small>}
+    </>}
+  </div>;
+}

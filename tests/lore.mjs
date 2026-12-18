@@ -67,6 +67,7 @@ async function library(p,core,shot,waitForPage) {
   const capture=async name=>{
     for(const width of widths) {
       await p.setViewportSize({width,height:width===320?568:width===360?740:844});
+      if(name==='entries') await waitForPage('Entries');
       const root=p.locator('.bookLibrary, .bookEditor');
       await root.waitFor();
       await p.waitForTimeout(90);
@@ -97,6 +98,43 @@ async function library(p,core,shot,waitForPage) {
   await p.getByLabel('Insert lore').selectOption('4');
   await p.getByLabel('Depth',{exact:true}).fill('1');
   await capture('entries');
+  const section=name=>p.getByText(name,{exact:true}).tap();
+  const show=async(name,selector)=>{
+    for(const width of widths) {
+      await p.setViewportSize({width,height:width===320?568:width===360?740:844});
+      await waitForPage('Entries');
+      await p.locator(selector).evaluate(el=>{
+        const page=el.closest('.page');
+        page.scrollTop+=el.getBoundingClientRect().top-page.getBoundingClientRect().top-(page.clientHeight-el.clientHeight)/2;
+      });
+      await p.waitForTimeout(100);
+      const rules=p.locator('.bookEditor details[open]');
+      assert.equal(await rules.count(),1);
+      assert.deepEqual(await rules.evaluate(el=>[...el.querySelectorAll('input,button,select,summary')]
+        .filter(n=>n.getBoundingClientRect().right>innerWidth || n.getBoundingClientRect().left<0 ||
+          (innerWidth<=390 && n.getBoundingClientRect().height<43)).map(n=>n.outerHTML)),[]);
+      await shot(name+'-'+width);
+    }
+  };
+  await section('Matching rules');
+  await p.getByRole('switch',{name:'Pattern keys'}).tap();
+  const keywords=p.getByRole('textbox',{name:/Keywords · one per line/});
+  await keywords.fill('/(?!snow)/');
+  await p.getByRole('alert').filter({hasText:'lookarounds'}).waitFor();
+  await keywords.fill('/^mo+n$/i');
+  await show('patterns','.bookEditor details[open] code');
+  await section('Matching rules');
+  await section('Activation limits');
+  await p.getByLabel('Group',{exact:true}).fill('Weather');
+  await p.getByLabel('Weight',{exact:true}).fill('75');
+  await p.getByRole('switch',{name:'Priority'}).tap();
+  await show('limits','.loreWeight');
+  await section('Activation limits');
+  await section('Timing');
+  await p.getByLabel('Delay',{exact:true}).fill('1');
+  await p.getByLabel('Sticky',{exact:true}).fill('2');
+  await p.getByLabel('Cooldown',{exact:true}).fill('4');
+  await show('timing','.loreTimes');
   await tap('Use in');
   await p.getByText('Included via Sakura').waitFor();
   await waitForPage('Use in');
@@ -126,6 +164,9 @@ async function library(p,core,shot,waitForPage) {
   await tap('Save');
   await p.getByRole('button',{name:'Saved',exact:true}).waitFor();
   const original=await core.action('readLorebook',{id:saved.id});
+  const rules=original.book.entries[0].extensions;
+  for(const [key,value] of Object.entries({sticky:2,cooldown:4,delay:1,group_weight:75,group_override:true,bloom_patterns:true}))
+    assert.equal(rules[key],value);
   await tap('Back to books');
   await capture('saved');
   await p.getByRole('button',{name:/The lunar archive/}).tap();

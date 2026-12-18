@@ -251,7 +251,7 @@ export function app({
     } catch (e) {
       json(
         { error: e.code === 'ENOENT' ? 'Not found' : e.message },
-        e.code === 'ENOENT' ? 404 : 400,
+        e.code === 'ENOENT' ? 404 : e.code === 'FILE_CONFLICT' ? 409 : 400,
       );
     }
   }

@@ -203,9 +203,8 @@ export function Lorebooks({ data, chat, refresh }: {data:Data; chat: Chat; refre
           <div className="group"><Switch label="Scan matched entries" detail="Follow linked keywords up to three more times"
             checked={!!book.recursive_scanning} change={recursive_scanning=>update({recursive_scanning})}/></div>
           {!book.entries.length && <button onClick={()=>navigate.current?.(1)}>Set up entries</button>}
-          {book.entries.some(e=>e.use_regex || (e.extensions as Record<string,unknown>)?.cooldown ||
-            (e.extensions as Record<string,unknown>)?.sticky || (e.extensions as Record<string,unknown>)?.delay) &&
-            <small>Patterns match literal text. Timers are preserved but inactive.</small>}
+          {book.entries.some(e=>(e.extensions as Record<string,unknown>)?.bloom_patterns) &&
+            <small>Pattern keys are on for some entries. Check Matching rules before assigning this book.</small>}
           {id && <>
             <div className="row">
               <select aria-label="Export format" value={format} onChange={e=>choose(e.target.value)}>

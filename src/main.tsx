@@ -1,3 +1,4 @@
+import { Files, Notes } from './files';
 import { Lorebooks } from './books';
 import { Compare } from './compare';
 import { useCustomTuning } from './custom-tuning';
@@ -32,7 +33,7 @@ import {
   type Tuning,
   type Look,
 } from './api';
-import { Appearance, Characters, History, Models, Monitor, Notes, ModelList } from './apps';
+import { Appearance, Characters, History, Models, Monitor, ModelList } from './apps';
 import { MediaStudio } from './media';
 import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
@@ -316,11 +317,12 @@ function Bloom() {
     }));
     if (key === other) setSplit(id);
   };
+  const canLeaveEditor = (key:string) => window.dispatchEvent(new Event('bloom-leave-'+key,{cancelable:true}));
   const canLeaveBooks = () => window.dispatchEvent(new Event('bloom-leave-books', { cancelable: true }));
   const canLeaveModels = () => window.dispatchEvent(new Event('bloom-leave-models', { cancelable: true }));
   const resetSwapTab = () => setSwapTab({ page: 0, seq: 0, connection: '' });
   const enter = (rid: string) => {
-    if (!canLeaveModels() || !canLeaveBooks()) return;
+    if (!canLeaveModels() || !canLeaveBooks() || !canLeaveEditor('files') || !canLeaveEditor('notes')) return;
     resetSwapTab();
     ++navigation.current;
     desktop.reset();
@@ -504,6 +506,7 @@ function Bloom() {
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const close = (key: AppId) => {
     if (key === 'models' && !canLeaveModels()) return;
+    if ((key === 'notes' || key === 'files') && !canLeaveEditor(key)) return;
     if (key === 'lorebooks' && !canLeaveBooks()) return;
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
@@ -730,18 +733,22 @@ function Bloom() {
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
           refresh={async () => { await Promise.all([refresh(), load(id), ...(other ? [load(other)] : [])]); }}/>;
+      case 'files':
+        return <Files revision={data.filesRevision}/>;
       case 'notes':
         return (
           <Notes
             key={room.id}
             notes={data.notes.filter((n) => n.room === room.id)}
             room={room.id}
-            act={act}
+            refresh={refresh}
           />
         );
       case 'settings':
         return (
           <Settings
+            access={{character:room, chat, chats, refresh, activity:thread.appActivity,
+              notes:data.notes.filter(n=>n.room===room.id)}}
             theme={
               <Theme
                 look={look}

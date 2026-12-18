@@ -1,6 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { isPattern } from './lore-pattern.mjs';
+import { createHash, randomUUID } from 'node:crypto';
 
 export const bookSchema = `
+CREATE TABLE IF NOT EXISTS lore_events (
+  turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, data TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS lorebooks (
   id TEXT PRIMARY KEY, revision TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL,
   global INTEGER NOT NULL, size INTEGER NOT NULL
@@ -24,6 +28,7 @@ const fields = {
   excludeRecursion: 'exclude_recursion', preventRecursion: 'prevent_recursion',
   delayUntilRecursion: 'delay_until_recursion', probability: 'probability',
   useProbability: 'useProbability', group: 'group', sticky: 'sticky', cooldown: 'cooldown',
+  groupWeight: 'group_weight', groupOverride: 'group_override',
   delay: 'delay', ignoreBudget: 'ignore_budget',
 };
 
@@ -34,6 +39,8 @@ function fromWorld(e, index) {
   const extensions = { ...e.extensions };
   for (const [key, ext] of Object.entries(fields))
     if (e[key] != null) extensions[ext] = e[key];
+  if ([e.key,e.keysecondary].some(list => strings(list) && list.some(isPattern)))
+    extensions.bloom_patterns ??= true;
   return { ...e, id: e.uid ?? index, name: e.comment || '', enabled: !e.disable,
     keys: e.key ?? [], secondary_keys: e.keysecondary ?? [], insertion_order: e.order ?? index,
     position: e.position === 0 ? 'before_char' : 'after_char', extensions };
@@ -76,7 +83,12 @@ export function normalizeBook(value, fallback = '') {
       (e.insertion_order == null || Number.isFinite(e.insertion_order)),
       'Check the keys, text and rules in entry ' + (i+1) + '.');
     const ext = e.extensions || {};
-    for (const [key, max] of [['scan_depth',10000],['depth',10000],['role',2],['position',100],['probability',100],['selectiveLogic',3]]) {
+    check((ext.group == null || typeof ext.group === 'string') &&
+      (ext.group_override == null || typeof ext.group_override === 'boolean') &&
+      (ext.bloom_patterns == null || typeof ext.bloom_patterns === 'boolean'),
+      'Check the group and pattern options in entry ' + (i+1) + '.');
+    for (const [key, max] of [['sticky',10000],['delay',10000],['cooldown',10000],
+      ['group_weight',1000000],['scan_depth',10000],['depth',10000],['role',2],['position',100],['probability',100],['selectiveLogic',3]]) {
       check(ext[key] == null || (Number.isInteger(ext[key]) && ext[key]>=0 && ext[key]<=max),
         'Check ' + key + ' in entry ' + (i+1) + '.');
     }
@@ -135,10 +147,24 @@ export function bookStore({ one, all, run }) {
     return {};
   }
   function active({room,id}) {
-    return all(`SELECT data FROM lorebooks b WHERE global=1
+    return all(`SELECT b.id,b.data FROM lorebooks b WHERE global=1
       OR EXISTS(SELECT 1 FROM lore_rooms WHERE book=b.id AND room=?)
       OR EXISTS(SELECT 1 FROM lore_chats WHERE book=b.id AND chat=?) ORDER BY b.rowid`,
-      room,id).map(r=>JSON.parse(r.data));
+      room,id).map(row => {
+        const book = JSON.parse(row.data);
+        // Bind a timer to this book and definition, independent of list position.
+        // Never accept a client-supplied key or include internal IDs in exports.
+        const copies = new Map();
+        for (const entry of book.entries) {
+          delete entry.timingKey;
+          if (!entry.extensions?.sticky && !entry.extensions?.cooldown) continue;
+          const hash = createHash('sha256').update(row.id).update(JSON.stringify(entry)).digest('base64url');
+          const ordinal = copies.get(hash) || 0;
+          entry.timingKey = hash + '.' + ordinal;
+          copies.set(hash, ordinal + 1);
+        }
+        return book;
+      });
   }
   return {list:()=>all(summary+' ORDER BY name COLLATE NOCASE,id').map(decode), read,save,remove,active};
 }

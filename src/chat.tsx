@@ -1,6 +1,7 @@
 import { ComparisonReplies, modelRef } from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
+import { notesGrant } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
@@ -993,7 +994,7 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
-    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported);
+    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id));
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1003,6 +1004,7 @@ export function ChatPane(p: ChatProps) {
       imagePending,
       grants.memory,
       grants.comfy,
+      grants.notes,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -1020,6 +1022,7 @@ export function ChatPane(p: ChatProps) {
     imagePending,
     room.memory,
     room.comfy,
+    room.noteGrants,
     p.supported,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);

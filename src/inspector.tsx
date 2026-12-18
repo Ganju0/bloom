@@ -3,6 +3,7 @@ import { ContextEditor } from './context-editor';
 import {
   api,
   type Action,
+  type AppCall,
   type ComfyCall,
   type MemoryCall,
   type Thread,
@@ -34,6 +35,8 @@ export type Prompt = {
   input: number;
   toolTokens?: number;
   omissions: string[];
+  notesEnabled?: boolean;
+  appCalls?: AppCall[];
   memoryEnabled?: boolean;
   memoryCalls?: MemoryCall[];
   comfyEnabled?: boolean;
@@ -110,6 +113,7 @@ export function PromptInspector({
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
+  const accessKey = JSON.stringify(room?.noteGrants);
   const { connection, model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;
@@ -137,6 +141,7 @@ export function PromptInspector({
     previewChat,
     cardContent,
     memoryKey,
+    accessKey,
     room?.comfy?.active,
     room?.comfy?.enabled,
     room?.comfy?.confirm,
@@ -263,6 +268,12 @@ function PromptView({
         </div>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
+      {result.notesEnabled && !result.appCalls?.length &&
+        <small>Notes access enabled. No notes retrieved.</small>}
+      {!!result.appCalls?.length && <div className="stack compact">
+        <strong>Notes activity</strong>
+        {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary}</small>)}
+      </div>}
       {memoryEnabled && !memoryCalls?.length && (
         <p>Model-directed memory is on · no saved entries are preloaded.</p>
       )}

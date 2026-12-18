@@ -1,4 +1,5 @@
 import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
+import { AppPermissions } from './notes-access';
 import { Btn, Icon } from './ui';
 import { appList, ids, type AppId, type Chat, type Action } from './api';
 
@@ -19,6 +20,7 @@ export function Pages({
   const track = useRef<HTMLDivElement>(null);
   const [active, select] = useState(initial);
   const index = useRef(initial);
+  const width = useRef(0);
   const go = (i: number) => {
     const el = track.current!;
     el.scrollTo({
@@ -42,11 +44,10 @@ export function Pages({
   }, [active]);
   useLayoutEffect(() => {
     const el = track.current!;
-    let width = 0;
     const observer = new ResizeObserver(() => {
-      if (el.clientWidth !== width) {
-        width = el.clientWidth;
-        if (width) el.scrollLeft = index.current * width;
+      if (el.clientWidth !== width.current) {
+        width.current = el.clientWidth;
+        if (width.current) el.scrollLeft = index.current * width.current;
       }
     });
     observer.observe(el);
@@ -70,7 +71,9 @@ export function Pages({
         className="pageTrack"
         ref={track}
         onScroll={({ currentTarget: el }) => {
-          if (!el.clientWidth) return;
+          // A resize may fire scroll before ResizeObserver restores the page.
+          // The old offset divided by the new width describes a different tab.
+          if (!el.clientWidth || el.clientWidth !== width.current) return;
           index.current = Math.round(el.scrollLeft / el.clientWidth);
           select(index.current);
           if (active !== index.current) onPage?.(labels[index.current]);
@@ -335,6 +338,7 @@ export const uiDefaults = {
   iosInputs: isIOS(),
 };
 export function Settings({
+  access,
   theme,
   room,
   hidden,
@@ -343,6 +347,7 @@ export function Settings({
   save,
   open,
 }: {
+  access: React.ComponentProps<typeof AppPermissions>['access'];
   theme: ReactNode;
   room: string;
   hidden: AppId[];
@@ -361,7 +366,7 @@ export function Settings({
   const [custom, setCustom] = useState(!(prefs.font in fonts));
   return (
     <Pages labels={['Apps', 'Theme', 'System & Media']}>
-      <div>
+      <AppPermissions key={access.chat.id} access={access}>
         <h3>Visible apps · {room}</h3>
         <div className="group">
           {ids
@@ -379,7 +384,7 @@ export function Settings({
         <button className="quiet" onClick={() => setHidden([])}>
           Show all apps
         </button>
-      </div>
+      </AppPermissions>
       <div className="stack">
         <h3>Theme · {room}</h3>
         {theme}
