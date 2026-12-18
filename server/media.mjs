@@ -168,6 +168,7 @@ export function createMediaSystem({
   fetcher = fetch,
   changed = () => {},
   applyWallpaper = () => {},
+  onJobFailed = () => {},
 }) {
   const mediaDir = directory ? join(directory, 'media') : null;
   if (mediaDir) mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
@@ -931,7 +932,11 @@ export function createMediaSystem({
         controller.signal.throwIfAborted();
 
         const outputs = client.extractOutputs(entry);
-        ensure(outputs.length, 'ComfyUI finished without producing an image or video output.');
+        if (!outputs.length) {
+          const err = Error('ComfyUI finished without producing an image or video output.');
+          err.diagnostic = { stage: 'download_output', errorCode: 'no_output' };
+          throw err;
+        }
 
         const mediaIds = [];
         const promptBinding = bindings.find((b) => b.slot === 'prompt');
@@ -999,14 +1004,22 @@ export function createMediaSystem({
         const msg = uncertain ? 'Could not confirm cancellation. Check the ComfyUI queue.' :
           aborted ? null : sanitizeComfyError(e);
         settleSubmitted({ ok: false, error: msg || 'Stopped.' });
+        const finalStatus = uncertain ? 'interrupted' : aborted ? 'stopped' : 'failed';
         run(
           'UPDATE comfy_jobs SET status=?, stage=?, error=?, updated_at=? WHERE id=?',
-          uncertain ? 'interrupted' : aborted ? 'stopped' : 'failed',
+          finalStatus,
           uncertain ? 'Cancellation unconfirmed' : aborted ? 'Stopped' : 'Failed',
           msg,
           Date.now(),
           jobId,
         );
+        if (finalStatus === 'failed' || finalStatus === 'interrupted') {
+          onJobFailed(jobId, e?.diagnostic || {
+            stage: finalStatus === 'interrupted' ? 'interrupted' : 'unknown',
+            errorCode: finalStatus === 'interrupted' ? 'interrupted' : 'unknown_error',
+            message: e?.message || '',
+          });
+        }
       } finally {
         settleSubmitted({ ok: false, error: 'Job finished.' });
         liveJobs.delete(jobId);

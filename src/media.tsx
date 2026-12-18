@@ -7,6 +7,10 @@ import {
   type ComfyNodeInput,
   type ComfyStudioDraft,
   type ComfyWorkflow,
+  type Connection,
+  type DiagnosticDisclosure,
+  type DiagnosticPreview,
+  type DiagnosticState,
   type MediaAsset,
   type Room,
   type StabilityMatrixModel,
@@ -531,10 +535,240 @@ function WorkflowMapper({
   );
 }
 
+
+function JobFailureDiagnostic({
+  job,
+  roomId,
+  connections,
+  diagnostics,
+  defaultModel,
+  refresh,
+}: {
+  job: ComfyJob;
+  roomId: string;
+  connections: Connection[];
+  diagnostics?: DiagnosticState;
+  defaultModel?: { connectionId: string; modelId: string };
+  refresh?: () => Promise<void>;
+}) {
+  const options = useMemo(
+    () =>
+      connections.flatMap((c) =>
+        (c.models || []).map((m) => ({
+          key: c.id + '\0' + m,
+          connectionId: c.id,
+          modelId: m,
+          label: `${c.name || c.provider} · ${m}`,
+        })),
+      ),
+    [connections],
+  );
+  const initialDest =
+    (defaultModel &&
+      options.find(
+        (o) => o.connectionId === defaultModel.connectionId && o.modelId === defaultModel.modelId,
+      )) ||
+    options[0];
+
+  const [open, setOpen] = useState(false);
+  const [selectedKey, setSelectedKey] = useState(initialDest?.key || '');
+  const [preview, setPreview] = useState<DiagnosticPreview | null>(null);
+  const [explanation, setExplanation] = useState<{ text: string; label: string; remote: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    if (!selectedKey && initialDest) setSelectedKey(initialDest.key);
+  }, [initialDest, selectedKey]);
+
+  useEffect(() => {
+    if (!diagnostics?.enabled && preview) {
+      setPreview(null);
+    }
+  }, [diagnostics?.enabled, diagnostics?.revision]);
+
+  async function loadPreview(keyOverride?: string) {
+    setErr('');
+    if (!diagnostics?.enabled) {
+      setOpen(true);
+      setPreview(null);
+      return;
+    }
+    const target = options.find((o) => o.key === (keyOverride || selectedKey)) || initialDest;
+    if (!target) {
+      setOpen(true);
+      setErr('Connect a model API before explaining a failed job.');
+      return;
+    }
+    setSelectedKey(target.key);
+    setBusy(true);
+    setOpen(true);
+    try {
+      const next = await api<DiagnosticPreview>('diagnosticPreview', {
+        room: roomId,
+        jobId: job.id,
+        connectionId: target.connectionId,
+        modelId: target.modelId,
+      });
+      setPreview(next);
+    } catch (e) {
+      setPreview(null);
+      setErr(e instanceof Error ? e.message : 'Could not prepare diagnostic preview.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function sendOnce() {
+    if (!preview) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const res = await api<{ explanation: string; disclosure: DiagnosticDisclosure }>('diagnosticExplain', {
+        approvalId: preview.approvalId,
+        room: roomId,
+        jobId: job.id,
+        connectionId: preview.destination.connectionId,
+        modelId: preview.destination.modelId,
+      });
+      setExplanation({
+        text: res.explanation,
+        label: preview.destination.label,
+        remote: preview.destination.remote,
+      });
+      setPreview(null);
+      setOpen(false);
+      await refresh?.();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not explain this failure.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack compact diagWrap">
+      {!open && (
+        <div className="row diagActions">
+          <button type="button" disabled={busy} onClick={() => loadPreview()}>
+            Explain this failure
+          </button>
+        </div>
+      )}
+
+      {open && (
+        <div className="stack compact diagCard" aria-label="Diagnostic preview">
+          <div className="row">
+            <strong>Explain this failure</strong>
+            <i />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setOpen(false);
+                setPreview(null);
+                setErr('');
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+
+          {!diagnostics?.enabled ? (
+            <small role="status">
+              Job diagnostics are off by default. Enable them in Settings → Apps → Job diagnostics to
+              preview and send a redacted report for this job.
+            </small>
+          ) : (
+            <>
+              {!!options.length && (
+                <label className="diagDestLabel">
+                  <span>Destination model</span>
+                  <select
+                    aria-label="Diagnostic destination model"
+                    value={selectedKey}
+                    disabled={busy}
+                    onChange={(e) => {
+                      const nextKey = e.target.value;
+                      setSelectedKey(nextKey);
+                      loadPreview(nextKey);
+                    }}
+                  >
+                    {options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+
+              {preview && (
+                <>
+                  <div className="row diagMetaRow">
+                    <span className={preview.destination.remote ? 'diagBadge remote' : 'diagBadge local'}>
+                      {preview.destination.remote ? 'Remote provider' : 'Local / LAN'}
+                    </span>
+                    <small className="diagDestText">{preview.destination.label}</small>
+                  </div>
+                  <small>
+                    Exact redacted payload that will be sent once (excludes raw logs, stack traces,
+                    arbitrary error text, prompts, attachments, paths, URLs, credentials and other jobs):
+                  </small>
+                  <pre className="diagPreview">{JSON.stringify(preview.report, null, 2)}</pre>
+                  <small>
+                    One-time request scoped to this job and destination. Grants no workflow edit, retry
+                    or host access.
+                  </small>
+                  <div className="row diagActions">
+                    <button
+                      type="button"
+                      className="primary"
+                      disabled={busy}
+                      onClick={sendOnce}
+                    >
+                      {busy ? 'Sending…' : 'Send diagnostic once'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+          {busy && !preview && <small>Preparing redacted report…</small>}
+          {err && <small role="alert">{err}</small>}
+        </div>
+      )}
+
+      {explanation && (
+        <div className="stack compact diagResult" aria-label="Failure explanation">
+          <div className="row">
+            <strong>Failure explanation</strong>
+            <i />
+            <span className={explanation.remote ? 'diagBadge remote' : 'diagBadge local'}>
+              {explanation.remote ? 'Remote' : 'Local'}
+            </span>
+          </div>
+          <small>{explanation.label}</small>
+          <div className="diagAnswer">{explanation.text}</div>
+          <div className="row">
+            <button type="button" onClick={() => setExplanation(null)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function MediaStudio({
   room,
   comfy,
   media,
+  connections = [],
+  diagnostics,
+  defaultModel,
+  refresh,
   act,
   requestedDraft,
 }: {
@@ -547,6 +781,10 @@ export function MediaStudio({
     stabilityMatrix?: StabilityMatrixState;
   };
   media: MediaAsset[];
+  connections?: Connection[];
+  diagnostics?: DiagnosticState;
+  defaultModel?: { connectionId: string; modelId: string };
+  refresh?: () => Promise<void>;
   act: Action;
   requestedDraft?: ComfyStudioDraft;
 }) {
@@ -1353,6 +1591,16 @@ export function MediaStudio({
                   </div>
                 )}
                 {j.error && <small role="alert">{j.error}</small>}
+                {(j.status === 'failed' || j.status === 'interrupted') && (
+                  <JobFailureDiagnostic
+                    job={j}
+                    roomId={room.id}
+                    connections={connections}
+                    diagnostics={diagnostics}
+                    defaultModel={defaultModel}
+                    refresh={refresh}
+                  />
+                )}
                 {!!j.mediaIds.length && (
                   <div className="mediaPreviewGrid">
                     {j.mediaIds.map((mid) => {

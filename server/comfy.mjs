@@ -966,6 +966,11 @@ export function sanitizeComfyError(err) {
   return clean || 'ComfyUI generation failed.';
 }
 
+function withDiagnostic(err, diagnostic) {
+  if (err && typeof err === 'object') err.diagnostic = diagnostic;
+  return err;
+}
+
 export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.WebSocket } = {}) {
   async function getJson(baseUrl, path, timeout = 10000) {
     const res = await fetcher(baseUrl + path, { signal: AbortSignal.timeout(timeout) });
@@ -1013,7 +1018,7 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
       body: form,
       signal: AbortSignal.timeout(15000),
     });
-    if (!res.ok) throw Error('ComfyUI image upload failed (HTTP ' + res.status + ').');
+    if (!res.ok) throw withDiagnostic(Error('ComfyUI image upload failed (HTTP ' + res.status + ').'), { stage: 'upload_input', errorCode: 'upload_failed', httpStatus: res.status });
     const data = await res.json();
     return data.subfolder ? data.subfolder + '/' + data.name : data.name;
   }
@@ -1030,7 +1035,7 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
     try {
       data = JSON.parse(text);
     } catch {
-      throw Error('ComfyUI returned invalid response (HTTP ' + res.status + ').');
+      throw withDiagnostic(Error('ComfyUI returned invalid response (HTTP ' + res.status + ').'), { stage: 'submit', httpStatus: res.status });
     }
     if (!res.ok || data?.error) {
       const nodeErrors = data?.node_errors ? Object.entries(data.node_errors) : [];
@@ -1049,7 +1054,18 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
             ? data.error.message + (data.error.details ? ' — ' + data.error.details : '')
             : null) || 'ComfyUI rejected workflow (HTTP ' + res.status + ').';
       }
-      throw Error(sanitizeComfyError(msg));
+      const firstNodeErr = firstEntry?.[1];
+      const err0 = firstNodeErr?.errors?.[0];
+      const extra = err0?.extra_info || {};
+      throw withDiagnostic(Error(sanitizeComfyError(msg)), {
+        stage: firstEntry ? 'validation' : 'submit',
+        nodeType: firstNodeErr?.class_type || null,
+        errorType: err0?.type || data?.error?.type || null,
+        message: err0?.message || data?.error?.message || msg,
+        expectedType: extra.expected_type || extra.expected || null,
+        actualType: extra.received_type || extra.actual_type || null,
+        httpStatus: res.status,
+      });
     }
     return data.prompt_id;
   }
@@ -1129,6 +1145,7 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
     signal?.throwIfAborted();
     let ws;
     let wsError = null;
+    let wsDiag = null;
     let wsDone = false;
     const wsUrl = baseUrl.replace(/^http/, 'ws') + '/ws?clientId=' + encodeURIComponent(clientId);
 
@@ -1154,6 +1171,12 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
               });
             } else if (msg.type === 'execution_error') {
               wsError = sanitizeComfyError(d);
+              wsDiag = {
+                stage: 'execution',
+                nodeType: d?.node_type || null,
+                exceptionType: d?.exception_type || null,
+                message: d?.exception_message || '',
+              };
               wsDone = true;
             } else if (msg.type === 'execution_success' || msg.type === 'execution_interrupted') {
               if (msg.type === 'execution_interrupted') wsError = 'Generation cancelled.';
@@ -1170,13 +1193,18 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
       const deadline = Date.now() + 15 * 60 * 1000;
       while (Date.now() < deadline) {
         signal?.throwIfAborted();
-        if (wsError) throw Error(wsError);
+        if (wsError) throw withDiagnostic(Error(wsError), wsDiag || { stage: 'execution' });
         const entry = await history(baseUrl, promptId).catch(() => null);
         if (entry) {
           const st = entry.status?.status_str;
           if (st === 'error') {
             const errMsg = entry.status?.messages?.find((m) => m[0] === 'execution_error')?.[1];
-            throw Error(sanitizeComfyError(errMsg || 'ComfyUI execution failed.'));
+            throw withDiagnostic(Error(sanitizeComfyError(errMsg || 'ComfyUI execution failed.')), {
+              stage: 'execution',
+              nodeType: errMsg?.node_type || null,
+              exceptionType: errMsg?.exception_type || null,
+              message: errMsg?.exception_message || (typeof errMsg === 'string' ? errMsg : ''),
+            });
           }
           if (entry.status?.completed || Object.keys(entry.outputs || {}).length || wsDone) {
             return entry;
@@ -1191,7 +1219,7 @@ export function createComfyClient({ fetcher = fetch, WebSocketImpl = globalThis.
           signal?.addEventListener('abort', onAbort, { once: true });
         });
       }
-      throw Error('ComfyUI job timed out.');
+      throw withDiagnostic(Error('ComfyUI job timed out.'), { stage: 'timeout', errorCode: 'timeout' });
     } finally {
       try {
         ws?.close();
