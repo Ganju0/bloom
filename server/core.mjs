@@ -2122,7 +2122,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (Array.isArray(p.tags)) fields.tags = p.tags.map((t) => clean(t, 100)).slice(0, 100);
       character(old);
       transaction(() => {
-        run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?', Date.now(), p.room);
+        edits.snapshot(p.room, [], p.source === 'import' ? 'import' : 'user', p.at);
         run('UPDATE rooms SET card=? WHERE id=?', JSON.stringify(old), p.room);
       });
     } else if (type === 'modelFavorite' || type === 'importModelFavorites') {
@@ -2837,13 +2837,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     picture,
     portrait: personas.portrait,
     versions: (id) =>
-      all(`SELECT rowid AS id,at,card,
+      all(`SELECT versions.rowid AS id,versions.at,versions.card,
+        m.rev,m.source,m.creator_version,
         (SELECT json_group_array(slot) FROM version_art WHERE version=versions.rowid) AS artwork
-        FROM versions WHERE room=? ORDER BY rowid DESC`, id).map((v) => {
+        FROM versions LEFT JOIN version_meta m ON m.version=versions.rowid
+        WHERE versions.room=? ORDER BY versions.rowid DESC`, id).map((v) => {
         const data = character(JSON.parse(v.card));
         return {
           id: v.id,
           at: v.at,
+          rev: v.rev || undefined,
+          source: v.source || 'user',
+          creatorVersion: v.creator_version ?? (data.character_version || ''),
           artwork: JSON.parse(v.artwork),
           name: data.name,
           description: data.description,

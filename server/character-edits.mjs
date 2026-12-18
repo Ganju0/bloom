@@ -7,6 +7,7 @@ import { cardFields, slots } from './app-tools.mjs';
 export const characterSchema = `
 CREATE TABLE IF NOT EXISTS room_edits(room TEXT PRIMARY KEY, revision TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS version_art(version INTEGER,slot TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(version,slot));
+CREATE TABLE IF NOT EXISTS version_meta(version INTEGER PRIMARY KEY,rev TEXT NOT NULL,source TEXT NOT NULL,creator_version TEXT);
 CREATE TABLE IF NOT EXISTS character_drafts(
   id TEXT PRIMARY KEY, room TEXT NOT NULL, chat TEXT REFERENCES chats ON DELETE CASCADE,
   turn TEXT REFERENCES turns ON DELETE CASCADE, job TEXT UNIQUE,
@@ -18,6 +19,29 @@ CREATE INDEX IF NOT EXISTS drafts_chat ON character_drafts(chat,status);
     INSERT INTO room_edits VALUES(${['NEW.id','NEW.room','NEW.room','OLD.room'][i]},lower(hex(randomblob(16))))
       ON CONFLICT(room) DO UPDATE SET revision=excluded.revision;
     END;`).join('\n');
+
+const dayKey = (ts) => {
+  const d = new Date(ts);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+/**
+ * Compute automatic card revision string:
+ * - First recorded snapshot -> "1.0"
+ * - Same local calendar day -> increment minor ("1.0" -> "1.1")
+ * - Different local calendar day -> increment major, reset minor ("1.1" -> "2.0")
+ * @param {string | null | undefined} prevRev
+ * @param {number | null | undefined} prevAt
+ * @param {number} [now]
+ */
+export function nextRevision(prevRev, prevAt, now = Date.now()) {
+  if (!prevRev || !Number.isFinite(prevAt)) return '1.0';
+  const m = /^(\d+)\.(\d+)$/.exec(String(prevRev).trim());
+  if (!m) return '1.0';
+  const major = Number(m[1]);
+  const minor = Number(m[2]);
+  return dayKey(prevAt) === dayKey(now) ? `${major}.${minor + 1}` : `${major + 1}.0`;
+}
+const versionSources = new Set(['import', 'user', 'ai', 'restore']);
 
 function check(value,message='Check the character edit arguments.') {
   if (!value) throw Error(message);
@@ -47,8 +71,19 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     if(mode!=='off') run("DELETE FROM comfy_job_options WHERE job IN (SELECT id FROM comfy_jobs WHERE room=? AND turn IS NOT NULL AND status NOT IN ('done','failed'))",room);
     if(mode!=='off') run("INSERT INTO app_grants VALUES(?,?,'character',NULL,'room',?,NULL)",uid(),room,mode);
   }
-  function snapshot(room,affected) {
-    const id=run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?',Date.now(),room).lastInsertRowid;
+  function snapshot(room,affected=[],source='user',now=Date.now()) {
+    const src = versionSources.has(source) ? source : 'user';
+    const ts = Number.isFinite(now) ? now : Date.now();
+    const prev = one(
+      `SELECT v.at, m.rev FROM versions v LEFT JOIN version_meta m ON m.version=v.rowid
+       WHERE v.room=? ORDER BY v.rowid DESC LIMIT 1`,
+      room,
+    );
+    const rev = nextRevision(prev?.rev, prev?.at, ts);
+    const row = one('SELECT card FROM rooms WHERE id=?', room);
+    const creatorVersion = row ? String(character(JSON.parse(row.card)).character_version || '') : '';
+    const id=run('INSERT INTO versions SELECT id,?,card FROM rooms WHERE id=?',ts,room).lastInsertRowid;
+    run('INSERT INTO version_meta VALUES(?,?,?,?)',id,rev,src,creatorVersion);
     for(const slot of affected) {
       if(slot==='portrait') run("INSERT INTO version_art SELECT ?,'portrait',NULL,image FROM rooms WHERE id=?",id,room);
       else run('INSERT INTO version_art SELECT ?,?,mime,bytes FROM (SELECT 1) LEFT JOIN wallpapers ON room=? AND view=?',id,slot,room,slot);
@@ -78,8 +113,8 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     }
     return {result,hashes};
   }
-  function write(room,card,images,initial=false) {
-    const version=initial?null:snapshot(room,Object.keys(images));
+  function write(room,card,images,initial=false,source='user',now=Date.now()) {
+    const version=initial?null:snapshot(room,Object.keys(images),source,now);
     if(card) run('UPDATE rooms SET card=? WHERE id=?',JSON.stringify(card),room);
     for(const [slot,file] of Object.entries(images)) {
       if(slot==='portrait') run('UPDATE rooms SET image=? WHERE id=?',file?.bytes ?? null,room);
@@ -88,15 +123,15 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     }
     return version;
   }
-  function save(room,card,{images={},expectedRevision},initial=false) {
+  function save(room,card,{images={},expectedRevision,source,at},initial=false) {
     if(expectedRevision!==undefined) check(revision(room)===expectedRevision,changed);
-    write(room,card,artwork(room,images,true).result,initial);
+    write(room,card,artwork(room,images,true).result,initial,source==='import'?'import':'user',at);
   }
-  function restore({room,version,expectedRevision}) {
+  function restore({room,version,expectedRevision,at}) {
     if(expectedRevision!==undefined) check(revision(room)===expectedRevision,changed);
     const saved=check(one('SELECT card FROM versions WHERE rowid=? AND room=?',version,room),'Version unavailable.');
     const images=Object.fromEntries(all('SELECT * FROM version_art WHERE version=?',version).map(row=>[row.slot,row]));
-    write(room,JSON.parse(saved.card),images);
+    write(room,JSON.parse(saved.card),images,false,'restore',at);
   }
   function prepare(room,{fields={},version,images={}},permission,attachment) {
     check(keys(fields,Object.keys(cardFields)));
@@ -212,10 +247,10 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     check(JSON.stringify(hashes)===JSON.stringify(proposal.hashes),'Gallery image changed.');
     if(action==='reviewCharacterEdit') return {changes:proposal.changes,images:proposal.images,attachment};
     check(action==='approveCharacterEdit');
-    const version=write(room,proposal.card,proposal.result);
+    const version=write(room,proposal.card,proposal.result,false,'ai');
     decision('applied');
     run("UPDATE character_drafts SET status='applied',patch=NULL,version=?,applied=? WHERE id=?",version,revision(room),id);
     return {};
   }
-  return {revision,grant,configure,session,save,restore,list,finish,decide};
+  return {revision,grant,configure,session,snapshot,save,restore,list,finish,decide};
 }
