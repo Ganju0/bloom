@@ -41,10 +41,83 @@ function schemaCost(tools) {
 const schemaCosts = Array.from({length:64},(_,mask)=>schemaCost(
   declarations(mask&1,mask&2,mask&4,mask&8,mask&16,mask&32),
 ));
-export function expand(text, name, user) {
-  return String(text || '')
+function seededRng(seed) {
+  let h = 2166136261 >>> 0;
+  const str = String(seed || 'bloom');
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return () => {
+    h = (h + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(h ^ (h >>> 15), 1 | h);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function rollDice(spec, rng = Math.random) {
+  const m = /^\s*(\d*)d(\d+)\s*(?:([+-])\s*(\d+))?\s*$/i.exec(String(spec || ''));
+  if (!m) return null;
+  const count = m[1] ? Number(m[1]) : 1;
+  const sides = Number(m[2]);
+  const sign = m[3] === '-' ? -1 : 1;
+  const mod = m[4] ? sign * Number(m[4]) : 0;
+  if (!Number.isInteger(count) || count < 1 || count > 100) return null;
+  if (!Number.isInteger(sides) || sides < 2 || sides > 1000) return null;
+  if (!Number.isInteger(mod) || Math.abs(mod) > 1000) return null;
+  const rolls = [];
+  let sum = 0;
+  for (let i = 0; i < count; i++) {
+    const face = Math.floor(rng() * sides) + 1;
+    rolls.push(face);
+    sum += face;
+  }
+  const expr = `${count}d${sides}${mod > 0 ? '+' + mod : mod < 0 ? String(mod) : ''}`;
+  return { expr, rolls, modifier: mod, total: sum + mod };
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function formatMacros(now) {
+  const d = now instanceof Date ? now : new Date(now ?? Date.now());
+  const months = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ];
+  const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  return {
+    time: `${pad2(d.getHours())}:${pad2(d.getMinutes())}`,
+    isotime: `${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`,
+    date: `${months[d.getMonth()]} ${d.getDate()}, ${d.getFullYear()}`,
+    isodate: `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`,
+    weekday: days[d.getDay()],
+  };
+}
+
+function expandDynamic(text, options = {}) {
+  const raw = String(text || '');
+  if (!raw.includes('{{')) return raw;
+  const cal = formatMacros(options.now);
+  const rng = options.rng || (options.seed ? seededRng(options.seed) : Math.random);
+  const recorded = options.recordedRolls;
+  return raw
+    .replace(/{{(time|date|weekday|isotime|isodate)}}/gi, (_, key) => cal[key.toLowerCase()])
+    .replace(/{{roll:([^}]+)}}/gi, (full, spec) => {
+      const rolled = rollDice(spec, rng);
+      if (!rolled) return full;
+      if (Array.isArray(recorded)) recorded.push(rolled);
+      return String(rolled.total);
+    });
+}
+
+export function expand(text, name, user, options = {}) {
+  const base = String(text || '')
     .replace(/{{char}}/gi, () => name)
     .replace(/{{user}}/gi, () => user);
+  return expandDynamic(base, options);
 }
 
 export const fallbackContext = 16384;
@@ -177,7 +250,10 @@ export function assemble(
   if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
     throw Error('Invalid token budget.');
   const user = chat.persona || 'You';
-  const render = (s) => expand(s, card.name, user);
+  const recordedRolls = [];
+  const macroSeed = (chat.id || '') + ':' + path.length + ':' + (path.at(-1)?.content || '');
+  const macroOptions = { now: profile.now, rng: seededRng(macroSeed), recordedRolls };
+  const render = (s) => expand(s, card.name, user, macroOptions);
   const omissions = [];
   // Correction includes the old reply for rewriting, but creates a sibling.
   const timeline = mode === 'correct' ? path.slice(0, -1) : path;
@@ -301,7 +377,7 @@ export function assemble(
     const text =
       turn.role === 'assistant' && !turn.replaced && !turn.position && !turn.summary
         ? render(turn.content).replace(/```html\s*\n[\s\S]*?```/gi, '[Interactive HTML canvas]')
-        : turn.content;
+        : expandDynamic(turn.content, macroOptions);
     const name = turn.role === 'assistant' ? card.name : user;
     const source = turn.summary
       ? 'Summary · ' + turn.summary
@@ -356,6 +432,7 @@ export function assemble(
     ...(toolTokens ? { toolTokens } : {}),
     trimmed,
     omissions,
+    ...(recordedRolls.length ? { rolls: recordedRolls } : {}),
     ...(view?.enabled && !view.toolsUnsupported && mode !== 'continue' ? {viewEnabled:true} : {}),
     ...(editing?.enabled && !editing.toolsUnsupported && mode !== 'continue' ? {characterEnabled:true} : {}),
     ...(notes?.enabled && !notes.toolsUnsupported && mode !== 'continue' ? {notesEnabled:true} : {}),
