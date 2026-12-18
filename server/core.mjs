@@ -2048,7 +2048,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
       if (p.image === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', p.room, p.view);
-      else {
+      else if (p.mediaId) {
+        const found = ensure(media.readMedia(p.mediaId), 'Image not found in Gallery.');
+        ensure(
+          found.asset.room === p.room || found.asset.sharedGlobal,
+          'Choose an image from this room or shared Gallery.',
+        );
+        ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
+        ensure(
+          ['image/png', 'image/jpeg', 'image/webp'].includes(found.asset.mime) &&
+            found.bytes.length <= 8 * 1024 * 1024,
+          'Choose a PNG, JPEG or WebP up to 8 MB.',
+        );
+        run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), found.asset.mime, found.bytes);
+      } else {
         const { mime, bytes } = parseImage(p.image);
         run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), mime, bytes);
       }
