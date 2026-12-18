@@ -203,3 +203,38 @@ test('Only a visible proposal under 24 hours old can be applied',async t=>{
   assert.ok(f.thread().characterEdits[0].stale);
   await decide(f,draft,'reject');
 });
+
+test('History compares a single room version without sending, writing or leaking artwork', async t => {
+  const f = await fixture(t);
+  const {room, act, other} = f;
+  const before = f.profileRoom().card;
+  await act('saveCard', {room, version:3, fields:{
+    description:'New description', extensions:{value:'<b>only text</b>'},
+  }, images:{mobile:upload(f)}});
+  const [{id:version}] = f.core().versions(room);
+  const current = f.profileRoom();
+  const review = await act('compareCard', {room, version});
+  assert.equal(review.revision, current.editRevision);
+  assert.deepEqual(review.fields.find(c=>c.key==='description' && !c.envelope),
+    {key:'description', envelope:false, before:'New description', after:before.description});
+  assert.deepEqual(review.fields.find(c=>c.key==='extensions').before, {value:'<b>only text</b>'});
+  assert.deepEqual(review.artwork.map(row=>({...row})), [{slot:'mobile',effect:'Reset'}]);
+  assert.equal(f.core().versions(room).length, 1);
+  assert.deepEqual(f.profileRoom(), current);
+  assert.equal(f.requests.length, 0);
+  await assert.rejects(act('compareCard', {room:other, version}), /unavailable/);
+  await assert.rejects(act('compareCard', {room, version:0}), /unavailable/);
+  await f.restart();
+  assert.deepEqual(await act('compareCard', {room, version}), review);
+  await act('saveCard', {room, fields:{nickname:'Changed'}, version:3});
+  await assert.rejects(act('restoreCard', {room, version, expectedRevision:review.revision}), /changed/);
+  const latest = await act('compareCard', {room, version});
+  await act('restoreCard', {room, version, expectedRevision:latest.revision});
+  assert.deepEqual(f.profileRoom().card, before);
+  const same = await act('compareCard', {room, version});
+  assert.deepEqual(same.fields, []);
+  assert.deepEqual(same.artwork.map(row=>({...row})), [{slot:'mobile', effect:'Unchanged'}]);
+  const last = f.core().versions(room)[0].id;
+  const reverse = await act('compareCard', {room, version:last});
+  assert.deepEqual(reverse.artwork.map(row=>({...row})), [{slot:'mobile', effect:'Restore saved image'}]);
+});

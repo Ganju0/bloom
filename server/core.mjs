@@ -1791,6 +1791,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type==='compareCard') return edits.compare(p);
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
       changed('', 'sync');

@@ -70,4 +70,32 @@ export async function checkCharacter(p,core,shot,fixture) {
   assert.ok(!core.background(room,'desktop'));
   assert.ok(core.background(room,'mobile'));
   assert.equal(core.state().rooms[0].card.nickname,undefined);
+
+  await core.action('saveCard',{room,version:3,fields:{scenario:'<b>Review only</b>'+'x'.repeat(200)}});
+  await tap('Home');await tap('Characters');await tap('Edit Sakura');
+  const description=p.locator('.cardEditor textarea[name="description"]');
+  await description.fill('Keep this draft');
+  await tap('History');
+  const first=p.locator('.cardHistory .snapshot').first();
+  await first.locator('summary').tap();
+  await tap('Compare');
+  await first.getByText(/<b>Review only/).first().waitFor();
+  assert.equal(await first.locator('b').count(),0);
+  await capture('history','.cardHistory');
+  await tap('Back to character');
+  assert.equal(await description.inputValue(),'Keep this draft');
+  await tap('History');
+  await first.locator('summary').tap();
+  await tap('Compare');
+  await first.getByText('Restore card').waitFor();
+  await core.action('saveCard',{room,version:3,fields:{scenario:'Another device'}});
+  await first.getByText('Compare again',{exact:true}).waitFor();
+  assert.equal(await first.getByText('Restore card').count(),0);
+  await tap('Compare again');
+  await first.getByText('Another device',{exact:true}).waitFor();
+  p.once('dialog',dialog=>dialog.dismiss());
+  await tap('Restore card');
+  assert.equal(core.state().rooms[0].card.scenario,'Another device');
+  await tap('Back to character');
+  assert.equal(await description.inputValue(),'Keep this draft');
 }

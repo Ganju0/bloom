@@ -217,3 +217,66 @@ export function CharacterReview({edit,chat,room,owner,act}:{edit:CharacterEdit;c
     </Pop>}
   </div>;
 }
+
+type Comparison = {
+  revision: string;
+  fields: {key: string; envelope: boolean; before?: unknown; after?: unknown}[];
+  artwork: {slot: Slot; effect: string}[];
+};
+
+function fieldValue(value: unknown) {
+  if (value === undefined) return <em>Not present</em>;
+  if (value === '') return <em>Empty text</em>;
+  return display(value);
+}
+
+export function CardComparison({room, version, act, hasDraft, done}: {
+  room: Room; version: number; act: Action; hasDraft: boolean; done: () => void;
+}) {
+  const [diff, show] = useState<Comparison>();
+  const [busy, wait] = useState(false);
+  const [error, warn] = useState('');
+  const stale = diff && diff.revision !== room.editRevision;
+  const target = {room: room.id, version};
+  async function compare() {
+    wait(true);
+    warn('');
+    try { show(await api<Comparison>('compareCard', target)); }
+    catch { warn('Could not compare this version. Try again.'); }
+    finally { wait(false); }
+  }
+  async function restore() {
+    if (!diff || stale || busy) return;
+    const warning = hasDraft ? 'Discard unsaved editor changes and restore this card?' : 'Restore this card?';
+    if (!confirm(warning + ' Your current saved version will stay in history.')) return;
+    wait(true);
+    try {
+      if (await act('restoreCard', {...target, expectedRevision: diff.revision})) done();
+      else warn('Restore failed. Compare again before retrying.');
+    } finally { wait(false); }
+  }
+  return <div className="editReview">
+    {hasDraft && <small>Comparing saved versions. Back keeps your unsaved edits.</small>}
+    {error && <small role="alert">{error}</small>}
+    {stale && <small role="alert">The current card changed. Compare again before restoring.</small>}
+    {!diff || stale || error
+      ? <button disabled={busy} onClick={compare}>{diff ? 'Compare again' : 'Compare'}</button>
+      : <>
+        <small>Compared with the current saved card</small>
+        {diff.artwork.map(({slot,effect})=><section key={slot}>
+          <strong>{labels[slot]}</strong>{effect}
+        </section>)}
+        {!diff.fields.length && <p>No card fields changed.</p>}
+        {diff.fields.map(({key,envelope,before,after})=>
+          <section key={String(envelope)+key}>
+            <strong>{envelope && 'Card metadata · '}{Object.hasOwn(titles,key) ? titles[key] : key.replaceAll('_',' ') || '(unnamed)'}</strong>
+            <small>Current</small><div>{fieldValue(before)}</div>
+            <small>After restore</small><div>{fieldValue(after)}</div>
+          </section>)}
+        <div className="row">
+          <button disabled={busy} onClick={()=>show(undefined)}>Hide</button>
+          <button disabled={busy} onClick={restore}>Restore card</button>
+        </div>
+      </>}
+  </div>;
+}

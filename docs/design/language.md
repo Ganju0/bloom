@@ -109,6 +109,10 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Compare a saved card before restoring
+
+Card history proposal implemented. Characters → Edit → History → Compare loads only the selected comparison. Read changed fields as text, check affected artwork slots and return without losing the editor draft. Restore requires confirmation and the reviewed revision. Firefox checked widths from 320 to 1920 px, draft retention, long text, cancellation and a remote edit that required another comparison. Check the keyboard, artwork and conflicting edits on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.

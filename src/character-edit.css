@@ -53,3 +53,22 @@
 .editReview > small {display:block;margin-bottom:6px}
 .reviewActions {flex:none;padding-top:8px;border-top:1px solid var(--line)}
 .phone .reviewActions button {min-height:44px}
+
+/* Keep the editor and its unsaved fields mounted while History is open. */
+.cardHistory + .cardEditor { display: none; }
+.cardHistory {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  gap: 10px;
+  padding: 10px;
+  overflow-wrap: anywhere;
+}
+.cardHistory .snapshot summary { min-height: 44px; padding-block: 12px; }
+.cardHistory .editReview strong::first-letter { text-transform: uppercase; }
+.cardHistory .editReview .row { flex-wrap: wrap; margin-top: 10px; }
+.phone .cardHistory :is(button, input) { min-width: 44px; min-height: 44px; }
+.cardHistory .snapshot summary { width: 100%; }
+.cardHistory .snapshot + .snapshot { border-top: 1px solid var(--line); }
