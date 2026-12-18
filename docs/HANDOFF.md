@@ -31,7 +31,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Canvas and reusable apps | Inline and expanded HTML, per-turn saves, a conversation picker and a reviewed result bridge | Versioned saves and undo, download, delete, Save to Apps, HTML Vault, package import/export, installation list, background tools, rules, event limits and rollback. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
-| Cards and lore | V2/V3 editing, portraits and separate wallpapers, history, personas, card lore and standalone books | CHARX, richer asset editing and history comparisons, trash and version conventions. Check imported lore placement and round trips. |
+| Cards and lore | V2/V3 editing, portraits and separate wallpapers, history, personas, card lore and standalone books | Richer asset editing and history comparisons, trash and version conventions. Check imported lore placement and round trips. |
 | Models and Studio | Shared stars, presets, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Connection editing, remaining engine-specific constraints, direct-engine detection, coordinated media recovery, diagnostics and thumbnails. Local server config editing and stage audio, video and Live2D are later goals. |
 | Shell and release | Mobile and desktop layouts, two chat windows, theme controls, server jobs, event replay and SQLite | Window focus and tiling, notifications, wallpaper crop and presets, room isolation checks, server pagination, media range delivery, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
 
@@ -49,6 +49,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+CHARX cards · Characters → Import accepts V3 CHARX archives with card.json and embedded assets. Edit → Data downloads the saved V3 card, portrait and referenced embedded files. Never fetch remote references or unpack paths on disk. Test round trips, invalid archives and downloads on both devices.
+
+Verified · 175 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_CHARX=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The round trip covers stored and deflated ZIP entries, current artwork, inert remote links, missing assets and unsafe paths. Limit both archive and expanded size to 24 MiB, entries to 512 and portraits to 8 MiB. Check more third-party archives and native file pickers on a physical phone and laptop.
 
 The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 

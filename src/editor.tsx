@@ -559,6 +559,11 @@ export function CardEditor({
               Download saved JSON
             </a>
           )}
+          {room && (
+            <a className="button" href={'/api/card.charx?id=' + room.id} download={room.card.name + '.charx'}>
+              Download saved CHARX
+            </a>
+          )}
           {!!room?.png && (
             <a href={'/api/card.png?id=' + room.id} download={room.card.name + '.png'}>
               Download saved PNG
