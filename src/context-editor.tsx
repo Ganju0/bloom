@@ -4,6 +4,7 @@ import { FindList } from './menus';
 import type { Prompt, PromptProfile } from './inspector';
 
 type Insert = NonNullable<ContextEdit['insert']>;
+type RoleChoice = 'original' | 'user' | 'assistant' | 'system';
 type Props = {
   thread: Thread;
   act: Action;
@@ -12,6 +13,63 @@ type Props = {
   close: () => void;
   preview: (result: Prompt) => ReactNode;
 };
+
+function effectiveOrder(path: Thread['turns'], edits: ContextEdits) {
+  return path
+    .map((turn, index) => ({ turn, index, order: edits[turn.id]?.order }))
+    .sort(
+      (a, b) =>
+        (a.order ?? a.index + 1) - (b.order ?? b.index + 1) ||
+        Number(a.order === undefined) - Number(b.order === undefined) ||
+        a.index - b.index,
+    );
+}
+
+function cleanOrder(path: Thread['turns'], edits: ContextEdits) {
+  if (!Object.values(edits).some((v) => v.order !== undefined)) return edits;
+  const sorted = effectiveOrder(path, edits);
+  if (sorted.every((item, i) => item.index === i)) {
+    for (const id of Object.keys(edits)) {
+      const next = { ...edits[id] };
+      delete next.order;
+      if (Object.keys(next).length) edits[id] = next;
+      else delete edits[id];
+    }
+  }
+  return edits;
+}
+
+function applyReorder(path: Thread['turns'], edits: ContextEdits, turnId: string, targetPos: number) {
+  const ordered = effectiveOrder(path, edits).map((item) => item.turn.id);
+  const currentIdx = ordered.indexOf(turnId);
+  if (currentIdx === -1) return edits;
+  ordered.splice(currentIdx, 1);
+  ordered.splice(Math.max(0, Math.min(ordered.length, targetPos - 1)), 0, turnId);
+  const natural = new Map(path.map((t, i) => [t.id, i + 1]));
+  const matchesNatural = ordered.every((id, i) => natural.get(id) === i + 1);
+  for (const [i, id] of ordered.entries()) {
+    const pos = i + 1;
+    const entry = edits[id] ? { ...edits[id] } : {};
+    if (matchesNatural || natural.get(id) === pos) delete entry.order;
+    else entry.order = pos;
+    if (Object.keys(entry).length) edits[id] = entry;
+    else delete edits[id];
+  }
+  return edits;
+}
+
+function editSummary(entry: ContextEdit | undefined, turnRole: string) {
+  if (!entry) return '';
+  if (entry.excluded) return 'Excluded';
+  const tags = [
+    entry.pinned && 'Pinned',
+    entry.role && entry.role !== turnRole && 'Role: ' + entry.role,
+    entry.order !== undefined && 'Pos #' + entry.order,
+    entry.text && 'Replaced',
+    entry.insert && 'Inserted',
+  ].filter(Boolean);
+  return tags.join(' · ');
+}
 
 export function ContextEditor({ thread, act, initial, draft, close, preview }: Props) {
   const [opened] = useState(thread.chat);
@@ -24,6 +82,7 @@ export function ContextEditor({ thread, act, initial, draft, close, preview }: P
   const root = useRef<HTMLDivElement>(null);
   const edits = opened.edits || {};
   const count = Object.keys(edits).length;
+  const hasOrder = Object.values(edits).some((e) => e.order !== undefined);
   const turn = path[index];
   const { id, leaf, contextId } = opened;
   const stale =
@@ -55,6 +114,15 @@ export function ContextEditor({ thread, act, initial, draft, close, preview }: P
     if (result) close();
     else report('Changes were not saved. Check the connection and branch.');
     wait(false);
+  }
+  function resetOrder() {
+    const next: ContextEdits = {};
+    for (const [turnId, entry] of Object.entries(edits)) {
+      const copy = { ...entry };
+      delete copy.order;
+      if (Object.keys(copy).length) next[turnId] = copy;
+    }
+    void review(next);
   }
   if (stale && !busy)
     return (
@@ -110,11 +178,16 @@ export function ContextEditor({ thread, act, initial, draft, close, preview }: P
           />
         </div>
       ) : (
-        <>
+        <div hidden={!!proposal} className="stack">
           <div className="row">
             <button onClick={close}>Back</button>
             <strong>Edit context</strong>
             <i />
+            {hasOrder && (
+              <button type="button" disabled={busy} onClick={resetOrder}>
+                Reset order
+              </button>
+            )}
             {!!count && (
               <button aria-pressed={onlyChanged} onClick={() => filter(!onlyChanged)}>
                 Edited · {count}
@@ -122,32 +195,37 @@ export function ContextEditor({ thread, act, initial, draft, close, preview }: P
             )}
           </div>
           <small>
-            Choose a message. Changes affect future requests on this branch. The transcript stays
-            intact.
+            Choose a message to pin, reorder, change role, replace, insert or exclude. Changes affect
+            future requests on this branch. The transcript stays intact.
           </small>
           <FindList
             key={String(onlyChanged)}
             items={rows}
             search="Search text or message number"
             extract={({ turn, i }) =>
-              [name(i), turn.content, edits[turn.id]?.text, edits[turn.id]?.insert?.text].join(' ')
+              [
+                name(i),
+                editSummary(edits[turn.id], turn.role),
+                turn.content,
+                edits[turn.id]?.text,
+                edits[turn.id]?.insert?.text,
+              ].join(' ')
             }
             row={({ turn, i }) => {
               const entry = edits[turn.id];
+              const summary = editSummary(entry, turn.role);
               return (
                 <button key={turn.id} className="settingRow" onClick={() => choose(i)}>
                   <span>
                     {name(i)}
-                    {entry && (
-                      <em> · {entry.excluded ? 'Excluded' : entry.text ? 'Replaced' : 'Inserted'}</em>
-                    )}
+                    {summary && <em> · {summary}</em>}
                     <small>{(entry?.text || turn.content).slice(0, 120)}</small>
                   </span>
                 </button>
               );
             }}
           />
-        </>
+        </div>
       )}
     </div>
   );
@@ -172,6 +250,7 @@ function EditTurn({
 }) {
   const turn = path[index];
   const current = edits[turn.id];
+  const currentPos = effectiveOrder(path, edits).findIndex((item) => item.turn.id === turn.id) + 1;
   const [action, setAction] = useState(
     current?.excluded ? 'exclude' : current?.text ? 'replace' : 'original',
   );
@@ -181,14 +260,19 @@ function EditTurn({
       : turn.content;
   const [text, change] = useState(current?.text ?? original);
   const [through, setEnd] = useState(String(index + 1));
+  const [pinned, setPinned] = useState(!!current?.pinned);
+  const [msgRole, setMsgRole] = useState<RoleChoice>(current?.role || 'original');
+  const [targetPos, setTargetPos] = useState(currentPos);
   const [position, place] = useState<Insert['position'] | 'none'>(current?.insert?.position || 'none');
   const [role, setRole] = useState<Insert['role']>(current?.insert?.role || 'system');
   const [extra, write] = useState(current?.insert?.text || '');
   const range = action === 'exclude' || action === 'include';
   function prepare(reset = false) {
-    const next = { ...edits };
-    if (reset) delete next[turn.id];
-    else if (range) {
+    const next: ContextEdits = { ...edits };
+    if (reset) {
+      delete next[turn.id];
+      cleanOrder(path, next);
+    } else if (range) {
       for (let i = index; i < Number(through); i++) {
         const id = path[i].id;
         const value = { ...edits[id] };
@@ -200,9 +284,14 @@ function EditTurn({
     } else {
       const value: ContextEdit = {};
       if (action === 'replace') value.text = text;
+      if (pinned) value.pinned = true;
+      if (msgRole !== 'original' && msgRole !== turn.role) value.role = msgRole;
+      if (current?.order !== undefined) value.order = current.order;
       if (position !== 'none') value.insert = { position, role, text: extra };
-      if (value.text || value.insert) next[turn.id] = value;
+      if (Object.keys(value).length) next[turn.id] = value;
       else delete next[turn.id];
+      if (targetPos !== currentPos) applyReorder(path, next, turn.id, targetPos);
+      cleanOrder(path, next);
     }
     review(next);
   }
@@ -264,6 +353,50 @@ function EditTurn({
             </label>
           )}
           {turn.picture === 1 && <small>The original image stays attached.</small>}
+          <label className="checkRow">
+            <input
+              type="checkbox"
+              checked={pinned}
+              onChange={(e) => setPinned(e.target.checked)}
+            />
+            <span>Pin to context (keep when older messages are trimmed)</span>
+          </label>
+          <label>
+            Role for model
+            <select value={msgRole} onChange={(e) => setMsgRole(e.target.value as RoleChoice)}>
+              <option value="original">
+                Original ({turn.role === 'assistant' ? 'Assistant' : 'User'})
+              </option>
+              <option value="user">User</option>
+              <option value="assistant">Assistant</option>
+              <option value="system">System</option>
+            </select>
+          </label>
+          {path.length > 1 && (
+            <label>
+              Context position
+              <select
+                value={String(targetPos)}
+                onChange={(e) => setTargetPos(Number(e.target.value))}
+              >
+                {path.map((_, idx) => {
+                  const pos = idx + 1;
+                  return (
+                    <option key={pos} value={String(pos)}>
+                      #{pos}
+                      {pos === index + 1
+                        ? ' (default)'
+                        : pos === 1
+                          ? ' (earliest)'
+                          : pos === path.length
+                            ? ' (latest)'
+                            : ''}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          )}
           <label>
             Insert a message
             <select value={position} onChange={(e) => place(e.target.value as typeof position)}>

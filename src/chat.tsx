@@ -305,6 +305,9 @@ function Message({
   const annotation = [
     turn.revision && 'Edited',
     edit?.excluded ? 'Excluded from context' : edit?.text && 'Model sees different text',
+    !edit?.excluded && edit?.pinned && 'Pinned to context',
+    !edit?.excluded && edit?.role && edit.role !== turn.role && 'Model role: ' + edit.role,
+    !edit?.excluded && edit?.order !== undefined && 'Reordered for model',
     !edit?.excluded && edit?.insert && 'Context added ' + edit.insert.position,
   ]
     .filter(Boolean)
