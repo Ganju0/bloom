@@ -1,0 +1,259 @@
+import { randomUUID } from 'node:crypto';
+
+export const installedAppsSchema = `
+CREATE TABLE IF NOT EXISTS installed_apps (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'background',
+  builtin INTEGER NOT NULL DEFAULT 0,
+  version TEXT NOT NULL DEFAULT '1.0.0',
+  author TEXT NOT NULL DEFAULT 'Bloom',
+  description TEXT NOT NULL DEFAULT '',
+  rules_json TEXT NOT NULL DEFAULT '[]',
+  access_json TEXT NOT NULL DEFAULT '[]',
+  paused INTEGER NOT NULL DEFAULT 0,
+  last_run_at INTEGER,
+  installed_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);`;
+
+const KINDS = new Set(['window', 'background', 'hybrid']);
+
+const BUILTIN_APPS = [
+  {
+    id: 'builtin-notes-tools',
+    name: 'Notes lookup',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Lets tool-capable models list and read explicitly permitted room notes on request.',
+    rules: [
+      {
+        trigger: 'Model tool call (notes_list / notes_read)',
+        condition: 'Active Notes access grant for this chat or room',
+        effect: 'Return bounded titles or excerpts and record a redacted receipt',
+      },
+    ],
+    access: ['Room notes (opt-in per chat or room)', 'Activity receipts'],
+  },
+  {
+    id: 'builtin-character-edit',
+    name: 'AI character editing',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Allows models to propose reversible character card and artwork updates for owner review.',
+    rules: [
+      {
+        trigger: 'Model character edit proposal',
+        condition: 'AI character editing enabled for the character',
+        effect: 'Queue an expiring 24-hour review card before modifying card data',
+      },
+    ],
+    access: ['Character card fields (opt-in)', 'Room & shared Gallery metadata (when image access enabled)'],
+  },
+  {
+    id: 'builtin-live-views',
+    name: 'Live views',
+    kind: 'hybrid',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Lets models inspect and patch the active branch scene when granted per chat.',
+    rules: [
+      {
+        trigger: 'Model view patch tool call',
+        condition: 'Live view grant active on the current chat',
+        effect: 'Apply atomic, constrained scene updates to the branch view',
+      },
+    ],
+    access: ['Branch scene state (opt-in per chat)'],
+  },
+  {
+    id: 'builtin-canvas',
+    name: 'Sandboxed Canvas',
+    kind: 'window',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Runs interactive HTML apps in an isolated sandbox with private per-branch saves.',
+    rules: [
+      {
+        trigger: 'Canvas submits a structured result',
+        condition: 'Owner confirms sending the result',
+        effect: 'Attach one structured result to the next reply',
+      },
+    ],
+    access: ['Private branch save (out of provider prompts until confirmed)'],
+  },
+  {
+    id: 'builtin-media-studio',
+    name: 'Media Studio',
+    kind: 'hybrid',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Runs local ComfyUI image and video workflows and stores outputs in the room Gallery.',
+    rules: [
+      {
+        trigger: 'Manual run or approved AI media request',
+        condition: 'Local ComfyUI endpoint configured',
+        effect: 'Queue workflow job, save outputs and 256 px thumbnails',
+      },
+    ],
+    access: ['Local ComfyUI server', 'Room Gallery & optional wallpaper'],
+  },
+  {
+    id: 'builtin-memory',
+    name: 'Character Memory',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Stores and recalls character-scoped memories across chats when enabled.',
+    rules: [
+      {
+        trigger: 'Model memory tool call',
+        condition: 'Memory enabled for this chat',
+        effect: 'Save or search isolated character memories with audit notices',
+      },
+    ],
+    access: ['Character memory store (isolated per character)'],
+  },
+];
+
+function req(ok, message) {
+  if (!ok) throw Error(message);
+}
+
+function cleanRules(input) {
+  if (!Array.isArray(input)) return [];
+  return input
+    .slice(0, 12)
+    .map((r) => ({
+      trigger: String(r?.trigger || '').trim().slice(0, 140),
+      condition: String(r?.condition || '').trim().slice(0, 140),
+      effect: String(r?.effect || '').trim().slice(0, 200),
+    }))
+    .filter((r) => r.trigger || r.effect);
+}
+
+function cleanAccess(input) {
+  if (!Array.isArray(input)) return [];
+  return input
+    .slice(0, 12)
+    .map((x) => String(x || '').trim().slice(0, 120))
+    .filter(Boolean);
+}
+
+export function installedAppsStore({ one, all, run }) {
+  function seedBuiltins() {
+    const now = Date.now();
+    for (const app of BUILTIN_APPS) {
+      if (!one('SELECT 1 FROM installed_apps WHERE id=?', app.id)) {
+        run(
+          `INSERT INTO installed_apps
+            (id, name, kind, builtin, version, author, description, rules_json, access_json, paused, last_run_at, installed_at, updated_at)
+           VALUES (?,?,?,1,?,?,?,?,?,0,NULL,?,?)`,
+          app.id,
+          app.name,
+          app.kind,
+          app.version,
+          app.author,
+          app.description,
+          JSON.stringify(app.rules),
+          JSON.stringify(app.access),
+          now,
+          now,
+        );
+      }
+    }
+  }
+
+  seedBuiltins();
+
+  function format(row) {
+    let rules = [];
+    let access = [];
+    try {
+      rules = JSON.parse(row.rules_json || '[]');
+    } catch {}
+    try {
+      access = JSON.parse(row.access_json || '[]');
+    } catch {}
+    return {
+      id: row.id,
+      name: row.name,
+      kind: row.kind,
+      builtin: Boolean(row.builtin),
+      version: row.version,
+      author: row.author,
+      description: row.description,
+      rules,
+      access,
+      paused: Boolean(row.paused),
+      lastRunAt: row.last_run_at ?? null,
+      installedAt: row.installed_at,
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function list() {
+    // Also surface latest activity timestamp for builtin-notes-tools if recorded in app_activity
+    const lastNotes = one('SELECT MAX(at) AS at FROM app_activity')?.at || null;
+    return all('SELECT * FROM installed_apps ORDER BY builtin ASC, paused ASC, name COLLATE NOCASE ASC').map((row) => {
+      const item = format(row);
+      if (item.id === 'builtin-notes-tools' && lastNotes && (!item.lastRunAt || lastNotes > item.lastRunAt)) {
+        item.lastRunAt = lastNotes;
+      }
+      return item;
+    });
+  }
+
+  function install({ name, kind = 'background', version = '1.0.0', author = 'Owner', description = '', rules = [], access = [] } = {}) {
+    const cleanName = String(name || '').trim().slice(0, 80);
+    req(cleanName.length >= 1, 'Enter a name for the tool.');
+    const cleanKind = KINDS.has(kind) ? kind : 'background';
+    const cleanVersion = String(version || '1.0.0').trim().slice(0, 32) || '1.0.0';
+    const cleanAuthor = String(author || 'Owner').trim().slice(0, 80) || 'Owner';
+    const cleanDesc = String(description || '').trim().slice(0, 300);
+    const id = 'app-' + randomUUID().slice(0, 8);
+    const now = Date.now();
+    run(
+      `INSERT INTO installed_apps
+        (id, name, kind, builtin, version, author, description, rules_json, access_json, paused, last_run_at, installed_at, updated_at)
+       VALUES (?,?,?,0,?,?,?,?,?,0,NULL,?,?)`,
+      id,
+      cleanName,
+      cleanKind,
+      cleanVersion,
+      cleanAuthor,
+      cleanDesc,
+      JSON.stringify(cleanRules(rules)),
+      JSON.stringify(cleanAccess(access)),
+      now,
+      now,
+    );
+    return format(one('SELECT * FROM installed_apps WHERE id=?', id));
+  }
+
+  function setPaused(id, paused) {
+    const row = one('SELECT * FROM installed_apps WHERE id=?', id);
+    req(row, 'Installed app not found.');
+    const now = Date.now();
+    run('UPDATE installed_apps SET paused=?, updated_at=? WHERE id=?', paused ? 1 : 0, now, id);
+    return format(one('SELECT * FROM installed_apps WHERE id=?', id));
+  }
+
+  function recordRun(id, at = Date.now()) {
+    const row = one('SELECT 1 FROM installed_apps WHERE id=?', id);
+    if (!row) return;
+    run('UPDATE installed_apps SET last_run_at=?, updated_at=? WHERE id=?', at, at, id);
+  }
+
+  function remove(id) {
+    const row = one('SELECT * FROM installed_apps WHERE id=?', id);
+    req(row, 'Installed app not found.');
+    req(!row.builtin, 'Built-in Bloom tools can be paused, not removed.');
+    run('DELETE FROM installed_apps WHERE id=?', id);
+    return { id };
+  }
+
+  return { list, install, setPaused, recordRun, remove };
+}

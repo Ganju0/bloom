@@ -208,7 +208,7 @@ Ask a character to build a tool, decide what events matter and define actions th
 
 Today • OpenRoom’s development tools built apps with predefined actions. In OpenBloom the character itself could write the event logic inside a running HTML app. Bloom A has a sandboxed canvas. The proposed app builder and background routines are still to come.
 
-Next • In Settings → Apps, list every installation, including background and paused tools. Open a tool to see its rules, version, author, access and last run. Pause or remove it there. Try one memory tool across characters with separate data, an override and memory off. Test live updates, a request for more access and rollback.
+Next • Try one memory tool across characters with separate data, an override and memory off. Test live updates, a request for more access and rollback. (Settings → Apps now lists every built-in and custom installation—including background and paused tools—with rules, version, author, access, last run, and pause/resume/remove controls.)
 
 ### What can trigger an app?
 <!-- app-boundaries | In progress | Owner question • Proposed access rules -->

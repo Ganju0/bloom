@@ -750,6 +750,7 @@ function Bloom() {
           <Settings
             access={{character:room, chat, chats, refresh, activity:thread.appActivity,
               notes:data.notes.filter(n=>n.room===room.id)}}
+            installedApps={data.installedApps || []}
             theme={
               <Theme
                 look={look}

@@ -2,6 +2,7 @@ import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
+import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
 import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
@@ -90,6 +91,7 @@ ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
 ${viewSchema}
+${installedAppsSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
@@ -103,6 +105,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const personas = personaStore({ one, all, run, parseImage });
   const views = liveViews({one,run});
   const access = appAccess({one,all,run});
+  const installedApps = installedAppsStore({ one, all, run });
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
@@ -605,6 +608,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       })),
       personas: personas.list(),
       filesRevision,
+      installedApps: installedApps.list(),
       lorebooks: books.list(),
       notes: all('SELECT * FROM notes ORDER BY title'),
     };
@@ -2056,6 +2060,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = media.clearStudioDraft(p.room, p.id);
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
+    } else if (type === 'appInstall') {
+      result = installedApps.install(p);
+    } else if (type === 'appPause') {
+      result = installedApps.setPaused(p.id, Boolean(p.paused));
+    } else if (type === 'appRemove') {
+      result = installedApps.remove(p.id);
     } else if (type === 'mediaDelete') {
       result = media.deleteMedia(p.id);
     } else if (type === 'mediaUseWallpaper') {
