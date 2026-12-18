@@ -186,6 +186,29 @@ export function app({
         });
         return res.end(canvasBridge(t.state,t.lastResult)+html);
       }
+      if (path === '/vault-app') {
+        const app = core.vaultApp(id);
+        if (!app) return json({ error: 'Saved app not found.' }, 404);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy':
+            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+        });
+        return res.end(canvasBridge(app.state, null) + app.html);
+      }
+      if (path === '/api/canvas-library') {
+        return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));
+      }
+      if (path === '/api/canvas-download' || path === '/api/vault-download') {
+        const file = path === '/api/canvas-download' ? core.canvasDownload(id) : core.vaultDownload(id);
+        if (!file) return json({ error: 'HTML download unavailable.' }, 404);
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${file.filename}"`,
+          'X-Content-Type-Options': 'nosniff',
+        });
+        return res.end(file.html);
+      }
       if (path === '/api/versions') return json(core.versions(id));
       if (path === '/api/card.png') {
         const png = encodeCardPng(core.art(id), JSON.parse(core.exportCard(id)));

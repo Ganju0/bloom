@@ -16,6 +16,8 @@ Read the original Bloom blueprint (local `../../../bloom/PROJECT.md`), especiall
 
 ## App permissions
 
+2026-12-18 · Implemented versioned Canvas saves, undo/restore/clear, room-wide Canvas picker, download, soft delete/Trash, and single-file **HTML Vault** (**Save to Apps**) in `server/canvas.mjs` and `src/canvas.tsx`. Each canvas turn retains up to 50 state snapshots copied independently on branch forks. Vault apps run in the same `sandbox="allow-scripts"` iframe CSP with versioned rollback and app-scoped state isolated from chat prompts. Automated backend tests and Firefox checks (320, 390 and 1280 px) passed; physical device verification remains due.
+
 2026-12-18 · Implemented opt-in single-job failure diagnostics (`server/diagnostics.mjs`). Default off in **Settings → Apps → Job diagnostics**. **Explain this failure** on a failed Media Studio Queue job previews the exact allowlisted JSON payload and **Local / LAN** vs **Remote provider** destination before sending one tool-less request, rejects stale, revoked, provider-switched, or cross-room approvals, grants no workflow edit, retry or host access, and records **Disclosure activity** across restarts. Automated tests cover synthetic secrets, unrelated failures, provider switches and restarts; Firefox verified 320, 390 and 1280 px. Live ComfyUI and physical device checks remain due.
 
 Requested checkpoint · Inspect existing permissions together in Settings → Apps and open Activity from the chat that owns the request. Keep access changes in their current controls. Show scope, provider exposure, review requirements and whether an event can start a reply. Separate model capability from grants and icon visibility. Keep the optional fast helper independent.

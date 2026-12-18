@@ -733,7 +733,7 @@ function Bloom() {
           />
         );
       case 'canvas':
-        return <Canvas selected={canvas} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
+        return <Canvas roomId={room.id} selected={canvas} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
