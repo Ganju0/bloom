@@ -1,6 +1,6 @@
 # Continuing Bloom
 
-**Checkpoint · 18 December 2026** · The current milestone is branch-aware Live views. The next proposed implementation is an optional fast UI model. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
+**Checkpoint · 18 December 2026** · The current milestone is unified permission inspection and app activity. The next proposed implementation is an optional fast UI model. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
 
 Bloom is a single-owner browser desktop for character and game conversations, local model testing and creative tools. Prioritize real phone use, with laptop support throughout. Keep the full-width taskbar, the phone launcher under the raised chat and desktop menus attached to their chat window. Preserve native chat, drafts, permission controls and Stop when a character changes the interface.
 
@@ -11,6 +11,7 @@ Bloom is a single-owner browser desktop for character and game conversations, lo
 3. Use Node 22.13+ and OpenSSL. The shipped client runs with `./start.sh`. For an isolated test installation use `BLOOM_A_DATA="$(mktemp -d)" PORT=3004 ./start.sh`. Both bind HTTPS on 0.0.0.0. The usual port is 3003. Restart the running server after backend changes. Rebuild and reload after changing client code or the plan.
 4. Use a trusted LAN. Every permitted client can control the installation, including human-operated Ovis panes when configured. There is no development password. Keep the server off public networks. The default database is in `~/.bloom-a` and includes provider secrets. Stop the server before copying the data directory. Backups inside the database only protect against changes within that database.
 5. Start a chat with Sakura and a tool-capable model. Enable **Chat menu → Live view → Allow live views**. Ask for a journey with four map stops, a lantern meter and two choices. Take a route, regenerate, then revisit the first answer. Check the marker, meter and draft. Use the simulated test below if a model is unavailable.
+6. Open **Settings → Apps → Permissions & activity** and expand the relevant permission. Compare the offered tools with a normal send. In **Chat menu → Activity**, check the outcome, filter by app or branch and verify that an unsent draft survives. Use Notes access for original lookup receipts and the source reply for reviews. The current history shows the last 30 actions per chat. Restart the server and reload the generated client together.
 
 ## Next proposed change
 
@@ -27,7 +28,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 | Area | Already in the checkout | Remaining work |
 | --- | --- | --- |
-| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views and local state | Optional helper above. Unify permission inspection, activity, cancellation, scoped file edits and opt-in diagnostics for one failed job. |
+| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity | Optional helper above. Extend per-job cancellation, scoped file edits and opt-in diagnostics for one failed job. |
 | Canvas and reusable apps | Inline and expanded HTML, per-turn saves, a conversation picker and a reviewed result bridge | Versioned saves and undo, download, delete, Save to Apps, HTML Vault, package import/export, installation list, background tools, rules, event limits and rollback. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
@@ -43,14 +44,16 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | --- | --- |
 | Startup, sync and jobs | `server/index.mjs`, `server/lan.mjs`, `server/core.mjs`, `server/events.mjs`, `src/main.tsx`, `src/events.ts` |
 | Chat state, snapshots and prompts | `server/trees.mjs`, `server/context.mjs`, `server/prompt.mjs`, `server/memory.mjs`, `src/chat.tsx`, `src/inspector.tsx`, `src/drafts.ts` |
-| Apps and view rendering | `server/app-access.mjs`, `server/app-tools.mjs`, `server/character-edits.mjs`, `server/canvas.mjs`, `server/views.mjs`, `src/live-view.tsx`, `src/live-view.css` |
+| Apps and view rendering | `server/activity.mjs`, `src/activity.tsx`, `server/app-access.mjs`, `server/app-tools.mjs`, `server/character-edits.mjs`, `server/canvas.mjs`, `server/views.mjs`, `src/live-view.tsx`, `src/live-view.css` |
 | Comparison and routing | `server/comparisons.mjs`, `server/swap-queue.mjs`, `server/inference.mjs`, `server/providers.mjs`, `server/engines.mjs`, `src/compare.tsx` |
 | Media and local services | `server/media.mjs`, `server/comfy.mjs`, `server/llamaswap.mjs`, `server/ovis.mjs` |
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
 
-The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
+Unified permissions and activity · TypeScript, the production build, 173 automated tests, 29 Firefox scenarios, the two-session HTTPS reconnect test, simulated Herdr and local publishing checks passed. The import scenario used the two shipped starters. Firefox covered widths from 320 to 1920 px, including an extra 125% UI scale check at 320 and 390 px. A disposable database created on the previous main revision (`e467b7e`) retained its chat, grants and Notes receipt after upgrade. Physical devices and live providers still need verification.
+
+The earlier December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 
 Run from the repository root. The default browser scenario and each named scenario run separately. Firefox uses a disposable database and simulated endpoints. The publishing test uses a local Git remote.
 
@@ -62,6 +65,7 @@ npm run check
 npm test
 npm run test:browser
 CHECK_PLAN=1 npm run test:browser
+CHECK_ACTIVITY=1 npm run test:browser
 CHECK_VIEWS=1 npm run test:browser
 CHECK_VIEWS=1 VIEW_MOUSE=1 npm run test:browser
 bash tests/herdr.sh
@@ -76,6 +80,6 @@ For related changes, use one flag at a time with `npm run test:browser`. Example
 The owner confirmed synchronized streaming from either device and working Codex chat in Ovis. Record model, devices, result and remaining gaps for the following checks.
 
 - **Phone and laptop** — Open the keyboard halfway through a long reply. Check reading position, safe areas, mobile drag, rotation, app switching, split chat, lock, reconnect and Stop. Drafts are local to a browser and chat. The selected branch is currently shared.
-- **Tool-capable provider** — Try a permitted Note, stale artwork proposal, preference recall after deleting the source chat, one Canvas result and ten view updates. Revoke during a request and check the provider payload and the restored branch.
+- **Tool-capable provider** — Try a permitted Note, stale artwork proposal, preference recall after deleting the source chat, one Canvas result and ten view updates. Revoke during a request and check Activity, the provider payload and the restored branch. A restored chat starts with empty activity and no chat grants. Room grants still apply.
 - **Local GPU** — Overlap comparisons in two chats. Start with the loaded base and presets, then a large cold model. Check shared seeds, repeats, failure recovery, queue order, settings, speed and Stop against the provider. Test a real ComfyUI image and video, interrupt and reconnect.
-- **Recovery** — Use disposable data. Check a conflicting Files edit, repeated import, a whole-tree restore and a separate data-directory restore. Confirm grants stay off on a restored chat. Verify normal generation statistics and saved comparison inputs after a restart.
+- **Recovery** — Use disposable data. Check a conflicting Files edit, repeated import, a whole-tree restore and a separate data-directory restore. Confirm chat grants stay off and room grants still apply on a restored chat. Verify normal generation statistics and saved comparison inputs after a restart.

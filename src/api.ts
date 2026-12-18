@@ -315,6 +315,7 @@ export type Thread = {
   liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];
+  recentActions?: (AppCall & {job:string;turn:string;receipt:number;reply:string|null})[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
   comparisons?: Comparison[];

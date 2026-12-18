@@ -27,7 +27,7 @@ const record = x=>x && typeof x==='object' && !Array.isArray(x);
 const keys = (x,allowed)=>record(x) && Object.keys(x).every(k=>allowed.includes(k));
 const format = card=>card.spec==='chara_card_v2'?2:3;
 const changed = 'Character or artwork changed. Reopen the editor or request a fresh proposal.';
-const lifetime = 24*60*60*1000;
+export const proposalLifetime = 24*60*60*1000;
 
 export function characterEdits({one,all,run,media,parseImage,validateImage,onPath}) {
   function revision(room) {
@@ -121,7 +121,7 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     check(changes.length || Object.keys(images).length,'No character changes requested.');
     return {card,changes,images,...artwork(room,images,false,attachment)};
   }
-  function session(chat,job,turn,permission,signal,log,messages) {
+  function session(chat,job,turn,permission,signal,recordCall,messages) {
     const room=chat.room;
     const parent=permission && one("SELECT u.id FROM turns t JOIN turns u ON u.id=t.parent WHERE t.id=? AND u.role='user' AND u.chat=?",turn,chat.id)?.id;
     const attachment=parent && messages?.some(m=>m.image===parent)?parent:null;
@@ -166,10 +166,10 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
           summary='Proposed '+[...changes.map(c=>c.field),...Object.keys(images)].join(', ');
         }
         if(call.id) cache.set(call.id,{signature,value});
-        log.push({tool,status:'ok',summary,at:Date.now()});
+        recordCall({tool,status:'ok',summary,at:Date.now()});
         return value;
       } catch(error) {
-        log.push({tool,status:'blocked',summary:error.message,at:Date.now()});
+        recordCall({tool,status:'blocked',summary:error.message,at:Date.now()});
         return {error:error.message};
       }
     }
@@ -177,39 +177,43 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
   }
   function finish(job,status) {
     if(status!=='done') run("DELETE FROM character_drafts WHERE job=? AND status='pending'",job);
-    run("DELETE FROM character_drafts WHERE status='pending' AND at<?",Date.now()-lifetime);
+    run("DELETE FROM character_drafts WHERE status='pending' AND at<?",Date.now()-proposalLifetime);
   }
   function list(chat) {
     const current=revision(chat.room);
     return all(`SELECT d.id,d.turn,d.status,d.base,d.applied,d.at FROM character_drafts d
       JOIN jobs j ON j.id=d.job WHERE d.chat=? AND j.status='done'`,chat.id)
       .map(({id,turn,status,base,applied,at})=>({id,turn,status,
-        stale:status==='pending'?base!==current || at<Date.now()-lifetime:applied!==current}));
+        stale:status==='pending'?base!==current || at<Date.now()-proposalLifetime:applied!==current}));
   }
   function decide(chat,id,action) {
     const d=check(one(`SELECT d.* FROM character_drafts d JOIN jobs j ON j.id=d.job
       WHERE d.id=? AND d.room=? AND d.chat=? AND j.status='done'`,id,chat.room,chat.id),'Proposal unavailable.');
     const room=chat.room;
+    const decision=status=>run("UPDATE app_activity SET status=? WHERE job=? AND tool='character_propose' AND status IN ('staged','applied')",status,d.job);
     check(onPath(chat,d.turn),'Open the original branch first.');
     if(action==='undoCharacterEdit') {
       check(d.status==='applied' && revision(room)===d.applied,changed);
       restore({room,version:d.version});
       run("UPDATE character_drafts SET status='undone' WHERE id=?",id);
+      decision('undone');
       return {};
     }
     check(d.status==='pending','Already reviewed.');
     if(action==='rejectCharacterEdit') {
+      decision('rejected');
       run('DELETE FROM character_drafts WHERE id=?',id);
       return {};
     }
     const permission=grant(room);
-    check(permission?.revision===d.permission && revision(room)===d.base && d.at>=Date.now()-lifetime,changed);
+    check(permission?.revision===d.permission && revision(room)===d.base && d.at>=Date.now()-proposalLifetime,changed);
     const {args,hashes,attachment}=JSON.parse(d.patch);
     const proposal=prepare(room,args,permission,attachment);
     check(JSON.stringify(hashes)===JSON.stringify(proposal.hashes),'Gallery image changed.');
     if(action==='reviewCharacterEdit') return {changes:proposal.changes,images:proposal.images,attachment};
     check(action==='approveCharacterEdit');
     const version=write(room,proposal.card,proposal.result);
+    decision('applied');
     run("UPDATE character_drafts SET status='applied',patch=NULL,version=?,applied=? WHERE id=?",version,revision(room),id);
     return {};
   }

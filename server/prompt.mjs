@@ -25,6 +25,7 @@ function declarations(memory,comfy,notes,editing,images,view) {
   ];
 }
 /**
+ * @param {{enabled:boolean}|null} [notes]
  * @param {{enabled:boolean,images:boolean}|null} [character]
  * @param {{enabled:boolean,scene?:object|null}|null} [view]
  */

@@ -442,10 +442,13 @@ test('syncs workflows, executes ComfyUI jobs with input uploads & AI tools, and 
   // Job is awaiting approval; approving it runs ComfyUI and attaches media to the chat turn
   const pendingJob = core.thread(chat.id).comfyJobs.find((j) => j.status === 'awaiting_approval');
   assert.ok(pendingJob);
+  assert.equal(core.thread(chat.id).recentActions[0].status,'awaiting_approval');
+  assert.doesNotMatch(JSON.stringify(core.thread(chat.id).recentActions),/shrine|sunset|portrait/i);
   await core.action('comfyApprove', { id: pendingJob.id });
   await waitFor(() => core.state().comfy.jobs.find((j) => j.id === pendingJob.id)?.status === 'done');
   const finished = core.thread(chat.id).comfyJobs.find((j) => j.id === pendingJob.id);
   assert.equal(finished.mediaIds.length, 1);
+  assert.equal(core.thread(chat.id).recentActions[0].status,'done');
   assert.equal(submittedPrompts.at(-1)['1'].inputs.text, 'Misty mountain shrine');
   assert.equal(submittedPrompts.at(-1)['3'].inputs.width, 768);
   assert.equal(submittedPrompts.at(-1)['4'].inputs.cfg, 5.5);
@@ -975,5 +978,7 @@ test('compiles ComfyUI V3 COMFY_DYNAMICCOMBO_V3 & socketless widgets, resolves s
     },
   });
   await waitFor(() => !core.state().jobs.some((j) => j.chat === chat.id && j.status === 'running'));
+  assert.equal(core.thread(chat.id).recentActions[0].status,'failed');
+  assert.doesNotMatch(JSON.stringify(core.thread(chat.id).recentActions),/KSampler|sampler_name|Err Flow/);
   assert.match(seenToolErr, /KSampler \(#4\)\.sampler_name: Value not in list/);
 });
