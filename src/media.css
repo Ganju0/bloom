@@ -180,3 +180,81 @@
   max-height: 360px;
   object-fit: contain;
 }
+
+.diagWrap {
+  margin-top: 4px;
+  min-width: 0;
+}
+.diagCard,
+.diagResult {
+  margin-top: 4px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.diagDestLabel {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.diagDestLabel select {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+.diagMetaRow {
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.diagDestText {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.diagBadge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--line);
+  white-space: nowrap;
+}
+.diagBadge.remote {
+  border-color: color-mix(in srgb, #f59e0b 55%, var(--line));
+  background: color-mix(in srgb, #f59e0b 14%, transparent);
+}
+.diagBadge.local {
+  border-color: color-mix(in srgb, #22c55e 45%, var(--line));
+  background: color-mix(in srgb, #22c55e 12%, transparent);
+}
+.diagPreview {
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  font-size: 11px;
+  line-height: 1.4;
+  max-height: 200px;
+  overflow: auto;
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.diagAnswer {
+  font-size: 13px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.diagActions {
+  flex-wrap: wrap;
+  gap: 6px;
+}
