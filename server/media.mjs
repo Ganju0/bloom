@@ -11,6 +11,7 @@ import {
   sanitizeComfyError,
   validateBindings,
 } from './comfy.mjs';
+import { generateThumbnail } from './thumbnails.mjs';
 import {
   detectStabilityMatrixDir,
   resolveStabilityMatrixDir,
@@ -170,8 +171,11 @@ export function createMediaSystem({
   applyWallpaper = () => {},
 }) {
   const mediaDir = directory ? join(directory, 'media') : null;
+  const thumbDir = directory ? join(directory, 'thumbnails') : null;
   if (mediaDir) mkdirSync(mediaDir, { recursive: true, mode: 0o700 });
+  if (thumbDir) mkdirSync(thumbDir, { recursive: true, mode: 0o700 });
   const memoryBlobs = new Map();
+  const memoryThumbs = new Map();
   const client = createComfyClient({ fetcher });
   const liveJobs = new Map();
   let cachedObjectInfo = { url: '', at: 0, data: {} };
@@ -200,6 +204,45 @@ export function createMediaSystem({
       const full = join(mediaDir, filename);
       if (existsSync(full)) unlinkSync(full);
     } else memoryBlobs.delete(filename);
+  }
+
+  function readThumb(id) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(id)) return null;
+    if (thumbDir) {
+      for (const [ext, mime] of [['.webp', 'image/webp'], ['.png', 'image/png']]) {
+        const full = join(thumbDir, id + ext);
+        if (existsSync(full)) return { bytes: readFileSync(full), mime };
+      }
+      return null;
+    }
+    return memoryThumbs.get(id) || null;
+  }
+
+  function saveThumb(id, bytes, ext, mime) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(id)) return;
+    if (thumbDir) writeFileSync(join(thumbDir, id + ext), bytes);
+    else memoryThumbs.set(id, { bytes: Buffer.from(bytes), mime });
+  }
+
+  function deleteThumb(id) {
+    if (!/^[a-zA-Z0-9._-]+$/.test(id)) return;
+    if (thumbDir) {
+      for (const ext of ['.webp', '.png']) {
+        const full = join(thumbDir, id + ext);
+        if (existsSync(full)) unlinkSync(full);
+      }
+    } else memoryThumbs.delete(id);
+  }
+
+  function ensureThumb(id, bytes, mime) {
+    try {
+      const generated = generateThumbnail(bytes, mime);
+      if (!generated) return null;
+      saveThumb(id, generated.bytes, generated.ext, generated.mime);
+      return { bytes: generated.bytes, mime: generated.mime };
+    } catch {
+      return null;
+    }
   }
 
   function getSmConfig() {
@@ -721,12 +764,23 @@ export function createMediaSystem({
     return { room };
   }
 
-  function readMedia(id) {
+  function readMedia(id, { thumb = false } = {}) {
     const row = one('SELECT * FROM media_assets WHERE id=?', id);
     if (!row) return null;
+    const asset = formatAsset(row);
+    if (thumb && row.kind === 'image') {
+      let cached = readThumb(row.id);
+      if (!cached) {
+        const orig = readBlob(row.filename);
+        if (!orig) return null;
+        cached = ensureThumb(row.id, orig, row.mime);
+        if (!cached) return { asset, bytes: orig, isThumb: false };
+      }
+      return { asset: { ...asset, mime: cached.mime }, bytes: cached.bytes, isThumb: true };
+    }
     const bytes = readBlob(row.filename);
     if (!bytes) return null;
-    return { asset: formatAsset(row), bytes };
+    return { asset, bytes, isThumb: false };
   }
 
   function saveUploadedMedia(room, name, bytes, mimeHint = '') {
@@ -740,6 +794,7 @@ export function createMediaSystem({
     const id = uid();
     const filename = id + ext;
     saveBlob(filename, bytes);
+    if (kindFor(mime, filename) === 'image') ensureThumb(id, bytes, mime);
     const now = Date.now();
     transaction(() => {
       run(
@@ -768,6 +823,7 @@ export function createMediaSystem({
     const row = ensure(one('SELECT * FROM media_assets WHERE id=?', id), 'Media asset not found.');
     run('DELETE FROM media_assets WHERE id=?', id);
     deleteBlob(row.filename);
+    deleteThumb(row.id);
     return { id };
   }
 
@@ -949,6 +1005,7 @@ export function createMediaSystem({
           const filename = assetId + ext;
           saveBlob(filename, file.bytes);
           const kind = out.kind || kindFor(file.mime, filename);
+          if (kind === 'image') ensureThumb(assetId, file.bytes, file.mime);
           const now = Date.now();
           transaction(() => {
             run(

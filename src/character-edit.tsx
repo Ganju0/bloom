@@ -112,7 +112,7 @@ function Picker({room,slot,choose,close}:{room?:Room;slot:Slot;choose:(id:string
           !['image/png','image/jpeg','image/webp'].includes(asset.mime)}
           aria-label={'Gallery image '+(i+1)+' · '+new Date(asset.createdAt).toLocaleString()}
           onClick={()=>choose(asset.id)}>
-          <img loading="lazy" src={mediaUrl(asset.id)} alt=""/>
+          <img loading="lazy" src={mediaUrl(asset.id) + "&thumb=1"} alt=""/>
         </button>)}
       </div>}
       {(cursors.length>1 || data?.next) && <div className="row">
