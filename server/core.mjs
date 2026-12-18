@@ -278,8 +278,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
     return path.reverse();
   }
-  const select = (chat, id) =>
+  const select = (chat, id) => {
     run('UPDATE chats SET leaf=?,updated=? WHERE id=?', id, Date.now(), chat);
+    tree.rememberDescendant(chat, id);
+  };
   // Forking earlier in the active path inherits its current settings. A target
   // outside that path belongs to a different revision.
   function onPath(chat, target) {
@@ -622,8 +624,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
-  function thread(id) {
-    const chat = getChat(id);
+  function thread(id, leaf) {
+    const base = baseline(id);
+    if (leaf && leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', id, leaf))
+      base.leaf = leaf;
+    const chat = tree.context(base);
     const labels = tree.labels(chat.id);
     const groups = tests.list(id);
     const preview = summaryPreview(chat);
@@ -2315,7 +2320,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       else {
         const turn = getTurn(chat.id, p.turn);
         if (type === 'branchLabel') tree.label(turn.id, p);
-        else if (type === 'select') select(chat.id, turn.id);
+        else if (type === 'select') {
+          const target = p.follow ? tree.descendantLeaf(chat.id, turn.id) : turn.id;
+          if (p.local) tree.rememberDescendant(chat.id, target);
+          else select(chat.id, target);
+          result = { leaf: target };
+        }
         else if (type === 'branch') {
           transaction(() => copyTurn(scopeFor(chat, turn.id), turn));
         } else if (type === 'greeting') {
@@ -2327,7 +2337,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             chat.id,
             greeting,
           );
-          if (found) select(chat.id, found.id);
+          if (found) select(chat.id, tree.descendantLeaf(chat.id, found.id));
           else append(chat.id, null, 'assistant', greeting, '', chat.leaf);
         } else if (['edit', 'messageHistory', 'restoreMessage'].includes(type)) {
           // A visible comparison sibling can be edited without moving the

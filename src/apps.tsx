@@ -927,6 +927,7 @@ export function History({
   chats,
   thread,
   choose,
+  openSplit,
   act,
   close,
 }: {
@@ -935,6 +936,7 @@ export function History({
   profile: ReturnType<typeof profile> & { provider: string };
   thread: Thread;
   choose: (id: string) => void;
+  openSplit?: (chat: string, turn: string) => void;
   act: Action;
   close: () => void;
 }) {
@@ -1016,6 +1018,14 @@ export function History({
         select={async (turn) => {
           if (await act('select', { chat: c.id, turn })) close();
         }}
+        openSplit={
+          openSplit
+            ? (turn) => {
+                openSplit(c.id, turn);
+                close();
+              }
+            : undefined
+        }
       />
       <div className="stack">
         <form

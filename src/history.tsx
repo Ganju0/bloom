@@ -214,11 +214,13 @@ export function ChatHistory({ thread }: { thread: Thread }) {
 export function BranchTree({
   thread,
   select,
+  openSplit,
   act,
 }: {
   thread: Thread;
   act: Action;
   select: (id: string) => void;
+  openSplit?: (id: string) => void;
 }) {
   const labels = thread.labels || {};
   const [stars, filterStars] = useState(false);
@@ -365,6 +367,14 @@ export function BranchTree({
                 )}
               </span>
             </button>
+            {openSplit && (
+              <Btn
+                icon="Columns2"
+                size={14}
+                label={'Open branch #' + ids.get(t.id) + ' in split'}
+                run={() => openSplit(t.id)}
+              />
+            )}
             <Btn
               icon="Pencil"
               size={14}

@@ -82,6 +82,8 @@ function Bloom() {
   const [width] = usePref('width', 436);
   const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
   const [split, setSplit] = useState('');
+  const [splitLeaf, setSplitLeaf] = useState('');
+  const [splitThread, setSplitThread] = useState<Thread>();
   const [chatOpen, setChatOpen] = useState(true);
   const [mobile, setMobile] = useState(innerWidth <= 820);
   const [wins, windows] = useState<Win[]>([]);
@@ -106,12 +108,13 @@ function Bloom() {
   const chats = data?.chats.filter((c) => c.room === room?.id) || [];
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
-    other = chats.find((c) => c.id === split && c.id !== id)?.id;
+    other = chats.find((c) => c.id === split && (c.id !== id || !!splitLeaf))?.id;
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const [owner, attachTo] = useState('');
   const [appOwners, assign] = useState<Record<string, string>>({});
-  const second = !mobile && appOwners.chats === 'second' && other && threads[other];
+  const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
+  const second = !mobile && appOwners.chats === 'second' && other && otherThread;
   const canvasThread =
     (!mobile && appOwners.canvas === 'second' && other && threads[other]) || threads[id];
   const thread = threads[id];
@@ -258,8 +261,8 @@ function Bloom() {
     setSwapTab((prev) => ({ connection, page: 1, seq: prev.seq + 1 }));
     open('llamaswap');
   };
-  const views = useRef({ id, other, visible, room: room?.id });
-  views.current = { id, other, visible, room: room?.id };
+  const views = useRef({ id, other, visible, room: room?.id, splitLeaf });
+  views.current = { id, other, visible, room: room?.id, splitLeaf };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
   const stateRequest = useRef(0);
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
@@ -275,6 +278,11 @@ function Bloom() {
       const result = await api<Thread>('thread?id=' + key);
       const thread = withCheckpoint(result, read.patch);
       if (reads.current.get(key) === read) setThreads((prev) => ({ ...prev, [key]: thread }));
+      if (key === views.current.id && views.current.splitLeaf) {
+        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(views.current.splitLeaf))
+          .then((t) => setSplitThread(t))
+          .catch(() => {});
+      }
       return thread;
     } finally {
       if (reads.current.get(key) === read) reads.current.delete(key);
@@ -332,15 +340,36 @@ function Bloom() {
     attachTo('');
     assign({});
     setSplit('');
+    setSplitLeaf('');
+    setSplitThread(undefined);
     setSheet('full');
     setChatOpen(true);
     windows([]);
     popup('');
   };
+  const openSplitBranch = async (chatId: string, leafId: string) => {
+    desktop.reset();
+    setChatOpen(true);
+    setSplit(chatId);
+    setSplitLeaf(leafId);
+    try {
+      const t = await api<Thread>('thread?id=' + chatId + '&leaf=' + encodeURIComponent(leafId));
+      setSplitThread(t);
+    } catch (e) {
+      errorOf(e);
+    }
+  };
   const perform = async (type: string, input: object = {}, secondary = false) => {
     try {
       alert('');
-      const result = await api(type, input);
+      const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
+      const result = await api(type, localCursor ? { ...input, local: true } : input);
+      if (localCursor && result?.leaf) {
+        setSplitLeaf(result.leaf);
+        const t = await api<Thread>('thread?id=' + id + '&leaf=' + encodeURIComponent(result.leaf));
+        setSplitThread(t);
+        return result;
+      }
       if (type === 'game') return result;
       if (type === 'stop') {
         // The request can work while a phone's event stream is asleep.
@@ -704,6 +733,7 @@ function Bloom() {
             profile={{ ...profile(choice ? choice.baseRef : '', tune, choice?.capacity), provider: engine }}
             activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
             choose={(key) => choose(key, rid, !!second)}
+            openSplit={!mobile ? (chatId, turnId) => void openSplitBranch(chatId, turnId) : undefined}
             act={second ? secondAct : act}
           />
         );
@@ -797,6 +827,8 @@ function Bloom() {
     if (other) {
       if (owner === 'second') popup('');
       setSplit('');
+      setSplitLeaf('');
+      setSplitThread(undefined);
       return;
     }
     setChatOpen(true);
@@ -1085,7 +1117,7 @@ function Bloom() {
       )}
       {(mobile || chatOpen) && (
         <div className="panes">
-          {!mobile && other && threads[other] && pane(threads[other], true)}
+          {!mobile && other && otherThread && pane(otherThread, true)}
           {pane(thread)}
         </div>
       )}
