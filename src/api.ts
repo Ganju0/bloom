@@ -548,6 +548,7 @@ export type SystemInfo = {
   gpu: string[][];
 };
 export type Result = {
+  leaf?: string;
   suggestion?: string;
   chat?: string;
   deleted?: string;

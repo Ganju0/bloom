@@ -297,7 +297,7 @@ function Message({
     show('');
     if (choice === turn) return;
     if ('greeting' in choice) void change('greeting', { index: choice.greeting });
-    else void change('select', { turn: choice.id });
+    else void change('select', { turn: choice.id, follow: true });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
   const recovery = turn.id === chat.leaf && job && thread.recovery === job.id ? job : undefined;
