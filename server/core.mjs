@@ -1,5 +1,5 @@
 import { liveViews, viewSchema } from './views.mjs';
-import { canvasResults, canvasSchema } from './canvas.mjs';
+import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
 import { fileSchema, fileStore } from './files.mjs';
@@ -265,7 +265,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Message not found in this chat.',
     );
-  const canvas=canvasResults({one,run,onPath,getTurn,tree,checkBranchVersion});
+  const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],
       seen = new Set();
@@ -386,6 +386,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
     run('INSERT INTO live_views SELECT ?,document FROM live_views WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
+    canvas.copySaveHistory(turn.id, chat.id, id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
@@ -2054,6 +2055,62 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = await media.stopJob(p.id);
     } else if (type === 'comfyClearDraft') {
       result = media.clearStudioDraft(p.room, p.id);
+    } else if (type === 'vaultSaveApp') {
+      getRoom(p.room);
+      let html = typeof p.html === 'string' ? p.html : '';
+      let initialState = null;
+      let sourceChat = null;
+      let sourceTurn = null;
+      if (p.chat && p.turn) {
+        const srcChat = getChat(p.chat);
+        ensure(srcChat.room === p.room, 'Canvas belongs to another room.');
+        const srcTurn = tree.resolve(scopeFor(srcChat, p.turn), getTurn(srcChat.id, p.turn));
+        ensure(srcTurn.role === 'assistant', 'Select an assistant canvas.');
+        html = extractCanvasHtml(srcTurn.content);
+        ensure(html, 'No HTML found in this canvas.');
+        sourceChat = srcChat.id;
+        sourceTurn = srcTurn.id;
+        if (p.includeState !== false) {
+          initialState = one('SELECT state FROM games WHERE turn=?', srcTurn.id)?.state ?? null;
+        }
+      }
+      const app = transaction(() =>
+        canvas.saveVaultApp({
+          roomId: p.room,
+          title: p.title,
+          description: p.description || '',
+          note: p.note || '',
+          appId: p.appId,
+          expectedVersion: p.expectedVersion,
+          html,
+          sourceChat,
+          sourceTurn,
+          initialState,
+        }),
+      );
+      changed(sourceChat || '');
+      return { app };
+    } else if (type === 'vaultAppVersions') {
+      getRoom(p.room);
+      return canvas.listVaultAppVersions(p.room, p.appId);
+    } else if (type === 'vaultRollbackApp') {
+      getRoom(p.room);
+      const app = transaction(() => canvas.rollbackVaultApp(p.room, p.appId, p.versionId));
+      changed();
+      return { app };
+    } else if (type === 'vaultSaveState') {
+      getRoom(p.room);
+      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state));
+    } else if (type === 'vaultDeleteApp') {
+      getRoom(p.room);
+      const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
+      changed();
+      return res;
+    } else if (type === 'vaultRestoreApp') {
+      getRoom(p.room);
+      const app = transaction(() => canvas.restoreVaultApp(p.room, p.appId));
+      changed();
+      return { app };
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'mediaDelete') {
@@ -2148,8 +2205,31 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
         const state = JSON.stringify(p.state);
         ensure(state.length < 100000, 'Game save too large.');
-        run('INSERT OR REPLACE INTO games VALUES(?,?)', p.turn, state);
-        return {};
+        const saved = transaction(() => canvas.recordSave(chat.id, p.turn, state, 'save'));
+        return { versionId: saved.id };
+      }
+      if (type === 'canvasSaveVersions') {
+        return canvas.listSaveVersions(chat.id, p.turn);
+      }
+      if (type === 'canvasRestoreSave') {
+        const res = transaction(() => canvas.restoreSave(chat, p));
+        changed(chat.id);
+        return res;
+      }
+      if (type === 'canvasClearSave') {
+        const res = transaction(() => canvas.clearSave(chat, p));
+        changed(chat.id);
+        return res;
+      }
+      if (type === 'canvasHide') {
+        const res = transaction(() => canvas.hideCanvas(chat, p.turn));
+        changed(chat.id);
+        return res;
+      }
+      if (type === 'canvasUnhide') {
+        const res = transaction(() => canvas.unhideCanvas(chat, p.turn));
+        changed(chat.id);
+        return res;
       }
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
       if (
@@ -2446,6 +2526,28 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const chat=getChat(row.chat);
       const turn=tree.resolve(scopeFor(chat,id),row);
       return {content:turn.content,state:row.state,lastResult:onPath(chat,id)?canvas.lastResult(chat,turn):null};
+    },
+    canvasLibrary: (roomId, chatId) => {
+      getRoom(roomId);
+      return canvas.listLibrary(roomId, chatId || '');
+    },
+    vaultApp: (appId) => {
+      const app = canvas.getVaultApp(appId);
+      return app && !app.deleted_at ? app : null;
+    },
+    canvasDownload: (turnId) => {
+      const row = one('SELECT t.id,t.chat,t.content FROM turns t WHERE t.id=?', turnId);
+      if (!row) return null;
+      const chat = getChat(row.chat);
+      const turn = tree.resolve(scopeFor(chat, turnId), row);
+      const html = extractCanvasHtml(turn.content);
+      if (!html) return null;
+      return { filename: sanitizeDownloadFilename(extractCanvasTitle(turn.content, 'canvas')), html };
+    },
+    vaultDownload: (appId) => {
+      const app = canvas.getVaultApp(appId);
+      if (!app || app.deleted_at) return null;
+      return { filename: sanitizeDownloadFilename(app.title, 'vault-app'), html: app.html };
     },
     picture,
     portrait: personas.portrait,
