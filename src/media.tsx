@@ -23,6 +23,7 @@ import './media.css';
 type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: number };
 
 const mediaUrl = (id: string) => '/api/media?id=' + encodeURIComponent(id);
+const thumbUrl = (id: string) => '/api/media?id=' + encodeURIComponent(id) + '&thumb=1';
 
 function findModelMeta(value: unknown, models: StabilityMatrixModel[]) {
   const s = String(value || '').trim();
@@ -67,7 +68,7 @@ function ControlField({
   if (binding.type === 'image') {
     const str = String(value ?? '');
     const assetId = str.startsWith('media:') ? str.slice(6) : '';
-    const previewSrc = assetId ? mediaUrl(assetId) : str.startsWith('data:image/') ? str : '';
+    const previewSrc = assetId ? thumbUrl(assetId) : str.startsWith('data:image/') ? str : '';
     return (
       <div className="stack compact mediaSlot">
         <div className="row">
@@ -126,7 +127,7 @@ function ControlField({
                   setPicking(false);
                 }}
               >
-                <img src={mediaUrl(img.id)} alt={img.prompt || 'Gallery image'} loading="lazy" />
+                <img src={thumbUrl(img.id)} alt={img.prompt || 'Gallery image'} loading="lazy" />
               </button>
             ))}
           </div>
@@ -1212,7 +1213,7 @@ export function MediaStudio({
                         {a.kind === 'video' ? (
                           <video src={mediaUrl(a.id)} muted playsInline loop autoPlay />
                         ) : (
-                          <img src={mediaUrl(a.id)} alt={a.prompt || 'Generated image'} />
+                          <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
                         )}
                       </button>
                     ))}
@@ -1261,7 +1262,7 @@ export function MediaStudio({
                   {a.kind === 'video' ? (
                     <video src={mediaUrl(a.id)} muted playsInline preload="metadata" />
                   ) : (
-                    <img src={mediaUrl(a.id)} alt={a.prompt || 'Media asset'} loading="lazy" />
+                    <img src={thumbUrl(a.id)} alt={a.prompt || 'Media asset'} loading="lazy" />
                   )}
                   <small className="mediaTileCap">
                     {a.kind === 'video' ? 'Video · ' : ''}
@@ -1616,7 +1617,7 @@ export function MediaStudio({
                           {asset.kind === 'video' ? (
                             <video src={mediaUrl(mid)} muted playsInline preload="metadata" />
                           ) : (
-                            <img src={mediaUrl(mid)} alt={asset.prompt || 'Output'} />
+                            <img src={thumbUrl(mid)} alt={asset.prompt || 'Output'} loading="lazy" />
                           )}
                         </button>
                       );

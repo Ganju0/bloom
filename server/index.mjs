@@ -128,9 +128,11 @@ export function app({
       if (path === '/api/comfy-workflow') return json(await core.comfyWorkflow(id));
       if (path === '/api/gallery') return json(core.gallery(Object.fromEntries(url.searchParams)));
       if (path === '/api/media') {
-        const found = core.readMedia(id);
+        const thumb = url.searchParams.get('thumb') === '1' || url.searchParams.get('thumb') === 'true';
+        const found = core.readMedia(id, { thumb });
         if (!found) return json({ error: 'Media unavailable.' }, 404);
-        const { asset, bytes } = found;
+        const { asset, bytes, isThumb } = found;
+        const thumbHeader = thumb ? { 'X-Bloom-Thumb': isThumb ? '1' : '0' } : {};
         const range = req.headers?.range;
         if (range) {
           const match = /^bytes=(\d+)-(\d*)$/.exec(range);
@@ -155,6 +157,7 @@ export function app({
           'Accept-Ranges': 'bytes',
           'Content-Length': String(bytes.length),
           'Cache-Control': 'private,max-age=86400',
+          ...thumbHeader,
         });
         return res.end(bytes);
       }
