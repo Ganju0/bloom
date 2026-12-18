@@ -371,13 +371,11 @@ export function CardEditor({
   close,
   act,
   versions,
-  error,
 }: {
   room?: Room;
   close: () => void;
   act: Action;
-  versions: () => void;
-  error: string;
+  versions: (dirty: boolean) => void;
 }) {
   const [format, setFormat] = useState(0),
     [initialFormat, setInitialFormat] = useState(0),
@@ -484,7 +482,7 @@ export function CardEditor({
         <Btn label="Back" icon="ArrowLeft" run={close} />
         <strong className="editorTitle">{room?.card.name || 'New character'}</strong>
         {room && (
-          <button type="button" onClick={versions}>
+          <button type="button" disabled={saving} onClick={()=>versions(dirty)}>
             History
           </button>
         )}
@@ -498,7 +496,7 @@ export function CardEditor({
         </button>
       </div>
       {stale && <p role="alert">Character or artwork changed elsewhere. Copy any unsaved text and reopen this editor.</p>}
-      {(issue || error) && <p role="alert">{issue || error}</p>}
+      {issue && <p role="alert">{issue}</p>}
       <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
           <Artwork room={room} images={images} update={setImages}/>
