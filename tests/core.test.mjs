@@ -1099,7 +1099,10 @@ test('exclusions remove images, keyword triggers and token costs and reject inva
     [],
     { draft: { excluded: true } },
     { [turn]: { text: '' } },
-    { [turn]: { role: 'system' } },
+    { [turn]: { unknown: true } },
+    { [turn]: { role: 'tool' } },
+    { [turn]: { pinned: 'yes' } },
+    { [turn]: { order: 0 } },
     { [turn]: { excluded: 1 } },
     { [turn]: { insert: { role: 'tool', position: 'after', text: 'Bad' } } },
   ]) {

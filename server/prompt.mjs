@@ -294,43 +294,137 @@ export function assemble(
   // Keep the complete tail of an exchange even if an inserted message
   // follows the target. A correction also needs the preceding dialogue.
   const required = mode === 'correct' ? 2 : 1;
-  let kept = 0,
-    trimmed = 0;
+  let lastNonInsert = -1;
   for (let i = path.length - 1; i >= 0; i--) {
-    const turn = path[i];
+    if (!path[i].position) {
+      lastNonInsert = i;
+      break;
+    }
+  }
+  const entries = path.map((turn, i) => {
+    const originalRole = turn.originalRole || turn.role;
     const text =
-      turn.role === 'assistant' && !turn.replaced && !turn.position && !turn.summary
+      originalRole === 'assistant' && !turn.replaced && !turn.position && !turn.summary
         ? render(turn.content).replace(/```html\s*\n[\s\S]*?```/gi, '[Interactive HTML canvas]')
         : turn.content;
-    const name = turn.role === 'assistant' ? card.name : user;
+    const name = originalRole === 'assistant' ? card.name : user;
+    const tags = [
+      turn.pinned && 'pinned',
+      turn.originalRole && 'role: ' + turn.role,
+      turn.reordered && 'reordered',
+      turn.replaced && 'replaced',
+    ].filter(Boolean);
     const source = turn.summary
       ? 'Summary · ' + turn.summary
       : turn.position
         ? 'Inserted ' + turn.position + ' #' + turn.number
-        : (mode === 'correct' && !kept ? 'Reply to rewrite' : name + ' · #' + turn.number) +
-          (turn.replaced ? ' · replaced' : '');
+        : (mode === 'correct' && i === lastNonInsert ? 'Reply to rewrite' : name + ' · #' + turn.number) +
+          (tags.length ? ' · ' + tags.join(' · ') : '');
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
     const item = message(turn.role, [{ source, text }], image);
-    const over = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
-    if ((over || i < minimumTrim) && kept >= required) {
-      trimmed = i + 1;
-      omissions.push(
-        (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +
-          ' omitted to fit the context.',
-      );
-      break;
+    const changed = !!(
+      turn.position ||
+      turn.replaced ||
+      turn.pinned ||
+      turn.originalRole ||
+      turn.reordered
+    );
+    return { turn, source, item, changed };
+  });
+  const hasPinned = entries.some((e) => e.turn.pinned);
+  let kept = 0,
+    trimmed = 0;
+  if (!hasPinned) {
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const { turn, source, item, changed } = entries[i];
+      const over = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
+      if ((over || i < minimumTrim) && kept >= required) {
+        trimmed = i + 1;
+        omissions.push(
+          (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +
+            ' omitted to fit the context.',
+        );
+        break;
+      }
+      if (turn.picture && mode === 'continue')
+        omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
+      input += item.tokens;
+      if (!turn.position) kept++;
+      history.push({
+        ...item,
+        changed: changed || undefined,
+        turn: turn.id === 'draft' ? undefined : turn.id,
+      });
     }
-    if (turn.picture && mode === 'continue')
-      omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
-    input += item.tokens;
-    if (!turn.position) kept++;
-    history.push({
-      ...item,
-      changed: turn.position || turn.replaced ? true : undefined,
-      turn: turn.id === 'draft' ? undefined : turn.id,
-    });
+    history.reverse();
+  } else {
+    const selected = new Set();
+    const fits = (tokens) =>
+      reserve ? input + tokens + reserve <= context : input + tokens < context;
+    for (let i = entries.length - 1; i >= 0 && kept < required; i--) {
+      const { turn, item } = entries[i];
+      selected.add(i);
+      input += item.tokens;
+      if (!turn.position) kept++;
+    }
+    const omittedPinned = [];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (selected.has(i) || !entries[i].turn.pinned) continue;
+      if (fits(entries[i].item.tokens)) {
+        selected.add(i);
+        input += entries[i].item.tokens;
+      } else {
+        omittedPinned.push(entries[i].turn.number);
+        trimmed++;
+      }
+    }
+    const omittedUnpinned = [];
+    let stop = false;
+    for (let i = entries.length - 1; i >= 0; i--) {
+      if (selected.has(i) || entries[i].turn.pinned) continue;
+      if (stop || !fits(entries[i].item.tokens) || i < minimumTrim) {
+        stop = true;
+        omittedUnpinned.push(entries[i]);
+        trimmed++;
+      } else {
+        selected.add(i);
+        input += entries[i].item.tokens;
+      }
+    }
+    if (omittedUnpinned.length) {
+      const nums = [...new Set(omittedUnpinned.filter((e) => !e.turn.position).map((e) => e.turn.number))].sort(
+        (a, b) => a - b,
+      );
+      if (nums.length) {
+        const ranges = [];
+        for (let i = 0; i < nums.length; i++) {
+          const start = nums[i];
+          while (nums[i + 1] === nums[i] + 1) i++;
+          ranges.push('#' + start + (nums[i] === start ? '' : '–' + nums[i]));
+        }
+        omissions.push(
+          (nums.length === 1 ? 'Message ' : 'Messages ') +
+            ranges.join(', ') +
+            ' omitted to fit the context.',
+        );
+      } else {
+        omissions.push(omittedUnpinned[0].source + ' omitted to fit the context.');
+      }
+    }
+    for (const num of omittedPinned.sort((a, b) => a - b))
+      omissions.push('Pinned message #' + num + ' omitted to fit the context.');
+    for (let i = 0; i < entries.length; i++) {
+      if (!selected.has(i)) continue;
+      const { turn, item, changed } = entries[i];
+      if (turn.picture && mode === 'continue')
+        omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
+      history.push({
+        ...item,
+        changed: changed || undefined,
+        turn: turn.id === 'draft' ? undefined : turn.id,
+      });
+    }
   }
-  history.reverse();
   // Both depths count retained dialogue, independent of each other. Keep
   // the assistant prefix last when completing a raw text continuation.
   const inserts = depthLore.reverse();

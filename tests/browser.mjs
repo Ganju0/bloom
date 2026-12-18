@@ -1110,6 +1110,41 @@ async function checkContextEditor() {
   await preview();
   await save();
   await inspector.getByText('This branch only').waitFor();
+  // Verify pinning, role override, and reordering in UI + 320px phone layout.
+  await click('Edit context');
+  await inspector.getByRole('button', { name: /#2 ·/ }).tap();
+  await inspector.getByLabel(/Pin to context/).check();
+  await inspector.getByLabel('Role for model').selectOption('system');
+  await inspector.getByLabel('Context position').selectOption('1');
+  await p.setViewportSize({ width: 320, height: 568 });
+  await noOverflow();
+  await p.setViewportSize({ width: 390, height: 844 });
+  await click('Preview');
+  await preview();
+  const reorderedMsgs = await inspector.locator('.promptMessage').evaluateAll((items) =>
+    items.map((el) => ({
+      role: el.dataset.role,
+      summary: el.querySelector('summary')?.textContent || '',
+    })),
+  );
+  const pinnedIdx = reorderedMsgs.findIndex((m) => m.summary.includes('#2') && m.summary.includes('pinned'));
+  const greetingIdx = reorderedMsgs.findIndex((m) => m.summary.includes('#1'));
+  assert.ok(pinnedIdx > 0 && greetingIdx > pinnedIdx, 'reordered #2 should precede #1 in preview');
+  assert.equal(reorderedMsgs[pinnedIdx].role, 'system', 'overridden role should show as system');
+  await save();
+  await click('Dismiss');
+  await p.getByText('Pinned to context · Model role: system · Reordered for model').waitFor();
+  await open();
+  await click('Edit context');
+  await click('Reset order');
+  await preview();
+  await save();
+  await click('Edit context');
+  await inspector.getByRole('button', { name: /#2 ·/ }).tap();
+  await click('Reset message');
+  await preview();
+  await save();
+  await inspector.getByText('This branch only').waitFor();
   await click('Edit context');
   await inspector.getByRole('button', { name: /#2 ·/ }).tap();
   await core.action('context', { chat: id, persona: 'Alex', note: 'Device update' });
