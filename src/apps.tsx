@@ -33,7 +33,25 @@ const form = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
   return Object.fromEntries(new FormData(e.currentTarget));
 };
-type Version = { artwork?:string[]; id: number; at: number; name: string; description?: string; first_mes?: string };
+type Version = {
+  artwork?: string[];
+  id: number;
+  at: number;
+  rev?: string;
+  source?: 'import' | 'user' | 'ai' | 'restore';
+  creatorVersion?: string;
+  name: string;
+  description?: string;
+  first_mes?: string;
+};
+const versionSourceLabel = (source?: Version['source']) =>
+  source === 'import'
+    ? 'Import'
+    : source === 'ai'
+      ? 'AI draft'
+      : source === 'restore'
+        ? 'Restore'
+        : 'User edit';
 export function Characters({
   rooms,
   chat,
@@ -78,12 +96,14 @@ export function Characters({
           <FindList
             items={versions}
             search="Search versions"
-            extract={(v) => v.name + ' ' + v.description}
+            extract={(v) => [v.name, v.rev ? 'v' + v.rev : '', versionSourceLabel(v.source), v.creatorVersion || '', v.description || ''].join(' ')}
             row={(v) => (
               <details key={v.id} className="snapshot">
                 <summary>
-                  {v.name} · {new Date(v.at).toLocaleString()}
+                  {v.rev ? `v${v.rev} · ` : ''}
+                  {v.name} · {versionSourceLabel(v.source)} · {new Date(v.at).toLocaleString()}
                 </summary>
+                {!!v.creatorVersion && <small>Creator version: {v.creatorVersion}</small>}
                 {!!v.artwork?.length && <small>Also restores {v.artwork.map(s=>s==='mobile'?'phone wallpaper':s==='desktop'?'desktop wallpaper':s).join(', ')}</small>}
                 <p>{v.description}</p>
                 <p>{v.first_mes}</p>
