@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS tree_backups(id TEXT PRIMARY KEY, chat TEXT REFERENCE
 CREATE INDEX IF NOT EXISTS backups_by_chat ON tree_backups(chat,at);
 CREATE TABLE IF NOT EXISTS backup_images(backup TEXT REFERENCES tree_backups ON DELETE CASCADE, turn TEXT, mime TEXT, bytes BLOB, PRIMARY KEY(backup,turn));
 CREATE TABLE IF NOT EXISTS restored_runs(chat TEXT REFERENCES chats, id TEXT, target TEXT REFERENCES turns ON DELETE SET NULL, data TEXT NOT NULL, PRIMARY KEY(chat,id));
+CREATE TABLE IF NOT EXISTS branch_descendants(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, leaf TEXT NOT NULL REFERENCES turns ON DELETE CASCADE);
 `;
 
 export function trees({ one, all, run, tests }) {
@@ -60,6 +61,53 @@ export function trees({ one, all, run, tests }) {
       child,
       to,
     );
+  }
+
+  function rememberDescendant(chatId, leafId) {
+    if (!leafId) return;
+    const seen = new Set([leafId]);
+    let row = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, leafId);
+    let cur = row?.parent;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      run('INSERT OR REPLACE INTO branch_descendants(turn,leaf) VALUES(?,?)', cur, leafId);
+      cur = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, cur)?.parent;
+    }
+  }
+
+  function isDescendant(chatId, ancestorId, candidateId) {
+    if (!candidateId || candidateId === ancestorId) return false;
+    const seen = new Set();
+    let cur = candidateId;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const row = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, cur);
+      if (!row) return false;
+      if (row.parent === ancestorId) return true;
+      cur = row.parent;
+    }
+    return false;
+  }
+
+  function descendantLeaf(chatId, turnId) {
+    let cur = turnId;
+    const seen = new Set();
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      const saved = one('SELECT leaf FROM branch_descendants WHERE turn=?', cur)?.leaf;
+      if (saved && isDescendant(chatId, cur, saved)) {
+        cur = saved;
+        continue;
+      }
+      const child = one(
+        'SELECT id FROM turns WHERE chat=? AND parent=? ORDER BY at DESC, rowid DESC LIMIT 1',
+        chatId,
+        cur,
+      )?.id;
+      if (!child) break;
+      cur = child;
+    }
+    return cur;
   }
 
   function context(chat) {
@@ -264,6 +312,10 @@ export function trees({ one, all, run, tests }) {
       comparisons: tests.backup(chat.id),
       lorebooks: all('SELECT book FROM lore_chats WHERE chat=?',chat.id).map(row=>row.book),
       labels: labels(chat.id),
+      descendants: all(
+        'SELECT d.turn,d.leaf FROM branch_descendants d JOIN turns t ON t.id=d.turn WHERE t.chat=?',
+        chat.id,
+      ),
       baseline: one(
         `SELECT c.title,c.leaf,c.persona,c.note,d.description,i.system,i.depth FROM chats c
         LEFT JOIN persona_details d ON d.chat=c.id LEFT JOIN instructions i ON i.chat=c.id WHERE c.id=?`,
@@ -306,6 +358,7 @@ export function trees({ one, all, run, tests }) {
       contexts,
       runs,
       labels: savedLabels = {},
+      descendants: savedDescendants = [],
       lorebooks = [],
       revisions = [],
     } = JSON.parse(row.data);
@@ -393,6 +446,10 @@ export function trees({ one, all, run, tests }) {
       );
     }
     for (const [turn, values] of Object.entries(savedLabels)) label(mapped(turn), values);
+    for (const { turn, leaf } of savedDescendants) {
+      if (ids.has(turn) && ids.has(leaf))
+        run('INSERT OR REPLACE INTO branch_descendants(turn,leaf) VALUES(?,?)', mapped(turn), mapped(leaf));
+    }
     run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
     const jobs = new Map(runs.map((r) => [r.id, uid()]));
     const restored = tests.restore(chat, comparisons, mapped, jobs);
@@ -411,6 +468,8 @@ export function trees({ one, all, run, tests }) {
   }
 
   return {
+    rememberDescendant,
+    descendantLeaf,
     label,
     labels,
     moveLabel,
