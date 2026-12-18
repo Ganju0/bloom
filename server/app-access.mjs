@@ -13,7 +13,10 @@ CREATE TABLE IF NOT EXISTS app_activity (
   turn TEXT NOT NULL, tool TEXT NOT NULL, status TEXT NOT NULL,
   summary TEXT NOT NULL, at INTEGER NOT NULL, sources TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS access_history ON app_activity(chat,at DESC);`;
+CREATE INDEX IF NOT EXISTS access_history ON app_activity(chat,at DESC);
+CREATE INDEX IF NOT EXISTS notes_history ON app_activity(chat,at DESC)
+  WHERE tool IN ('notes','notes_read','notes_list');
+CREATE INDEX IF NOT EXISTS activity_job ON app_activity(job);`;
 
 const unavailable = 'Note unavailable. List permitted notes again.';
 const fingerprint = note => createHash('sha256').update(JSON.stringify([note.id,note.title,note.body])).digest('base64url');
@@ -67,13 +70,14 @@ export function appAccess({one,all,run}) {
     run('DELETE FROM app_grants WHERE claimed=?',job);
   }
   function activity(chat) {
-    return all('SELECT rowid AS receipt,job,turn,tool,status,summary,at FROM app_activity WHERE chat=? ORDER BY at DESC,rowid DESC LIMIT 30',chat);
+    return all(`SELECT rowid AS receipt,job,turn,tool,status,summary,at FROM app_activity
+      WHERE chat=? AND tool IN ('notes','notes_read','notes_list') ORDER BY at DESC,rowid DESC LIMIT 30`,chat);
   }
 
   // Reconstruct an owner's receipt without archiving private text. Never
   // substitute an edited note for a passage returned by an earlier call.
   function receipt(chat,id) {
-    const record=one('SELECT sources FROM app_activity WHERE chat=? AND rowid=?',chat.id,id);
+    const record=one("SELECT sources FROM app_activity WHERE chat=? AND rowid=? AND tool IN ('notes_read','notes_list')",chat.id,id);
     requireValue(record,'This activity is unavailable.');
     return JSON.parse(record.sources).map(({id,revision,offset,length})=>{
       const note=one('SELECT * FROM notes WHERE room=? AND id=?',chat.room,id);

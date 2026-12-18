@@ -71,6 +71,7 @@ Edit the preview and tap **Apply summary**, or **Discard**. The generated previe
 - **Characters → Edit → Profile** sets a portrait and separate phone and desktop wallpapers. Upload images or use Gallery on a saved card. History can restore a card and the artwork touched by that save.
 - **Characters → Edit → Memory** controls cross-chat memories for this character. Review entries and edit the memory prompt there. Assistant defaults to memory on. It grants no operator access.
 - **Characters → Personas** lets you copy a persona onto a branch. **Lorebooks** manages independent books for the installation, selected characters or chats. Review imports and assignments before enabling them.
+- **Settings → Apps → Permissions & activity** shows the current chat’s grants and which tools a normal reply can use. **Chat menu → Activity** groups the last 30 actions by reply. Filter by app or current branch. The shared history leaves out private contents and raw errors.
 - **Settings → Apps** separates app visibility from Notes access and AI character editing. Notes grants cover future edits to selected notes. Character access can expose saved fields to your provider. Changes to cards or artwork require review. See [permissions and limits](docs/APPLICATION-CONTROLS.md).
 
 ## OpenBloom characters

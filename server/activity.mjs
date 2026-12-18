@@ -1,0 +1,68 @@
+import { proposalLifetime } from './character-edits.mjs';
+
+// The prompt inspector can hold raw queries, results and provider errors.
+// Never serialize those call objects (or an unrecognized model-supplied name).
+const actions = {
+  memory_search: 'Search memories',
+  memory_save: 'Save memory',
+  memory_update: 'Update memory',
+  memory_delete: 'Delete memory',
+  comfy_list_workflows: 'List workflows',
+  comfy_inspect_workflow: 'Inspect workflow',
+  comfy_import_workflow: 'Import workflow',
+  comfy_configure_ui: 'Configure workflow',
+  comfy_list_models: 'List models',
+  comfy_list_media: 'List Gallery media',
+  comfy_send_to_studio: 'Prepare Studio draft',
+  comfy_set_wallpaper: 'Change wallpaper',
+  comfy_generate: 'Generate media',
+  character_read: 'Read card field',
+  character_images: 'List Gallery images',
+  character_propose: 'Propose character edit',
+  view_read: 'Read live view',
+  view_create: 'Create live view',
+  view_patch: 'Update live view',
+  canvas_result: 'Offer Canvas result',
+  canvas_dismiss: 'Dismiss Canvas result',
+  canvas_share: 'Share Canvas result',
+};
+
+export function appHistory({all,run}) {
+  // Reuse the original chat-scoped Notes ledger and its deletion policy.
+  // Only Notes receipts contain reconstructable source references.
+  function record(chat,job,turn,tool,status,detail={}) {
+    const known=Object.hasOwn(actions,tool);
+    let summary=known ? actions[tool] : 'Unknown action';
+    if(status==='ok') {
+      if(tool==='memory_search') summary+=' · '+detail.results.length+' found';
+      if(tool==='memory_save' && detail.duplicate) summary+=' · already saved';
+      if(tool==='view_create' || tool==='view_patch' || tool==='character_propose') status='staged';
+    }
+    const media=tool==='comfy_generate' && detail.media;
+    run('INSERT INTO app_activity VALUES(?,?,?,?,?,?,?,?)',chat,job,turn,
+      known?tool:'unknown',status,summary,Date.now(),media?JSON.stringify({media}):'[]');
+  }
+
+  function finishViews(job,saved) {
+    run("UPDATE app_activity SET status=? WHERE job=? AND status='staged' AND tool IN ('view_create','view_patch')",
+      saved?'saved':'discarded',job);
+  }
+
+  function recent(chat) {
+    return all(`SELECT a.receipt,a.job,a.turn,a.tool,a.summary,a.at,j.status AS reply,
+        CASE WHEN a.status='staged' AND a.tool='character_propose' THEN
+          CASE WHEN d.status='pending' AND j.status='running' THEN 'staged'
+               WHEN d.status='pending' AND (d.base!=coalesce(e.revision,'initial') OR d.at<?) THEN 'stale'
+               ELSE coalesce(d.status,'discarded') END
+          ELSE coalesce(m.status,a.status) END AS status
+      FROM (SELECT rowid AS receipt,* FROM app_activity WHERE chat=?
+        ORDER BY at DESC,rowid DESC LIMIT 30) a
+      LEFT JOIN jobs j ON j.id=a.job AND j.chat=a.chat
+      LEFT JOIN character_drafts d ON d.job=a.job AND d.chat=a.chat
+      LEFT JOIN room_edits e ON e.room=d.room
+      LEFT JOIN comfy_jobs m ON a.tool='comfy_generate' AND m.id=json_extract(a.sources,'$.media')
+        AND m.chat=a.chat AND m.turn=a.turn
+      ORDER BY a.at DESC,a.receipt DESC`,Date.now()-proposalLifetime,chat);
+  }
+  return {record,recent,finishViews};
+}
