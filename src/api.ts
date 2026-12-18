@@ -813,6 +813,8 @@ export const lookDefaults = {
   accent: '#aab8d4',
   icons: false,
   cards: true,
+  scene: '' as '' | 'vignette' | 'hearth' | 'paper' | 'crt',
+  sceneStrength: 55,
 };
 export type Look = typeof lookDefaults;
 
