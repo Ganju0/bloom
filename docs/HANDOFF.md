@@ -50,6 +50,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 ## Verification
 
+Media output recovery · Media Studio keeps saved outputs with their original job when later downloads fail, Stop wins or Bloom restarts. Check Queue and the originating chat for the saved count and the failure state. Recovery uses local records only. It never reruns the workflow, approves a request or applies a wallpaper.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_OUTPUTS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The desktop Ovis composer passed on one unchanged retry. A separate build with the diagnostics changes passed both Firefox checks and 12 focused tests. A simulated third download failure left both earlier outputs linked. Stop, deletion during a batch, room isolation and pending approval checks passed. A forced shutdown during the second download preserved the first file through two restarts without remote calls or wallpaper changes. A disposable database recovered 20,000 ordered links across 10,000 jobs. Check live workflows and touch behavior on a physical phone and laptop.
+
 The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 
 Run from the repository root. The default browser scenario and each named scenario run separately. Firefox uses a disposable database and simulated endpoints. The publishing test uses a local Git remote.

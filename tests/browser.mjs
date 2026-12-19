@@ -22,6 +22,8 @@ import { checkComfy, comfyFetch } from './comfy.mjs';
 import { checkLlamaSwap, llamaSwapFetch } from './llamaswap.mjs';
 const require = createRequire(import.meta.url);
 const { firefox } = require('playwright');
+// The interrupted batch scenario uses the Studio provider, touch setup and approval flow.
+if (process.env.CHECK_OUTPUTS) process.env.CHECK_COMFY = '1';
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
 const shots = process.env.SHOTS || directory;
 mkdirSync(shots, { recursive: true });

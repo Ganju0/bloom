@@ -55,13 +55,16 @@ export function comfyFetch(url, options) {
     if (u.endsWith('/prompt')) return Response.json({ prompt_id: 'bpid-' + ++comfySeq });
     if (u.includes('/history/bpid-')) {
       const pid = u.split('/history/')[1];
+      const images = [{ filename: 'sakura.png', subfolder: '', type: 'output' }];
+      if (process.env.CHECK_OUTPUTS && pid === 'bpid-2') images.push({ filename: 'missing.png', type: 'output' });
       return Response.json({
         [pid]: {
           status: { completed: true, status_str: 'success' },
-          outputs: { '4': { images: [{ filename: 'sakura.png', subfolder: '', type: 'output' }] } },
+          outputs: { '4': { images } },
         },
       });
     }
+    if (u.includes('/view?filename=missing.png')) return new Response(null, { status: 503 });
     if (u.includes('/view?')) return new Response(tinyPng, { headers: { 'Content-Type': 'image/png' } });
     return Response.json({ ok: true });
   }
@@ -232,6 +235,36 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await shot('comfy-chat-approve');
   await p.getByRole('button', { name: 'Approve & run' }).tap();
   await p.locator('.chatMediaItem img').waitFor();
+  if (process.env.CHECK_OUTPUTS) {
+    const notice = '1 output saved in Gallery';
+    const card = p.locator('.chatMediaJob').filter({ hasText: notice });
+    await card.getByRole('alert').filter({ hasText: '503' }).waitFor();
+    assert.equal(core.state().wallpapers.length, 0);
+    for (const [width, height] of [[320, 568], [390, 844], [1280, 800]]) {
+      await p.setViewportSize({ width, height });
+      await card.evaluate(el => el.scrollIntoView({ block: 'start', behavior: 'instant' }));
+      await card.getByText(notice).waitFor();
+      assert.ok(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await shot('outputs-chat-' + width);
+    }
+    await p.setViewportSize({ width: 390, height: 844 });
+    await p.getByRole('button', { name: 'Open in Media Studio' }).tap();
+    await p.getByRole('button', { name: 'Queue', exact: true }).tap();
+    await waitForPage('Queue');
+    const row = p.locator('.memoryItem').filter({ hasText: notice });
+    await row.getByRole('alert').filter({ hasText: '503' }).waitFor();
+    assert.doesNotMatch(await row.innerText(), /Also changes/);
+    for (const [width, height] of [[1280, 800], [390, 844], [320, 568]]) {
+      await p.setViewportSize({ width, height });
+      await waitForPage('Queue');
+      await row.scrollIntoViewIfNeeded();
+      assert.ok(await row.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      await shot('outputs-queue-' + width);
+    }
+    await row.locator('.mediaTile').tap();
+    await p.getByRole('link', { name: 'Download', exact: true }).waitFor();
+    return;
+  }
   assert.ok(core.state().wallpapers.some((w) => w.view === 'mobile'));
   await shot('comfy-chat-done');
 
