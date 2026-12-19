@@ -2024,10 +2024,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = { memory: transaction(() => memory.setProfile(p.room, p)) };
     } else if (type === 'memoryAdd') {
       result = { entry: transaction(() => memory.save(p.room, { content: p.content })).entry };
-    } else if (type === 'memoryUpdate') {
-      result = { entry: transaction(() => memory.update(p.room, p.id, p.content)) };
-    } else if (type === 'memoryDelete') {
-      result = transaction(() => memory.remove(p.room, p.id));
+    } else if (type === 'memoryUpdate' || type === 'memoryDelete') {
+      result = transaction(() => {
+        memory.checkReviewed(p.room, p.id, p.expectedUpdated);
+        return type === 'memoryDelete'
+          ? memory.remove(p.room, p.id)
+          : { entry: memory.update(p.room, p.id, p.content) };
+      });
     } else if (type === 'comfyConfig') {
       result = await media.setConfig(p.url);
     } else if (type === 'comfySync') {
