@@ -719,6 +719,7 @@ function Bloom() {
       case 'chats':
         return (
           <History
+            character={room.card.name}
             key={managed.chat.id}
             close={() => {
               patch('chats', { hidden: true });

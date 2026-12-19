@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Transcript preview
+
+Roadmap checkpoint · Chats → Import chat previews JSON on this device. Review the selected path, edit the title and confirm a new chat for the current character. Keep only message text, roles and timestamps. Cancel discards the preview. Check invalid paths, repeated imports and phone layout.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_TRANSCRIPT=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. Cancellation sent no transcript request. The selected path alone was imported. Missing parents, duplicate IDs and cycles were rejected. Native file selection and keyboard behavior still need a physical phone and laptop check.
+
 ### Card asset editor
 
 Roadmap checkpoint · Characters → Edit → Data shows one V3 asset at a time. Edit name, type, extension and URI, reorder entries or confirm removal. Keep extra fields and raw JSON. Never fetch asset URLs. Verify invalid JSON repair and phone navigation.

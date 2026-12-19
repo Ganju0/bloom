@@ -1884,3 +1884,15 @@ label.personaChoice:not(.button) {
 .cardAssets :is(select, input, textarea) { width: 100%; }
 .phone .cardAssets :is(button, input, select) { min-height: 44px; min-width: 44px; }
 .cardAssets .assetUp svg { transform: rotate(180deg); }
+.importChat, .transcriptImport :is(button, input) { min-height: 44px; }
+.transcriptImport {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1;
+}
+.transcriptImport > :not(.findList) { flex: none; }
+.transcriptImport input { width: 100%; min-width: 0; }
+.transcriptImport .findList { min-height: 195px; }
+.transcriptMessage { padding-block: 8px; border-bottom: 1px solid var(--hairline); }
+.transcriptMessage div { white-space: pre-wrap; }
