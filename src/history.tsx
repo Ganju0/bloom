@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { visibleReply } from '../server/transcript.mjs';
+export { visibleReply };
 import {
   type Action,
   type Thread,
@@ -18,14 +20,6 @@ const speed = (rate: number | null, estimated: number) =>
   rate == null ? '—' : (estimated ? '~' : '') + rate.toFixed(1) + ' tok/s';
 const time = (ms: number | null) =>
   ms == null ? '—' : ms < 100 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + 's';
-
-export function visibleReply(content: string) {
-  return content
-    .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
-    .replace(/\[\]\(#[^\n]*\)/g, '')
-    .replace(/```html[\s\S]*?(?:```|$)/gi, '')
-    .trim();
-}
 
 function preview(content: string) {
   return (
