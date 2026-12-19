@@ -439,7 +439,7 @@ const service = app({
       return Response.json({ data: catalog.map((id) => ({ id })) });
     if (url.endsWith('/models'))
       return Response.json({
-        data: process.env.CHECK_FEATURES
+        data: process.env.CHECK_FEATURES || process.env.CHECK_FAVORITES
           ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
           : process.env.CHECK_COMPOSER
             ? [{ id: 'Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP' }]
@@ -2704,7 +2704,8 @@ async function checkProviders() {
 
 let code = 0;
 try {
-  if (process.env.CHECK_CODEX) await checkCodex();
+  if (process.env.CHECK_FAVORITES) await (await import('./favorites.mjs')).checkFavorites(p,service.core,shot);
+  else if (process.env.CHECK_CODEX) await checkCodex();
   else if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_REGEN) await checkRegens(p,service.core,requests,shot,story);
   else if (process.env.CHECK_COMPARE) await checkCompare(p,service.core,story,requests,shot);

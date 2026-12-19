@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Model favorite ordering
+
+Roadmap checkpoint · Owner follow-up on shared stars. Keep the latest tap visible in Models and Switch model while the server saves it, even when another refresh starts. Check delayed responses, quick repeated taps and a change from another device at phone and laptop sizes.
+
+Verified · 171 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_FAVORITES=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The 320 px overlap test failed on main and passed here. Three rapid taps preserved the latest intent and a rejected write reverted. Two Firefox contexts exchanged ten changes over local HTTPS. Verify touch input and live model swaps on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.
