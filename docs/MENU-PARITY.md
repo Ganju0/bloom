@@ -53,6 +53,7 @@ The reference exposes a chat list and token history. The searchable tree and per
 ## Behavior to preserve
 
 - Horizontal pages use native scroll and snap. Buttons navigate the same pages. Content scrolls vertically inside each page. Reduced motion disables animated tab changes. Sliders keep their own horizontal gestures.
+- Characters → Edit → Memory and Prompt inspector → Memory preserve a draft when the saved entry changes elsewhere. Review the latest text or move the draft to a new entry. A changed entry needs a new delete confirmation. Check simultaneous changes on phone and laptop.
 - Chats → Import chat previews JSON on this device. Review the selected path, edit the title and confirm a new chat for the current character. Keep only message text, roles and timestamps. Cancel discards the preview. Check invalid paths, repeated imports and phone layout.
 - Characters → Edit → Data shows one V3 asset at a time. Edit name, type, extension and URI, reorder entries or confirm removal. Keep extra fields and raw JSON. Never fetch asset URLs. Verify invalid JSON repair and phone navigation.
 - Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.

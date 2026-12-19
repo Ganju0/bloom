@@ -370,7 +370,9 @@ test('model-directed save, recall across chats after deleting source chat, isola
   assert.equal(core.memories(sakura.id).length, 2);
 
   // 7. Owner edits and deletes affect subsequent searches immediately.
+  const reviewed = () => core.memories(sakura.id).find(m => m.id === sakuraMemId).updatedAt;
   await core.action('memoryUpdate', {
+    expectedUpdated: reviewed(),
     room: sakura.id,
     id: sakuraMemId,
     content: 'Switched to decaf matcha latte',
@@ -419,7 +421,7 @@ test('model-directed save, recall across chats after deleting source chat, isola
   });
   await waitForJob(core, chat2.chat);
 
-  await core.action('memoryDelete', { room: sakura.id, id: sakuraMemId });
+  await core.action('memoryDelete', { expectedUpdated: reviewed(), room: sakura.id, id: sakuraMemId });
   assert.equal(core.memories(sakura.id).length, 1);
 });
 

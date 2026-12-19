@@ -29,8 +29,8 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
   const [promptDraft, setPromptDraft] = useState(profile.prompt);
   const [adding, setAdding] = useState(false);
   const [newText, setNewText] = useState('');
-  const [editing, setEditing] = useState<{ id: string; text: string }>();
-  const [confirming, setConfirming] = useState('');
+  const [editing, setEditing] = useState<{ base: MemoryEntry; text: string }>();
+  const [confirming, setConfirming] = useState<MemoryEntry>();
 
   useEffect(() => {
     setPromptDraft(profile.prompt);
@@ -39,15 +39,17 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
   useEffect(() => {
     if (!room?.id) return;
     let active = true;
+    let request = 0;
     const load = () => {
+      const current = ++request;
       api<MemoryEntry[]>('memories?id=' + encodeURIComponent(room.id)).then(
         (list) => {
-          if (!active) return;
+          if (!active || current !== request) return;
           setItems(list);
           setLoadError('');
         },
         (e) => {
-          if (!active) return;
+          if (!active || current !== request) return;
           setLoadError(e instanceof Error ? e.message : 'Could not load saved memories.');
         },
       );
@@ -110,32 +112,35 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
     if (!content) return;
     setBusy(true);
     try {
-      const res = await act('memoryUpdate', { room: room.id, id: editing.id, content });
-      if (res?.entry) {
-        setEditing(undefined);
-        setAttempt((n) => n + 1);
-      }
+      const res = await act('memoryUpdate', {
+        room: room.id, id: editing.base.id, expectedUpdated: editing.base.updatedAt, content,
+      });
+      if (res?.entry) setEditing(undefined);
+      setAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
 
-  const removeEntry = async (id: string) => {
+  const removeEntry = async (base: MemoryEntry) => {
     setBusy(true);
     try {
-      const res = await act('memoryDelete', { room: room.id, id });
-      if (res) {
-        setConfirming('');
-        setAttempt((n) => n + 1);
-      }
+      await act('memoryDelete', { room: room.id, id: base.id, expectedUpdated: base.updatedAt });
+      setConfirming(undefined);
+      setAttempt((n) => n + 1);
     } finally {
       setBusy(false);
     }
   };
 
+  const latest = items?.find(item => item.id === editing?.base.id);
+  const conflict = editing && latest?.updatedAt !== editing.base.updatedAt;
   const visible = (items || []).filter(
-    (item) => !query.trim() || item.content.toLowerCase().includes(query.trim().toLowerCase()),
+    (item) => item.id === editing?.base.id || !query.trim() || item.content.toLowerCase().includes(query.trim().toLowerCase()),
   );
+
+  // A deleted row must not unmount the unsaved draft.
+  if (editing && !latest) visible.unshift(editing.base);
 
   return (
     <div className="stack memoryPanel">
@@ -242,9 +247,10 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
           <Btn
             icon="Plus"
             label="Add memory"
+            disabled={busy || !!editing}
             run={() => {
               setAdding((v) => !v);
-              setEditing(undefined);
+              setConfirming(undefined);
             }}
           >
             Add
@@ -308,8 +314,8 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
         ) : (
           <div className="stack compact memoryList">
             {visible.map((item) => {
-              const isEditing = editing?.id === item.id;
-              const isConfirming = confirming === item.id;
+              const isEditing = editing?.base.id === item.id;
+              const isConfirming = confirming?.id === item.id && confirming.updatedAt === item.updatedAt;
               return (
                 <div className="memoryItem" key={item.id}>
                   {isEditing ? (
@@ -318,8 +324,22 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
                         rows={2}
                         aria-label="Edit memory"
                         value={editing.text}
-                        onChange={(e) => setEditing({ id: item.id, text: e.target.value })}
+                        disabled={busy}
+                        onChange={(e) => setEditing({ ...editing, text: e.target.value })}
                       />
+                      {conflict && (
+                        <div className="stack compact memoryConflict">
+                          <strong role="alert">{latest ? 'Memory changed elsewhere' : 'Memory removed elsewhere'}</strong>
+                          {latest && <div className="memoryText">{latest.content}</div>}
+                          <small>Your draft is above. Cancel to discard it or continue in a new entry.</small>
+                          <button type="button" disabled={busy} onClick={() => {
+                            setNewText(editing.text);
+                            setEditing(undefined);
+                            setAdding(true);
+                            setQuery('');
+                          }}>Move draft to new entry</button>
+                        </div>
+                      )}
                       <div className="row">
                         <i />
                         <button type="button" disabled={busy} onClick={() => setEditing(undefined)}>
@@ -328,7 +348,7 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
                         <button
                           type="button"
                           className="primary"
-                          disabled={busy || !editing.text.trim() || editing.text.trim() === item.content}
+                          disabled={busy || !!conflict || !editing.text.trim() || editing.text.trim() === item.content}
                           onClick={saveEdit}
                         >
                           Save
@@ -345,14 +365,14 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
                         <i />
                         {isConfirming ? (
                           <>
-                            <button type="button" disabled={busy} onClick={() => setConfirming('')}>
+                            <button type="button" disabled={busy} onClick={() => setConfirming(undefined)}>
                               Keep
                             </button>
                             <button
                               type="button"
                               className="danger"
                               disabled={busy}
-                              onClick={() => removeEntry(item.id)}
+                              onClick={() => removeEntry(confirming)}
                             >
                               Delete
                             </button>
@@ -362,16 +382,18 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
                             <Btn
                               icon="Pencil"
                               label="Edit memory"
+                              disabled={busy || !!editing || adding}
                               run={() => {
-                                setEditing({ id: item.id, text: item.content });
+                                setEditing({ base: item, text: item.content });
                                 setAdding(false);
-                                setConfirming('');
+                                setConfirming(undefined);
                               }}
                             />
                             <Btn
                               icon="Trash2"
                               label="Delete memory"
-                              run={() => setConfirming(item.id)}
+                              disabled={busy || !!editing || adding}
+                              run={() => setConfirming(item)}
                             />
                           </>
                         )}

@@ -330,7 +330,7 @@ export function createMemoryStore({ one, all, run }) {
       text,
     );
     if (existing) {
-      run('UPDATE memories SET content=?, updated_at=? WHERE id=?', text, now, existing.id);
+      run('UPDATE memories SET content=?, updated_at=? WHERE id=?', text, Math.max(now, existing.updated_at + 1), existing.id);
       indexEntry(existing.id, room, text);
       return {
         entry: formatRow(one('SELECT * FROM memories WHERE id=?', existing.id)),
@@ -370,7 +370,7 @@ export function createMemoryStore({ one, all, run }) {
       one('SELECT * FROM memories WHERE id=? AND room=?', id, room),
       'Memory entry not found.',
     );
-    const now = Date.now();
+    const now = Math.max(Date.now(), row.updated_at + 1);
     run('UPDATE memories SET content=?, updated_at=? WHERE id=? AND room=?', text, now, row.id, room);
     indexEntry(row.id, room, text);
     return formatRow(one('SELECT * FROM memories WHERE id=?', row.id));
@@ -384,6 +384,13 @@ export function createMemoryStore({ one, all, run }) {
     ensure(changes > 0, 'Memory entry not found.');
     run('DELETE FROM memories_fts WHERE memory_id=?', id);
     return { id };
+  }
+
+  // The human reviewed this specific entry. Check inside the same write
+  // transaction, including on reconnect when a device may have missed events.
+  function checkReviewed(room, id, expectedUpdated) {
+    const row = one('SELECT updated_at FROM memories WHERE room=? AND id=?', room, id);
+    ensure(row && row.updated_at === expectedUpdated, 'Memory changed or was removed. Review the latest entry.');
   }
 
   function onChatDeleted(chatId) {
@@ -402,6 +409,7 @@ export function createMemoryStore({ one, all, run }) {
     save,
     update,
     remove,
+    checkReviewed,
     onChatDeleted,
     count,
   };

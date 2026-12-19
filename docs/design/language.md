@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Memory edit conflicts
+
+Roadmap checkpoint · Characters → Edit → Memory and Prompt inspector → Memory preserve a draft when the saved entry changes elsewhere. Review the latest text or move the draft to a new entry. A changed entry needs a new delete confirmation. Check simultaneous changes on phone and laptop.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_MEMGUARD=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. Two independent Firefox sessions over local HTTPS kept the draft separate from a competing edit. Tests covered competing changes, deletion during editing, draft recovery, restart, equal timestamps and cross-room attempts. Reload older clients before editing. Verify simultaneous edits on a physical phone and laptop.
+
 ### Transcript preview
 
 Roadmap checkpoint · Chats → Import chat previews JSON on this device. Review the selected path, edit the title and confirm a new chat for the current character. Keep only message text, roles and timestamps. Cancel discards the preview. Check invalid paths, repeated imports and phone layout.
