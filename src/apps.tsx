@@ -1161,7 +1161,7 @@ export function History({
             </div>
           </div>
         )}
-        <TreeBackups key={thread.chat.id} thread={thread} act={act} close={close} />
+        <TreeBackups key={"backups-" + thread.chat.id} thread={thread} act={act} close={close} />
         <ChatHistory thread={thread} />
       </div>
     </Pages>

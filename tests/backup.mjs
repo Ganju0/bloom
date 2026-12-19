@@ -40,6 +40,7 @@ export async function checkBackup(p,core,shot,waitForPage) {
   await contents.waitFor();
   await core.action('removeBackup',{chat,id:first.id});
   await panel.getByText(/That backup was removed/).waitFor();
+  assert.equal(await panel.count(),1,'Refreshing Stats must keep one backup picker');
   assert.equal(await contents.count(),0);
   assert.equal(await panel.getByRole('button',{name:'Restore as new chat'}).count(),0);
   await select.selectOption(second.id);

@@ -10,7 +10,7 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
-Backup preview · Proposal implemented in Chats → Stats → Local backups. Preview backup reads counts for the selected snapshot on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Verify selection changes, removal on another device and scrolling at 320 px.
+Backup preview · Proposal implemented in Chats → Stats → Local backups. Preview backup reads counts for the selected snapshot on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Keep the backup picker separate from generation history so a Stats refresh cannot duplicate it. Check selection changes, removal on another device and scrolling at 320 px.
 
 Owner direction · Implemented one reviewed Canvas result per action with inline and expanded controls. A simulated dice roller passed reload, duplicate handling, dismissal and Stop checks. Live provider and two-device testing are deferred to the owner’s later test pass. Characters can now build and update a live view while Bloom keeps the native composer. Keep normal dialogue, credentials, private inputs and unrelated app permissions out of any helper request.
 
