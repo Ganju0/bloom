@@ -28,7 +28,8 @@ import {
   type profile,
 } from './api';
 import { Pages, FindList, Switch, usePage, trackFill } from './menus';
-import { Badge, Btn, Icon, Star } from './ui';
+import { Badge, Btn, Icon, Pop, Star } from './ui';
+import { textTranscript } from '../server/transcript.mjs';
 const form = (e: FormEvent<HTMLFormElement>) => {
   e.preventDefault();
   return Object.fromEntries(new FormData(e.currentTarget));
@@ -921,6 +922,43 @@ function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; clos
   );
 }
 
+function PathExport({ path }: { path: Thread['turns'] }) {
+  // Freeze the exact text under review. A sync must never change the download
+  // underneath the reader, even when a shared turn is edited on another device.
+  const [preview, review] = useState<string>();
+  const close = () => review(undefined);
+  const save = () => {
+    if (!preview) return;
+    const link = document.createElement('a');
+    link.download = 'conversation.txt';
+    link.href = URL.createObjectURL(new Blob([preview], { type: 'text/plain;charset=utf-8' }));
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    close();
+  };
+  return (
+    <>
+      <button type="button" aria-label="Export path as text" disabled={!path.length}
+        onClick={() => review(textTranscript(path))}>Text</button>
+      {preview && (
+        <Pop title="Export path as text" close={close} focusOnOpen>
+          <div className="stack pathExport">
+            <small>Selected path only, including messages excluded from the prompt.
+              Check the text for private details before sharing.</small>
+            <textarea aria-label="Text to download" value={preview} readOnly spellCheck={false} />
+            <small>Snapshot from when you opened this preview. No attachments or settings.</small>
+            <div className="row">
+              <button type="button" onClick={close}>Cancel</button>
+              <i />
+              <button type="button" className="primary" onClick={save}>Download .txt</button>
+            </div>
+          </div>
+        </Pop>
+      )}
+    </>
+  );
+}
+
 export function History({
   profile: selection,
   activeJob,
@@ -1068,12 +1106,13 @@ export function History({
         {activeJob?.mode === 'title' && activeJob.error && (
           <small role="alert">{activeJob.error}</small>
         )}
-        <div className="row">
-          {path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)}{' '}
-          tokens
+        <div className="row chatExports">
+          <small>{path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)}{' '}
+          tokens</small>
           <i />
-          <Btn icon="Download" label="Export chat" run={exportChat}>
-            Export
+          <PathExport key={c.id} path={path} />
+          <Btn icon="Download" label="Export chat" hint="Full chat JSON with all branches and settings" run={exportChat}>
+            JSON
           </Btn>
           <Btn
             icon="Trash2"
