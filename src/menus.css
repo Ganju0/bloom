@@ -1869,3 +1869,18 @@ label.personaChoice:not(.button) {
 .noteReceipt pre { margin: 4px 0; white-space: pre-wrap; font-family: inherit; }
 .notesAccess summary { padding: 12px; width: 100%; }
 .phone .notesAccess :is(button,select,input,summary) { min-height: 44px; min-width: 44px; }
+
+.cardAssets {
+  min-width: 0;
+  border-block: 1px solid var(--hairline);
+  padding-block: 10px;
+}
+.cardAssets .assetFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.cardAssets :is(label, select, input, textarea) { min-width: 0; max-width: 100%; }
+.cardAssets :is(select, input, textarea) { width: 100%; }
+.phone .cardAssets :is(button, input, select) { min-height: 44px; min-width: 44px; }
+.cardAssets .assetUp svg { transform: rotate(180deg); }

@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Card asset editor
+
+Roadmap checkpoint · Characters → Edit → Data shows one V3 asset at a time. Edit name, type, extension and URI, reorder entries or confirm removal. Keep extra fields and raw JSON. Never fetch asset URLs. Verify invalid JSON repair and phone navigation.
+
+Verified · 172 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_ASSETS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The visual editor preserved extra keys, ordering and custom URI text across a save. Invalid JSON remains available for repair. Check long metadata, the native selector and keyboard on a physical phone and laptop.
+
 ### Character Trash
 
 Requested checkpoint · Characters → Edit → Data moves a character to Trash after confirmation. Characters → Trash restores the same room, including chats, artwork, history and permissions. Keep one active character and block busy rooms. Test restart, competing changes and recovery on both devices.
