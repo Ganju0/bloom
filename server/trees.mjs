@@ -357,11 +357,40 @@ export function trees({ one, all, run, tests }) {
     return { id };
   }
 
-  function restore(source, backup) {
+  function snapshot(source, backup) {
     const row = one('SELECT data FROM tree_backups WHERE chat=? AND id=?', source.id, backup);
     if (!row) throw Error('Backup not found in this conversation.');
+    const data = JSON.parse(row.data);
+    if (data.version !== 1) throw Error('Unsupported backup version.');
+    return data;
+  }
+
+  function previewBackup(source, backup) {
+    const { turns, baseline, contexts, runs, comparisons = [], revisions = [] } = snapshot(source, backup);
+    // Count terminal turns across all roots. The selected turn can be an ancestor.
+    const parents = new Map(turns.map(t => [t.id, t.parent]));
+    const branches = new Set(parents.values());
+    let selected = 0;
+    for (let id = baseline.leaf; id != null; id = parents.get(id)) {
+      if (!parents.has(id) || ++selected > turns.length) throw Error('Incomplete backup.');
+    }
+    // Only return counts. Saved runs and contexts can contain private inputs.
+    return {
+      messages: turns.length,
+      selected,
+      endings: turns.filter(t => !branches.has(t.id)).length,
+      images: one('SELECT count(*) AS n FROM backup_images WHERE backup=?', backup).n,
+      saves: turns.filter(t => t.state != null).length,
+      views: turns.filter(t => t.liveView != null).length,
+      contexts: contexts.length,
+      revisions: revisions.length,
+      generations: runs.length,
+      comparisons: comparisons.length,
+    };
+  }
+
+  function restore(source, backup) {
     const {
-      version,
       comparisons,
       baseline,
       turns,
@@ -371,8 +400,7 @@ export function trees({ one, all, run, tests }) {
       descendants: savedDescendants = [],
       lorebooks = [],
       revisions = [],
-    } = JSON.parse(row.data);
-    if (version !== 1) throw Error('Unsupported backup version.');
+    } = snapshot(source, backup);
     const chat = uid();
     const ids = new Map();
     const mapped = (old) => {
@@ -490,6 +518,7 @@ export function trees({ one, all, run, tests }) {
     runs,
     list,
     backup,
+    previewBackup,
     restore,
     resolve,
     transcript,

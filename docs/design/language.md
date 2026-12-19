@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Backup preview
+
+Roadmap checkpoint · Chats → Stats → Local backups previews saved counts on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Keep the backup picker separate from generation history so a Stats refresh cannot duplicate it. Check selection changes, removal on another device and scrolling at 320 px.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_BACKUP=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The disposable three-ending test edited every alternative, restarted and restored two independent copies with labels, revisions, image, context overrides and generation settings intact. Two Firefox sessions over local HTTPS verified that a delayed response cannot replace another selection. Check a large disposable tree on a physical phone and laptop.
+
 ### Memory edit conflicts
 
 Roadmap checkpoint · Characters → Edit → Memory and Prompt inspector → Memory preserve a draft when the saved entry changes elsewhere. Review the latest text or move the draft to a new entry. A changed entry needs a new delete confirmation. Check simultaneous changes on phone and laptop.
