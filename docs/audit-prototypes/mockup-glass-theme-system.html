@@ -1,0 +1,188 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom Audit Prototype — Adaptive Glass, 5 Wallpaper Archetypes & Canvas Token Bridge</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --line: rgba(255,255,255,0.14);
+    --ink: #f6f6fa;
+    --muted: rgba(246,246,250,0.68);
+    --accent: #e5a3be;
+    --r-md: 12px;
+    --r-lg: 16px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.45 Inter, system-ui, sans-serif; background: var(--bg); color: var(--ink); padding: 20px; }
+  .wrap { max-width: 980px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 17px; }
+  .sub { margin: 0 0 16px; color: var(--muted); font-size: 12px; }
+  .bar {
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+    padding: 12px; border-radius: var(--r-md); background: rgba(255,255,255,0.04); border: 1px solid var(--line);
+    margin-bottom: 18px;
+  }
+  .group { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .btn {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.05); color: var(--ink);
+    border-radius: 999px; padding: 6px 12px; font-size: 12px; cursor: pointer;
+  }
+  .btn.active { border-color: var(--accent); background: rgba(229,163,190,0.2); }
+
+  .compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; }
+  .scene {
+    position: relative;
+    height: 410px;
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    border: 1px solid var(--line);
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .glassCard {
+    border-radius: var(--r-md);
+    padding: 14px;
+    border: 1px solid rgba(255,255,255,0.18);
+    transition: background 0.2s, backdrop-filter 0.2s;
+  }
+  .badge {
+    display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 600;
+  }
+  .pass { background: rgba(20, 83, 45, 0.85); color: #86efac; border: 1px solid #4ade80; }
+  .fail { background: rgba(127, 29, 29, 0.88); color: #fca5a5; border: 1px solid #f87171; }
+  iframe { width: 100%; height: 84px; border: 0; border-radius: 8px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Adaptive Glass Engine Lab — 5 Wallpaper Archetypes &amp; Canvas Token Bridge</h1>
+  <p class="sub">Resolves AUD-07 &amp; AUD-23: Compares current desktop <code>panel ** 3</code> attenuation (fails on bright/busy scenes) against the proposed luminance-bounded scrim floor + live <code>--bloom-*</code> iframe token inheritance.</p>
+
+  <div class="bar">
+    <div class="group" id="archBtns"></div>
+    <div class="group">
+      <label style="font-size:12px;color:var(--muted)">Opacity slider: <strong id="opVal" style="color:var(--ink)">55%</strong></label>
+      <input type="range" id="opRange" min="20" max="95" value="55" oninput="update()" />
+    </div>
+  </div>
+
+  <div class="compare">
+    <!-- Current glass.ts -->
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong>Current Desktop <code>glass.ts</code> (<code>panel ** 3</code>)</strong>
+        <span class="badge" id="badgeOld">—</span>
+      </div>
+      <div class="scene" id="sceneOld">
+        <div class="glassCard" id="cardOld">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+            <strong>Sakura</strong>
+            <span id="metaOld" style="font-size:11px;opacity:0.75"></span>
+          </div>
+          <p style="margin:0;font-size:13.5px;line-height:1.5">The harbor fog rolls in slowly across the lantern pier. White text over bright or busy artwork loses contrast when desktop opacity is cubed.</p>
+        </div>
+        <div class="glassCard" id="footOld" style="font-size:12px">
+          <strong>Sandboxed Canvas (Current):</strong> No token bridge — defaults to mismatched unstyled HTML.
+          <iframe sandbox="allow-scripts" srcdoc="<html><body style='margin:0;padding:10px;font-family:sans-serif;background:#fff;color:#111'><strong>Dice Widget</strong> <button style='margin-left:8px'>Roll 2d6</button></body></html>"></iframe>
+        </div>
+      </div>
+    </div>
+
+    <!-- Proposed glass.ts -->
+    <div>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <strong>Proposed Bounded Scrim Floor (<code>max(floor, panel ** 1.35)</code>)</strong>
+        <span class="badge" id="badgeNew">—</span>
+      </div>
+      <div class="scene" id="sceneNew">
+        <div class="glassCard" id="cardNew">
+          <div style="display:flex;justify-content:space-between;margin-bottom:6px">
+            <strong>Sakura</strong>
+            <span id="metaNew" style="font-size:11px;opacity:0.8"></span>
+          </div>
+          <p style="margin:0;font-size:13.5px;line-height:1.5">The harbor fog rolls in slowly across the lantern pier. A luminance-aware dark scrim floor preserves WCAG AA readability while keeping the wallpaper's hue alive.</p>
+        </div>
+        <div class="glassCard" id="footNew" style="font-size:12px">
+          <strong>Sandboxed Canvas (Proposed <code>--bloom-*</code>):</strong> Inherits active accent &amp; surface tokens automatically.
+          <iframe id="canvasFrame" sandbox="allow-scripts"></iframe>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const ARCHS = {
+    bright: { label: 'Bright Pastel', bg: 'linear-gradient(135deg,#f8fafc 0%,#e0f2fe 50%,#fef3c7 100%)', rgb: [235, 241, 240], light: 0.92, spread: 12, accent: '#6366f1' },
+    dark: { label: 'Dark Obsidian', bg: 'linear-gradient(180deg,#090b10 0%,#151926 100%)', rgb: [18, 22, 34], light: 0.08, spread: 16, accent: '#93c5fd' },
+    saturated: { label: 'Saturated Neon', bg: 'linear-gradient(135deg,#ff007f 0%,#7c3aed 50%,#00f5d4 100%)', rgb: [160, 58, 198], light: 0.45, spread: 140, accent: '#f0abfc' },
+    neutral: { label: 'Neutral Grey', bg: 'linear-gradient(180deg,#73716c 0%,#a8a29e 100%)', rgb: [140, 136, 132], light: 0.54, spread: 8, accent: '#e5a3be' },
+    busy: { label: 'Visually Busy', bg: 'repeating-conic-gradient(#ffffff 0% 25%,#111111 0% 50%) 0 0 / 28px 28px', rgb: [185, 185, 185], light: 0.78, spread: 0, accent: '#f5b951' },
+  };
+  let cur = 'bright';
+
+  function lum([r,g,b]) {
+    const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  }
+  function blend(bgRgb, fgRgb, a) {
+    return bgRgb.map((c, i) => Math.round(fgRgb[i] * a + c * (1 - a)));
+  }
+  function contrast(rgb1, rgb2) {
+    const l1 = lum(rgb1), l2 = lum(rgb2);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+  }
+
+  function update() {
+    const a = ARCHS[cur];
+    const slider = Number(document.getElementById('opRange').value) / 100;
+    document.getElementById('opVal').textContent = Math.round(slider * 100) + '%';
+
+    document.getElementById('archBtns').innerHTML = Object.entries(ARCHS).map(([k, v]) =>
+      `<button class="btn ${cur===k?'active':''}" onclick="cur='${k}';update()">${v.label}</button>`
+    ).join('');
+
+    // Old formula: panel ** 3 on desktop
+    const oldOp = Math.pow(slider, 3);
+    const oldGlassRgb = [28, 24, 38];
+    const oldEff = blend(a.rgb, oldGlassRgb, oldOp);
+    const oldCr = contrast([246, 246, 250], oldEff);
+
+    // Proposed formula: luminance-aware scrim floor + panel ** 1.35
+    const minFloor = a.light > 0.65 ? 0.76 : a.light > 0.4 ? 0.64 : 0.48;
+    const newOp = Math.max(minFloor, Math.pow(slider, 1.35));
+    const newGlassRgb = [18, 19, 28];
+    const newEff = blend(a.rgb, newGlassRgb, newOp);
+    const newCr = contrast([246, 246, 250], newEff);
+
+    document.getElementById('sceneOld').style.background = a.bg;
+    document.getElementById('sceneNew').style.background = a.bg;
+
+    document.getElementById('cardOld').style.background = `rgba(28,24,38,${oldOp.toFixed(2)})`;
+    document.getElementById('cardOld').style.backdropFilter = 'blur(14px)';
+    document.getElementById('footOld').style.background = `rgba(28,24,38,${oldOp.toFixed(2)})`;
+    document.getElementById('metaOld').textContent = `Eff. opacity: ${Math.round(oldOp*100)}%`;
+
+    document.getElementById('cardNew').style.background = `rgba(18,19,28,${newOp.toFixed(2)})`;
+    document.getElementById('cardNew').style.backdropFilter = 'blur(22px)';
+    document.getElementById('footNew').style.background = `rgba(18,19,28,${newOp.toFixed(2)})`;
+    document.getElementById('metaNew').textContent = `Eff. opacity: ${Math.round(newOp*100)}%`;
+
+    const bOld = document.getElementById('badgeOld');
+    bOld.textContent = `${oldCr.toFixed(1)}:1 ${oldCr >= 4.5 ? 'AA Pass' : 'AA Fail'}`;
+    bOld.className = 'badge ' + (oldCr >= 4.5 ? 'pass' : 'fail');
+
+    const bNew = document.getElementById('badgeNew');
+    bNew.textContent = `${newCr.toFixed(1)}:1 ${newCr >= 4.5 ? 'AA Pass' : 'AA Fail'}`;
+    bNew.className = 'badge ' + (newCr >= 4.5 ? 'pass' : 'fail');
+
+    document.getElementById('canvasFrame').srcdoc = `<!doctype html><html><body style="margin:0;padding:10px;font:12px/1.4 Inter,sans-serif;background:rgba(20,21,30,0.92);color:#f6f6fa;display:flex;align-items:center;justify-content:space-between;border:1px solid ${a.accent}55;border-radius:8px"><span><strong>Harbor Dice</strong> <span style="opacity:0.7">(--bloom-accent)</span></span><button onclick="this.textContent='Rolled: '+(Math.floor(Math.random()*6+1)+Math.floor(Math.random()*6+1))" style="background:${a.accent};color:#10131c;border:0;border-radius:6px;padding:5px 10px;font-weight:600;cursor:pointer">Roll 2d6</button></body></html>`;
+  }
+  update();
+</script>
+</body>
+</html>

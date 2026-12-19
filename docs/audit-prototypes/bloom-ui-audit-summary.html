@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom UI/UX Design Audit — Executive Summary</title>
+<style>
+  :root {
+    --bg: #111218;
+    --card: #191b24;
+    --line: rgba(255,255,255,0.12);
+    --ink: #f4f4f8;
+    --muted: #b4b7c6;
+    --accent: #e5a3be;
+    --p0: #f87171;
+    --p1: #f5b951;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 18px 14px 40px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 14px/1.55 Inter, system-ui, -apple-system, sans-serif;
+  }
+  main { max-width: 820px; margin: 0 auto; }
+  .eyebrow {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.09em;
+    color: var(--accent); font-weight: 700; margin-bottom: 4px;
+  }
+  h1 { margin: 0 0 8px; font-size: 22px; line-height: 1.25; }
+  h2 {
+    margin: 26px 0 10px; font-size: 16px; padding-bottom: 6px;
+    border-bottom: 1px solid var(--line); color: var(--accent);
+  }
+  p { margin: 0 0 10px; color: var(--ink); }
+  .muted { color: var(--muted); font-size: 12.5px; }
+  .kpiGrid {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 10px; margin: 14px 0 18px;
+  }
+  .kpi {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 11px 12px;
+  }
+  .kpi strong { display: block; font-size: 19px; line-height: 1.2; margin-bottom: 2px; }
+  .kpi span { font-size: 11.5px; color: var(--muted); }
+  .card {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; margin-bottom: 10px;
+  }
+  .badge {
+    display: inline-block; font-size: 10.5px; font-weight: 700;
+    padding: 2px 7px; border-radius: 999px; margin-right: 6px; vertical-align: middle;
+  }
+  .b-p0 { background: rgba(248,113,113,0.18); color: #fca5a5; border: 1px solid rgba(248,113,113,0.4); }
+  .b-p1 { background: rgba(245,185,81,0.16); color: #fde68a; border: 1px solid rgba(245,185,81,0.4); }
+  .b-ok { background: rgba(74,222,128,0.15); color: #86efac; border: 1px solid rgba(74,222,128,0.35); }
+  table { width: 100%; border-collapse: collapse; margin: 10px 0 14px; font-size: 12.5px; }
+  th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 11.5px; }
+  ul { margin: 6px 0 12px; padding-left: 18px; }
+  li { margin-bottom: 5px; }
+  code {
+    background: rgba(255,255,255,0.08); padding: 1px 5px; border-radius: 4px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<main>
+  <div class="eyebrow">Independent Pre-Release Design Audit · 2026-12-19</div>
+  <h1>Bloom UI/UX &amp; Design Systems Audit</h1>
+  <p class="muted">Static, CSP-safe summary for Bloom Project Plan (zero scripts). Full report at <code>docs/UI-AUDIT.md</code>; interactive HTML/CSS prototypes at <code>docs/audit-prototypes/</code>.</p>
+
+  <div class="kpiGrid">
+    <div class="kpi"><strong>49</strong><span>Live Chromium captures (320px–1920px)</span></div>
+    <div class="kpi"><strong style="color:var(--p0)">4 P0</strong><span>Ship-blocking collisions &amp; safety bugs</span></div>
+    <div class="kpi"><strong style="color:var(--p1)">130</strong><span>Hardcoded hex colors across 13 CSS files</span></div>
+    <div class="kpi"><strong style="color:var(--ok)">0</strong><span>Horizontal document overflows</span></div>
+  </div>
+
+  <h2>1. Top 10 Prioritized Improvements</h2>
+
+  <div class="card">
+    <span class="badge b-p0">P0 · AUD-01</span><strong>Undock Fixed <code>Ask</code> Pill Covering <code>Hard Stop</code> &amp; Clock</strong>
+    <p class="muted" style="margin-top:4px"><code>src/popup-assistant.tsx:115-120</code> pins <code>Ask</code> at <code>right: 12px; bottom: 12px; zIndex: 80</code>, occluding the 5th mobile nav button (<code>Hard Stop</code>), clipping <code>Send</code>, and covering the desktop taskbar clock. Dock inside desktop tray and mobile chat header.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p0">P0 · AUD-02</span><strong>Raise Mobile Bottom Nav to <code>&gt;=44px</code> + Full Safe-Area Insets</strong>
+    <p class="muted" style="margin-top:4px"><code>nav.mobile button</code> currently measures <code>28px</code> tall with zero <code>safe-area-inset-top</code> or <code>safe-area-inset-bottom</code> across the shell. Upgrade to <code>calc(52px + env(safe-area-inset-bottom))</code> driven by <code>--nav-h</code>.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p0">P0 · AUD-03</span><strong>Relocate <code>ComfyUI tools</code> Out of <code>Memory</code> &amp; Default <code>confirm: true</code></strong>
+    <p class="muted" style="margin-top:4px">GPU workflow tool grants are buried in <code>Characters → Edit → Memory</code> and default <code>enabled: true, confirm: false</code>. Move to a unified <code>Chat menu → Permissions</code> hub and keep <code>Settings → Apps</code> strictly OS-wide.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p0">P0 · AUD-04</span><strong>Frame Raw Runtime Errors in Ovis &amp; Fix Notes Disabled <code>Save</code> Contrast</strong>
+    <p class="muted" style="margin-top:4px"><code>src/ovis.tsx:1180</code> renders raw JS exceptions unstyled with no retry CTA. Wrap in a shared <code>&lt;EmptyState tone="error"&gt;</code> card and replace muddy half-opacity disabled <code>.primary</code> buttons with neutral elevated styling.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-05</span><strong>Keep Phone Landscape (<code>844×390</code>) in Mobile Mode</strong>
+    <p class="muted" style="margin-top:4px">Rotating a phone triggers desktop mode (<code>innerWidth &lt;= 820</code>), producing 28 critical <code>&lt;32px</code> targets. Match <code>(max-height: 500px) and (pointer: coarse)</code>.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-06</span><strong>Separate <code>Switch</code> vs. <code>Compare</code> &amp; Add 60+ Model Filter Chips</strong>
+    <p class="muted" style="margin-top:4px"><code>Switch model</code> currently triggers 63 critical <code>&lt;32px</code> targets on <code>390px</code> and dual-truncates model/server names. Use 2-line mobile rows, hide checkboxes until <code>Compare</code> mode, and add <code>All / Loaded / Favorites / Custom</code> chips.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-07</span><strong>Fix Desktop <code>glass.ts</code> <code>panel ** 3</code> Cliff &amp; Bright Wallpaper Scrim</strong>
+    <p class="muted" style="margin-top:4px">Desktop adaptive opacity cubes the slider (50% → 12.5%) and skips neutralization when <code>spread &lt;= 42</code>. Replace with <code>max(floor, panel ** 1.35)</code>, add bright-scene scrim floor, and pass <code>--bloom-*</code> tokens to Canvas iframes.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-08</span><strong>Unify Mobile Bottom-Sheet Anchoring &amp; Declutter Chat Menu</strong>
+    <p class="muted" style="margin-top:4px"><code>Appearance</code> currently pins to <code>y=0</code> and slices the <code>Sakura</code> header; submenus jump to screen center; <code>Number of regens</code> sits above <code>Samplers</code>. Anchor all mobile chat submenus as full-width bottom sheets.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-09</span><strong>Accessibility Baseline: Focus Rings, Reduced Motion &amp; Modal Stack</strong>
+    <p class="muted" style="margin-top:4px">Only 5 <code>:focus-visible</code> rules and 1 <code>prefers-reduced-motion</code> block exist across 6,783 CSS lines; stacked <code>Pop</code> dialogs all close on one <code>Escape</code>; 19+ native <code>window.confirm()</code> dialogs break immersion.</p>
+  </div>
+
+  <div class="card">
+    <span class="badge b-p1">P1 · AUD-10</span><strong>Consolidate 13 CSS Files Into Shared Design Tokens</strong>
+    <p class="muted" style="margin-top:4px">Collapse 19 border radii → 5, 12 blurs → 3, 130 raw hexes → semantic tokens, route 100% of UI typography through <code>var(--ui)</code>, and unify 4 taskbar height constants (<code>34/40/46/76px</code>) into <code>--taskbar-h</code>.</p>
+  </div>
+
+  <h2>2. Strengths Worth Preserving</h2>
+  <ul>
+    <li><span class="badge b-ok">Keep</span><strong>Safe Prose Renderer (<code>src/prose.tsx</code>):</strong> Pure React Markdown + dialogue styling without raw HTML injection.</li>
+    <li><span class="badge b-ok">Keep</span><strong>Branch-Aware Prompt Inspector &amp; Context Editor:</strong> Clear token budget, fallback labels, and stale-revision preview guards.</li>
+    <li><span class="badge b-ok">Keep</span><strong>Popup Assistant Privacy Boundary:</strong> Explicit <em>Conversation not loaded · No operator privileges</em> framing.</li>
+    <li><span class="badge b-ok">Keep</span><strong>Desktop Tiling Engine (<code>desktop-layout.mjs</code>) &amp; Project Plan Typography:</strong> Clean layout math and strong editorial hierarchy.</li>
+  </ul>
+
+  <h2>3. Implementation Roadmap</h2>
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Focus</th><th>Key Deliverables</th></tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Phase 0</strong><br><span class="muted">1–2 days</span></td><td>P0 Ship-Blockers</td><td>Undock <code>Ask</code>, move <code>ComfyUI tools</code> + <code>confirm: true</code>, Ovis error card, Notes disabled <code>Save</code>.</td></tr>
+      <tr><td><strong>Phase 1</strong><br><span class="muted">3–5 days</span></td><td>Mobile Ergonomics</td><td><code>44px</code> bottom nav + safe areas, <code>844×390</code> landscape mobile, unified bottom sheets, <code>36px</code> grip, <code>34×32px</code> alternates.</td></tr>
+      <tr><td><strong>Phase 2</strong><br><span class="muted">5–7 days</span></td><td>Design System &amp; Glass</td><td><code>tokens.css</code> migration, <code>glass.ts</code> scrim floor, Canvas <code>--bloom-*</code> bridge, global <code>:focus-visible</code> &amp; <code>&lt;ConfirmSheet&gt;</code>.</td></tr>
+      <tr><td><strong>Phase 3</strong><br><span class="muted">4–6 days</span></td><td>IA &amp; Scale</td><td><code>Switch</code>/<code>Compare</code> split + filter chips, scope-separated Settings vs. Permissions, <code>llama-swap</code> offline stale state.</td></tr>
+      <tr><td><strong>Phase 4</strong><br><span class="muted">2–3 days</span></td><td>Physical Hardware</td><td>iPhone/Android keyboard, notch, thumb drag, screen-lock SSE reconnect, and live GPU cold-swap checks.</td></tr>
+    </tbody>
+  </table>
+
+  <p class="muted" style="margin-top:18px">Browser simulation note: Headless Chromium verified layout, computed styles, touch-target geometry, and overflow across 7 viewports + landscape. Physical-device testing remains required for iOS/Android soft keyboards, hardware notches, touch momentum, and LAN reconnection.</p>
+</main>
+</body>
+</html>

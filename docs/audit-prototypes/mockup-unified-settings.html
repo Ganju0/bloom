@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom Audit Prototype — Unified Settings & Scoped Permissions</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --panel: rgba(24, 22, 32, 0.92);
+    --line: rgba(255,255,255,0.12);
+    --line-strong: rgba(255,255,255,0.22);
+    --ink: #f6f6fa;
+    --muted: rgba(246,246,250,0.66);
+    --accent: #e5a3be;
+    --ink-on-accent: #13111a;
+    --ok: #4ade80;
+    --warn: #f5b951;
+    --r-sm: 8px;
+    --r-md: 12px;
+    --r-lg: 16px;
+    --r-pill: 999px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.45 Inter, system-ui, sans-serif; background: var(--bg); color: var(--ink); padding: 20px; }
+  .wrap { max-width: 940px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 17px; }
+  .sub { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; }
+  .card { background: var(--panel); border: 1px solid var(--line-strong); border-radius: var(--r-lg); overflow: hidden; }
+  .head { padding: 12px 14px; border-bottom: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; }
+  .tabs { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+  .tabs button {
+    background: none; border: 0; border-bottom: 2px solid transparent;
+    color: var(--muted); padding: 10px 6px; font-weight: 600; font-size: 12px; cursor: pointer;
+  }
+  .tabs button.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .body { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .secLabel { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-top: 4px; }
+  .row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 10px 12px; border-radius: var(--r-md);
+    background: rgba(255,255,255,0.03); border: 1px solid var(--line);
+  }
+  .row strong { display: block; font-size: 13px; }
+  .row small { color: var(--muted); font-size: 11px; display: block; margin-top: 2px; }
+  .scope {
+    display: inline-block; font-size: 10px; font-weight: 600;
+    padding: 2px 7px; border-radius: var(--r-pill); margin-left: 6px; vertical-align: middle;
+  }
+  .scope.os { background: rgba(148,163,184,0.16); color: #cbd5e1; border: 1px solid rgba(148,163,184,0.3); }
+  .scope.room { background: rgba(229,163,190,0.16); color: var(--accent); border: 1px solid rgba(229,163,190,0.35); }
+  .scope.chat { background: rgba(74,222,128,0.14); color: #86efac; border: 1px solid rgba(74,222,128,0.35); }
+  .scope.warn { background: rgba(245,185,81,0.14); color: #fde68a; border: 1px solid rgba(245,185,81,0.35); }
+
+  /* Switch */
+  .sw {
+    width: 44px; height: 26px; border-radius: 99px; border: 1px solid var(--line-strong);
+    background: rgba(255,255,255,0.1); position: relative; cursor: pointer; flex-shrink: 0;
+  }
+  .sw::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: transform 0.15s;
+  }
+  .sw.on { background: var(--accent); border-color: var(--accent); }
+  .sw.on::after { transform: translateX(18px); background: var(--ink-on-accent); }
+
+  .pillGroup { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+  .pillBtn {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.04); color: var(--muted);
+    border-radius: var(--r-pill); padding: 4px 10px; font-size: 11px; cursor: pointer;
+  }
+  .pillBtn.active { border-color: var(--accent); background: rgba(229,163,190,0.16); color: var(--ink); }
+  .notice {
+    font-size: 11px; padding: 8px 10px; border-radius: var(--r-sm);
+    background: rgba(245,185,81,0.1); border: 1px solid rgba(245,185,81,0.3); color: #fde68a;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Unified Settings &amp; Scoped Permissions — Proposed Architecture</h1>
+  <p class="sub">Resolves AUD-03 &amp; AUD-24: Cleanly separates OS-wide Settings from Active Room/Chat Permissions, relocates ComfyUI tools out of Memory with Ask-before-running ON by default, and eliminates duplicate "AI character editing" rows.</p>
+
+  <div class="cols">
+    <!-- Left: OS Settings -->
+    <section class="card">
+      <div class="head">
+        <strong>Settings <span class="scope os">OS &amp; Device</span></strong>
+        <span style="font-size:11px;color:var(--muted)">Applies everywhere</span>
+      </div>
+      <div class="tabs">
+        <button class="active" onclick="showOsTab(0,this)">Installed Apps</button>
+        <button onclick="showOsTab(1,this)">Theme &amp; UI</button>
+        <button onclick="showOsTab(2,this)">Diagnostics</button>
+      </div>
+      <div class="body" id="osBody"></div>
+    </section>
+
+    <!-- Right: Chat Permissions Hub -->
+    <section class="card">
+      <div class="head">
+        <strong>Permissions &amp; Activity <span class="scope room">Sakura</span></strong>
+        <span style="font-size:11px;color:var(--muted)">Chat menu hub</span>
+      </div>
+      <div class="body">
+        <div class="secLabel">Active Grants for Sakura · Harbor Expedition</div>
+
+        <div class="row" style="flex-direction:column;align-items:stretch">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <strong>Media Studio (ComfyUI tools) <span class="scope room">All chats · Sakura</span></strong>
+              <small>Relocated from Memory · GPU generation &amp; gallery lookup</small>
+            </div>
+            <button class="sw on" id="swComfy" onclick="toggleSw(this)"></button>
+          </div>
+          <div class="pillGroup">
+            <button class="pillBtn active" onclick="selectPill(this)">Ask before running (Default)</button>
+            <button class="pillBtn" onclick="selectPill(this)">Auto-run workflows</button>
+          </div>
+          <div class="notice" id="wallNote" style="display:none">Note: Character editing is ON — direct Studio wallpaper changes are paused so artwork edits stay reviewed together.</div>
+        </div>
+
+        <div class="row" style="flex-direction:column;align-items:stretch">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div>
+              <strong>Notes access <span class="scope chat">Next reply</span></strong>
+              <small>2 selected room notes · read-only lookup</small>
+            </div>
+            <button class="sw on" onclick="toggleSw(this)"></button>
+          </div>
+          <div class="pillGroup">
+            <button class="pillBtn active" onclick="selectPill(this)">Next reply</button>
+            <button class="pillBtn" onclick="selectPill(this)">This chat</button>
+            <button class="pillBtn" onclick="selectPill(this)">All chats · Sakura</button>
+          </div>
+        </div>
+
+        <div class="row">
+          <div>
+            <strong>AI character editing <span class="scope room">All chats · Sakura</span></strong>
+            <small>Propose card text &amp; artwork diffs for approval</small>
+          </div>
+          <button class="sw" id="swCharEdit" onclick="toggleSw(this); document.getElementById('wallNote').style.display=this.classList.contains('on')?'block':'none'"></button>
+        </div>
+
+        <div class="row">
+          <div>
+            <strong>Character Memory <span class="scope room">All chats · Sakura</span></strong>
+            <small>Model-directed search &amp; save (never preloaded)</small>
+          </div>
+          <button class="sw on" onclick="toggleSw(this)"></button>
+        </div>
+
+        <div class="row">
+          <div>
+            <strong>Live views <span class="scope chat">This chat</span></strong>
+            <small>Host-rendered scene blocks &amp; meters</small>
+          </div>
+          <button class="sw" onclick="toggleSw(this)"></button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  const OS_TABS = [
+    `<div class="secLabel">Global Installed Tools (Pause or Remove)</div>
+     <div class="row"><div><strong>Sandboxed Canvas &amp; HTML Vault</strong><small>Window + State · v1.0.0 · Active</small></div><span class="scope os">System</span></div>
+     <div class="row"><div><strong>Media Studio Bridge</strong><small>ComfyUI + Queue · v1.0.0 · Active</small></div><span class="scope os">System</span></div>
+     <div class="row"><div><strong>Reactive Event Rules</strong><small>0 active rules · Background</small></div><span class="scope os">Global</span></div>
+     <div class="row" style="border-style:dashed"><div><strong>Looking for Sakura's AI permissions?</strong><small>Managed per character in Chat menu → Permissions &amp; activity</small></div><span class="scope room">Open ›</span></div>`,
+    `<div class="secLabel">Device Appearance &amp; Accessibility</div>
+     <div class="row"><div><strong>UI Scale</strong><small>Applies to 100% of chrome via --ui</small></div><strong>100%</strong></div>
+     <div class="row"><div><strong>Prevent iOS input zoom</strong><small>16px floor on mobile inputs</small></div><button class="sw on" onclick="toggleSw(this)"></button></div>
+     <div class="row"><div><strong>Reduced motion</strong><small>Mirrors OS prefers-reduced-motion</small></div><button class="sw" onclick="toggleSw(this)"></button></div>`,
+    `<div class="secLabel">Global Diagnostics (Opt-In)</div>
+     <div class="row"><div><strong>Job failure diagnostics <span class="scope os">Global</span></strong><small>Moved out of per-character Sakura header · Default off</small></div><button class="sw" onclick="toggleSw(this)"></button></div>`
+  ];
+  function showOsTab(idx, btn) {
+    btn.parentElement.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    document.getElementById('osBody').innerHTML = OS_TABS[idx];
+  }
+  function toggleSw(el) { el.classList.toggle('on'); }
+  function selectPill(el) {
+    el.parentElement.querySelectorAll('.pillBtn').forEach(b => b.classList.remove('active'));
+    el.classList.add('active');
+  }
+  document.getElementById('osBody').innerHTML = OS_TABS[0];
+</script>
+</body>
+</html>

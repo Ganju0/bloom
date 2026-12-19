@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom Audit Prototype — Model Management & Custom Model Editing</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --panel: rgba(24, 22, 32, 0.92);
+    --panel-2: rgba(34, 30, 44, 0.95);
+    --line: rgba(255,255,255,0.12);
+    --line-strong: rgba(255,255,255,0.22);
+    --ink: #f6f6fa;
+    --muted: rgba(246,246,250,0.66);
+    --accent: #e5a3be;
+    --ink-on-accent: #13111a;
+    --ok: #4ade80;
+    --warn: #f5b951;
+    --r-sm: 8px;
+    --r-md: 12px;
+    --r-lg: 16px;
+    --r-pill: 999px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.45 Inter, system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    padding: 20px;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  h1 { margin: 0 0 4px; font-size: 17px; }
+  .sub { margin: 0 0 18px; color: var(--muted); font-size: 12px; }
+  .grid { display: grid; grid-template-columns: minmax(320px, 410px) minmax(320px, 1fr); gap: 20px; align-items: start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--panel);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    box-shadow: 0 20px 50px rgba(0,0,0,0.45);
+  }
+  .head {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .headTitle { font-weight: 600; font-size: 14px; }
+  .scopeTag {
+    font-size: 11px; padding: 2px 8px; border-radius: var(--r-pill);
+    background: rgba(229,163,190,0.14); border: 1px solid rgba(229,163,190,0.35); color: var(--accent);
+  }
+  .scopeTag.sync { background: rgba(74,222,128,0.14); border-color: rgba(74,222,128,0.35); color: #86efac; }
+  .scopeTag.local { background: rgba(245,185,81,0.14); border-color: rgba(245,185,81,0.35); color: #fde68a; }
+
+  .seg {
+    display: inline-flex; background: rgba(255,255,255,0.05);
+    border: 1px solid var(--line); border-radius: var(--r-sm); padding: 2px;
+  }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; cursor: pointer;
+    min-height: 32px;
+  }
+  .seg button.active { background: var(--accent); color: var(--ink-on-accent); }
+
+  .toolbar { padding: 10px 14px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+  .searchRow { display: flex; gap: 8px; }
+  input[type="search"], input[type="text"], textarea, select {
+    width: 100%; background: rgba(255,255,255,0.05); border: 1px solid var(--line);
+    border-radius: var(--r-sm); color: var(--ink); padding: 8px 10px; font: inherit;
+    min-height: 40px;
+  }
+  .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .chip {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.04);
+    color: var(--muted); border-radius: var(--r-pill);
+    padding: 5px 11px; font-size: 12px; cursor: pointer; min-height: 32px;
+  }
+  .chip.active { border-color: var(--accent); background: rgba(229,163,190,0.16); color: var(--ink); }
+
+  .list { max-height: 390px; overflow-y: auto; }
+  .row {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px; min-height: 56px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    cursor: pointer;
+  }
+  .row:hover { background: rgba(255,255,255,0.04); }
+  .row.selected { background: rgba(229,163,190,0.11); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .dot.warm { background: var(--ok); }
+  .dot.cold { background: rgba(255,255,255,0.22); }
+  .meta { flex: 1; min-width: 0; }
+  .name { font-weight: 600; font-size: 13px; word-break: break-word; }
+  .subMeta { font-size: 11px; color: var(--muted); display: flex; gap: 6px; flex-wrap: wrap; margin-top: 2px; }
+  .iconBtn {
+    width: 40px; height: 40px; border-radius: var(--r-sm);
+    border: 1px solid var(--line); background: rgba(255,255,255,0.04);
+    color: var(--muted); display: grid; place-items: center; cursor: pointer; flex-shrink: 0;
+  }
+  .iconBtn.star { color: var(--warn); border-color: rgba(245,185,81,0.4); }
+  .chk { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+
+  .foot {
+    padding: 10px 14px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    background: rgba(16, 14, 22, 0.7);
+  }
+  .primary {
+    background: var(--accent); color: var(--ink-on-accent); border: 0;
+    border-radius: var(--r-sm); padding: 9px 16px; font-weight: 600; cursor: pointer; min-height: 40px;
+  }
+  .secondary {
+    background: transparent; color: var(--ink); border: 1px solid var(--line-strong);
+    border-radius: var(--r-sm); padding: 8px 12px; cursor: pointer; min-height: 40px;
+  }
+
+  .body { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+  .field label { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-bottom: 5px; }
+  .sliderRow { display: grid; grid-template-columns: 120px 1fr 56px; align-items: center; gap: 10px; }
+  .persistBox {
+    display: flex; justify-content: space-between; align-items: center; gap: 10px;
+    padding: 10px 12px; border-radius: var(--r-md);
+    background: rgba(74,222,128,0.08); border: 1px solid rgba(74,222,128,0.28);
+    font-size: 12px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Model Switcher (60+ Scale) &amp; Custom Model Editor — Proposed Redesign</h1>
+  <p class="sub">Resolves AUD-06 &amp; AUD-21: Separates Switch vs. Compare modes, eliminates dual truncation with 2-line mobile rows (40px+ hit areas), adds facet filter chips, and makes device-local vs. SQLite-synced persistence explicit.</p>
+
+  <div class="grid">
+    <!-- Left: Switch Model -->
+    <section class="card">
+      <div class="head">
+        <div>
+          <div class="headTitle">Switch model</div>
+          <div style="font-size:11px;color:var(--muted)">Changes active model · this session</div>
+        </div>
+        <div class="seg">
+          <button id="btnSwitch" class="active" onclick="setMode('switch')">Switch</button>
+          <button id="btnCompare" onclick="setMode('compare')">Compare</button>
+        </div>
+      </div>
+
+      <div class="toolbar">
+        <div class="searchRow">
+          <input type="search" id="q" placeholder="Search 65 models &amp; presets…" oninput="render()" />
+          <select id="srv" style="width:130px" onchange="render()">
+            <option value="all">All servers</option>
+            <option value="Local llama-swap">llama-swap</option>
+            <option value="OpenRouter">OpenRouter</option>
+          </select>
+        </div>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <div class="list" id="modelList"></div>
+
+      <div class="foot">
+        <span id="footInfo" style="font-size:12px;color:var(--muted)">Active: qwen3-32b-instruct-q4_k_m</span>
+        <button class="primary" id="footBtn">Done</button>
+      </div>
+    </section>
+
+    <!-- Right: Custom Model Editor -->
+    <section class="card">
+      <div class="head">
+        <div>
+          <div class="headTitle" id="edTitle">Creative Roleplay — High Temp Dry</div>
+          <div style="font-size:11px;color:var(--muted)">Base: qwen3-32b-instruct-q4_k_m · Local llama-swap</div>
+        </div>
+        <span class="scopeTag sync">Synced (SQLite)</span>
+      </div>
+      <div class="body">
+        <div class="persistBox">
+          <div>
+            <strong>Synced across devices</strong><br>
+            <span style="color:var(--muted)">Custom models save to SQLite and appear in Switch model on phone &amp; laptop. Quick sampler tweaks stay <span class="scopeTag local" style="margin-left:2px">This device only</span>.</span>
+          </div>
+        </div>
+
+        <div class="field">
+          <label><span>Custom model name</span><span>Max 80 chars</span></label>
+          <input type="text" id="edName" value="Creative Roleplay — High Temp Dry" oninput="document.getElementById('edTitle').textContent = this.value || 'Untitled preset'" />
+        </div>
+
+        <div class="field">
+          <label><span>System prompt override</span><span>Appended before card</span></label>
+          <textarea rows="3">Stay grounded in the scene with vivid sensory detail and concise pacing.</textarea>
+        </div>
+
+        <div class="field">
+          <label><span>Core samplers</span><span>Supported by llama.cpp</span></label>
+          <div class="sliderRow">
+            <span>Temperature</span>
+            <input type="range" min="0" max="2" step="0.05" value="0.85" oninput="document.getElementById('vTemp').textContent=Number(this.value).toFixed(2)" />
+            <strong id="vTemp" style="text-align:right">0.85</strong>
+          </div>
+          <div class="sliderRow" style="margin-top:8px">
+            <span>Min P</span>
+            <input type="range" min="0" max="0.5" step="0.01" value="0.05" oninput="document.getElementById('vMinp').textContent=Number(this.value).toFixed(2)" />
+            <strong id="vMinp" style="text-align:right">0.05</strong>
+          </div>
+          <div class="sliderRow" style="margin-top:8px">
+            <span>Context cap</span>
+            <input type="range" min="4096" max="32768" step="1024" value="32768" oninput="document.getElementById('vCtx').textContent=Math.round(this.value/1024)+'k'" />
+            <strong id="vCtx" style="text-align:right">32k</strong>
+          </div>
+        </div>
+
+        <div style="display:flex;gap:8px;justify-content:flex-end;padding-top:6px;border-top:1px solid var(--line)">
+          <button class="secondary">Reset to base</button>
+          <button class="primary" onclick="this.textContent='Saved to SQLite ✓'; setTimeout(()=>this.textContent='Save custom model',1400)">Save custom model</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+  const MODELS = [
+    { id: 'qwen3-32b-instruct-q4_k_m', srv: 'Local llama-swap', ctx: '32k', warm: true, star: true, custom: false },
+    { id: 'Creative Roleplay — High Temp Dry', srv: 'Local llama-swap', ctx: '32k', warm: true, star: true, custom: true },
+    { id: 'llama-3.3-70b-abliterated-q4_k_m', srv: 'Local llama-swap', ctx: '16k', warm: false, star: true, custom: false },
+    { id: 'anthropic/claude-3.7-sonnet:thinking', srv: 'OpenRouter', ctx: '200k', warm: false, star: true, custom: false },
+    { id: 'deepseek/deepseek-r1', srv: 'OpenRouter', ctx: '128k', warm: false, star: false, custom: false },
+    { id: 'google/gemini-2.5-pro-preview', srv: 'OpenRouter', ctx: '1M', warm: false, star: true, custom: false },
+    { id: 'very-long-quantized-experimental-finetune-2026-v4.2-q4_k_m', srv: 'Local llama-swap', ctx: '32k', warm: false, star: false, custom: false },
+    { id: 'Analytical Custom Preset (v2.4)', srv: 'OpenRouter', ctx: '128k', warm: false, star: false, custom: true },
+  ];
+  let mode = 'switch', filter = 'all', activeId = MODELS[0].id;
+  const checked = new Set([MODELS[0].id, MODELS[3].id]);
+
+  function setMode(m) {
+    mode = m;
+    document.getElementById('btnSwitch').classList.toggle('active', m === 'switch');
+    document.getElementById('btnCompare').classList.toggle('active', m === 'compare');
+    render();
+  }
+
+  function render() {
+    const q = document.getElementById('q').value.toLowerCase();
+    const srv = document.getElementById('srv').value;
+    const chipDefs = [
+      ['all', 'All (65)'],
+      ['warm', 'Loaded (2)'],
+      ['star', 'Favorites'],
+      ['custom', 'Custom'],
+    ];
+    document.getElementById('chips').innerHTML = chipDefs.map(([k, l]) =>
+      `<button class="chip ${filter===k?'active':''}" onclick="filter='${k}';render()">${l}</button>`
+    ).join('');
+
+    const items = MODELS.filter(m => {
+      if (srv !== 'all' && m.srv !== srv) return false;
+      if (filter === 'warm' && !m.warm) return false;
+      if (filter === 'star' && !m.star) return false;
+      if (filter === 'custom' && !m.custom) return false;
+      if (q && !(m.id.toLowerCase().includes(q) || m.srv.toLowerCase().includes(q))) return false;
+      return true;
+    });
+
+    document.getElementById('modelList').innerHTML = items.map(m => {
+      const isSel = mode === 'switch' ? m.id === activeId : checked.has(m.id);
+      return `<div class="row ${isSel?'selected':''}" onclick="pick('${m.id.replace(/'/g,"\\'")}')">
+        ${mode === 'compare' ? `<input class="chk" type="checkbox" ${checked.has(m.id)?'checked':''} onclick="event.stopPropagation();pick('${m.id.replace(/'/g,"\\'")}')" />` : `<span class="dot ${m.warm?'warm':'cold'}"></span>`}
+        <div class="meta">
+          <div class="name">${m.id}</div>
+          <div class="subMeta">
+            <span>${m.srv}</span><span>·</span><span>${m.ctx} ctx</span>
+            ${m.custom ? '<span style="color:#86efac">· Custom (Synced)</span>' : ''}
+            ${m.warm ? '<span style="color:#86efac">· Warm</span>' : ''}
+          </div>
+        </div>
+        <button class="iconBtn ${m.star?'star':''}" title="Favorite" onclick="event.stopPropagation();toggleStar('${m.id.replace(/'/g,"\\'")}')">★</button>
+      </div>`;
+    }).join('');
+
+    document.getElementById('footInfo').textContent = mode === 'compare'
+      ? `${checked.size} models queued · Tools off · Next turn`
+      : `Active: ${activeId}`;
+    document.getElementById('footBtn').textContent = mode === 'compare' ? `Queue ${checked.size} models` : 'Done';
+  }
+
+  function pick(id) {
+    if (mode === 'switch') activeId = id;
+    else { if (checked.has(id)) checked.delete(id); else checked.add(id); }
+    render();
+  }
+  function toggleStar(id) {
+    const m = MODELS.find(x => x.id === id);
+    if (m) m.star = !m.star;
+    render();
+  }
+  render();
+</script>
+</body>
+</html>

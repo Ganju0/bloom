@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom Audit Prototype — Desktop Shell, Multi-Window Tiling & Attached Menus</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --line: rgba(255,255,255,0.12);
+    --line-strong: rgba(255,255,255,0.24);
+    --ink: #f6f6fa;
+    --muted: rgba(246,246,250,0.66);
+    --accent: #e5a3be;
+    --ink-on-accent: #13111a;
+    --ok: #4ade80;
+    --taskbar-h: 36px;
+    --win-gap: 6px;
+    --r-sm: 8px;
+    --r-md: 12px;
+    --r-lg: 14px;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.45 Inter, system-ui, sans-serif; background: #090a0f; color: var(--ink); padding: 16px; }
+  .barTop { max-width: 1180px; margin: 0 auto 12px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .barTop h1 { margin: 0; font-size: 16px; }
+  .barTop p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+  .controls { display: flex; gap: 6px; flex-wrap: wrap; }
+  .btn {
+    border: 1px solid var(--line); background: rgba(255,255,255,0.06); color: var(--ink);
+    border-radius: var(--r-sm); padding: 6px 11px; font-size: 12px; cursor: pointer;
+  }
+  .btn.active { border-color: var(--accent); background: rgba(229,163,190,0.18); }
+
+  /* Desktop Stage */
+  .desktop {
+    position: relative;
+    max-width: 1180px;
+    height: 620px;
+    margin: 0 auto;
+    border-radius: 14px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    background:
+      radial-gradient(circle at 74% 24%, rgba(244, 189, 218, 0.36), transparent 28%),
+      radial-gradient(circle at 26% 62%, rgba(160, 78, 122, 0.24), transparent 46%),
+      linear-gradient(180deg, #1b0f1b 0%, #0f0b14 100%);
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+  .workspace {
+    position: absolute;
+    inset: var(--win-gap) var(--win-gap) calc(var(--taskbar-h) + var(--win-gap)) var(--win-gap);
+  }
+  .win {
+    position: absolute;
+    background: rgba(22, 18, 28, 0.84);
+    backdrop-filter: blur(22px);
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transition: left 0.18s, top 0.18s, width 0.18s, height 0.18s;
+    box-shadow: 0 12px 32px rgba(0,0,0,0.45);
+  }
+  .win.focused { border-color: rgba(229,163,190,0.5); }
+  .winHead {
+    height: 36px; padding: 0 10px;
+    border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.03);
+    font-size: 12px; font-weight: 600; flex-shrink: 0;
+  }
+  .winBody { flex: 1; padding: 12px; overflow: auto; font-size: 12px; }
+  .listRow {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 9px; border-radius: var(--r-sm); border: 1px solid var(--line);
+    background: rgba(255,255,255,0.03); margin-bottom: 6px;
+  }
+  .tag { font-size: 10px; padding: 2px 7px; border-radius: 99px; background: rgba(74,222,128,0.14); color: #86efac; }
+
+  /* Attached Menu Popover (left of Chat) */
+  .attachedPop {
+    position: absolute;
+    top: 42px;
+    right: 398px;
+    width: 310px;
+    background: rgba(26, 22, 34, 0.94);
+    backdrop-filter: blur(24px);
+    border: 1px solid rgba(229,163,190,0.45);
+    border-radius: var(--r-md);
+    box-shadow: 0 16px 40px rgba(0,0,0,0.6);
+    z-index: 30;
+    display: none;
+  }
+  .attachedPop.open { display: block; }
+  .attachedPop .winHead { background: rgba(229,163,190,0.1); }
+
+  /* Unified 36px Taskbar */
+  .taskbar {
+    position: absolute; left: 0; right: 0; bottom: 0;
+    height: var(--taskbar-h);
+    background: rgba(15, 13, 20, 0.94);
+    backdrop-filter: blur(20px);
+    border-top: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 10px; font-size: 12px; z-index: 40;
+  }
+  .tbGroup { display: flex; align-items: center; gap: 6px; }
+  .tbBtn {
+    height: 28px; padding: 0 9px; border-radius: 7px;
+    border: 1px solid transparent; background: transparent; color: var(--muted);
+    display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer;
+  }
+  .tbBtn:hover, .tbBtn.running { background: rgba(255,255,255,0.08); color: var(--ink); }
+  .tbBtn.ask {
+    background: rgba(229,163,190,0.16); border-color: rgba(229,163,190,0.4);
+    color: var(--ink); font-weight: 600;
+  }
+  .clock {
+    font-variant-numeric: tabular-nums;
+    padding: 0 6px; color: var(--ink); font-weight: 500;
+  }
+  .vram { font-size: 11px; color: #86efac; background: rgba(74,222,128,0.12); padding: 3px 8px; border-radius: 99px; }
+</style>
+</head>
+<body>
+  <div class="barTop">
+    <div>
+      <h1>Desktop Shell — Unified 36px Taskbar, 1-Click Tiling &amp; Left-Attached Chat Menus</h1>
+      <p>Resolves AUD-01, AUD-11 &amp; AUD-12: Docks Ask cleanly into the system tray (freeing the clock), enforces uniform 6px taskbar clearance, and previews Cascade vs. 2-Col Tile + Attached Menus.</p>
+    </div>
+    <div class="controls">
+      <button class="btn active" id="lTile" onclick="setLayout('tile')">Tile 2-Col + Chat</button>
+      <button class="btn" id="lCasc" onclick="setLayout('cascade')">Smart Cascade (+36px)</button>
+      <button class="btn" id="bPop" onclick="togglePop()">Toggle Attached Menu</button>
+    </div>
+  </div>
+
+  <div class="desktop">
+    <div class="workspace">
+      <!-- Window 1: Models -->
+      <section class="win" id="wModels">
+        <div class="winHead">
+          <span>Models · 65 available</span>
+          <span style="color:var(--muted);font-weight:400">Local + OpenRouter</span>
+        </div>
+        <div class="winBody">
+          <div class="listRow"><div><strong>qwen3-32b-instruct-q4_k_m</strong><br><span style="color:var(--muted)">Local llama-swap · 32k ctx</span></div><span class="tag">Warm</span></div>
+          <div class="listRow"><div><strong>Creative Roleplay — High Temp</strong><br><span style="color:var(--muted)">Custom (Synced SQLite)</span></div><span class="tag">Custom</span></div>
+          <div class="listRow"><div><strong>anthropic/claude-3.7-sonnet:thinking</strong><br><span style="color:var(--muted)">OpenRouter · 200k ctx</span></div><span style="color:var(--muted)">Cloud</span></div>
+          <div class="listRow"><div><strong>deepseek/deepseek-r1</strong><br><span style="color:var(--muted)">OpenRouter · 128k ctx</span></div><span style="color:var(--muted)">Cloud</span></div>
+        </div>
+      </section>
+
+      <!-- Window 2: Characters -->
+      <section class="win" id="wChars">
+        <div class="winHead">
+          <span>Characters · 107 cards</span>
+          <span style="color:var(--muted);font-weight:400">Trash (0)</span>
+        </div>
+        <div class="winBody">
+          <div class="listRow"><div><strong>Sakura</strong><br><span style="color:var(--muted)">Active room · 12 branches</span></div><span class="tag">Active</span></div>
+          <div class="listRow"><div><strong>Pi</strong><br><span style="color:var(--muted)">Assistant preset · Memory ON</span></div><span style="color:var(--muted)">Enter</span></div>
+          <div class="listRow"><div><strong>Archivist Seraphina von Kestrel-Vane</strong><br><span style="color:var(--muted)">Sci-Fi · Worldbuilding</span></div><span style="color:var(--muted)">Enter</span></div>
+        </div>
+      </section>
+
+      <!-- Window 3: Right Chat Pane -->
+      <section class="win focused" id="wChat" style="right:0;top:0;width:388px;height:100%">
+        <div class="winHead">
+          <span>• Sakura</span>
+          <button class="btn" style="padding:3px 8px;font-size:11px" onclick="togglePop()">qwen3-32b ▾</button>
+          <span style="color:var(--muted);font-weight:400">~420 tok</span>
+        </div>
+        <div class="winBody" style="display:flex;flex-direction:column;justify-content:flex-end;gap:10px">
+          <div style="background:rgba(255,255,255,0.05);border:1px solid var(--line);border-radius:10px;padding:10px">
+            <div style="display:flex;justify-content:space-between;margin-bottom:4px"><strong>Sakura</strong><span style="color:var(--muted);font-size:11px">1/3</span></div>
+            <div>The harbor fog rolls in slowly across the lantern pier. Ready to inspect the route or compare models?</div>
+          </div>
+          <div style="display:flex;gap:6px;padding-top:8px;border-top:1px solid var(--line)">
+            <button class="btn" onclick="togglePop()">☰</button>
+            <input style="flex:1;background:rgba(255,255,255,0.05);border:1px solid var(--line);border-radius:8px;padding:7px 10px;color:var(--ink)" placeholder="Message Sakura…" />
+            <button class="btn" style="background:var(--accent);color:var(--ink-on-accent);border:0;font-weight:600">Send</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Left-Attached Model Switcher (Non-Modal, Attached to Owning Chat) -->
+      <aside class="attachedPop open" id="attachedPop">
+        <div class="winHead">
+          <span>Switch model · Attached to Sakura</span>
+          <button class="btn" style="padding:2px 7px" onclick="togglePop()">✕</button>
+        </div>
+        <div class="winBody">
+          <div style="font-size:11px;color:var(--muted);margin-bottom:8px">Non-modal (<code>aria-modal="false"</code>) — stays pinned left of chat so you can keep typing.</div>
+          <div class="listRow" style="border-color:rgba(229,163,190,0.45)"><span>● qwen3-32b-instruct</span><span class="tag">Warm</span></div>
+          <div class="listRow"><span>claude-3.7-sonnet:thinking</span><span style="color:var(--muted)">OpenRouter</span></div>
+          <div class="listRow"><span>deepseek/deepseek-r1</span><span style="color:var(--muted)">OpenRouter</span></div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Unified 36px Taskbar -->
+    <nav class="taskbar">
+      <div class="tbGroup">
+        <button class="tbBtn">⊞ Apps</button>
+        <button class="tbBtn running">Models</button>
+        <button class="tbBtn running">Characters</button>
+        <button class="tbBtn">Samplers</button>
+        <button class="tbBtn">Lorebooks</button>
+      </div>
+      <div class="tbGroup">
+        <span class="vram">GPU 18.4 / 24 GiB</span>
+        <button class="tbBtn" onclick="setLayout(cur==='tile'?'cascade':'tile')" title="Tile windows">▦ Tile</button>
+        <button class="tbBtn ask" title="Ask assistant (Alt+K)">✦ Ask</button>
+        <button class="tbBtn">■</button>
+        <time class="clock">12:42 AM</time>
+      </div>
+    </nav>
+  </div>
+
+<script>
+  let cur = 'tile';
+  function setLayout(mode) {
+    cur = mode;
+    document.getElementById('lTile').classList.toggle('active', mode === 'tile');
+    document.getElementById('lCasc').classList.toggle('active', mode === 'cascade');
+    const wM = document.getElementById('wModels');
+    const wC = document.getElementById('wChars');
+    if (mode === 'tile') {
+      wM.style.cssText = 'left:0;top:0;width:374px;height:100%';
+      wC.style.cssText = 'left:380px;top:0;width:380px;height:100%';
+    } else {
+      wM.style.cssText = 'left:12px;top:12px;width:440px;height:420px;z-index:5';
+      wC.style.cssText = 'left:52px;top:52px;width:440px;height:420px;z-index:6';
+    }
+  }
+  function togglePop() {
+    document.getElementById('attachedPop').classList.toggle('open');
+  }
+  setLayout('tile');
+</script>
+</body>
+</html>

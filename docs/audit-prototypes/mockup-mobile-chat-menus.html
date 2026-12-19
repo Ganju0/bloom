@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Bloom Audit Prototype — Mobile Chat & Primary Menus (Before vs. After)</title>
+<style>
+  :root {
+    --bg: #0c0d12;
+    --surface: rgba(24, 21, 31, 0.86);
+    --surface-2: rgba(34, 29, 44, 0.92);
+    --line: rgba(255, 255, 255, 0.12);
+    --line-strong: rgba(255, 255, 255, 0.22);
+    --ink: #f6f6fa;
+    --muted: rgba(246, 246, 250, 0.66);
+    --accent: #e5a3be;
+    --ink-on-accent: #13111a;
+    --err: #f87171;
+    --ok: #4ade80;
+    --warn: #f5b951;
+    --r-sm: 8px;
+    --r-md: 12px;
+    --r-lg: 16px;
+    --r-pill: 999px;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font: 13px/1.45 Inter, system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--ink);
+    padding: 20px;
+  }
+  .top {
+    max-width: 920px;
+    margin: 0 auto 20px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .top h1 { margin: 0; font-size: 17px; font-weight: 600; }
+  .top p { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+  .chip {
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--line);
+    color: var(--ink);
+    border-radius: var(--r-pill);
+    padding: 6px 12px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .chip.active {
+    border-color: var(--accent);
+    background: rgba(229,163,190,0.18);
+  }
+  .stage {
+    max-width: 920px;
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+    gap: 24px;
+    justify-items: center;
+  }
+  .col { width: 390px; max-width: 100%; }
+  .badgeRow {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 10px;
+    font-size: 12px;
+  }
+  .pill {
+    padding: 3px 9px;
+    border-radius: var(--r-pill);
+    font-weight: 600;
+    font-size: 11px;
+  }
+  .pill.bad { background: rgba(248,113,113,0.16); color: #fca5a5; border: 1px solid rgba(248,113,113,0.35); }
+  .pill.good { background: rgba(74,222,128,0.16); color: #86efac; border: 1px solid rgba(74,222,128,0.35); }
+
+  /* Phone frame 390x720 scaled nicely */
+  .phone {
+    position: relative;
+    width: 390px;
+    max-width: 100%;
+    height: 700px;
+    border-radius: 26px;
+    overflow: hidden;
+    border: 1px solid var(--line-strong);
+    background:
+      radial-gradient(circle at 78% 18%, rgba(245, 196, 220, 0.42), transparent 34%),
+      radial-gradient(circle at 30% 40%, rgba(165, 86, 128, 0.22), transparent 55%),
+      linear-gradient(180deg, #1b0f1b 0%, #110b14 100%);
+    display: flex;
+    flex-direction: column;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.55);
+  }
+
+  /* Shared chat stream */
+  .grip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 12px;
+    background: rgba(18, 14, 23, 0.72);
+    backdrop-filter: blur(18px);
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
+    flex-shrink: 0;
+  }
+  .grip.old { height: 24px; }
+  .grip.new { height: 42px; padding-top: 6px; }
+  .gripHandle { width: 34px; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.32); }
+  .stream {
+    flex: 1;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    gap: 10px;
+    overflow: hidden;
+  }
+  .msgRowOld { display: flex; gap: 10px; align-items: flex-start; }
+  .avatar {
+    width: 34px; height: 34px; border-radius: 50%; flex-shrink: 0;
+    background: radial-gradient(circle at 35% 35%, #fbcfe8, #9d174d);
+    border: 1px solid rgba(255,255,255,0.25);
+  }
+  .avatar.sm { width: 24px; height: 24px; }
+  .card {
+    background: rgba(29, 20, 31, 0.78);
+    backdrop-filter: blur(20px);
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+    padding: 10px 12px;
+    flex: 1;
+  }
+  .cardHead {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+  }
+  .cardHeadLeft { display: flex; align-items: center; gap: 7px; font-weight: 600; font-size: 13px; }
+  .altOld {
+    font-size: 10px;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    padding: 1px 6px;
+  }
+  .altNew {
+    display: inline-flex; align-items: center; gap: 2px;
+    background: rgba(255,255,255,0.06);
+    border: 1px solid var(--line);
+    border-radius: var(--r-pill);
+    padding: 2px;
+  }
+  .altNew button {
+    min-width: 32px; min-height: 28px; border: 0; background: transparent; color: var(--ink);
+    border-radius: var(--r-pill); font-size: 12px; cursor: pointer;
+  }
+  .altNew span { font-size: 11px; color: var(--muted); padding: 0 4px; }
+  .prose { font-size: 13.5px; line-height: 1.5; color: var(--ink); }
+  .actions { display: flex; gap: 6px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .actBtn {
+    width: 34px; height: 34px; border-radius: var(--r-sm);
+    background: rgba(255,255,255,0.06); border: 1px solid var(--line);
+    color: var(--muted); display: grid; place-items: center; font-size: 12px; cursor: pointer;
+  }
+  .actBtn.del { margin-left: auto; color: #fca5a5; }
+
+  /* Composer */
+  .composer {
+    display: flex; align-items: center; gap: 6px;
+    padding: 8px;
+    background: rgba(18, 14, 23, 0.88);
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .cBtn {
+    width: 36px; height: 36px; border-radius: var(--r-sm);
+    border: 1px solid var(--line); background: rgba(255,255,255,0.06);
+    color: var(--ink); cursor: pointer; font-size: 14px;
+  }
+  .cBtn.touch { width: 42px; height: 42px; }
+  .inputBox {
+    flex: 1; height: 36px; border-radius: var(--r-sm);
+    border: 1px solid var(--line); background: rgba(255,255,255,0.04);
+    padding: 0 10px; display: flex; align-items: center; color: var(--muted); font-size: 13px;
+  }
+  .inputBox.touch { height: 42px; font-size: 15px; }
+  .sendBtn {
+    height: 36px; padding: 0 14px; border-radius: var(--r-sm); border: 0;
+    background: var(--accent); color: var(--ink-on-accent); font-weight: 600; cursor: pointer;
+  }
+  .sendBtn.touch { height: 42px; padding: 0 16px; }
+
+  /* Bottom Nav */
+  .nav {
+    display: grid; grid-template-columns: repeat(5, 1fr);
+    background: rgba(14, 11, 18, 0.96);
+    border-top: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .nav.old { height: 34px; }
+  .nav.old button { height: 28px; margin: auto; width: 100%; background: none; border: 0; color: var(--muted); font-size: 13px; }
+  .nav.new { height: 60px; padding-bottom: 8px; }
+  .nav.new button {
+    height: 46px; background: none; border: 0; color: var(--muted);
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; font-size: 10px; cursor: pointer;
+  }
+  .nav.new button.active { color: var(--accent); }
+  .nav.new button.stop { color: #fca5a5; }
+  .homeIndicator {
+    position: absolute; bottom: 4px; left: 50%; transform: translateX(-50%);
+    width: 110px; height: 4px; border-radius: 99px; background: rgba(255,255,255,0.28);
+    pointer-events: none;
+  }
+
+  /* Old Ask collision bug */
+  .askBug {
+    position: absolute; right: 12px; bottom: 12px; z-index: 80;
+    background: #23202d; border: 1px solid var(--line-strong);
+    color: var(--ink); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 600;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.6);
+  }
+  .calloutRing {
+    position: absolute; right: 6px; bottom: 6px; width: 72px; height: 44px;
+    border: 2px dashed var(--err); border-radius: 10px; pointer-events: none; z-index: 90;
+  }
+
+  /* Sheets */
+  .sheetOverlay {
+    position: absolute; inset: 0; background: rgba(8, 7, 12, 0.45);
+    display: none; flex-direction: column; justify-content: flex-end; z-index: 40;
+  }
+  .sheetOverlay.open { display: flex; }
+  .sheetOldMenu {
+    width: 280px; margin: 0 0 92px 8px;
+    background: var(--surface-2); border: 1px solid var(--line-strong);
+    border-radius: var(--r-md); padding: 8px; backdrop-filter: blur(22px);
+  }
+  .sheetNewBottom {
+    width: calc(100% - 16px); margin: 0 auto 66px;
+    background: var(--surface-2); border: 1px solid var(--line-strong);
+    border-radius: var(--r-lg); padding: 10px 12px 12px; backdrop-filter: blur(24px);
+    box-shadow: 0 -10px 34px rgba(0,0,0,0.5);
+  }
+  .sheetHead {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 8px; margin-bottom: 8px; border-bottom: 1px solid var(--line);
+    font-weight: 600; font-size: 13px;
+  }
+  .menuItem {
+    display: flex; align-items: center; justify-content: space-between;
+    min-height: 44px; padding: 0 10px; border-radius: var(--r-sm);
+    cursor: pointer; font-size: 13px;
+  }
+  .menuItem:hover { background: rgba(255,255,255,0.07); }
+  .menuItem small { color: var(--muted); font-size: 11px; }
+  .menuGroup { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 8px 10px 4px; }
+  .oldRow { display: flex; justify-content: space-between; align-items: center; padding: 6px 8px; font-size: 12px; border-bottom: 1px solid rgba(255,255,255,0.05); }
+  .stepper { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .stepper span { padding: 2px 8px; font-size: 11px; }
+  .notes { margin-top: 10px; font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .notes li { margin-bottom: 4px; }
+  .askHeaderBtn {
+    background: rgba(229,163,190,0.16); border: 1px solid rgba(229,163,190,0.4);
+    color: var(--ink); border-radius: var(--r-pill); padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }
+</style>
+</head>
+<body>
+  <div class="top">
+    <div>
+      <h1>Mobile Chat &amp; Primary Menus — Existing vs. Proposed (390px)</h1>
+      <p>Interactive prototype comparing audited P0/P1 defects against the proposed mobile ergonomics &amp; bottom-sheet architecture.</p>
+    </div>
+    <div class="controls">
+      <button class="chip active" onclick="setMode('chat')">1. Chat &amp; Nav</button>
+      <button class="chip" onclick="setMode('menu')">2. Chat Menu</button>
+      <button class="chip" onclick="setMode('appearance')">3. Appearance Sheet</button>
+    </div>
+  </div>
+
+  <div class="stage">
+    <!-- EXISTING -->
+    <div class="col">
+      <div class="badgeRow">
+        <strong>Existing Implementation (Audited)</strong>
+        <span class="pill bad">P0 Collisions · 28px Nav</span>
+      </div>
+      <div class="phone" id="phoneOld">
+        <div class="grip old">
+          <span>• Sakura</span>
+          <div class="gripHandle"></div>
+          <span style="color:var(--muted)">~25 tok</span>
+        </div>
+        <div class="stream">
+          <div class="msgRowOld">
+            <div class="avatar"></div>
+            <div class="card">
+              <div class="cardHead">
+                <strong style="font-size:13px">Sakura</strong>
+                <span class="altOld">&lt; 1/1 &gt;</span>
+              </div>
+              <div class="prose">The cherry blossoms drift past the window. What would you like to work on?</div>
+              <div class="actions">
+                <button class="actBtn" title="Edit">✎</button>
+                <button class="actBtn" title="Copy">❐</button>
+                <button class="actBtn" title="Branch">⑂</button>
+                <button class="actBtn" title="Continue">▷</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <button class="cBtn" onclick="setMode('menu')">☰</button>
+          <button class="cBtn">+</button>
+          <div class="inputBox">Message Sakura...</div>
+          <button class="sendBtn">Send</button>
+        </div>
+        <div class="nav old">
+          <button>▤</button><button>☒</button><button>⌂</button><button>💬</button><button>■</button>
+        </div>
+        <div class="askBug">Ask</div>
+        <div class="calloutRing" title="P0 Bug: Ask covers Hard Stop and clips Send"></div>
+
+        <!-- Old Menu Overlay -->
+        <div class="sheetOverlay" id="oldMenuOverlay" onclick="setMode('chat')">
+          <div class="sheetOldMenu" onclick="event.stopPropagation()">
+            <div class="sheetHead"><span>Chat</span><span style="cursor:pointer" onclick="setMode('chat')">✕</span></div>
+            <div class="oldRow"><span>Switch model</span><span style="color:var(--muted)">Choose model ›</span></div>
+            <div class="oldRow" style="background:rgba(248,113,113,0.1)">
+              <div>Number of regens<br><span style="font-size:10px;color:#fca5a5">Slot #2 niche control</span></div>
+              <div class="stepper"><span>−</span><span>1</span><span>+</span></div>
+            </div>
+            <div class="oldRow"><span>Samplers</span><span>›</span></div>
+            <div class="oldRow"><span>Prompt inspector</span><span>Activity</span></div>
+            <div class="oldRow"><span>Chats &amp; branches</span><span>›</span></div>
+            <div class="oldRow"><span>+ New chat</span><span>›</span></div>
+            <div class="oldRow"><span>Live view</span><span>Appearance</span></div>
+          </div>
+        </div>
+
+        <!-- Old Appearance Overlay (clips header at y=0) -->
+        <div class="sheetOverlay" id="oldAppOverlay" style="justify-content:flex-start" onclick="setMode('chat')">
+          <div style="width:calc(100% - 16px);margin:0 auto;background:var(--surface-2);border:1px solid var(--err);border-radius:12px;padding:10px" onclick="event.stopPropagation()">
+            <div class="sheetHead"><span style="color:#fca5a5">Sakura · Appearance (Clips y=0 header!)</span><span onclick="setMode('chat')" style="cursor:pointer">✕</span></div>
+            <div style="font-size:11px;color:var(--muted);margin-bottom:6px">Sheet opacity: <strong>33</strong> (unitless) · Accent: outlined</div>
+            <input type="range" value="33" style="width:100%" />
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li><strong>P0 Collision:</strong> Fixed <code>Ask</code> pill covers <code>Hard Stop</code> and clips <code>Send</code>.</li>
+        <li><strong>28px Nav &amp; 24px Grip:</strong> Below 44px touch floor; zero safe-area insets.</li>
+        <li><strong>Narrow Menu &amp; Clipped Appearance:</strong> 290px left-aligned menu promotes <code>Number of regens</code> to slot #2; Appearance slices header at <code>y=0</code>.</li>
+      </ul>
+    </div>
+
+    <!-- PROPOSED -->
+    <div class="col">
+      <div class="badgeRow">
+        <strong>Proposed Redesign (Touch-First)</strong>
+        <span class="pill good">44px+ Targets · Bottom Sheets</span>
+      </div>
+      <div class="phone" id="phoneNew">
+        <div class="grip new">
+          <span style="display:flex;align-items:center;gap:6px"><span style="width:7px;height:7px;border-radius:50%;background:var(--ok)"></span><strong>Sakura</strong> <span style="color:var(--muted)">~25 tok</span></span>
+          <div class="gripHandle"></div>
+          <button class="askHeaderBtn" title="Ask assistant (Alt+K)">✦ Ask</button>
+        </div>
+        <div class="stream">
+          <div class="card">
+            <div class="cardHead">
+              <div class="cardHeadLeft">
+                <div class="avatar sm"></div>
+                <span>Sakura</span>
+                <span style="font-size:11px;color:var(--muted);font-weight:400">qwen3-32b</span>
+              </div>
+              <div class="altNew" title="Only shown when alternatives > 1">
+                <button aria-label="Previous">‹</button>
+                <span>1/3</span>
+                <button aria-label="Next">›</button>
+              </div>
+            </div>
+            <div class="prose">The cherry blossoms drift past the window. What would you like to work on?</div>
+            <div class="actions">
+              <button class="actBtn" title="Edit">✎</button>
+              <button class="actBtn" title="Copy">❐</button>
+              <button class="actBtn" title="Branch">⑂</button>
+              <button class="actBtn" title="Continue">▷</button>
+              <button class="actBtn del" title="Delete (themed confirm)">🗑</button>
+            </div>
+          </div>
+        </div>
+        <div class="composer">
+          <button class="cBtn touch" onclick="setMode('menu')" aria-label="Chat menu">☰</button>
+          <button class="cBtn touch" aria-label="Attach">+</button>
+          <div class="inputBox touch">Message Sakura…</div>
+          <button class="sendBtn touch">Send</button>
+        </div>
+        <div class="nav new">
+          <button><span>▤</span>Recents</button>
+          <button><span>✕</span>Close</button>
+          <button><span>⌂</span>Home</button>
+          <button class="active"><span>💬</span>Chat</button>
+          <button class="stop"><span>■</span>Stop</button>
+        </div>
+        <div class="homeIndicator"></div>
+
+        <!-- Proposed Bottom Sheet Menu -->
+        <div class="sheetOverlay" id="newMenuOverlay" onclick="setMode('chat')">
+          <div class="sheetNewBottom" onclick="event.stopPropagation()">
+            <div style="width:36px;height:4px;border-radius:99px;background:rgba(255,255,255,0.28);margin:0 auto 8px"></div>
+            <div class="sheetHead"><span>Chat · Sakura</span><button class="chip" onclick="setMode('chat')" style="padding:4px 10px">Done</button></div>
+            <div class="menuGroup">Model &amp; Conversation</div>
+            <div class="menuItem"><span>Switch / Compare model</span><small>qwen3-32b · session ›</small></div>
+            <div class="menuItem"><span>Samplers &amp; token limits</span><small>Auto 32k ›</small></div>
+            <div class="menuItem"><span>Chats &amp; branch tree</span><small>12 branches ›</small></div>
+            <div class="menuItem"><span>Persona</span><small>Traveler (this branch) ›</small></div>
+            <div class="menuGroup">Inspect &amp; Room</div>
+            <div class="menuItem"><span>Prompt inspector &amp; context</span><small>~25 tok ›</small></div>
+            <div class="menuItem"><span>Permissions &amp; activity</span><small>1 active grant ›</small></div>
+            <div class="menuItem" onclick="setMode('appearance')"><span>Appearance &amp; live view</span><small>Sakura glass ›</small></div>
+          </div>
+        </div>
+
+        <!-- Proposed Bottom-Anchored Appearance Sheet -->
+        <div class="sheetOverlay" id="newAppOverlay" onclick="setMode('chat')">
+          <div class="sheetNewBottom" onclick="event.stopPropagation()">
+            <div style="width:36px;height:4px;border-radius:99px;background:rgba(255,255,255,0.28);margin:0 auto 8px"></div>
+            <div class="sheetHead"><span>Appearance · Sakura room</span><button class="chip" onclick="setMode('chat')" style="padding:4px 10px">Done</button></div>
+            <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Upper 55% wallpaper &amp; chat stay unobstructed while tuning.</div>
+            <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px"><span>Sheet opacity</span><strong>62%</strong></div>
+            <input type="range" value="62" style="width:100%;margin-bottom:10px" />
+            <div style="display:flex;gap:8px">
+              <button class="chip active" style="flex:1">Room glass</button>
+              <button class="chip" style="flex:1">Classic</button>
+              <button class="chip" style="flex:1">Auto tint</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <ul class="notes">
+        <li><strong>Zero Occlusion:</strong> <code>✦ Ask</code> lives cleanly in the 42px chat header; <code>Hard Stop</code> is 100% reachable.</li>
+        <li><strong>52px + Safe-Area Nav:</strong> All 5 nav buttons are <code>46px</code> tall with labels and gesture-bar clearance.</li>
+        <li><strong>Unified Bottom Sheets:</strong> Full-width sheets, grouped menu, <code>Number of regens</code> moved into Compare/Samplers, and <code>Appearance</code> never clips the header.</li>
+      </ul>
+    </div>
+  </div>
+
+<script>
+  function setMode(mode) {
+    document.querySelectorAll('.controls .chip').forEach((b, i) => {
+      b.classList.toggle('active', (mode === 'chat' && i === 0) || (mode === 'menu' && i === 1) || (mode === 'appearance' && i === 2));
+    });
+    document.getElementById('oldMenuOverlay').classList.toggle('open', mode === 'menu');
+    document.getElementById('newMenuOverlay').classList.toggle('open', mode === 'menu');
+    document.getElementById('oldAppOverlay').classList.toggle('open', mode === 'appearance');
+    document.getElementById('newAppOverlay').classList.toggle('open', mode === 'appearance');
+  }
+</script>
+</body>
+</html>
