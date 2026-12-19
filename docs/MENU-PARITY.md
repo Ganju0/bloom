@@ -53,6 +53,7 @@ The reference exposes a chat list and token history. The searchable tree and per
 ## Behavior to preserve
 
 - Horizontal pages use native scroll and snap. Buttons navigate the same pages. Content scrolls vertically inside each page. Reduced motion disables animated tab changes. Sliders keep their own horizontal gestures.
+- Notes → Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Verify room switches, conflicting saves and reload.
 - Chats → Stats → Text previews just the selected path for a plain text download. Review a snapshot before downloading conversation.txt. Use generic speakers, keep message text and literal placeholders, and omit other branches, separate reasoning, assistant Canvas blocks, pictures and settings. JSON still exports the full thread. Verify the exact download, edits, cancellation and narrow screens.
 - Owner follow-up on shared stars. Keep the latest tap visible in Models and Switch model while the server saves it, even when another refresh starts. Check delayed responses, quick repeated taps and a change from another device at phone and laptop sizes.
 - Chats → Stats → Local backups previews saved counts on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Verify selection changes, removal on another device and scrolling at 320 px.

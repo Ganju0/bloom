@@ -1878,6 +1878,8 @@ label.personaChoice:not(.button) {
 }
 .fileApp .settingRow span { display: block; text-align: left; }
 .fileApp .results { min-height: 60px; }
+.fileApp .noteDraft { flex-wrap: wrap; }
+.fileApp .noteDraft small { flex: 1 1 90px; }
 .fileApp [role="alert"] { color: inherit; font-weight: 620; }
 .fileApp .fileText {
   flex: 1;

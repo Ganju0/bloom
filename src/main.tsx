@@ -1,4 +1,4 @@
-import { Files, Notes } from './files';
+import { Files, Notes, useNoteDrafts } from './files';
 import { Lorebooks } from './books';
 import { Compare } from './compare';
 import { useCustomTuning } from './custom-tuning';
@@ -50,6 +50,7 @@ import './style.css';
 import './menus.css';
 
 function Bloom() {
+  const noteDrafts = useNoteDrafts();
   const [data, setData] = useState<Data>(),
     [threads, setThreads] = useState<Record<string, Thread>>({});
   const [roomId, setRoom] = usePref('room', '');
@@ -788,6 +789,7 @@ function Bloom() {
         return (
           <Notes
             key={room.id}
+            drafts={noteDrafts.forRoom(room.id)}
             notes={data.notes.filter((n) => n.room === room.id)}
             room={room.id}
             refresh={refresh}
