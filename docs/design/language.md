@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Room note drafts
+
+Roadmap checkpoint · Proposal implemented in Notes. Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Check room switches, conflicting saves and reload. Reloading or closing the tab clears kept drafts.
+
+Verified · 171 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_NOTEDRAFTS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The desktop composer passed on the second retry. The browser test covered two rooms, kept edits, discard, reload, storage and outgoing requests. Two Firefox sessions over local HTTPS verified that a competing save left both versions recoverable. Check keyboard, tab eviction and reload warnings on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.

@@ -50,6 +50,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 ## Verification
 
+Room note drafts · Proposal implemented in Notes. Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Check room switches, conflicting saves and reload. Reloading or closing the tab clears kept drafts.
+
+Verified · 171 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_NOTEDRAFTS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The desktop composer passed on the second retry. The browser test covered two rooms, kept edits, discard, reload, storage and outgoing requests. Two Firefox sessions over local HTTPS verified that a competing save left both versions recoverable. Check keyboard, tab eviction and reload warnings on a physical phone and laptop.
+
 The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 
 Run from the repository root. The default browser scenario and each named scenario run separately. Firefox uses a disposable database and simulated endpoints. The publishing test uses a local Git remote.
