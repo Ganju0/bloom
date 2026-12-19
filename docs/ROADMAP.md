@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Model favorite ordering · Owner follow-up on shared stars. Keep the latest tap visible in Models and Switch model while the server saves it, even when another refresh starts. Check delayed responses, quick repeated taps and a change from another device at phone and laptop sizes.
+
 Backup preview · Chats → Stats → Local backups previews saved counts on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Keep the backup picker separate from generation history so a Stats refresh cannot duplicate it. Check selection changes, removal on another device and scrolling at 320 px.
 
 Memory edit conflicts · Characters → Edit → Memory and Prompt inspector → Memory preserve a draft when the saved entry changes elsewhere. Review the latest text or move the draft to a new entry. A changed entry needs a new delete confirmation. Check simultaneous changes on phone and laptop.

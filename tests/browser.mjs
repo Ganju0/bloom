@@ -2760,7 +2760,8 @@ async function checkProviders() {
 
 let code = 0;
 try {
-  if (process.env.CHECK_BACKUP) await (await import('./backup.mjs')).checkBackup(p,service.core,shot,waitForPage);
+  if (process.env.CHECK_FAVORITES) await (await import('./favorites.mjs')).checkFavorites(p,service.core,shot);
+  else if (process.env.CHECK_BACKUP) await (await import('./backup.mjs')).checkBackup(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMGUARD) await (await import('./memguard.mjs')).checkMemoryConflict(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_TRANSCRIPT) await (await import('./transcript.mjs')).checkTranscript(p, service.core, shot);
   else if (process.env.CHECK_ASSETS) await (await import('./assets.mjs')).checkAssets(p, service.core, shot, waitForPage);
