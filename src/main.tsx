@@ -261,12 +261,12 @@ function Bloom() {
   const views = useRef({ id, other, visible, room: room?.id });
   views.current = { id, other, visible, room: room?.id };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
-  const stateRequest = useRef(0);
+  const stateRequest = useRef(Promise.resolve());
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
   const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
-  const modelStars = useModelFavorites(data?.favoriteModels, refresh, errorOf);
+  const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
   async function load(key: string) {
     // A full read may finish after a newer checkpoint, including one replayed on wake.
     const read: { patch?: Checkpoint } = {};
@@ -280,12 +280,28 @@ function Bloom() {
       if (reads.current.get(key) === read) reads.current.delete(key);
     }
   }
-  async function refresh() {
-    const count = ++stateRequest.current;
-    const d = await api<Data>('state');
-    if (stateRequest.current === count) {
+  function refresh() {
+    const request = api<Data>('state').then((d) => {
+      if (stateRequest.current !== request) return;
       setData(d);
       alert((prev) => (prev === 'Server unavailable' ? '' : prev));
+    });
+    stateRequest.current = request;
+    return request;
+  }
+
+  async function refreshFavorites() {
+    // A server event can supersede the read started by a tap. Keep the optimistic
+    // order until a snapshot actually reaches setData, or the latest read fails.
+    let request = refresh();
+    for (;;) {
+      try {
+        await request;
+      } catch (error) {
+        if (stateRequest.current === request) throw error;
+      }
+      if (stateRequest.current === request) return;
+      request = stateRequest.current;
     }
   }
   const choose = async (key: string, rid = room?.id || '', secondary = false) => {

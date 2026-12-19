@@ -32,7 +32,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search and deletion | Anonymous side assistant, Sakura onboarding, narrow settings and history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, versions separate from swipes, context-only edits, summaries, inspector, backups and persistent run statistics | Independent cursors for two views of one chat, remembered descendants, message pinning, ordering and role changes, finer token counts and large-history performance. |
 | Cards and lore | V2/V3 editing, portraits and separate wallpapers, history, personas, card lore and standalone books | CHARX, richer asset editing and history comparisons, trash and version conventions. Check imported lore placement and round trips. |
-| Models and Studio | Shared stars, presets, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Connection editing, remaining engine-specific constraints, direct-engine detection, coordinated media recovery, diagnostics and thumbnails. Local server config editing and stage audio, video and Live2D are later goals. |
+| Models and Studio | Shared stars with pending changes retained across refreshes, presets, provider filtering, saved comparisons with shared seeds, cross-chat local scheduling, llama-swap controls, ComfyUI workflows and Gallery | Connection editing, remaining engine-specific constraints, direct-engine detection, coordinated media recovery, diagnostics and thumbnails. Local server config editing and stage audio, video and Live2D are later goals. |
 | Shell and release | Mobile and desktop layouts, two chat windows, theme controls, server jobs, event replay and SQLite | Window focus and tiling, notifications, wallpaper crop and presets, room isolation checks, server pagination, media range delivery, migration preview and rollback, backup drills and PWA checks. Electron is optional. |
 
 **Owner boundaries** · Ship only Sakura and Pi. Keep imported characters private. Preserve ordinary model selection for comparisons and avoid a dedicated RPG switch. No generic shell or Ovis tools for models. Elevated operation is deferred to one owner-designated Pi profile behind authenticated, restricted access. Character names and Assistant presets confer no such privilege. The reference project's filler apps are out of scope.
@@ -49,6 +49,10 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Project Plan | `docs/PROJECT-PLAN.md`, `server/plan.mjs`, `plan-html.mjs`, `src/plan.tsx`, `build.mjs` |
 
 ## Verification
+
+Model favorite ordering · Owner follow-up on shared stars. Keep the latest tap visible in Models and Switch model while the server saves it, even when another refresh starts. Check delayed responses, quick repeated taps and a change from another device at phone and laptop sizes.
+
+Verified · 171 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_FAVORITES=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The 320 px overlap test failed on main and passed here. Three rapid taps preserved the latest intent and a rejected write reverted. Two Firefox contexts exchanged ten changes over local HTTPS. Verify touch input and live model swaps on a physical phone and laptop.
 
 The December 18 release file set rebuilt identically with the installed dependencies and passed TypeScript, 171 automated tests and the Project Plan and Live view browser scenarios. The publish test also loaded the backend and checked documentation links in a fresh local clone.
 
