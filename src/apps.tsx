@@ -845,12 +845,64 @@ export function Monitor({ info, jobs }: { info?: SystemInfo; jobs: Data['jobs'] 
     </div>
   );
 }
+const backupCounts = {
+  messages: 'All messages',
+  selected: 'On selected path',
+  endings: 'Branch endings',
+  images: 'Images',
+  saves: 'Game saves',
+  views: 'Live view snapshots',
+  contexts: 'Context versions',
+  revisions: 'Message revisions',
+  generations: 'Generation records',
+  comparisons: 'Comparisons',
+};
+
+function BackupPreview({ chat, id }: { chat: string; id: string }) {
+  const [counts, show] = useState<Record<keyof typeof backupCounts, number>>();
+  const [error, report] = useState('');
+  const [loading, wait] = useState(false);
+  const preview = async () => {
+    if (counts) return show(undefined);
+    report('');
+    wait(true);
+    try {
+      show(await api<Record<keyof typeof backupCounts, number>>('previewBackup', { chat, id }));
+    } catch {
+      report('Could not open this backup. Check the selection and try again.');
+    } finally {
+      wait(false);
+    }
+  };
+  return (
+    <>
+      <button disabled={loading} aria-expanded={!!counts} onClick={preview}>
+        {loading ? 'Loading preview…' : counts ? 'Hide preview' : 'Preview backup'}
+      </button>
+      {error && <small role="alert">{error}</small>}
+      {counts && (
+        <div className="backupPreview" role="region" aria-label="Backup contents">
+          <dl>
+            {Object.entries(backupCounts).map(([key, label]) => (
+              <div key={key}>
+                <dt>{label}</dt>
+                <dd>{counts[key as keyof typeof backupCounts]}</dd>
+              </div>
+            ))}
+          </dl>
+          <small>Restore creates a separate chat and keeps this one intact.</small>
+        </div>
+      )}
+    </>
+  );
+}
+
 function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; close: () => void }) {
   const { chat, backups = [] } = thread;
   const [busy, setBusy] = useState(false);
-  const [selected, select] = useState('');
+  const [selected, select] = useState(backups[0]?.id || '');
   const [deleting, confirmDelete] = useState('');
-  const item = backups.find((b) => b.id === selected) || backups[0];
+  const item = backups.find((b) => b.id === selected);
   const submit = async (type: 'backupTree' | 'restoreTree' | 'removeBackup') => {
     if (busy) return;
     setBusy(true);
@@ -877,24 +929,28 @@ function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; clos
         <button disabled={busy} onClick={() => submit('backupTree')}>
           Back up conversation
         </button>
-        {item && (
+        {backups.length > 0 && (
           <>
             <select
               aria-label="Saved backup"
-              value={item.id}
+              value={item?.id || ''}
               disabled={busy}
               onChange={(e) => {
                 select(e.target.value);
                 confirmDelete('');
               }}
             >
+              {!item && <option value="" disabled>Choose a saved backup</option>}
               {backups.map((b) => (
                 <option key={b.id} value={b.id}>
                   {new Date(b.at).toLocaleString()} · {b.size} {b.size === 1 ? 'message' : 'messages'}
                 </option>
               ))}
             </select>
-            {deleting === item.id ? (
+            {item && <BackupPreview key={item.id} chat={chat.id} id={item.id} />}
+            {!item ? (
+              <small role="status">{selected ? 'That backup was removed. Choose another to continue.' : 'Choose a backup to continue.'}</small>
+            ) : deleting === item.id ? (
               <>
                 <small>Delete this backup permanently? Existing chats will stay intact.</small>
                 <div className="row">
@@ -1105,7 +1161,7 @@ export function History({
             </div>
           </div>
         )}
-        <TreeBackups thread={thread} act={act} close={close} />
+        <TreeBackups key={"backups-" + thread.chat.id} thread={thread} act={act} close={close} />
         <ChatHistory thread={thread} />
       </div>
     </Pages>

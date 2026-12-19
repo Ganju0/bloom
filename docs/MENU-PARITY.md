@@ -29,7 +29,7 @@ Use the design audit (local `../../OPENBLOOM-DESIGN-AUDIT.md`) and reference cap
 
 **Pencil → Save** changes a user message, assistant reply or greeting on this branch. Later messages stay in place. **Pencil → Version history** opens earlier text and thinking after the first edit. **Back to draft** preserves work in progress. **Restore version** saves the selected text as a new version. **Branch from here** creates an alternative. Chat labels show context-only changes. Review those in **Inspect → Edit context**.
 
-**Chats → Stats → Local backups** saves an entire conversation tree. Choose a timestamp to restore as a new chat or remove a backup. **Generation settings** expands inside a recorded run in Stats or message details. A restored run counts in the copied chat’s history only. The system prompt, author’s note, depth and persona follow the active path. Reopen settings if the active branch changed during editing.
+**Chats → Stats → Local backups** saves an entire conversation tree. Choose a timestamp, optionally preview its counts, then restore as a new chat or remove the backup. **Generation settings** expands inside a recorded run in Stats or message details. A restored run counts in the copied chat’s history only. The system prompt, author’s note, depth and persona follow the active path. Reopen settings if the active branch changed during editing.
 
 Open Project Plan from Home on a phone or Apps on desktop. The document menu switches between the interactive plan and HTML summaries. Upload adds a shared report. The reader, search and section comments share a window. The full HTML view is suitable for printing.
 
@@ -52,6 +52,7 @@ The reference exposes a chat list and token history. The searchable tree and per
 ## Behavior to preserve
 
 - Horizontal pages use native scroll and snap. Buttons navigate the same pages. Content scrolls vertically inside each page. Reduced motion disables animated tab changes. Sliders keep their own horizontal gestures.
+- Proposal implemented in Chats → Stats → Local backups. Preview backup reads counts for the selected snapshot on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Verify selection changes, removal on another device and scrolling at 320 px.
 - Characters render in groups of 24. Model lists scroll continuously. Other pickers use 20 results per page and search across the loaded collection. New large collections default to list view. Grid or list preference, favorites, model tuning and app visibility live in this browser. SQLite stores character versions, named personas, chat-specific instructions and attachments.
 - Streaming checkpoints carry the active reply. Brief disconnects can replay checkpoints without fetching the tree. Opening a thread, changing its structure, finishing a job or recovering from a gap still loads the full text tree. Move initial history reads and search into indexed server queries before testing very large archives.
 - Branch numbers identify messages in the chat. Alternative numbers count replies to the same message. Clear search or tap the numbered return button to reveal the current row. Run `CHECK_BRANCHES=1 npm run test:browser` to check both pickers, reload and unchanged generation totals.

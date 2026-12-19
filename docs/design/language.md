@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Backup preview
+
+Roadmap checkpoint · Proposal implemented in Chats → Stats → Local backups. Preview backup reads counts for the selected snapshot on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Keep the backup picker separate from generation history so a Stats refresh cannot duplicate it. Check selection changes, removal on another device and scrolling at 320 px.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_BACKUP=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The disposable three-ending test edited every alternative, restarted and restored two independent copies with labels, revisions, image, context overrides and generation settings intact. Two Firefox sessions over local HTTPS verified that a delayed response cannot replace another selection and that remote removal clears the preview. A disposable restore preserved all 10,000 messages and parent links. All 30 Firefox scenarios passed on the follow-up build. A combined check with generation history paging confirmed one backup picker after refresh and reachable page controls. Verify the native picker and large snapshots on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.
