@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Selected path text export · Proposal implemented in Chats → Stats → Text. Review a snapshot of the selected path before downloading conversation.txt. Use generic speakers, keep message text and literal placeholders, and omit other branches, separate reasoning, assistant Canvas blocks, pictures and settings. The text itself may contain personal details. JSON still exports the full thread. Check the exact download, edits, cancellation and narrow screens.
+
 Model favorite ordering · Owner follow-up on shared stars. Keep the latest tap visible in Models and Switch model while the server saves it, even when another refresh starts. Check delayed responses, quick repeated taps and a change from another device at phone and laptop sizes.
 
 Backup preview · Chats → Stats → Local backups previews saved counts on demand. No dialogue, prompts, image bytes or game state leave the server in the preview. Restore still creates a separate chat. Keep the backup picker separate from generation history so a Stats refresh cannot duplicate it. Check selection changes, removal on another device and scrolling at 320 px.

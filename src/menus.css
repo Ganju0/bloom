@@ -1341,6 +1341,23 @@ main.desktop[data-glass='room'] .panes .chat:after {
   display: block;
   color: var(--accent);
 }
+.chatExports small {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pathExport textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 100px;
+  height: min(38dvh, 350px);
+  resize: vertical;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.phone :is(.pathExport, .chatExports) button {
+  min-width: 44px;
+  min-height: 44px;
+}
 .chatTitle input {
   min-width: 0;
   flex: 1;
