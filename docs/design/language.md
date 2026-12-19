@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Memory edit conflicts
+
+Roadmap checkpoint · Characters → Edit → Memory and Prompt inspector → Memory preserve a draft when the saved entry changes elsewhere. Review the latest text or move the draft to a new entry. A changed entry needs a new delete confirmation. Check simultaneous changes on phone and laptop.
+
+Verified · 173 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_MEMGUARD=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. Two independent Firefox sessions over local HTTPS kept the draft separate from a competing edit. Tests covered competing changes, deletion during editing, draft recovery, restart, equal timestamps and cross-room attempts. Reload older clients before editing. Verify simultaneous edits on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.

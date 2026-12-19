@@ -167,7 +167,7 @@ export function PromptInspector({
           <Btn icon="ArrowLeft" label="Back to prompt" run={() => setShowMemory(false)} />
           <strong>Memory · {room.card.name}</strong>
         </div>
-        <MemoryPanel room={room} act={act} />
+        <MemoryPanel key={room.id} room={room} act={act} />
       </div>
     );
   if (!job && thread && act && profile && editing !== undefined)
