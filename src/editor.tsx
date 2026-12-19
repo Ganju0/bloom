@@ -1,3 +1,4 @@
+import { CardAssets } from './card-assets';
 import { Artwork, CharacterAccess, type Images } from './character-edit';
 import { patternWarning } from '../server/lore-pattern.mjs';
 import { entryRules, secondaryRules } from '../server/lore.mjs';
@@ -546,13 +547,9 @@ export function CardEditor({
               <option value={3}>Card V3</option>
             </select>
           </label>
-          {format === 3 &&
-            json(
-              'assets',
-              'Assets',
-              '[{"type":"icon","uri":"ccdefault:","name":"main","ext":"png"}]',
-              7,
-            )}
+          {format === 3 && (
+            <CardAssets raw={jsonValue('assets')} change={raw => update('assets', raw)} />
+          )}
           {json('extensions', 'Extensions', '{}', 7)}
           {room && (
             <a href={'/api/card?id=' + room.id} download={room.card.name + '.json'}>

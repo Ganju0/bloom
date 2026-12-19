@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Card asset editor
+
+Roadmap checkpoint · Characters → Edit → Data shows one V3 asset at a time. Edit name, type, extension and URI, reorder entries or confirm removal. Keep extra fields and raw JSON. Never fetch asset URLs. Verify invalid JSON repair and phone navigation.
+
+Verified · 172 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_ASSETS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The visual editor preserved extra keys, ordering and custom URI text across a save. Invalid JSON remains available for repair. Check long metadata, the native selector and keyboard on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.
