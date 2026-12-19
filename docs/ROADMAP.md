@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Media output recovery · Media Studio keeps saved outputs with their original job when later downloads fail, Stop wins or Bloom restarts. Check Queue and the originating chat for the saved count and the failure state. Recovery uses local records only. It never reruns the workflow, approves a request or applies a wallpaper.
+
 Room note drafts · Proposal implemented in Notes. Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Check room switches, conflicting saves and reload. Reloading or closing the tab clears kept drafts.
 
 Selected path text export · Proposal implemented in Chats → Stats → Text. Review a snapshot of the selected path before downloading conversation.txt. Use generic speakers, keep message text and literal placeholders, and omit other branches, separate reasoning, assistant Canvas blocks, pictures and settings. The text itself may contain personal details. JSON still exports the full thread. Check the exact download, edits, cancellation and narrow screens.

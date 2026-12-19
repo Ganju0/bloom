@@ -185,7 +185,7 @@ An RPG can consist of a character, narrative history, a map and inventory drawn 
 1. Implemented the first registry and saved Notes lookup. Automated checks cover denial, stale IDs, closed Notes, pagination, cancellation and duplicates. Check real devices and a tool-capable provider.
 2. Implemented versioned character and artwork proposals. Verify simultaneous edits from both physical devices. Generic app draft fields remain planned.
 3. Implemented single Canvas results, view composition and scoped updates. Implemented unified inspection and redacted activity for existing actions. An optional helper can now update one displayed value as described in the [handoff](HANDOFF.md). Test state restoration, screen lock, branch isolation and a generated app attempting an undeclared action.
-4. Check existing ComfyUI graph inspection, workflow imports and generation. Extend job validation and review. Test interrupted requests, job recovery, cancellation, and one persisted asset per submission.
+4. Check existing ComfyUI graph inspection, workflow imports and generation. Extend job validation and review. Test interrupted requests, job recovery, cancellation, and one persisted asset per submission. Verify that each saved output stays linked once, including after a later download fails or the server restarts. Keep approvals pending.
 5. Extend the same contract to more apps only after each has documented effects and test coverage. Keep PC management opt-in and separately authorized.
 
 ## Constraints recovered from the Bloom blueprint

@@ -131,6 +131,12 @@ export type ComfyStudioDraft = {
   turn: string | null;
   updatedAt: number;
 };
+export function savedOutputNotice(job: ComfyJob) {
+  const count = job.mediaIds.length;
+  if (!count || !['failed', 'stopped', 'interrupted'].includes(job.status)) return '';
+  return count === 1 ? '1 output saved in Gallery' : count + ' outputs saved in Gallery';
+}
+
 export type ComfyJob = {
   id: string;
   room: string;

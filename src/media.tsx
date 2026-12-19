@@ -4,6 +4,7 @@ import {
   type Action,
   type ComfyBinding,
   type ComfyJob,
+  savedOutputNotice,
   type ComfyNodeInput,
   type ComfyStudioDraft,
   type ComfyWorkflow,
@@ -1560,7 +1561,7 @@ export function MediaStudio({
                   <small>{j.status.replace('_', ' ')}</small>
                 </div>
                 {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}</div>}
-                {j.setWallpaper && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
+                {j.setWallpaper && ['queued', 'running', 'awaiting_approval'].includes(j.status) && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
                 {j.status === 'running' && (
                   <div className="stack compact">
                     <small>
@@ -1591,6 +1592,7 @@ export function MediaStudio({
                     </button>
                   </div>
                 )}
+                {savedOutputNotice(j) && <small>{savedOutputNotice(j)}</small>}
                 {j.error && <small role="alert">{j.error}</small>}
                 {(j.status === 'failed' || j.status === 'interrupted') && (
                   <JobFailureDiagnostic

@@ -119,6 +119,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Media output recovery
+
+Roadmap checkpoint · Media Studio keeps saved outputs with their original job when later downloads fail, Stop wins or Bloom restarts. Check Queue and the originating chat for the saved count and the failure state. Recovery uses local records only. It never reruns the workflow, approves a request or applies a wallpaper.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_OUTPUTS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. A simulated third download failure left both earlier outputs linked. Stop, deletion during a batch, room isolation and pending approval checks passed. A forced shutdown during the second download preserved the first file through two restarts without remote calls or wallpaper changes. A disposable database recovered 20,000 ordered links across 10,000 jobs. Check live workflows and touch behavior on a physical phone and laptop.
+
 ### Room note drafts
 
 Roadmap checkpoint · Proposal implemented in Notes. Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Check room switches, conflicting saves and reload. Reloading or closing the tab clears kept drafts.

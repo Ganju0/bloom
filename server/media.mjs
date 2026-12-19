@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS media_assets(
 );
 CREATE INDEX IF NOT EXISTS media_room ON media_assets(room, created_at DESC);
 CREATE INDEX IF NOT EXISTS media_turn ON media_assets(turn_id);
+CREATE INDEX IF NOT EXISTS media_job ON media_assets(job_id) WHERE job_id IS NOT NULL;
 `;
 
 const MIME_EXT = {
@@ -183,8 +184,20 @@ export function createMediaSystem({
   let cachedObjectInfo = { url: '', at: 0, data: {} };
   let cachedSm = { path: '', at: 0, data: null };
 
-  // Mark any previously running comfy jobs interrupted after server restart.
-  run("UPDATE comfy_jobs SET status='interrupted', error='Server restarted before completion.' WHERE status='running'");
+  // In-memory workers are gone. A submitted prompt can still be running remotely.
+  run(`UPDATE comfy_jobs SET status='interrupted', stage='Interrupted', progress=NULL,
+       error='Bloom restarted before completion. Check the ComfyUI queue before running again.',
+       updated_at=? WHERE status IN ('running','queued')`, Date.now());
+
+  // Earlier releases linked the batch only after its last download. Recover
+  // existing local rows in insertion order without replaying any remote action.
+  run(`UPDATE comfy_jobs SET media_ids_json=saved.ids FROM (
+         SELECT j.id AS job, json_group_array(a.id ORDER BY a.rowid) AS ids
+         FROM media_assets a JOIN comfy_jobs j ON j.id=a.job_id AND j.room=a.room
+           AND j.chat IS a.chat_id AND j.turn IS a.turn_id AND j.workflow_id=a.workflow_id
+         WHERE j.status IN ('failed','stopped','interrupted') AND j.media_ids_json='[]'
+         GROUP BY j.id
+       ) AS saved WHERE comfy_jobs.id=saved.job`);
 
   function saveBlob(filename, bytes) {
     if (mediaDir) writeFileSync(join(mediaDir, filename), bytes);
@@ -833,7 +846,16 @@ export function createMediaSystem({
 
   function deleteMedia(id) {
     const row = ensure(one('SELECT * FROM media_assets WHERE id=?', id), 'Media asset not found.');
-    run('DELETE FROM media_assets WHERE id=?', id);
+    transaction(() => {
+      run('DELETE FROM media_assets WHERE id=?', id);
+      if (row.job_id) {
+        const job = one('SELECT media_ids_json FROM comfy_jobs WHERE id=? AND room=?', row.job_id, row.room);
+        if (job) {
+          const remaining = JSON.parse(job.media_ids_json).filter(mid => mid !== id);
+          run('UPDATE comfy_jobs SET media_ids_json=? WHERE id=?', JSON.stringify(remaining), row.job_id);
+        }
+      }
+    });
     deleteBlob(row.filename);
     deleteThumb(row.id);
     return { id };
@@ -1005,7 +1027,6 @@ export function createMediaSystem({
           throw err;
         }
 
-        const mediaIds = [];
         const promptBinding = bindings.find((b) => b.slot === 'prompt');
         const promptText =
           (promptBinding && applied[promptBinding.key] ? String(applied[promptBinding.key]) : '') ||
@@ -1042,19 +1063,22 @@ export function createMediaSystem({
               jobRow.turn || null,
               now,
             );
+            run(
+              "UPDATE comfy_jobs SET media_ids_json=json_insert(media_ids_json, '$[#]', ?), updated_at=? WHERE id=?",
+              assetId, now, jobId,
+            );
           });
-          mediaIds.push(assetId);
         }
 
         run(
-          "UPDATE comfy_jobs SET status='done', stage='Completed', progress=100, media_ids_json=?, values_json=?, updated_at=? WHERE id=?",
-          JSON.stringify(mediaIds),
+          "UPDATE comfy_jobs SET status='done', stage='Completed', progress=100, values_json=?, updated_at=? WHERE id=?",
           JSON.stringify(applied),
           Date.now(),
           jobId,
         );
         const wpOpt = one('SELECT set_wallpaper FROM comfy_job_options WHERE job=?', jobId)?.set_wallpaper;
-        if (wpOpt && mediaIds.length) {
+        if (wpOpt) {
+          const mediaIds = JSON.parse(one('SELECT media_ids_json FROM comfy_jobs WHERE id=?', jobId).media_ids_json);
           const firstImg = mediaIds.map((mid) => readMedia(mid)).find((m) => m?.asset.kind === 'image');
           if (firstImg) {
             const views = wpOpt === 'both' ? ['desktop', 'mobile'] : [wpOpt];
