@@ -109,6 +109,12 @@ Checks for this slice · Build and type check, 98 server tests, 17 Firefox scena
 
 ## Evidence and changes
 
+### Media output recovery
+
+Roadmap checkpoint · Media Studio keeps saved outputs with their original job when later downloads fail, Stop wins or Bloom restarts. Check Queue and the originating chat for the saved count and the failure state. Recovery uses local records only. It never reruns the workflow, approves a request or applies a wallpaper.
+
+Verified · 174 automated tests, TypeScript, production build, launcher and publish checks, Firefox scenarios including `CHECK_OUTPUTS=1 npm run test:browser` at 320, 390 and 1280 px, and HTTPS reconnect passed. The desktop Ovis composer passed on one unchanged retry. A separate build with the diagnostics changes passed both Firefox checks and 12 focused tests. A simulated third download failure left both earlier outputs linked. Stop, deletion during a batch, room isolation and pending approval checks passed. A forced shutdown during the second download preserved the first file through two restarts without remote calls or wallpaper changes. A disposable database recovered 20,000 ordered links across 10,000 jobs. Check live workflows and touch behavior on a physical phone and laptop.
+
 - 2026-12-15 · Owner request. Group active agent chats on Ovis's Chats page by workspace inside collapsible `.ovisWorkspaceCard` dropdowns (`src/ovis.tsx`, `src/style.css`), matching the Workspaces page card layout.
 
 - 2026-12-15 · Owner request. Remove the duplicate bottom alternative pager (`.altFoot` / `.alternatesBottom`) on mobile assistant replies (`src/chat.tsx`, `src/chat-mobile.css`), keeping only the top `.alternates` pager in the message header.

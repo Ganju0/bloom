@@ -20,6 +20,7 @@ import {
   type Job,
   type MediaAsset,
   type ComfyJob,
+  savedOutputNotice,
   type Run,
   type Turn,
   type Look,
@@ -554,7 +555,8 @@ function Message({
                 </small>
               )}
               {cj.status === 'stopped' && <small>{cj.workflowName} · Stopped</small>}
-              {cj.status === 'done' && !!cj.mediaIds.length && (
+              {savedOutputNotice(cj) && <small>{savedOutputNotice(cj)}</small>}
+              {(cj.status === 'done' || savedOutputNotice(cj)) && !!cj.mediaIds.length && (
                 <div className="chatMediaGrid">
                   {cj.mediaIds.map((mid) => {
                     const asset = p.media?.find((m) => m.id === mid);
