@@ -1846,3 +1846,16 @@ label.personaChoice:not(.button) {
 .noteReceipt pre { margin: 4px 0; white-space: pre-wrap; font-family: inherit; }
 .notesAccess summary { padding: 12px; width: 100%; }
 .phone .notesAccess :is(button,select,input,summary) { min-height: 44px; min-width: 44px; }
+
+.importChat, .transcriptImport :is(button, input) { min-height: 44px; }
+.transcriptImport {
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  flex: 1;
+}
+.transcriptImport > :not(.findList) { flex: none; }
+.transcriptImport input { width: 100%; min-width: 0; }
+.transcriptImport .findList { min-height: 195px; }
+.transcriptMessage { padding-block: 8px; border-bottom: 1px solid var(--hairline); }
+.transcriptMessage div { white-space: pre-wrap; }

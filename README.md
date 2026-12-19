@@ -144,6 +144,8 @@ Tap a reply’s avatar or token count to see the prompt sent for that generation
 
 ### Import chats
 
+On a phone or laptop, open **Chats → Import chat**. Choose a JSON file up to 8 MiB. Review the text on this device and edit the title. **Import as new chat** copies up to 10,000 messages into the current character’s room. Each confirmation creates another conversation. For Bloom exports, only the active path is copied. Instructions, hidden reasoning fields, attachments, permissions, settings and usage records stay out. Cancel before confirming to discard the preview.
+
 `node scripts/import-chat.mjs chat.json` adds a linear transcript to the running server. The file can be a Bloom **Export chat** JSON or a simple object another tool can write:
 
 ```json
