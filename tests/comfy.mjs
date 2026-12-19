@@ -174,7 +174,7 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await waitForPage('Gallery');
   await p.locator('.mediaMasonry .mediaTile').first().waitFor();
   const suffix = await p.evaluate(async () => {
-    const source = document.querySelector('.mediaMasonry .mediaTile img').src;
+    const source = document.querySelector('.mediaMasonry .mediaTile img').src.replace(/&thumb=1$/, '');
     const response = await fetch(source, { headers: { Range: 'bytes=-4' } });
     return [response.status, ...new Uint8Array(await response.arrayBuffer())];
   });

@@ -446,7 +446,7 @@ const service = app({
       return Response.json({ data: catalog.map((id) => ({ id })) });
     if (url.endsWith('/models'))
       return Response.json({
-        data: process.env.CHECK_FEATURES
+        data: process.env.CHECK_FEATURES || process.env.CHECK_FAVORITES
           ? Array.from({ length: 44 }, (_, i) => ({ id: 'Model ' + (i + 1) }))
           : process.env.CHECK_COMPOSER
             ? [{ id: 'Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP' }]
