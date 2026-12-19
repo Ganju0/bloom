@@ -2089,6 +2089,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       });
     } else {
       const chat = getChat(p.chat);
+      if (type === 'previewBackup') return tree.previewBackup(chat, p.id);
       if (type === 'inspect') {
         ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
         const path = pathTo(chat.id, chat.leaf, chat);

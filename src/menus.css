@@ -956,6 +956,20 @@ main.desktop[data-glass='room'] .panes .chat:after {
   width: 100%;
   min-width: 0;
 }
+.backupPreview dl {
+  margin: 0 0 8px;
+  font-size: 14px;
+}
+.backupPreview dl > div {
+  display: flex;
+  justify-content: space-between;
+  padding: 3px 0;
+  overflow-wrap: anywhere;
+}
+.backupPreview dd {
+  margin: 0 0 0 8px;
+  font-variant-numeric: tabular-nums;
+}
 .runSettings dl {
   display: grid;
   grid-template-columns: minmax(80px, auto) minmax(0, 1fr);
