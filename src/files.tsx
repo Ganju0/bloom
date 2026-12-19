@@ -242,22 +242,67 @@ export function Files({revision}:{revision:string}) {
   </>);
 }
 
-export function Notes({room,notes,refresh}:{room:string;notes:Note[];refresh:()=>Promise<void>}) {
+type NoteDraft = { base: Note; draft: Note };
+type RoomDrafts = {
+  items?: ReadonlyMap<string, NoteDraft>;
+  store(id: string, value?: NoteDraft): void;
+};
+
+// The shell outlives Notes and room switches. Keep edits in memory only, with
+// the original saved value for conflict detection when the editor reopens.
+export function useNoteDrafts() {
+  const [rooms, setRooms] = useState(new Map<string, Map<string, NoteDraft>>());
+  useEffect(() => {
+    if (!rooms.size) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload',warn);
+    return () => window.removeEventListener('beforeunload',warn);
+  }, [rooms.size]);
+  function forRoom(room: string): RoomDrafts {
+    const items = rooms.get(room);
+    function store(id: string, value?: NoteDraft) {
+      setRooms(previous => {
+        const next = new Map(previous);
+        const drafts = new Map(next.get(room));
+        drafts.delete(id);
+        if (value) drafts.set(id,value);
+        if (drafts.size) next.set(room,drafts);
+        else next.delete(room);
+        return next;
+      });
+    }
+    return { items, store };
+  }
+  return { forRoom };
+}
+
+export function Notes({room,notes,refresh,drafts}:{
+  room:string;notes:Note[];refresh:()=>Promise<void>;drafts:RoomDrafts;
+}) {
   const blank={room,id:'',title:'',body:''};
-  const [base,select]=useState(notes[0]||blank);
-  const [draft,set]=useState(base);
+  const latest = () => drafts.items && Array.from(drafts.items.values()).at(-1);
+  const [base,select]=useState(()=>latest()?.base || notes[0] || blank);
+  const [draft,set]=useState(()=>drafts.items?.get(base.id)?.draft || base);
   const [preview,show]=useState(false);
   const [target,copy]=useState<string>();
   const [busy,wait]=useState(false);
   const [issue,error]=useState('');
   const [status,tell]=useState('');
   const dirty=base.title!==draft.title || base.body!==draft.body;
-  useExitGuard('Notes',dirty,busy);
+  const kept = drafts.items?.get(base.id);
+  const matches = kept && kept.draft.title===draft.title && kept.draft.body===draft.body;
+  const unsaved = kept ? !matches : dirty;
+  useExitGuard('Notes',unsaved,busy);
   const current=notes.find(n=>n.id===base.id);
   const stale=current && (current.title!==base.title||current.body!==base.body);
-  function open(note:Note){
-    if(dirty && !confirm('Discard unsaved note changes?')) return;
-    select(note);set(note);show(false);copy(undefined);tell('');error('');
+  function open(note:Note,discard=false){
+    if (discard && kept) {
+      if (!confirm('Discard the kept draft and any later changes?')) return;
+    } else if (unsaved && !confirm('Discard unsaved note changes?')) return;
+    if(discard) drafts.store(base.id);
+    const saved=discard ? undefined : drafts.items?.get(note.id);
+    select(saved?.base || note);set(saved?.draft || note);
+    show(false);copy(undefined);tell('');error('');
   }
   function update(fields:Partial<Note>){
     set({...draft,...fields});tell('');error('');
@@ -271,6 +316,7 @@ export function Notes({room,notes,refresh}:{room:string;notes:Note[];refresh:()=
         copy(undefined);
       } else {
         const note=await api<Note>('note',{...draft,base,id:asCopy?'':draft.id});
+        drafts.store(base.id);
         select(note);set(note);tell('Saved in this room');
       }
       await refresh().catch(()=>error('Saved. Reconnect to refresh the list.'));
@@ -281,8 +327,8 @@ export function Notes({room,notes,refresh}:{room:string;notes:Note[];refresh:()=
     <div className="row">
       <select aria-label="Notes" value={base.id} disabled={busy}
         onChange={e=>open(notes.find(n=>n.id===e.target.value)||blank)}>
-        <option value="">New note</option>
-        {notes.map(n=><option key={n.id} value={n.id}>{n.title}</option>)}
+        <option value="">New note{drafts.items?.has('')?' · Draft':''}</option>
+        {notes.map(n=><option key={n.id} value={n.id}>{n.title}{drafts.items?.has(n.id)?' · Draft':''}</option>)}
       </select>
       <Btn label="New note" icon="Plus" disabled={busy} run={()=>open(blank)}/>
       <button className="primary" disabled={busy||!dirty||!draft.title.trim()||target!==undefined||!!stale}
@@ -305,11 +351,18 @@ export function Notes({room,notes,refresh}:{room:string;notes:Note[];refresh:()=
     </>}
     {stale && current && <div className="row">
       <small>Changed elsewhere</small>
-      <button disabled={busy} onClick={()=>open(current)}>Reopen</button>
+      <button disabled={busy} onClick={()=>open(current,true)}>Reopen</button>
       {dirty && <button disabled={busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
     </div>}
+    {target===undefined && (dirty || kept) && <div className="row noteDraft">
+      {unsaved && dirty && <button disabled={busy} onClick={()=>{
+        drafts.store(base.id,{base,draft});tell('');error('');
+      }}>{kept?'Update draft':'Keep draft'}</button>}
+      <small>{matches?'Kept in this tab':kept?'Earlier draft kept':'This tab only'} · Lost on reload</small>
+      {kept && <button disabled={busy} onClick={()=>open(current || blank,true)}>Discard</button>}
+    </div>}
     {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
-      <small role="status">{busy?'Saving…':status|| (dirty?'Unsaved note · This room':'This room only')}</small>}
+      <small role="status">{busy?'Saving…':status|| (unsaved?'Unsaved note · This room':'This room only')}</small>}
     {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
       <textarea className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={busy}
         value={draft.body} onChange={e=>update({body:e.target.value})}/>}

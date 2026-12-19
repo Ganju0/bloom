@@ -119,6 +119,8 @@ Use the browser sandbox and restrictive content policy alongside server checks. 
 
 ## First registered app
 
+Kept Notes drafts stay in the current browser tab. A grant can only expose the saved version until the owner explicitly saves an edit.
+
 Blueprint §6.2–3 · Implemented for Notes. Settings → Apps → Notes access is separate from app visibility. Grants start off and apply only to the selected saved notes in that room, including their later revisions. The default offer is one eligible ordinary reply. This includes its lookup rounds. A claimed grant expires on completion, Stop, failure or recovery from interruption. Draft previews, comparisons, multi-regeneration batches, helper jobs, continuations and models known to lack tool support do not claim it. A provider rejecting tools after dispatch can spend it. This chat includes every branch. All chats with the character replaces chat-specific grants. The user can inspect and revoke other chat grants in the same panel. The trusted development LAN has no user identity boundary.
 
 The registry exposes `notes_list` for title and content search, returning up to eight titles, IDs and revision fingerprints, and `notes_read` for a passage of up to 2,000 UTF-16 code units. Both return offsets for further pages. The server binds the room, chat, grant revision, job and reply. It rejects unoffered calls, extra fields, stale revisions and unauthorized note IDs. Repeated call IDs with identical inputs reuse the same result within that reply. The generation loop allows four tool rounds and eight calls. Stop cancels outstanding inference. Notes need no attached app window. A later browser-only tool must separately prove its target view is available.

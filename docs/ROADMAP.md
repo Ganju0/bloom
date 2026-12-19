@@ -10,6 +10,8 @@ Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed seq
 
 ## Milestones and outstanding checks
 
+Room note drafts · Proposal implemented in Notes. Keep draft holds the current edit in this tab for its room and note, including one new note per room. Reopening Notes resumes the last kept draft. Save writes to the server, while Discard asks before removing a kept draft. Check room switches, conflicting saves and reload. Reloading or closing the tab clears kept drafts.
+
 Owner direction · Implemented one reviewed Canvas result per action with inline and expanded controls. A simulated dice roller passed reload, duplicate handling, dismissal and Stop checks. Live provider and two-device testing are deferred to the owner’s later test pass. Characters can now build and update a live view while Bloom keeps the native composer. Keep normal dialogue, credentials, private inputs and unrelated app permissions out of any helper request.
 
 2026-12-17 · Owner request implemented. Characters supports portrait and separate phone and desktop wallpapers. AI proposals cover V2/V3 fields, Gallery and the current attachment. Review, approval, undo, rejection, expiry and revision checks passed against simulated requests. Try an edit on the phone while the laptop has an older draft. Verify approval with a real provider and a Studio-generated image. Generic fields in other apps remain future work.
