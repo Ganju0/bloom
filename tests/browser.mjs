@@ -2760,7 +2760,8 @@ async function checkProviders() {
 
 let code = 0;
 try {
-  if (process.env.CHECK_TRASH) await (await import('./trash.mjs')).checkTrash(p, service.core, shot, waitForPage);
+  if (process.env.CHECK_POPUP) await (await import('./popup-assistant.mjs')).checkPopupAssistant(p);
+  else if (process.env.CHECK_TRASH) await (await import('./trash.mjs')).checkTrash(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_CHARX) await (await import('./charx.mjs')).checkCharx(p,service.core,shot,waitForPage,fixture);
   else if (process.env.CHECK_PAGES) await (await import('./pages.mjs')).checkPages(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_CODEX) await checkCodex();

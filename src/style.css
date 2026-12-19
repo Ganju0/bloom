@@ -2322,3 +2322,7 @@ main[data-reduced] .atmosphere {
 .phone :is(.themePreset, .wallFit button, .wallActions :is(button, .button)) {
   min-height: 44px;
 }
+
+@media print {
+  .popupAssistantTrigger, .popupAssistantDialog { display: none !important; }
+}

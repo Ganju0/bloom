@@ -545,6 +545,7 @@ export type InstalledApp = {
 };
 
 export type Data = {
+  assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string }[];
   modelStats?: ModelStats[];

@@ -43,6 +43,7 @@ import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
+import { PopupAssistant } from './popup-assistant';
 import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
 import './style.css';
@@ -1462,6 +1463,10 @@ function Bloom() {
           {error && <Btn label="Dismiss error" icon="X" run={() => alert('')} />}
         </div>
       )}
+      <PopupAssistant
+        activeApp={view || 'home'}
+        config={data.assistantConfig}
+      />
     </main>
   );
 }
