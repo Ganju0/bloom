@@ -1,3 +1,4 @@
+import { TranscriptImport } from './transcript-import';
 import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
@@ -922,6 +923,7 @@ function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; clos
 }
 
 export function History({
+  character,
   profile: selection,
   activeJob,
   chats,
@@ -930,6 +932,7 @@ export function History({
   act,
   close,
 }: {
+  character: string;
   chats: Chat[];
   activeJob?: Job;
   profile: ReturnType<typeof profile> & { provider: string };
@@ -944,6 +947,7 @@ export function History({
   const title = draftTitle?.value ?? c.title;
   const stale = !!draftTitle && draftTitle.previous !== c.title && title !== c.title;
   const [waiting, wait] = useState(false);
+  const [importing, startImport] = useState(false);
   const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
   const naming = activeJob?.mode === 'title' && activeJob.status === 'running';
   const suggest = async () => {
@@ -968,6 +972,10 @@ export function History({
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  if (importing) return (
+    <TranscriptImport character={character} room={c.room} cancel={() => startImport(false)}
+      complete={() => { startImport(false); close(); }} act={act} />
+  );
   return (
     <Pages labels={['Chats', 'Branches', 'Stats']}>
       <div className="stack">
@@ -984,6 +992,9 @@ export function History({
             New chat
           </Btn>
         </div>
+        <button className="importChat" onClick={() => startImport(true)}>
+          <Icon name="Upload" /> Import chat
+        </button>
         <FindList
           items={chats}
           search="Search chats"
