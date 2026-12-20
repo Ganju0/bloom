@@ -12,6 +12,7 @@ Bloom is a single-owner browser desktop for character and game conversations, lo
 4. Use a trusted LAN. Every permitted client can control the installation, including human-operated Ovis panes when configured. There is no development password. Keep the server off public networks. The default database is in `~/.bloom-a` and includes provider secrets. Stop the server before copying the data directory. Backups inside the database only protect against changes within that database.
 5. Start a chat with Sakura and a tool-capable model. Enable **Chat menu → Live view → Allow live views**. Ask for a journey with four map stops, a lantern meter and two choices. Take a route, regenerate, then revisit the first answer. Check the marker, meter and draft. Use the simulated test below if a model is unavailable.
 6. Open **Settings → Apps → Permissions & activity** and expand the relevant permission. Compare the offered tools with a normal send. In **Chat menu → Activity**, check the outcome, filter by app or branch and verify that an unsent draft survives. Use Notes access for original lookup receipts and the source reply for reviews. The current history shows the last 30 actions per chat. Restart the server and reload the generated client together.
+7. For a DeepSeek V4.1 Flash vLLM stream that only appears after Stop, follow [VLLM-DEBUG.md](VLLM-DEBUG.md) and run `node scripts/diagnose-vllm.mjs bloom` before testing the real endpoint.
 
 ## One-time view helper
 
