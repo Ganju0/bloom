@@ -101,6 +101,7 @@ function Bloom() {
   });
   const [swapTab, setSwapTab] = useState({ page: 0, seq: 0, connection: '' });
   const jobStartedAt = useRef(new Map<string, number>());
+  const activeJob = useRef(false);
   const [ovisQuota, setOvisQuota] = useState<{
     weekly: number | null;
     fiveHour: number | null;
@@ -112,6 +113,9 @@ function Bloom() {
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
     other = chats.find((c) => c.id === split && (c.id !== id || !!splitLeaf))?.id;
+  activeJob.current = (data?.jobs || []).some(
+    (job) => job.status === 'running' && ((!!id && job.chat === id) || (!!other && job.chat === other)),
+  );
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const [owner, attachTo] = useState('');
@@ -463,6 +467,7 @@ function Bloom() {
     };
     const unsubscribe = listen({
       connected,
+      busy: () => activeJob.current,
       memory(_chat, patch) {
         const preview = patch.content ? patch.content.slice(0, 72) : '';
         const text =

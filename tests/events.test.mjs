@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -19,11 +19,13 @@ function installation(t, options) {
 
 async function listen(service, lastId) {
   let wire = '';
+  const responseHeaders = {};
   const res = Object.assign(new EventEmitter(), {
     setHeader() {},
     writeHead(status, headers) {
       assert.equal(status, 200);
       assert.equal(headers['Content-Type'], 'text/event-stream');
+      Object.assign(responseHeaders, headers);
     },
     write(chunk) {
       wire += chunk;
@@ -37,6 +39,7 @@ async function listen(service, lastId) {
   await service.handle({ method: 'GET', url: '/api/events', headers }, res);
   return {
     close: () => res.end(),
+    headers: responseHeaders,
     read: () =>
       wire.split('\n\n').flatMap((frame) => {
         const data = frame.match(/^data: (.+)$/m);
@@ -69,6 +72,20 @@ test('a reconnecting phone receives just the missed events and then the live str
   await core.action('renameChat', { chat, title: 'Awake' });
   assert.deepEqual(caughtUp.read(), laptop.read().slice(-1));
   assert.deepEqual(resumed.read(), laptop.read().slice(2));
+});
+
+test('the stream advertises no buffering and sends visible pings', async (t) => {
+  const service = installation(t);
+  mock.timers.enable({ apis: ['setInterval'] });
+  t.after(() => mock.timers.reset());
+  const phone = await listen(service);
+  assert.equal(phone.headers['Cache-Control'], 'no-cache, no-transform');
+  assert.equal(phone.headers.Connection, 'keep-alive');
+  assert.equal(phone.headers['X-Accel-Buffering'], 'no');
+  assert.deepEqual(phone.read().map((e) => e.event), ['sync']);
+  mock.timers.tick(10000);
+  assert.deepEqual(phone.read().map((e) => e.event), ['sync', 'ping']);
+  phone.close();
 });
 
 test('the initial sync allows replay and expired or foreign cursors request fresh state', async (t) => {

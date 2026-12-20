@@ -25,7 +25,14 @@ export function eventStream() {
   }
 
   function subscribe(lastId, res) {
-    res.writeHead(200, { 'Content-Type': 'text/event-stream', 'X-Accel-Buffering': 'no' });
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    });
+    res.flushHeaders?.();
+    res.socket?.setNoDelay(true);
     res.write('retry: 1500\n\n');
     const last = Number(lastId?.slice(prefix.length));
     const offset = last - (seq - history.length);
@@ -34,7 +41,7 @@ export function eventStream() {
     } else {
       res.write('id: ' + prefix + seq + '\ndata: {"event":"sync"}\n\n');
     }
-    clients.set(res, setInterval(() => res.write(': heartbeat\n\n'), 20000));
+    clients.set(res, setInterval(() => res.write('data: {"event":"ping"}\n\n'), 10000));
     res.once('close', () => disconnect(res));
   }
 

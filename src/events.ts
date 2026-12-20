@@ -34,12 +34,13 @@ type Handlers = {
   checkpoint: (chat: string, patch: Checkpoint) => void;
   memory?: (chat: string, patch: MemoryNotice) => void;
   studio?: (chat: string, patch: StudioNotice) => void;
+  busy?: () => boolean;
   update: (changes?: ReadonlyMap<string, string>) => Promise<void>;
 };
 
 // EventSource sends Last-Event-ID on automatic retries. After phone sleep a socket can
 // look open but stop delivering data. Start a new one at the last event this page saw.
-export function listen({ connected, checkpoint, memory, studio, update }: Handlers) {
+export function listen({ connected, checkpoint, memory, studio, busy, update }: Handlers) {
   let stream: EventSource;
   let lastId = '';
   let batch: number | undefined;
@@ -49,6 +50,8 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
   let plan = false;
   let memoryChanged = false;
   let changes = new Map<string, string>();
+  let lastEventAt = Date.now();
+  let polling = false;
 
   // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
   function recover() {
@@ -56,6 +59,7 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
     connected(false);
     stream.close();
     lastId = '';
+    lastEventAt = Date.now();
     retry = window.setTimeout(open, 1500);
   }
 
@@ -78,10 +82,15 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
     };
-    stream.onopen = () => connected(true);
+    stream.onopen = () => {
+      lastEventAt = Date.now();
+      connected(true);
+    };
     stream.onmessage = (e) => {
-      lastId = e.lastEventId;
+      lastEventAt = Date.now();
+      if (e.lastEventId) lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
+      if (event === 'ping') return;
       if (event === 'delta') return checkpoint(chat, patch);
       if (event === 'llamaswap') {
         window.dispatchEvent(new Event('bloom-llamaswap-change'));
@@ -111,6 +120,17 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
   const focus = () => {
     if (stream.readyState !== EventSource.CONNECTING) wake();
   };
+  // A proxy can keep the SSE socket open while buffering every frame. When a job
+  // is active, poll snapshots if the stream has gone quiet so the reply still
+  // appears without pressing Stop.
+  const watchdog = window.setInterval(() => {
+    if (disposed || polling || document.hidden || !busy?.() || Date.now() - lastEventAt < 4000) return;
+    polling = true;
+    lastEventAt = Date.now();
+    void update().catch(recover).finally(() => {
+      polling = false;
+    });
+  }, 1000);
   open();
   document.addEventListener('visibilitychange', wake);
   window.addEventListener('online', wake);
@@ -120,6 +140,7 @@ export function listen({ connected, checkpoint, memory, studio, update }: Handle
     stream.close();
     clearTimeout(batch);
     clearTimeout(retry);
+    clearInterval(watchdog);
     document.removeEventListener('visibilitychange', wake);
     window.removeEventListener('online', wake);
     window.removeEventListener('focus', focus);

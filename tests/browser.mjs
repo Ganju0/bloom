@@ -482,6 +482,23 @@ const service = app({
       return new Response('data: {"choices":[{"delta":{"content":"The owl turned"}}]}\n\n');
     }
     if (process.env.CHECK_COMPOSER && requests.length === 1) return story.response(options.signal);
+    if (process.env.CHECK_SSE) {
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(resolve, 3000);
+        options.signal?.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(options.signal.reason || new Error('aborted'));
+          },
+          { once: true },
+        );
+      });
+      return new Response(
+        'data: {"choices":[{"delta":{"content":"Buffered reply."}}]}\n\ndata: [DONE]\n\n',
+        { headers: { 'content-type': 'text/event-stream' } },
+      );
+    }
     if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Suggest a specific'))
       return Response.json({ choices: [{ message: { content: 'The Blue Notebook' } }] });
     if (process.env.CHECK_SUMMARY && body.messages?.[0]?.content.startsWith('Summarize the supplied'))
@@ -566,22 +583,24 @@ const events = Object.assign(new EventEmitter(), {
   },
 });
 await service.handle({ url: '/api/events', method: 'GET' }, events);
-await p.addInitScript(() => {
+await p.addInitScript((bufferEvents) => {
   window.EventSource = class extends EventTarget {
     constructor(url) {
       super();
       if (String(url).startsWith('/api/events')) {
         const connected = () => {
           this.onopen?.();
-          this.onmessage?.({ data: '{"event":"sync"}' });
+          if (!bufferEvents) this.onmessage?.({ data: '{"event":"sync"}' });
         };
-        window.bloomEvent = (message) => this.onmessage?.({ data: message });
+        window.bloomEvent = (message) => {
+          if (!bufferEvents) this.onmessage?.({ data: message });
+        };
         setTimeout(connected, 40);
       }
     }
     close() {}
   };
-});
+}, !!process.env.CHECK_SSE);
 await p.context().route('**/*', async (route) => {
   const r = route.request(),
     url = new URL(r.url());
@@ -1639,6 +1658,23 @@ async function checkCodex() {
   await click('Show chat');
   await p.getByText('Working on it.').waitFor();
   await shot('after');
+}
+
+async function checkSseFallback() {
+  await service.core.action('connect', {
+    url: 'http://example.invalid/v1',
+    name: 'Buffered',
+    provider: 'compatible',
+  });
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.goto('https://127.0.0.1:3003/');
+  await chat.waitFor();
+  await chat.fill('hi');
+  await p.getByRole('button', { name: 'Send', exact: true }).first().click();
+  await p.getByText('Waiting for the model', { exact: false }).waitFor();
+  await p.getByText('Buffered reply.', { exact: true }).waitFor({ timeout: 12000 });
+  await p.getByRole('button', { name: 'Stop reply' }).waitFor({ state: 'hidden' });
+  await shot('sse-fallback');
 }
 
 async function checkDefault() {
@@ -2808,6 +2844,7 @@ try {
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_THEME) await (await import('./theme-wallpaper.mjs')).checkThemeWallpaper(p, service.core, shot);
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
+  else if (process.env.CHECK_SSE) await checkSseFallback();
   else await checkDefault();
   assert.deepEqual(errors, []);
   console.log('Browser checks passed');

@@ -129,7 +129,7 @@ bash tests/publish.sh
 ./publish-github.sh --dry-run
 ```
 
-For related changes, use one flag at a time with `npm run test:browser`. Examples include `CHECK_ACCESS=1`, `CHECK_CHARACTER=1`, `CHECK_CANVAS=1`, `CHECK_CANVAS_VAULT=1`, `CHECK_COMPARE=1`, `CHECK_LLAMASWAP=1`, `CHECK_COMFY=1` and `CHECK_DIAGNOSTICS=1`. Run `npm run test:reconnect` on a host able to bind a LAN port. See [publishing](../README.md#publishing) for the owner's push command.
+For related changes, use one flag at a time with `npm run test:browser`. Examples include `CHECK_ACCESS=1`, `CHECK_CHARACTER=1`, `CHECK_CANVAS=1`, `CHECK_CANVAS_VAULT=1`, `CHECK_COMPARE=1`, `CHECK_SSE=1`, `CHECK_LLAMASWAP=1`, `CHECK_COMFY=1` and `CHECK_DIAGNOSTICS=1`. Run `npm run test:reconnect` on a host able to bind a LAN port. See [publishing](../README.md#publishing) for the owner's push command.
 
 ### Still needs live verification
 
