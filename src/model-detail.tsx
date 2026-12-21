@@ -69,6 +69,7 @@ export function ModelDetail({
   // Create-custom-model form (when viewing a base model)
   const [newName, setNewName] = useState('');
   const [newSystem, setNewSystem] = useState('');
+  const [newAuthorNote, setNewAuthorNote] = useState('');
   const [newThinking, setNewThinking] = useState<string>();
   const [copyCurrent, setCopyCurrent] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -117,6 +118,7 @@ export function ModelDetail({
     const nextTuning: Tuning = {
       ...baseTuning,
       ...(newSystem.trim() ? { system: newSystem.trim() } : {}),
+      ...(newAuthorNote.trim() ? { authorNote: newAuthorNote.trim() } : {}),
       thinking: newThinking ?? baseTuning.thinking,
     };
     const res = await act('saveCustomModel', {
@@ -129,11 +131,12 @@ export function ModelDetail({
     if (res?.customModel) {
       setNewName('');
       setNewSystem('');
+      setNewAuthorNote('');
       openModel('custom:' + res.customModel.id);
     }
   }
 
-  const dirty = !!(customDirty || newName.trim() || newSystem.trim());
+  const dirty = !!(customDirty || newName.trim() || newSystem.trim() || newAuthorNote.trim());
   const allowDiscard = () => !dirty || window.confirm('Discard unsaved custom model changes?');
   useEffect(() => {
     if (!dirty) return;
@@ -247,11 +250,23 @@ export function ModelDetail({
             <label>
               Model system prompt
               <textarea
-                rows={5}
+                rows={4}
                 value={customTuning.system}
-                placeholder="Instructions for this preset"
+                placeholder="Instructions for this custom model"
                 onChange={(e) => {
                   setCustomTuning({ ...customTuning, system: e.target.value });
+                  setCustomDirty(true);
+                }}
+              />
+            </label>
+            <label>
+              Model author’s note
+              <textarea
+                rows={3}
+                value={customTuning.authorNote || ''}
+                placeholder="Optional author’s note injected near the end of history"
+                onChange={(e) => {
+                  setCustomTuning({ ...customTuning, authorNote: e.target.value });
                   setCustomDirty(true);
                 }}
               />
@@ -345,10 +360,19 @@ export function ModelDetail({
               <label>
                 Model system prompt (optional)
                 <textarea
-                  rows={4}
+                  rows={3}
                   value={newSystem}
                   placeholder={copyCurrent && tuning.system ? 'Inherit current instructions' : 'Optional instructions'}
                   onChange={(e) => setNewSystem(e.target.value)}
+                />
+              </label>
+              <label>
+                Model author’s note (optional)
+                <textarea
+                  rows={3}
+                  value={newAuthorNote}
+                  placeholder={copyCurrent && tuning.authorNote ? 'Inherit current author’s note' : 'Optional author’s note'}
+                  onChange={(e) => setNewAuthorNote(e.target.value)}
                 />
               </label>
               <label className="row modelCheckRow">

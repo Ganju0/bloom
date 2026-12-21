@@ -1177,7 +1177,17 @@ export function Ovis({
 
   const mainPage = (
     <div className="stack fill ovisMain">
-      {sessionError && <p role="alert">{sessionError}</p>}
+      {sessionError && (
+        <div className="ovisErrorCard" role="alert">
+          <strong>Could not reach Ovis</strong>
+          <small>{sessionError}</small>
+          <div className="row">
+            <button type="button" className="primary" onClick={() => setRefresh((n) => n + 1)}>
+              Retry
+            </button>
+          </div>
+        </div>
+      )}
       {!session && !sessionError && <p>Reading Ovis…</p>}
       {session && !session.panes.length && (
         <p>No Herdr panes found. Start an agent in Herdr or check the Ovis plugin bridge.</p>

@@ -81,15 +81,6 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
     }
   };
 
-  const updateComfy = async (patch: { enabled?: boolean; confirm?: boolean }) => {
-    setBusy(true);
-    try {
-      await act('comfyGrant', { room: room.id, ...patch });
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const addEntry = async () => {
     const content = newText.trim();
     if (!content) return;
@@ -183,20 +174,6 @@ export function MemoryPanel({ room, act }: { room?: Room; act: Action }) {
             detail="Show a brief notice when a memory is saved"
             checked={profile.notices}
             change={(notices) => updateProfile({ notices })}
-          />
-        )}
-        <Switch
-          label="ComfyUI tools"
-          detail={'Inspect workflows, configure UI and generate media'}
-          checked={comfy.enabled}
-          change={(enabled) => updateComfy({ enabled })}
-        />
-        {comfy.enabled && (
-          <Switch
-            label="Ask before running"
-            detail="Require 1-tap approval before starting a GPU job"
-            checked={comfy.confirm}
-            change={(confirm) => updateComfy({ confirm })}
           />
         )}
       </div>

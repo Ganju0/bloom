@@ -6,7 +6,7 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed sequence there for new work. The notes below record earlier milestones and outstanding checks. The original planning documents are optional historical references on the owner’s machine.
 
-**Next proposal** · Run the live verification pass on the physical phone and laptop for the merged features: live providers, large media playback, restored chats and the one-time view helper. Keep automatic delegation deferred.
+**Current checkpoint** · Follow the [integration audit brief](INTEGRATION-AUDIT.md) for PRs #7–37. Verify permission enforcement, automation, model requests, isolation, recovery, the Live view scroll regression and release packaging. Record reproducible findings before recommending changes. Follow with physical phone and laptop verification for live providers, large media playback, restored chats and the one-time view helper. Keep automatic delegation deferred.
 
 ## Milestones and outstanding checks
 

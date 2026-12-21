@@ -1901,6 +1901,26 @@ label.personaChoice:not(.button) {
 .phone .fileApp :is(input,select,button) { min-height: 44px; }
 .phone .fileApp button { min-width: 44px; }
 .phone .fileApp .fileTools { gap: 4px; }
+.fileApp .fileTopRow { flex-wrap: wrap; }
+.fileApp .filePathHint { overflow-wrap: anywhere; }
+.fileApp .filePreviewBox {
+  flex: 1 1 auto;
+  min-height: 120px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  overflow: auto;
+}
+.fileApp .filePreviewImg {
+  max-width: 100%;
+  max-height: 62dvh;
+  border-radius: 6px;
+  object-fit: contain;
+}
 
 .notesAccess { overflow-wrap: anywhere; }
 .notesAccess .accessTitle { flex: 1; }

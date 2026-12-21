@@ -117,8 +117,8 @@ test('one router can translate two engines and intersect upstream restrictions f
     await new Promise((r) => setTimeout(r, 5));
   assert.equal(requests.length, 2);
   assert.equal(requests[0].repeat_penalty, 1.07);
-  assert.equal(requests[0].seed, undefined);
-  assert.equal(requests[0].top_k, undefined);
+  assert.equal(requests[0].seed, 100);
+  assert.equal(requests[0].top_k, 5);
   assert.equal(requests[1].repetition_penalty, 1.07);
   assert.equal(requests[1].top_k, 5);
   assert.deepEqual(
@@ -140,7 +140,7 @@ test('one router can translate two engines and intersect upstream restrictions f
   await core.action('generate', { chat, leaf: before, profile: profile('A'), text: 'Hi' });
   await new Promise((r) => setImmediate(r));
   assert.equal(requests[2].repetition_penalty, 1.07);
-  assert.equal(requests[2].temperature, undefined);
+  assert.equal(requests[2].temperature, 0.25);
   assert.equal(requests[2].tools, undefined);
 });
 
@@ -250,7 +250,7 @@ test('a cold comparison keeps the frozen request when the first reply teaches Bl
     requests.map((r) => r.temperature),
     [0.3, 0.75],
   );
-  assert.equal(requests[1].top_k, undefined);
+  assert.equal(requests[1].top_k, 7);
 });
 
 test('a transient upstream outage preserves restrictions on the same engine', async (t) => {

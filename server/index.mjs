@@ -82,8 +82,8 @@ export function app({
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
         const chunks = [];
         let size = 0;
-        // A new character can include three base64 encoded 8 MiB images.
-        const limit=path==='/api/saveCard'?34:24;
+        // A new character can include three base64 encoded 8 MiB images; Files accepts up to 50 MB.
+        const limit = path === '/api/file-upload' ? 50 : path === '/api/saveCard' ? 34 : 24;
         for await (const chunk of req) {
           if ((size += chunk.length) > limit * 1024 * 1024)
             throw Error('Maximum upload size is '+limit+' MB.');
@@ -106,6 +106,8 @@ export function app({
           const { id } = JSON.parse(body.toString());
           return json(fonts.remove(id));
         }
+        if (path === '/api/file-upload')
+          return json(core.uploadFile(url.searchParams.get('name') || 'file', body));
         if (path === '/api/media-upload') {
           const room = url.searchParams.get('room');
           const name = url.searchParams.get('name') || 'upload.png';
@@ -139,6 +141,18 @@ export function app({
       }
       if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const id = url.searchParams.get('id');
+      if (path === '/api/file-raw') {
+        const file = core.readRawFile(url.searchParams.get('name') || '');
+        const download = url.searchParams.get('download') === '1';
+        const inlineOk = !download && /^image\/(png|jpeg|webp|gif|avif)$/.test(file.mime);
+        const safeFallback = file.name.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_');
+        res.writeHead(200, {
+          'Content-Type': inlineOk ? file.mime : 'application/octet-stream',
+          'Content-Length': String(file.bytes.length),
+          'Content-Disposition': `${inlineOk ? 'inline' : 'attachment'}; filename="${safeFallback}"; filename*=UTF-8''${encodeURIComponent(file.name)}`,
+        });
+        return res.end(file.bytes);
+      }
       if (path === '/api/plan-documents') return json(documents.list());
       if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
@@ -292,7 +306,11 @@ export async function start({
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const service = app({ directory });
   let server;
+  let bootRefreshTimer;
+  let catalogTimer;
   const shutdown = async () => {
+    clearTimeout(bootRefreshTimer);
+    clearInterval(catalogTimer);
     if (server?.listening) server.close();
     await service.close();
     server?.closeAllConnections();
@@ -311,6 +329,11 @@ export async function start({
         resolve();
       });
     });
+    const autoSync = () => void service.core.action('refreshAll', { minAgeMs: 25000 }).catch(() => {});
+    bootRefreshTimer = setTimeout(autoSync, 1500);
+    bootRefreshTimer.unref();
+    catalogTimer = setInterval(autoSync, 30000);
+    catalogTimer.unref();
     lan.describe(server.address().port);
     for (const name of ['SIGTERM', 'SIGINT']) process.once(name, shutdown);
   } catch (e) {

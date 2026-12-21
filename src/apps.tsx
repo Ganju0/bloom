@@ -609,7 +609,6 @@ export function Models({
 }
 export function ModelList({
   manage = false,
-  selection,
   connections,
   customModels = [],
   model,
@@ -620,7 +619,6 @@ export function ModelList({
   onSwapUnload,
 }: {
   manage?: boolean;
-  selection?: { ids: string[]; change: (ids: string[]) => void };
   connections: Connection[];
   customModels?: CustomModel[];
   model: string;
@@ -630,108 +628,136 @@ export function ModelList({
   onSwapLoad?: (connId: string, modelId: string, selectRef?: string) => void;
   onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
-  const models = modelChoices(connections, customModels);
-  const checked = new Set(selection?.ids);
+  const [filter, setFilter] = useState<'all' | 'loaded' | 'favorites' | 'custom'>('all');
+  const allModels = modelChoices(connections, customModels);
   const multiServer = connections.length > 1;
   // Keep loaded models in reach, favorites next, and the rest in predictable numeric order.
-  models.sort((a, b) => {
+  allModels.sort((a, b) => {
     const state = (swapStates?.[a.baseRef]?.state === 'ready' ? 1 : 0) -
       (swapStates?.[b.baseRef]?.state === 'ready' ? 1 : 0);
     return -state || Number(stars.ids.has(b.id)) - Number(stars.ids.has(a.id)) ||
       a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
   });
+  const hasLoaded = allModels.some(
+    (m) => swapStates?.[m.baseRef]?.state === 'ready' || swapStates?.[m.baseRef]?.state === 'starting',
+  );
+  const hasFavorites = allModels.some((m) => stars.ids.has(m.id));
+  const hasCustom = allModels.some((m) => !!m.custom);
+  const activeFilter =
+    (filter === 'loaded' && !hasLoaded) ||
+    (filter === 'favorites' && !hasFavorites) ||
+    (filter === 'custom' && !hasCustom)
+      ? 'all'
+      : filter;
+  const models =
+    activeFilter === 'loaded'
+      ? allModels.filter(
+          (m) =>
+            swapStates?.[m.baseRef]?.state === 'ready' ||
+            swapStates?.[m.baseRef]?.state === 'starting',
+        )
+      : activeFilter === 'favorites'
+        ? allModels.filter((m) => stars.ids.has(m.id))
+        : activeFilter === 'custom'
+          ? allModels.filter((m) => !!m.custom)
+          : allModels;
+  const chips: [typeof filter, string][] = [
+    ['all', 'All'],
+    ...(hasLoaded ? ([['loaded', 'Loaded']] as [typeof filter, string][]) : []),
+    ...(hasFavorites ? ([['favorites', 'Favorites']] as [typeof filter, string][]) : []),
+    ...(hasCustom ? ([['custom', 'Custom']] as [typeof filter, string][]) : []),
+  ];
   return (
-    <FindList
-      continuous
-      items={models}
-      search="Search models"
-      matchAction={selection && ((matches, query) => (
-        <button type="button" disabled={matches.every(m => checked.has(m.id))}
-          onClick={() => selection.change([...new Set([...checked, ...matches.map(m => m.id)])])}>
-          {query ? 'Select matches' : 'Select all'}
-        </button>
-      ))}
-      extract={(m) =>
-        m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
-      }
-      row={(m) => {
-        const toggle = () => selection?.change(checked.has(m.id)
-          ? selection.ids.filter(id => id !== m.id) : [...selection.ids, m.id]);
-        const favorite = stars.ids.has(m.id);
-        const name = m.server + ' · ' + m.name;
-        const engine = providerName(m.provider, 'Custom');
-        const isSwap = m.router === 'llama-swap';
-        const swapState = swapStates?.[m.baseRef]?.state;
-        const warm = swapState === 'ready' || swapState === 'starting';
-        return (
-          <div className="modelEntry" key={m.id}>
-            {selection && (
-              <label className="modelCheck">
-                <input type="checkbox" aria-label={'Select ' + name} checked={checked.has(m.id)}
-                  onChange={toggle} />
-              </label>
-            )}
+    <div className="modelListWrap">
+      {chips.length > 1 && (
+        <div className="modelFilterChips" role="group" aria-label="Filter models">
+          {chips.map(([key, label]) => (
             <button
-              className="settingRow modelPick"
+              key={key}
               type="button"
-              title={
-                name +
-                ' · ' +
-                engine +
-                (m.custom ? ' · Custom (' + m.baseModel + ')' : '') +
-                (swapState === 'ready' ? ' · Warm in VRAM' : '')
-              }
-              onClick={checked.size > 1 ? toggle : () => pick(m.id)}
-              aria-pressed={selection ? checked.has(m.id) : model === m.id}
+              aria-pressed={activeFilter === key}
+              onClick={() => setFilter(key)}
             >
-              <span className="modelNameWrap">
-                {warm && (
-                  <span
-                    className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')}
-                    aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <FindList
+        continuous
+        items={models}
+        search="Search models"
+        extract={(m) =>
+          m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
+        }
+        row={(m) => {
+          const favorite = stars.ids.has(m.id);
+          const name = m.server + ' · ' + m.name;
+          const engine = providerName(m.provider, 'Custom');
+          const isSwap = m.router === 'llama-swap';
+          const swapState = swapStates?.[m.baseRef]?.state;
+          const warm = swapState === 'ready' || swapState === 'starting';
+          return (
+            <div className="modelEntry" key={m.id}>
+              <button
+                className="settingRow modelPick"
+                type="button"
+                title={
+                  name +
+                  ' · ' +
+                  engine +
+                  (m.custom ? ' · Custom (' + m.baseModel + ')' : '') +
+                  (swapState === 'ready' ? ' · Warm in VRAM' : '')
+                }
+                onClick={() => pick(m.id)}
+                aria-pressed={model === m.id}
+              >
+                <span className="modelNameWrap">
+                  {warm && (
+                    <span
+                      className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')}
+                      aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
+                    />
+                  )}
+                  <span className="modelNameText">{m.shared ? name : m.name}</span>
+                  {m.custom && <em className="modelCustomTag">Custom</em>}
+                  {multiServer && !m.shared && (
+                    <small className="modelServerTag">{m.server}</small>
+                  )}
+                </span>
+                {model === m.id && <Icon name="Check" size={13} />}
+                {manage && <Icon name="ChevronRight" size={13} />}
+              </button>
+              <div className="modelRowActions">
+                <button
+                  type="button"
+                  className="modelActionIcon modelStar"
+                  aria-label={'Favorite ' + name}
+                  aria-pressed={favorite}
+                  title={favorite ? 'Remove from favorites' : 'Add to favorites'}
+                  onClick={() => stars.toggle(m.id)}
+                >
+                  <Star favorite={favorite} />
+                </button>
+                {isSwap && onSwapLoad && onSwapUnload && (
+                  <Btn
+                    cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
+                    size={13}
+                    icon={warm ? 'Square' : 'Play'}
+                    label={(warm ? 'Stop ' : 'Start ') + m.baseModel}
+                    run={() =>
+                      warm
+                        ? onSwapUnload(m.connectionId, m.baseModel)
+                        : onSwapLoad(m.connectionId, m.baseModel, m.id)
+                    }
                   />
                 )}
-                <span className="modelNameText">
-                  {m.shared ? name : m.name}
-                  {selection && m.custom && <small className="presetBase">{m.baseModel}</small>}
-                </span>
-                {m.custom && <em className="modelCustomTag">Custom</em>}
-                {multiServer && !m.shared && (
-                  <small className="modelServerTag">{m.server}</small>
-                )}
-              </span>
-              {!selection && model === m.id && <Icon name="Check" size={13} />}
-              {manage && <Icon name="ChevronRight" size={13} />}
-            </button>
-            <div className="modelRowActions">
-              <button
-                type="button"
-                className="modelActionIcon modelStar"
-                aria-label={'Favorite ' + name}
-                aria-pressed={favorite}
-                title={favorite ? 'Remove from favorites' : 'Add to favorites'}
-                onClick={() => stars.toggle(m.id)}
-              >
-                <Star favorite={favorite} />
-              </button>
-              {isSwap && onSwapLoad && onSwapUnload && (
-                <Btn
-                  cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
-                  size={13}
-                  icon={warm ? 'Square' : 'Play'}
-                  label={(warm ? 'Stop ' : 'Start ') + m.baseModel}
-                  run={() =>
-                    warm
-                      ? onSwapUnload(m.connectionId, m.baseModel)
-                      : onSwapLoad(m.connectionId, m.baseModel, m.id)
-                  }
-                />
-              )}
+              </div>
             </div>
-          </div>
-        );
-      }}
-    />
+          );
+        }}
+      />
+    </div>
   );
 }
 

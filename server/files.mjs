@@ -4,7 +4,7 @@ import {
   closeSync, constants, fstatSync, linkSync, lstatSync, mkdirSync, openSync,
   readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync,
 } from 'node:fs';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 
 export const fileSchema = `
@@ -16,11 +16,50 @@ CREATE INDEX IF NOT EXISTS file_history ON file_versions(name,at DESC);
 CREATE INDEX IF NOT EXISTS file_trash ON file_versions(trash,at DESC);`;
 
 const limit = 1024 * 1024;
+const uploadLimit = 50 * 1024 * 1024;
 const valid = name => typeof name === 'string' && name === name.trim() &&
   /^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*\.(?:md|txt)$/i.test(name) && Buffer.byteLength(name) <= 200;
+const validAny = name => typeof name === 'string' && name === name.trim() &&
+  /^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*$/.test(name) && Buffer.byteLength(name) <= 200;
 const regular = stat => stat?.isFile() && stat.nlink === 1 && stat.size <= limit;
+const regularAny = stat => stat?.isFile() && stat.nlink === 1 && stat.size <= uploadLimit;
 const changed = 'This file changed or was removed. Reopen it or save a copy.';
 const check = (ok, message) => { if (!ok) throw Error(message); };
+
+const mimeTypes = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.avif': 'image/avif',
+  '.pdf': 'application/pdf',
+  '.json': 'application/json',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/markdown; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.zip': 'application/zip',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+};
+const mimeFor = name => mimeTypes[extname(name).toLowerCase()] || 'application/octet-stream';
+
+function sanitizeUploadName(raw) {
+  const leaf = basename(String(raw || '').replace(/\\/g, '/'))
+    .replace(/[\x00-\x1f:]/g, '')
+    .replace(/^\.+/, '')
+    .trim();
+  if (!leaf) return 'upload.bin';
+  if (Buffer.byteLength(leaf) <= 180) return leaf;
+  const ext = extname(leaf);
+  const keepExt = Buffer.byteLength(ext) <= 24 ? ext : '';
+  let stem = leaf.slice(0, leaf.length - keepExt.length);
+  while (stem.length > 1 && Buffer.byteLength(stem + keepExt) > 180) stem = stem.slice(0, -1);
+  return (stem || 'upload') + keepExt;
+}
 
 // Live documents are real named files. Commit the previous text to SQLite
 // before replacing or removing a file, including when it was edited on disk.
@@ -28,6 +67,10 @@ export function fileStore(directory, { one, all, run }) {
   const root = directory && join(directory, 'files');
   function path(name) {
     check(valid(name), 'Use a short .md or .txt filename without folders or a leading dot.');
+    return join(root, name);
+  }
+  function anyPath(name) {
+    check(validAny(name), 'Use a short filename without folders or a leading dot.');
     return join(root, name);
   }
   function folder() {
@@ -54,14 +97,16 @@ export function fileStore(directory, { one, all, run }) {
     const found = [];
     let scanned = 0;
     for (const name of readdirSync(root)) {
-      if (!valid(name)) continue;
+      if (!validAny(name)) continue;
       if (++scanned % 16 === 0) {
         await setImmediate();
         folder();
       }
-      const stat = lstatSync(path(name),{throwIfNoEntry:false});
-      if (!regular(stat)) continue;
+      const stat = lstatSync(anyPath(name),{throwIfNoEntry:false});
+      if (!regularAny(stat)) continue;
+      const editable = valid(name) && stat.size <= limit;
       if (needle && !name.toLowerCase().includes(needle)) {
+        if (!editable) continue;
         // Yield between large reads while chat replies are streaming.
         if (stat.size > 65536) {
           await setImmediate();
@@ -71,10 +116,73 @@ export function fileStore(directory, { one, all, run }) {
           if (!read(name).body.toLowerCase().includes(needle)) continue;
         } catch { continue; }
       }
-      found.push({name,bytes:stat.size,at:stat.mtimeMs});
+      found.push({name,bytes:stat.size,at:stat.mtimeMs,editable,mime:mimeFor(name)});
     }
     found.sort((a,b)=>b.at-a.at || a.name.localeCompare(b.name));
-    return {items:found.slice(offset,offset+40),total:found.length};
+    return {items:found.slice(offset,offset+40),total:found.length,folder:root};
+  }
+
+  function upload(rawName, bytes) {
+    check(root, 'The Files workspace is unavailable.');
+    check(Buffer.isBuffer(bytes), 'Choose a file to upload.');
+    check(bytes.length <= uploadLimit, 'Maximum upload size is 50 MB.');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    folder();
+    const baseName = sanitizeUploadName(rawName);
+    const ext = extname(baseName);
+    const stem = ext ? baseName.slice(0, -ext.length) : baseName;
+    const temp = join(root, '.' + randomUUID() + '.tmp');
+    try {
+      writeFileSync(temp, bytes, { flag: 'wx', mode: 0o600, flush: true });
+      let chosen = '';
+      for (let attempt = 0; attempt < 999; attempt++) {
+        const candidate = attempt === 0 ? baseName : `${stem} (${attempt + 1})${ext}`;
+        if (!validAny(candidate)) continue;
+        try {
+          linkSync(temp, join(root, candidate));
+          chosen = candidate;
+          break;
+        } catch (e) {
+          if (e.code !== 'EEXIST') throw e;
+        }
+      }
+      check(chosen, 'Too many files share that name.');
+      unlinkSync(temp);
+      const stat = lstatSync(join(root, chosen));
+      return {
+        name: chosen,
+        bytes: stat.size,
+        at: stat.mtimeMs,
+        editable: valid(chosen) && stat.size <= limit,
+        mime: mimeFor(chosen),
+        folder: root,
+      };
+    } finally {
+      if (lstatSync(temp, { throwIfNoEntry: false })) unlinkSync(temp);
+    }
+  }
+
+  function readRaw(name) {
+    check(root, 'The Files workspace is unavailable.');
+    mkdirSync(root, { recursive: true, mode: 0o700 });
+    folder();
+    const target = anyPath(name);
+    check(regularAny(lstatSync(target, { throwIfNoEntry: false })), changed);
+    const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    try {
+      const stat = fstatSync(fd);
+      check(regularAny(stat), changed);
+      const bytes = readFileSync(fd);
+      return {
+        name,
+        bytes,
+        mime: mimeFor(name),
+        at: stat.mtimeMs,
+        editable: valid(name) && bytes.length <= limit,
+      };
+    } finally {
+      closeSync(fd);
+    }
   }
 
   function archive(file, trash) {
@@ -146,9 +254,17 @@ export function fileStore(directory, { one, all, run }) {
       run('UPDATE file_versions SET trash=0 WHERE id=?',id);
       return result;
     },
+    deleteFile({name}) {
+      const target = anyPath(name);
+      check(regularAny(lstatSync(target, { throwIfNoEntry: false })), changed);
+      unlinkSync(target);
+      return { deleted: name };
+    },
   };
   return {
     handles: type => Object.hasOwn(actions,type),
+    upload,
+    readRaw,
     async action(type,p) {
       check(root,'The Files workspace is unavailable.');
       check(p.offset === undefined || (Number.isSafeInteger(p.offset) && p.offset >= 0),'Choose a page.');

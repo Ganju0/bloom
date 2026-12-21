@@ -220,11 +220,8 @@ export async function checkComfy(p, core, shot, waitForPage) {
   }
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
 
-  // Verify ComfyUI tools start ON by default for Sakura in Characters -> Edit -> Memory, then toggle Ask before running.
-  await p.getByRole('button', { name: 'Characters', exact: true }).tap();
-  await p.getByRole('button', { name: 'Edit Sakura' }).tap();
-  await p.getByRole('button', { name: 'Memory', exact: true }).tap();
-  await waitForPage('Memory');
+  // Verify ComfyUI tools start ON by default for Sakura in Settings -> Apps, then toggle Ask before running.
+  await p.getByRole('button', { name: 'Settings', exact: true }).tap();
   assert.equal(
     await p.getByRole('switch', { name: 'ComfyUI tools' }).getAttribute('aria-checked'),
     'true',

@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**Start with the [integration audit brief](INTEGRATION-AUDIT.md).** It includes the known regressions, a runnable Notes check, coverage for all 31 merges and the findings format. The feature list below describes merged work. Verify each claim against runtime behavior.
+
 **Checkpoint · 19 December 2026** · The current milestone merges all open feature pull requests: unified permission inspection and activity, the one-time Live view helper, Canvas versions and HTML Vault, CHARX cards, character Trash, chat paging, job diagnostics, gallery thumbnails and media range streaming, theme presets, Atmosphere, desktop grid, prompt macros, sampler constraints, conditional context rules, reactive event rules, Popup Assistant, V3 asset metadata editing, transcript import preview, memory edit conflicts, backup preview, stable model favorites, selected path text export, room note drafts and media output recovery. The original host's private folders, cards, screenshots, reports and other repositories are unnecessary for development.
 
 Bloom is a single-owner browser desktop for character and game conversations, local model testing and creative tools. Prioritize real phone use, with laptop support throughout. Keep the full-width taskbar, the phone launcher under the raised chat and desktop menus attached to their chat window. Preserve native chat, drafts, permission controls and Stop when a character changes the interface.
@@ -23,7 +25,7 @@ Tap the view title → **Update with a helper**. Choose a tool-capable base mode
 
 ## Next proposed change
 
-Run the live verification pass on the physical phone and laptop: tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
+First audit the merged behavior using disposable data. Follow up on the physical phone and laptop with tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
 
 ## Implementation backlog
 

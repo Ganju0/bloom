@@ -24,6 +24,7 @@ export type PromptProfile = {
   reserve: number;
   pre: string;
   system: string;
+  authorNote?: string;
   post: string;
 };
 export type Prompt = {

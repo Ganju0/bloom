@@ -68,7 +68,7 @@ export function Samplers({
 }) {
   const api = provider(engine);
   const allowed = availableFields(engine, supported);
-  const supports = (key: string) => key === 'context' || Object.hasOwn(allowed, key);
+  const supports = (_key: string) => true;
   const tuningDefaults = defaultsFor(engine);
   const current = profile(model, tune, capacity);
   const [limitsOpen, setLimits] = useState(sheetMode === 'limits');
@@ -79,12 +79,23 @@ export function Samplers({
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
   const budgetVisible =
-    (!supports('chat_template_kwargs') || tune.thinking !== 'off') &&
-    !(supports('reasoning_effort') && tune.reasoning_effort);
+    tune.thinking !== 'off' && !(engine === 'openrouter' && tune.reasoning_effort);
   const dryFields = penalties.filter(([key]) => key.startsWith('dry_'));
-  const hasDry = dryFields.some(([key]) => supports(key));
-  const hasReasoning =
-    budgetVisible && (supports('reasoning_budget') || supports('reasoning_budget_message'));
+  const basePenalties = penalties.filter(([key]) => !key.startsWith('dry_'));
+  const hasDry = true;
+  const hasReasoning = budgetVisible;
+  const penaltySummary =
+    basePenalties
+      .filter(([k]) => tune[k] !== '')
+      .map(([k]) => String(tune[k]))
+      .slice(0, 2)
+      .join(' · ') || 'Auto';
+  const specialSummary =
+    special
+      .filter(([k]) => tune[k] !== '')
+      .map(([k]) => String(tune[k]))
+      .slice(0, 2)
+      .join(' · ') || 'Auto';
   const drySummary =
     tune.dry_multiplier !== ''
       ? String(tune.dry_multiplier)
@@ -314,6 +325,15 @@ export function Samplers({
         </div>
       )}
       {fields(sampling)}
+      {!!sheetMode && (
+        <details className="group samplerSection">
+          <summary>
+            <span>Penalties</span>
+            <small>{penaltySummary}</small>
+          </summary>
+          <div className="samplerSectionBody">{fieldRows(basePenalties)}</div>
+        </details>
+      )}
       {hasDry && (
         <details className="group samplerSection">
           <summary>
@@ -323,13 +343,44 @@ export function Samplers({
           <div className="samplerSectionBody">{fieldRows(dryFields)}</div>
         </details>
       )}
+      {!!sheetMode && (
+        <details className="group samplerSection">
+          <summary>
+            <span>XTC &amp; Dynamic temp</span>
+            <small>{specialSummary}</small>
+          </summary>
+          <div className="samplerSectionBody">{fieldRows(special)}</div>
+        </details>
+      )}
       {hasReasoning && (
         <details className="group samplerSection">
           <summary>
             <span>Reasoning tokens</span>
             <small>{reasoningSummary}</small>
           </summary>
-          <div className="samplerSectionBody">{reasoningRows}</div>
+          <div className="samplerSectionBody">
+            {!!sheetMode && (
+              <label className="tuneSelect">
+                <span>Thinking</span>
+                <select
+                  aria-label="Thinking"
+                  value={tune.thinking}
+                  onChange={(e) => save({ ...tune, thinking: e.target.value })}
+                >
+                  <option value="auto">Model default</option>
+                  <option value="on">On</option>
+                  <option value="off">Off</option>
+                </select>
+              </label>
+            )}
+            {!!sheetMode &&
+              fieldChoice('reasoning_effort', 'Reasoning effort', [
+                ['low', 'Low'],
+                ['medium', 'Medium'],
+                ['high', 'High'],
+              ])}
+            {reasoningRows}
+          </div>
         </details>
       )}
       <div className="row samplerFooter">

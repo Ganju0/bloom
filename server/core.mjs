@@ -226,6 +226,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
   }
   const refreshes = new Map();
+  const lastAutoRefresh = new Map();
   const probes = new Map();
   // The readiness event, model selection and first token can arrive together.
   // Share one read and invalidate it if the API or its catalog changes.
@@ -839,9 +840,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     checkBranchVersion(chat, input);
     const repeats = regenCount(input.repeats);
     ensure(input.comparison || repeats === 1, 'Choose an existing test to regenerate.');
+    const staging = !!input.stage;
     let { profiles } = input;
     const routers = new Map();
-    if (Array.isArray(profiles)) {
+    if (!staging && Array.isArray(profiles)) {
       for (const id of new Set(profiles.map((p) => p?.connection))) {
         if (typeof id !== 'string') continue;
         const conn = one('SELECT * ' + connections + ' WHERE id=?', id);
@@ -854,25 +856,68 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
       checkBranchVersion(chat, input);
     }
-    const old = input.comparison ? tests.get(chat.id, input.comparison) : null;
-    ensure(Array.isArray(profiles) && profiles.length >= (old ? 1 : 2),
-      old ? 'Choose at least one model.' : 'Choose at least two models or presets.');
+    const old = input.comparison
+      ? tests.get(chat.id, input.comparison)
+      : input.turn
+        ? (() => {
+            const target = getTurn(chat.id, input.turn);
+            ensure(
+              target.role === 'assistant' && target.parent && onPath(chat, target.id),
+              'Choose an assistant reply on the current branch.',
+            );
+            const existing = one('SELECT id FROM comparison_sets WHERE chat=? AND parent=?', chat.id, target.parent);
+            return existing ? tests.get(chat.id, existing.id) : null;
+          })()
+        : null;
+    const promoting = !old && input.turn ? getTurn(chat.id, input.turn) : null;
+    ensure(
+      Array.isArray(profiles) && profiles.length >= (old || promoting ? 1 : 2),
+      old || promoting ? 'Choose at least one model.' : 'Choose at least two models or presets.',
+    );
     if (old) {
       ensure(onPath(chat, old.parent), 'Open this comparison branch before adding models.');
-      ensure(input.count === old.candidates.length, 'The comparison changed. Review the new replies.');
+      if (input.comparison)
+        ensure(input.count === old.candidates.length, 'The comparison changed. Review the new replies.');
     }
     const id = old?.id || uid();
     const seen = new Set();
-    const candidates = old?.candidates || [];
-    const resume = old && chat.leaf !== old.parent ? chat.leaf : null;
+    const candidates = old?.candidates ? [...old.candidates] : [];
+    const resume =
+      old && chat.leaf !== old.parent
+        ? chat.leaf
+        : promoting
+          ? chat.leaf
+          : null;
     const plans = transaction(() => {
-      let parent = old?.parent;
+      let parent = old?.parent || promoting?.parent;
       if (!parent) {
         const text = clean(input.text);
         parent = append(chat.id, chat.leaf, 'user', text);
         if (input.image) attach(parent, input.image);
         if (chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+      }
+      if (promoting) {
+        const prevJob = one(
+          `SELECT j.id, j.model, m.connection, m.preset, c.name AS server, cm.name AS presetName
+           FROM jobs j
+           LEFT JOIN job_models m ON m.job=j.id
+           LEFT JOIN connections c ON c.id=m.connection
+           LEFT JOIN custom_models cm ON cm.id=m.preset
+           WHERE j.target=? ORDER BY j.rowid DESC LIMIT 1`,
+          promoting.id,
+        );
+        candidates.push({
+          name: prevJob?.presetName || prevJob?.model || promoting.model || 'Original reply',
+          model: prevJob?.model || promoting.model || '',
+          server: prevJob?.server || '',
+          connection: prevJob?.connection || undefined,
+          preset: prevJob?.preset || undefined,
+          job: prevJob?.id || undefined,
+          turn: promoting.id,
+          round: 1,
+          original: true,
+        });
       }
       const scope = withBooks(tree.context({ ...baseline(chat.id), leaf: parent }));
       const path = old?.frozen ? null : pathTo(chat.id, parent, scope);
@@ -881,45 +926,90 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const plans = profiles.map((selection) => {
         const resolved = resolveModel(selection, 'compare');
         const { conn, profile } = resolved;
-        const key = JSON.stringify([conn.id, profile.model, profile.preset || null]);
+        const variantId =
+          typeof selection.variant === 'string' && selection.variant.trim()
+            ? selection.variant.trim().slice(0, 64)
+            : undefined;
+        if (variantId) profile.variant = variantId;
+        const key = JSON.stringify([conn.id, profile.model, profile.preset || null, variantId || null]);
         ensure(!seen.has(key), 'Choose different models or named presets.');
         seen.add(key);
-        let name = profile.model;
+        let name =
+          typeof selection.label === 'string' && selection.label.trim()
+            ? selection.label.trim().slice(0, 120)
+            : profile.model;
         if (profile.preset) {
           const custom = one('SELECT * FROM custom_models WHERE id=?', profile.preset);
           ensure(
             custom &&
               custom.connection === conn.id &&
               custom.model === profile.model &&
-              custom.updated === selection.updated,
+              (selection.updated == null || custom.updated === selection.updated),
             'A preset changed. Review the comparison again.',
           );
-          name = custom.name;
+          if (!selection.label) name = custom.name;
         }
         // Find the narrowest common window without holding a separate copy
         // of a long prompt (or a base64 attachment) for every queued model.
         if (!old?.frozen) {
           const report = assemble(card, scope, path, profile, 'compare');
           if (!frozen || report.trimmed > frozen.report.trimmed)
-            frozen = { report, character: card.name, user: scope.persona || 'You' };
+            frozen = {
+              report,
+              character: card.name,
+              user: scope.persona || 'You',
+              depth: scope.depth,
+            };
         }
-        return { resolved, parent, scope, name };
+        const savedTuning =
+          selection.tuning && typeof selection.tuning === 'object' ? selection.tuning : undefined;
+        return { resolved, parent, scope, name, variantId, savedTuning };
       });
-      const rounds = comparisonRounds(candidates, plans, repeats);
+      if (!staging) {
+        // Starting a previously staged lane replaces its empty placeholder cleanly.
+        const runningKeys = new Set(
+          plans.map(({ resolved: { conn, profile }, variantId }) =>
+            JSON.stringify([conn.id, profile.model, profile.preset || null, variantId || null]),
+          ),
+        );
+        for (let i = candidates.length - 1; i >= 0; i--) {
+          const c = candidates[i];
+          if (!c.job && !c.turn && c.staged) {
+            const k = JSON.stringify([c.connection || null, c.model || null, c.preset || null, c.variant || null]);
+            if (runningKeys.has(k)) candidates.splice(i, 1);
+          }
+        }
+      }
+      const rounds = staging ? [{ round: 1 }] : comparisonRounds(candidates, plans, repeats);
       for (const plan of plans) {
         const { conn, profile } = plan.resolved;
         for (const round of rounds)
-          candidates.push({ name: plan.name, model: profile.model, server: conn.name,
-            connection: conn.id, preset: profile.preset, ...round });
+          candidates.push({
+            name: plan.name,
+            model: profile.model,
+            server: conn.name,
+            connection: conn.id,
+            preset: profile.preset,
+            ...(plan.variantId ? { variant: plan.variantId } : {}),
+            ...(plan.savedTuning ? { tuning: plan.savedTuning } : {}),
+            ...(staging ? { staged: true } : {}),
+            ...round,
+          });
         plan.variant = comparisonVariant(frozen, plan.resolved.profile);
         plan.report = comparisonReport(frozen, plan.variant);
         ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
           plan.name + ' needs a larger context or smaller reply limit.');
       }
       tests.start(id, chat.id, parent, candidates, old?.frozen ? null : frozen);
+      if (promoting) run('UPDATE comparison_sets SET kept=? WHERE id=?', promoting.id, id);
+      if (staging) run("UPDATE comparison_sets SET status='done' WHERE id=?", id);
       return plans;
     });
 
+    if (staging) {
+      changed(chat.id);
+      return { comparison: id };
+    }
     return runQueue(chat, plans, { candidates, comparison: id, resume, repeats });
   }
 
@@ -1093,7 +1183,30 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           before === options.leaf,
           'This conversation changed on another device. Review it before sending.',
         );
-        id = append(chat.id, before, 'user', text);
+        let parentTurn = before;
+        if (options.keepComparison?.comparison && options.keepComparison?.turn) {
+          const group = tests.get(chat.id, options.keepComparison.comparison);
+          const chosenTurn = options.keepComparison.turn;
+          const validCandidate = group.candidates.some(
+            (c) =>
+              c.turn === chosenTurn ||
+              (c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, chosenTurn)),
+          );
+          const atComparison =
+            group.parent === before ||
+            group.candidates.some(
+              (c) =>
+                c.turn === before ||
+                (c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, before)),
+            );
+          if (validCandidate && atComparison && getTurn(chat.id, chosenTurn).parent === group.parent) {
+            select(chat.id, chosenTurn);
+            run('UPDATE comparison_sets SET kept=? WHERE id=?', chosenTurn, group.id);
+            Object.assign(chat, getChat(chat.id));
+            parentTurn = chosenTurn;
+          }
+        }
+        id = append(chat.id, parentTurn, 'user', text);
         if (canvasResult) canvas.claim(canvasResult.result,id);
         if (options.image) attach(id, options.image);
         if (chat.title === 'New chat')
@@ -2007,6 +2120,60 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const target = one('SELECT room FROM chats WHERE id=?', p.chat);
       if (target) requireActive(target.room);
     }
+    if (type === 'refreshAll') {
+      const minAgeMs = Number.isFinite(Number(p.minAgeMs)) ? Math.max(0, Number(p.minAgeMs)) : 8000;
+      const targetId = typeof p.id === 'string' && p.id ? p.id : '';
+      const rows = targetId
+        ? all('SELECT * ' + connections + ' WHERE id=?', targetId)
+        : all('SELECT * ' + connections);
+      let refreshed = 0;
+      let anyChanged = false;
+      for (const c of rows) {
+        if (refreshes.has(c.id)) continue;
+        const now = Date.now();
+        if (minAgeMs > 0 && now - (lastAutoRefresh.get(c.id) || 0) < minAgeMs) continue;
+        lastAutoRefresh.set(c.id, now);
+        const engine = c.provider;
+        const request = discover(fetcher, { ...c, provider: engine }, true);
+        refreshes.set(c.id, request);
+        try {
+          const { models, limits, capabilities, router, runtime } = await request;
+          if (refreshes.get(c.id) !== request) continue;
+          refreshed++;
+          const available = new Set(models);
+          const retain = (raw) =>
+            router === 'llama-swap' && raw
+              ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
+              : {};
+          const nextLimits = { ...retain(c.limits), ...limits };
+          const nextRuntime = { ...(engine === 'auto' ? retain(c.runtime) : {}), ...runtime };
+          const nextModelsJson = JSON.stringify(models);
+          const nextLimitsJson = Object.keys(nextLimits).length ? JSON.stringify(nextLimits) : null;
+          const nextCapsJson = Object.keys(capabilities || {}).length ? JSON.stringify(capabilities) : null;
+          const nextRouter = router || null;
+          const nextRuntimeJson = Object.keys(nextRuntime).length ? JSON.stringify(nextRuntime) : null;
+          const same =
+            c.models === nextModelsJson &&
+            (c.limits || null) === nextLimitsJson &&
+            (c.capabilities || null) === nextCapsJson &&
+            (c.router || null) === nextRouter &&
+            (c.runtime || null) === nextRuntimeJson;
+          if (!same) {
+            transaction(() => {
+              run('UPDATE connections SET models=? WHERE id=?', nextModelsJson, c.id);
+              saveCatalog(c.id, nextLimits, capabilities, router, nextRuntime);
+            });
+            anyChanged = true;
+          }
+        } catch {
+          // Offline or transient endpoint error — keep existing catalog intact.
+        } finally {
+          if (refreshes.get(c.id) === request) refreshes.delete(c.id);
+        }
+      }
+      if (anyChanged) changed('', 'sync');
+      return { refreshed, changed: anyChanged };
+    }
     if (type==='characterAccess') {
       transaction(()=>edits.configure(p));
       changed('', 'sync');
@@ -2027,7 +2194,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
     if (files.handles(type)) {
       const result = await files.action(type, p);
-      if (['saveFile','trashFile','restoreFile'].includes(type)) {
+      if (['saveFile','trashFile','restoreFile','deleteFile'].includes(type)) {
         filesRevision = uid();
         changed('', 'sync');
       }
@@ -2683,10 +2850,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         checkBranchVersion(chat, p);
         const group = tests.get(chat.id, p.comparison);
         ensure(
-          group && group.id === p.comparison && group.candidates.some((c) => c.job === p.job),
+          group &&
+            group.id === p.comparison &&
+            group.candidates.some((c) => (p.job && c.job === p.job) || (p.turn && c.turn === p.turn)),
           'Reopen the current comparison.',
         );
-        const target = tree.runs(chat.id).find((r) => r.id === p.job && r.status === 'done')?.target;
+        const target =
+          (p.job && tree.runs(chat.id).find((r) => r.id === p.job && r.status === 'done')?.target) ||
+          (p.turn && group.candidates.some((c) => c.turn === p.turn) ? p.turn : null);
         ensure(
           target && getTurn(chat.id, target).parent === group.parent,
           'Choose a finished reply.',
@@ -2694,7 +2865,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(
           (p.revisit && onPath(chat, group.parent)) || group.parent === chat.leaf ||
             group.candidates.some(
-              (c) => c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, chat.leaf),
+              (c) =>
+                c.turn === chat.leaf ||
+                (c.job && one('SELECT 1 FROM jobs WHERE id=? AND target=?', c.job, chat.leaf)),
             ),
           'This chat has moved on. Open its branches to switch replies.',
         );
@@ -3013,12 +3186,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return writeCharx(card, row.image && Buffer.from(row.image),
         new Map(files.map(file => [file.path, file.bytes])));
     },
+    uploadFile(name, bytes) {
+      const saved = files.upload(name, bytes);
+      filesRevision = uid();
+      changed('', 'sync');
+      return saved;
+    },
+    readRawFile: (name) => files.readRaw(name),
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       await cancel([...live.values()], shutdown);
       await media.close();
       probes.clear();
       refreshes.clear();
+      lastAutoRefresh.clear();
       db.close();
     },
   };

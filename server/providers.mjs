@@ -159,20 +159,17 @@ export function minimum(id, key, fallback = -Infinity) {
   return fallback;
 }
 
-// Catalog metadata can narrow the provider allowlist, never expand it.
-// Keep Reply limit available even on sparse catalogs so users can cap output manually.
-/** @param {string[]} [supported] */
-export function availableFields(id, supported = undefined) {
-  const fields = provider(id).fields;
-  if (!Array.isArray(supported)) return fields;
-  return Object.fromEntries(
-    Object.entries(fields).filter(
-      ([key, name]) =>
-        key === 'max_tokens' ||
-        supported.includes(name) ||
-        (id === 'openrouter' && name === 'provider'),
-    ),
-  );
+const allSamplers = {
+  ...local,
+  ...fields('chat_template', 'nsigma', 'reasoning_budget', 'reasoning_budget_message', 'banned_strings', 'reasoning_effort'),
+};
+
+// Per-backend sampler filtering is disabled: keep provider-specific wire renames
+// (e.g. OpenAI max_completion_tokens, KoboldCpp rep_pen, vLLM thinking_token_budget)
+// while allowing any sampler the owner explicitly sets to pass through.
+/** @param {string[]} [_supported] */
+export function availableFields(id, _supported = undefined) {
+  return { ...allSamplers, ...provider(id).fields };
 }
 function stringList(value, limit, chars) {
   if (

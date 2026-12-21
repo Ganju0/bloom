@@ -134,6 +134,18 @@ function controlColor(hex: string) {
   return 'rgb(' + [r, g, b].map((c) => Math.round(c + (255 - c) * lift)).join(' ') + ')';
 }
 
+function inkOnAccent(color: string) {
+  const rgb = color.startsWith('#')
+    ? [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16))
+    : (color.match(/\d+/g) || ['170', '184', '212']).slice(0, 3).map(Number);
+  const lin = rgb.map((c) => {
+    const s = c / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  const lum = 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2];
+  return lum > 0.36 ? '#151416' : '#f8fafc';
+}
+
 export function useGlass(
   url: string,
   look: Look,
@@ -170,9 +182,13 @@ export function useGlass(
   // bright art otherwise compounds the same hue and washes out white text.
   const channels = [1, 3, 5].map((i) => parseInt((surface || accent).slice(i, i + 2), 16));
   const spread = Math.max(...channels) - Math.min(...channels);
-  const balance = url ? Math.min(1, Math.max(0, (spread - 42) / 65) * Math.min(1, light / 0.68)) : 0;
+  const brightFloor = light > 0.72 ? Math.min(0.65, (light - 0.72) * 2.2) : 0;
+  const balance = url
+    ? Math.min(1, Math.max(brightFloor, Math.max(0, (spread - 42) / 65) * Math.min(1, light / 0.68)))
+    : 0;
   const neutralize = (color: string, amount: number) =>
     'color-mix(in srgb, ' + color + ' ' + Math.round(100 - amount * balance) + '%, #161620)';
+  const ctrlAccent = controlColor(accent);
   return {
     balance,
     neutralize,
@@ -180,8 +196,9 @@ export function useGlass(
     vars: {
       '--pigment': accent,
       '--glass-color': neutralize(accent, 32),
-      '--accent': controlColor(accent),
-      '--panel': look.adaptive ? panel ** (mobile ? 1.45 : 3) : panel,
+      '--accent': ctrlAccent,
+      '--ink-on-accent': inkOnAccent(ctrlAccent),
+      '--panel': look.adaptive ? panel ** 1.45 : panel,
       '--bubble': look.adaptive ? adapt(bubble, (light - 0.51) * 1.85) : bubble,
       '--density': 0.63 + 0.18 * light,
       '--wallpaper': url ? 'url(' + url + ')' : undefined,

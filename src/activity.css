@@ -1,4 +1,4 @@
-.appActivity { min-width: 0; overflow-wrap: anywhere; }
+.appActivity { min-width: 0; overflow-wrap: anywhere; font-size: calc(13px * var(--ui, 1)); }
 .appActivity .row strong { flex: 1; min-width: 0; }
 .activityTabs, .activityFilters {
   display: grid;

@@ -19,6 +19,7 @@ import {
 } from './api';
 import { Pages, Switch } from './menus';
 import { Btn, Icon, Pop } from './ui';
+import { isPhoneViewport } from './viewport';
 import './media.css';
 
 type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: number };
@@ -1673,7 +1674,7 @@ export function MediaStudio({
                       act('mediaUseWallpaper', {
                         id: inspectAsset.id,
                         room: room.id,
-                        view: innerWidth <= 820 ? 'mobile' : 'desktop',
+                        view: isPhoneViewport() ? 'mobile' : 'desktop',
                       })
                     }
                   >

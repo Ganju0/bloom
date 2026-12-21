@@ -30,12 +30,18 @@ export async function checkPopupAssistant(page) {
   await page.keyboard.press('Escape');
   await page.waitForSelector('.popupAssistantDialog', { state: 'detached' });
 
-  // Phone 320x640 check
+  // Phone 320x640 check: opens anchored near top, does NOT auto-focus input, text box stays visible
   await page.setViewportSize({ width: 320, height: 640 });
   await page.click('.popupAssistantTrigger');
   await page.waitForSelector('.popupAssistantDialog');
   const box = await page.locator('.popupAssistantDialog').boundingBox();
   assert.ok(box && box.x >= 0 && box.x + box.width <= 320.5, 'Dialog must fit within 320px viewport');
+  assert.ok(box.y < 80, 'Phone dialog should anchor near the top so keyboard does not push it away');
+  const phoneInput = page.locator('.popupAssistantDialog input[aria-label="Ask Bloom assistant"]');
+  const inputBox = await phoneInput.boundingBox();
+  assert.ok(inputBox && inputBox.height >= 32 && inputBox.y + inputBox.height <= 640, 'Text box must be visible on phone');
+  const autoFocused = await phoneInput.evaluate((el) => document.activeElement === el);
+  assert.equal(autoFocused, false, 'Phone Ask dialog must not auto-open the keyboard on open');
   const phoneOverflow = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
   );

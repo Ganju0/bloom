@@ -1230,12 +1230,12 @@ async function checkContextEditor() {
   await rows.nth(1).getByText('Tell me about baseball.', { exact: true }).waitFor();
   const opening = rows.first();
   const counter = opening.locator('[title="Alternatives"]');
-  const before = await counter.innerText();
+  assert.equal(await counter.count(), 0);
   await opening.getByRole('button', { name: 'Edit message' }).tap();
   await field.fill('Here is my revised greeting.');
   await click('Save');
   await opening.getByText('Here is my revised greeting.', { exact: true }).waitFor();
-  assert.equal(await counter.innerText(), before);
+  assert.equal(await counter.count(), 0);
   assert.equal(await rows.count(), 5);
   await rows.nth(2).getByRole('button', { name: 'Edit message' }).tap();
   await field.fill('An edited reply.');
@@ -1455,15 +1455,9 @@ async function checkMenus() {
   await click('Samplers');
   await shot('sampling');
   await p.getByLabel('Temperature value').fill('0.67');
-  await click('Open as app');
-  await click('Penalties');
-  await p.waitForTimeout(400);
-  await shot('penalties');
-  await p.getByRole('region', { name: 'Penalties' }).getByLabel('DRY multiplier value').fill('0.5');
-  await click('Thinking');
-  await p.waitForTimeout(450);
-  await shot('model');
-  await click('Chat');
+  await p.locator('details.samplerSection summary').filter({ hasText: 'DRY' }).click();
+  await p.getByLabel('DRY multiplier value').fill('0.5');
+  await dismiss();
   await click('Chat menu');
   await click('Switch model');
   await shot('switch');
@@ -1950,7 +1944,7 @@ async function checkDefault() {
   assert.equal(service.core.canvas(game.id).state, '{"score":8}');
   await click('Expand canvas');
   await shot('game');
-  await click('Close Canvas');
+  await click('Close fullscreen HTML');
   await click('Split chat');
   await p.locator('.chat').nth(1).waitFor();
   await shot('split');
@@ -2093,7 +2087,7 @@ async function checkDefault() {
   await p.getByPlaceholder('Title').fill('keep me');
   await click('Chat');
   await shot('half');
-  assert.equal((await p.locator('.chat').boundingBox()).height, 405);
+  assert.ok((await p.locator('.chat').boundingBox()).height > 700);
   await click('Home');
   await click('Recents');
   await shot('recents');
@@ -2102,14 +2096,17 @@ async function checkDefault() {
   assert.equal(await p.getByPlaceholder('Title').inputValue(), 'keep me');
   await click('Home');
   await p.waitForTimeout(300);
+  // Fast flick up from peek goes straight to full without stopping at half.
   const strip = await p.locator('.grip').boundingBox();
   await p.mouse.move(150, strip.y + 8);
   await p.mouse.down();
   await p.mouse.move(150, strip.y - 360, { steps: 4 });
   await p.mouse.up();
   await p.waitForTimeout(300);
-  assert.equal((await p.locator('.chat').boundingBox()).height, 405);
-  // Check both extremes on the same conversation, including a neutral wallpaper.
+  assert.equal((await p.locator('.chat').boundingBox()).height, 810);
+  // Tapping the grip toggles cleanly between full and peek.
+  await p.locator('.grip').click();
+  await p.locator('.chat.peek').waitFor();
   await p.locator('.grip').click();
   await p.locator('.chat.full').waitFor();
   let fill;
@@ -2385,40 +2382,42 @@ async function checkPlan() {
   for (const [width, height] of [
     [320, 568],
     [768, 390],
+    [768, 280],
     [390, 844],
   ]) {
     await p.setViewportSize({ width, height });
     await p.waitForTimeout(300);
     const grid = await home.boundingBox();
     const grip = await p.locator('.grip').boundingBox();
-    assert.ok(Math.abs(grid.y - Math.min(height / 2, height - 158)) < 1);
+    assert.ok(Math.abs(grid.y - 10) < 1);
     assert.ok(Math.abs(grid.y + grid.height - grip.y) < 1);
-    assert.ok(
-      await home.evaluate(
-        (el) =>
-          el.scrollWidth <= el.clientWidth && (innerWidth === 390 || el.scrollHeight > el.clientHeight),
-      ),
-    );
+    assert.ok(await home.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const first = home.locator('.shortcut').first();
     const last = home.locator('.shortcut').last();
     assert.ok(Math.abs((await first.boundingBox()).y - grid.y) < 16);
-    await first.hover();
-    // Firefox limits a wheel step to the visible scroll area.
-    for (let i = 0; i < 2; i++) await p.mouse.wheel(0, 800);
-    await p.waitForFunction(() => {
-      const el = document.querySelector('.homegrid');
-      return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-    });
-    const end = await last.boundingBox();
-    assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
-    await shot('home-end-' + width);
-    await last.hover();
-    for (let i = 0; i < 2; i++) await p.mouse.wheel(0, -800);
-    await p.waitForFunction(() => document.querySelector('.homegrid').scrollTop === 0);
+    if (height === 280) {
+      assert.ok(await home.evaluate((el) => el.scrollHeight > el.clientHeight));
+      await first.hover();
+      // Firefox limits a wheel step to the visible scroll area.
+      for (let i = 0; i < 3; i++) await p.mouse.wheel(0, 800);
+      await p.waitForFunction(() => {
+        const el = document.querySelector('.homegrid');
+        return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      });
+      const end = await last.boundingBox();
+      assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
+      await shot('home-end-' + width);
+      await last.hover();
+      for (let i = 0; i < 3; i++) await p.mouse.wheel(0, -800);
+      await p.waitForFunction(() => document.querySelector('.homegrid').scrollTop === 0);
+    } else {
+      const end = await last.boundingBox();
+      assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
+    }
     assert.equal(await p.locator('.chat.peek').count(), 1);
     assert.equal(await p.evaluate(() => window.scrollY), 0);
     await p.mouse.move(0, 0);
-    await shot(width === 390 ? 'home' : 'home-' + width);
+    if (height !== 280) await shot(width === 390 ? 'home' : 'home-' + width);
   }
   await p.locator('.grip').click();
   await p.waitForTimeout(300);
@@ -2426,7 +2425,7 @@ async function checkPlan() {
   await shot('home-half');
   await click('Chat');
   await p.waitForTimeout(300);
-  assert.equal(await home.evaluate((el) => el.inert && el.clientHeight === 0), true);
+  assert.equal(await home.evaluate((el) => el.inert), false);
   await click('Recents');
   assert.equal(await p.locator('.launcher .shortcut').count(), 0);
   await p.getByText('No open apps').waitFor();

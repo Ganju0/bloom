@@ -1,6 +1,9 @@
 import { createPortal } from 'react-dom';
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
 import { appList, type AppId } from './api';
+import { isPhoneViewport } from './viewport';
+
+const popStack: (() => void)[] = [];
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return (
     <svg
@@ -97,7 +100,7 @@ export function Pop({
   focusOnOpen?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
-  const attached = owner && innerWidth > 820;
+  const attached = !!owner && !isPhoneViewport();
   useLayoutEffect(() => {
     if (!focusOnOpen) return;
     const opener = document.activeElement;
@@ -152,11 +155,20 @@ export function Pop({
     };
   });
   useEffect(() => {
+    const closeRef = () => close();
+    popStack.push(closeRef);
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key === 'Escape' && popStack[popStack.length - 1] === closeRef) {
+        e.stopImmediatePropagation();
+        closeRef();
+      }
     };
     window.addEventListener('keydown', escape);
-    return () => window.removeEventListener('keydown', escape);
+    return () => {
+      const idx = popStack.lastIndexOf(closeRef);
+      if (idx >= 0) popStack.splice(idx, 1);
+      window.removeEventListener('keydown', escape);
+    };
   }, [close]);
   return createPortal(
     <div
@@ -165,7 +177,7 @@ export function Pop({
         if (e.target === e.currentTarget) close();
       }}
     >
-      <section ref={ref} className="glass pop" role="dialog" aria-label={title}>
+      <section ref={ref} className="glass pop" role="dialog" aria-modal="true" aria-label={title}>
         <header>
           <strong>{title}</strong>
           <i />

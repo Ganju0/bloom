@@ -5,22 +5,23 @@ import { maxSeed } from './providers.mjs';
 // Assign rounds before the queue groups work by model. An added model
 // starts with the first shared seed. A single retry catches up independently,
 // while a multi-model rerun begins after the furthest selected model.
-const keyOf = (connection, model, preset) => JSON.stringify([connection, model, preset || null]);
+const keyOf = (connection, model, preset, variant) =>
+  JSON.stringify([connection || null, model || null, preset || null, variant || null]);
 export function comparisonRounds(candidates, plans, repeats) {
   const seeds = new Map();
   const highest = new Map();
   let legacy = 0;
   for (const c of candidates) {
-    const key = keyOf(c.connection,c.model,c.preset);
+    const key = keyOf(c.connection, c.model, c.preset, c.variant);
     const round = c.round ?? (highest.get(key) || 0) + 1;
-    highest.set(key,round);
-    if (c.round != null && c.seed != null) seeds.set(round,c.seed);
-    else legacy = Math.max(legacy,round);
+    highest.set(key, round);
+    if (c.round != null && c.seed != null) seeds.set(round, c.seed);
+    else legacy = Math.max(legacy, round);
   }
   let first = legacy + 1;
   const manual = new Set();
-  for (const {resolved:{conn,profile}} of plans) {
-    const previous = highest.get(keyOf(conn.id, profile.model, profile.preset));
+  for (const { resolved: { conn, profile } } of plans) {
+    const previous = highest.get(keyOf(conn.id, profile.model, profile.preset, profile.variant));
     if (previous) first = Math.max(first,previous+1);
     const seed = profile.params.seed;
     if (Number.isSafeInteger(seed) && seed >= 0 && seed <= maxSeed) manual.add(seed);

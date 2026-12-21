@@ -1,6 +1,11 @@
 import { Files, Notes, useNoteDrafts } from './files';
 import { Lorebooks } from './books';
-import { Compare } from './compare';
+import {
+  Compare,
+  modelRef,
+  type CompareDraftEntry,
+  type CompareTarget,
+} from './compare';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
@@ -44,10 +49,20 @@ import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
 import { PopupAssistant } from './popup-assistant';
+import { isPhoneViewport } from './viewport';
 import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
 import './style.css';
 import './menus.css';
+
+function TaskbarClock() {
+  const [time, setTime] = useState(() => new Date());
+  useEffect(() => {
+    const tick = setInterval(() => setTime(new Date()), 15000);
+    return () => clearInterval(tick);
+  }, []);
+  return <time>{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>;
+}
 
 function Bloom() {
   const noteDrafts = useNoteDrafts();
@@ -76,7 +91,6 @@ function Bloom() {
   const [pins, pin] = usePref<AppId[]>('pins', [
     'rooms',
     'models',
-    'tuning',
     'chats',
     'canvas',
     'notes',
@@ -84,13 +98,17 @@ function Bloom() {
   ]);
   const [width] = usePref('width', 436);
   const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
+  const [sheetHeight, setSheetHeight] = useState<string | null>(null);
   const [split, setSplit] = useState('');
   const [splitLeaf, setSplitLeaf] = useState('');
   const [splitThread, setSplitThread] = useState<Thread>();
   const [chatOpen, setChatOpen] = useState(true);
-  const [mobile, setMobile] = useState(innerWidth <= 820);
+  const [askOpen, setAskOpen] = useState(false);
+  const [mobile, setMobile] = useState(() => isPhoneViewport());
+  const [, setViewportRev] = useState(0);
   const [wins, windows] = useState<Win[]>([]);
   const [pop, popup] = useState(''),
+    [compareSeed, setCompareSeed] = useState<CompareTarget['seed']>(),
     [error, alert] = useState(''),
     [canvas, setCanvas] = useState('');
   const [toast, notify] = useState<{ id?: string; text: string }>();
@@ -106,7 +124,6 @@ function Bloom() {
     weekly: number | null;
     fiveHour: number | null;
   } | null>(null);
-  const [time, clock] = useState(new Date());
   const [online, connected] = useState(true);
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
   const chats = data?.chats.filter((c) => c.room === room?.id) || [];
@@ -445,8 +462,8 @@ function Bloom() {
   const secondAct: Action = (type, input) => perform(type, input, true);
   useEffect(() => {
     const resize = () => {
-      setMobile(innerWidth <= 820);
-      clock(new Date());
+      setMobile(isPhoneViewport());
+      setViewportRev((n) => n + 1);
       const vp = window.visualViewport;
       document.documentElement.style.setProperty(
         '--phone-height',
@@ -515,30 +532,51 @@ function Bloom() {
         await Promise.all(requests);
       },
     });
-    const monitor = () => {
-      if (!document.hidden)
-        void api<SystemInfo>('system')
-          .then(system)
-          .catch(() => system(undefined));
-    };
     void refresh().catch(() => alert('Server unavailable'));
-    monitor();
-    const tick = setInterval(() => clock(new Date()), 15000),
-      meter = setInterval(monitor, 10000);
     const openMedia = () => open('media');
     window.addEventListener('bloom-open-media', openMedia);
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void api<{ changed?: boolean }>('refreshAll', { minAgeMs: 10000 })
+          .then((r) => {
+            if (r?.changed) void refresh();
+          })
+          .catch(() => {});
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('resize', resize);
     window.addEventListener('keydown', keyboard);
     return () => {
       unsubscribe();
-      clearInterval(tick);
-      clearInterval(meter);
       window.removeEventListener('bloom-open-media', openMedia);
+      document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('resize', resize);
       window.visualViewport?.removeEventListener('resize', resize);
       window.removeEventListener('keydown', keyboard);
     };
   }, []);
+  const needSystemInfo = !mobile || wins.some((w) => w.id === 'system' && !w.hidden);
+  useEffect(() => {
+    if (!needSystemInfo) return;
+    let alive = true;
+    const monitor = () => {
+      if (!document.hidden)
+        void api<SystemInfo>('system')
+          .then((v) => {
+            if (alive) system(v);
+          })
+          .catch(() => {
+            if (alive) system(undefined);
+          });
+    };
+    monitor();
+    const meter = setInterval(monitor, 10000);
+    return () => {
+      alive = false;
+      clearInterval(meter);
+    };
+  }, [needSystemInfo]);
   useEffect(() => {
     if (id) void load(id).catch(errorOf);
     if (other) void load(other).catch(errorOf);
@@ -565,10 +603,33 @@ function Bloom() {
     if (key === 'media') setRequestedDraft(undefined);
     windows((prev) => prev.filter((w) => w.id !== key));
   };
+  const quietRefreshCatalog = () => {
+    void api<{ changed?: boolean }>('refreshAll', { minAgeMs: 10000 })
+      .then((r) => {
+        if (r?.changed) void refresh();
+      })
+      .catch(() => {});
+  };
   function open(value: string, source = '') {
     attachTo(source);
+    if (
+      value === 'switch' ||
+      value === 'models' ||
+      value.startsWith('compare:') ||
+      value.startsWith('compareTurn:')
+    ) {
+      quietRefreshCatalog();
+    }
 
-    if (value.startsWith('compare:') || value.startsWith('testTune:')) { popup(value); return; }
+    if (
+      value.startsWith('compare:') ||
+      value.startsWith('compareTurn:') ||
+      value.startsWith('testTune:')
+    ) {
+      if (!value.startsWith('compareFork:')) setCompareSeed(undefined);
+      popup(value);
+      return;
+    }
     if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
       popup((v) => (v === value && owner === source ? '' : value));
       return;
@@ -576,7 +637,8 @@ function Bloom() {
     popup('');
     const [name, selected] = value.split(':'),
       key = name as AppId;
-    if (key === 'canvas' || key === 'chats' || key === 'tuning')
+    if (!Object.hasOwn(appList, key)) return;
+    if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (selected) setCanvas(selected);
     if (mobile && sheet === 'full') setSheet('peek');
@@ -584,7 +646,7 @@ function Bloom() {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
           wide - 24,
-          key === 'tuning' ? 470 : key === 'models' ? 530 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
+          key === 'models' ? 530 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
         ),
         h = Math.min(innerHeight - 68, key === 'plan' ? 740 : 540);
       const offset = (prev.length % 6) * 24;
@@ -635,29 +697,64 @@ function Bloom() {
     if (ids.length < 2 || !ids.includes(model)) setModel(ids[0] || '');
   }
   const extending = compareThread.comparisons?.find((group) => pop === 'compare:' + group.id);
+  const promotingTurn = pop.startsWith('compareTurn:')
+    ? compareThread.turns.find((t) => t.id === pop.slice('compareTurn:'.length))
+    : undefined;
+  const compareTarget: CompareTarget | undefined =
+    extending || promotingTurn
+      ? { comparison: extending, turn: promotingTurn, seed: compareSeed }
+      : undefined;
   const catalog = new Map(choices.map((item) => [item.id, item]));
   const testTune = pop.startsWith('testTune:') ? catalog.get(pop.slice('testTune:'.length)) : undefined;
-  function candidateProfile(ref: string) {
+  function candidateProfile(entry: string | CompareDraftEntry) {
+    const ref = typeof entry === 'string' ? entry : entry.choiceId;
     const item = catalog.get(ref);
     if (!item) throw Error('A selected model is unavailable. Check your choices in Switch model.');
+    const effectiveTuning =
+      typeof entry === 'string' || !entry.tuning
+        ? tuningOf(item)
+        : tuningFor(item.provider, entry.tuning, item.capacity);
     return {
-      ...profile(item.baseRef, tuningOf(item), item.capacity),
-      provider: item.provider, preset: item.custom?.id, updated: item.custom?.updated,
-      pre: prefs.instructions, post: prefs.post,
+      ...profile(item.baseRef, effectiveTuning, item.capacity),
+      provider: item.provider,
+      preset: typeof entry === 'string' || !entry.tuning ? item.custom?.id : undefined,
+      updated: typeof entry === 'string' || !entry.tuning ? item.custom?.updated : undefined,
+      ...(typeof entry !== 'string' && entry.variant ? { variant: entry.variant } : {}),
+      ...(typeof entry !== 'string' && entry.label ? { label: entry.label } : {}),
+      ...(typeof entry !== 'string' && entry.tuning ? { tuning: effectiveTuning } : {}),
+      pre: prefs.instructions,
+      post: prefs.post,
     };
   }
-  async function runModels(t: Thread, ids: string[], add?: Comparison, repeats = 1) {
+  async function runModels(
+    t: Thread,
+    entries: CompareDraftEntry[],
+    target?: CompareTarget,
+    repeats = 1,
+    stage = false,
+  ) {
     const { chat } = t;
     const draft = drafts.items[chat.id];
-    const selected = ids.map(candidateProfile);
+    const selected = entries.map(candidateProfile);
+    const add = target?.comparison;
+    const turn = target?.turn;
 
     await api('compare', {
-      chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, profiles: selected,
-      ...(add ? { comparison: add.id, count: add.candidates.length, repeats }
-        : { text: draft?.text || 'Describe this image.',
-            image: draft?.image ? await imageData(draft.image) : undefined }),
+      chat: chat.id,
+      leaf: chat.leaf,
+      contextId: chat.contextId,
+      profiles: selected,
+      ...(stage ? { stage: true } : {}),
+      ...(add
+        ? { comparison: add.id, count: add.candidates.length, repeats }
+        : turn
+          ? { turn: turn.id, repeats }
+          : {
+              text: draft?.text || 'Describe this image.',
+              image: draft?.image ? await imageData(draft.image) : undefined,
+            }),
     });
-    if (!add && draft) drafts.accepted(chat.id, draft);
+    if (!add && !turn && draft) drafts.accepted(chat.id, draft);
     await Promise.all([load(chat.id), refresh()]);
   }
   const requestProfile = {
@@ -711,33 +808,6 @@ function Bloom() {
             openModels={() => open('models')}
           />
         );
-      case 'tuning': {
-        const activeThread =
-          (!mobile && (sheetMode ? owner : appOwners.tuning) === 'second' && other && threads[other]) ||
-          thread;
-        return choice ? (
-          <Samplers
-            key={model}
-            model={choice.baseRef}
-            engine={engine}
-            automatic={choice.automatic}
-            server={choice.server}
-            capacity={choice.capacity}
-            sheetMode={sheetMode}
-            supported={choice.supported}
-            preview={{
-              room,
-              thread: activeThread,
-              draft: drafts.items[activeThread.chat.id],
-              requestProfile,
-            }}
-            tune={tune}
-            save={saveTuning}
-          />
-        ) : (
-          <button onClick={() => open('models')}>Choose a model to adjust its settings</button>
-        );
-      }
       case 'chats':
         return (
           <History
@@ -914,6 +984,7 @@ function Bloom() {
     const swapStrip =
       swapConn
         ? {
+            ready: swapConn.models.some((m) => m.id === swapTarget && m.state === 'ready'),
             loading: swapLoadingModel,
             error: swapConn.lastError?.model === swapTarget ? swapConn.lastError ?? undefined : undefined,
             vram: vramText,
@@ -938,13 +1009,45 @@ function Bloom() {
         models={lineups[key]}
         regens={regens}
         setRegens={(value) => setRegenCounts(prev => ({ ...prev, [key]: value }))}
-        testModels={async (ids, add) => {
+        testModels={async (entries, add, count) => {
           try {
-            await runModels(t, ids, add, add ? regens : 1);
+            await runModels(t, entries, add ? { comparison: add } : undefined, count ?? (add ? regens : 1));
             return true;
           } catch (e) {
             errorOf(e);
             return false;
+          }
+        }}
+        tweakComparison={(group, item) => {
+          const ref = modelRef(item) || (item.connection && item.model ? item.connection + ':' + item.model : '');
+          const base = catalog.get(ref);
+          setCompareSeed({
+            choiceId: base?.id || ref,
+            tuning: item.tuning || (base ? tuningOf(base) : undefined),
+            label: '',
+          });
+          attachTo(secondary ? 'second' : 'first');
+          popup('compare:' + group.id);
+        }}
+        saveComparisonSetup={async (item, mode, name) => {
+          const ref = modelRef(item) || (item.connection && item.model ? item.connection + ':' + item.model : '');
+          const base = catalog.get(ref) || (item.connection && item.model ? catalog.get(item.connection + ':' + item.model) : undefined);
+          const effectiveTuning = base
+            ? tuningFor(base.provider, { ...tuningOf(base), ...(item.tuning || {}) }, base.capacity)
+            : tuningFor('compatible', item.tuning as Tuning);
+          if (mode === 'chat') {
+            if (base) {
+              pickChatModel(base.id);
+              if (item.tuning && !base.custom) saveTuning(effectiveTuning, base);
+            }
+          } else if (item.connection && item.model && name) {
+            const res = await act('saveCustomModel', {
+              name,
+              connection: item.connection,
+              model: item.model,
+              tuning: effectiveTuning,
+            });
+            if (res?.customModel) pickChatModel('custom:' + res.customModel.id);
           }
         }}
         useModel={(ref, adjust) => {
@@ -963,11 +1066,7 @@ function Bloom() {
         media={data!.media || []}
         job={paneJob}
         swapStrip={swapStrip}
-        thinking={
-          Object.hasOwn(availableFields(engine, choice?.supported), 'chat_template_kwargs')
-            ? tune.thinking
-            : undefined
-        }
+        thinking={tune.thinking}
         changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
         model={modelName}
         profile={requestProfile}
@@ -977,8 +1076,12 @@ function Bloom() {
         look={look}
         act={secondary ? secondAct : act}
         mobile={mobile}
+        askOpen={askOpen}
+        onAsk={() => setAskOpen((v) => !v)}
         sheet={sheet}
         setSheet={setSheet}
+        sheetHeight={sheetHeight}
+        setSheetHeight={setSheetHeight}
         tabs={
           secondary
             ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
@@ -1005,7 +1108,7 @@ function Bloom() {
         image={draft?.image}
         attach={(image) => drafts.update(key, { image })}
         setDraft={(text) => drafts.update(key, { text })}
-        send={async (mode, turn, text, ref) => {
+        send={async (mode, turn, text, ref, keepComparison) => {
           if (!modelName && !ref) {
             open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
             return false;
@@ -1036,6 +1139,7 @@ function Bloom() {
             instruction: text,
             image,
             profile: specific,
+            ...(keepComparison ? { keepComparison } : {}),
             ...(mode === 'regen' && { repeats: regens }),
           });
           if (res && mode === 'send' && draft) drafts.accepted(key, draft);
@@ -1122,7 +1226,12 @@ function Bloom() {
     '--size': look.size + 'px',
     '--ui': String(prefs.uiScale / 100),
     '--width': width + 'px',
-    '--stage': mobile && sheet === 'half' ? '50%' : mobile ? 'calc(100% - 24px)' : '100%',
+    '--stage':
+      mobile && sheet === 'half'
+        ? 'calc(100% - var(--sheet-height, 50%))'
+        : mobile
+          ? 'calc(100% - 24px)'
+          : '100%',
     '--scene-strength': String(Math.max(0, Math.min(100, look.sceneStrength ?? 55)) / 100),
   } as CSSProperties;
   return (
@@ -1130,7 +1239,11 @@ function Bloom() {
       style={vars}
       className={mobile ? 'phone' : 'desktop'}
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
+      data-sheet={mobile ? sheet : undefined}
       data-live={live || undefined}
+      data-no-blur={look.blur <= 0 ? 'true' : undefined}
+      data-panel-blurred={look.blur >= 4 ? 'true' : undefined}
+      data-no-frost={look.frost <= 0 ? 'true' : undefined}
       data-reduced={prefs.reduced || undefined}
       data-ios-inputs={prefs.iosInputs || undefined}
     >
@@ -1208,6 +1321,7 @@ function Bloom() {
             icon="House"
             run={() => {
               windows(wins.map((w) => ({ ...w, hidden: true })));
+              setSheetHeight(null);
               setSheet('peek');
               popup('');
             }}
@@ -1216,9 +1330,10 @@ function Bloom() {
             label="Chat"
             icon="MessageCircle"
             active={visible}
-            run={() =>
-              setSheet(sheet === 'full' ? 'peek' : sheet === 'peek' && active ? 'half' : 'full')
-            }
+            run={() => {
+              setSheetHeight(null);
+              setSheet(sheet === 'peek' ? 'full' : 'peek');
+            }}
           />
           {stop}
         </nav>
@@ -1230,7 +1345,10 @@ function Bloom() {
           <hr />
           <div className="pins">
             {Array.from(
-              new Set([...pins.filter((k) => !hidden.includes(k)), ...wins.map((w) => w.id)]),
+              new Set([
+                ...pins.filter((k) => Object.hasOwn(appList, k) && !hidden.includes(k)),
+                ...wins.map((w) => w.id),
+              ]),
             ).map((key) => {
               const win = wins.find((w) => w.id === key);
               return (
@@ -1278,6 +1396,13 @@ function Bloom() {
           <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
           <Btn label="Settings" icon="Settings" run={() => open('settings')} />
           <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')} />
+          <Btn
+            label="Ask assistant (Alt+K)"
+            icon="Sparkles"
+            cls="popupAssistantTrigger"
+            active={askOpen}
+            run={() => setAskOpen((v) => !v)}
+          />
           {stop}
           <hr />
           <Btn
@@ -1287,7 +1412,7 @@ function Bloom() {
             run={() => setChatOpen(!chatOpen)}
           />
           <Btn label="Side by side" icon="Columns2" active={!!other} run={toggleSplit} />
-          <time>{time.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+          <TaskbarClock />
         </nav>
       )}
       {pop === 'apps' && (
@@ -1296,6 +1421,16 @@ function Bloom() {
             <div className="row appQuick">
               <Btn icon="Image" label="Wallpaper" run={() => open('wallpaper')}>
                 Wallpaper
+              </Btn>
+              <Btn
+                icon="Sparkles"
+                label="Ask assistant"
+                run={() => {
+                  popup('');
+                  setAskOpen(true);
+                }}
+              >
+                Ask
               </Btn>
             </div>
           )}
@@ -1352,7 +1487,6 @@ function Bloom() {
             </p>
           )}
           <ModelList
-            selection={{ ids: checked, change: selectModels }}
             stars={modelStars}
             connections={data.connections}
             customModels={data.customModels || []}
@@ -1366,12 +1500,6 @@ function Bloom() {
             }}
           />
           <div className="modelSwitcherFoot">
-            <div className="row selectedModels">
-              <small role="status">{checked.length} selected{checked.length > 1 && ' · Tools off'}</small>
-              <i />
-              {checked.length > 1 && <button onClick={() => selectModels([])}>Clear</button>}
-              <button className="primary" disabled={!checked.length} onClick={() => popup('')}>Done</button>
-            </div>
             {compareThread.comparison && (
               <LinkRow
                 icon="Columns2"
@@ -1379,7 +1507,7 @@ function Bloom() {
                 run={() => popup('compareReview')}
               />
             )}
-            {hasLlamaSwap && checked.length < 2 && (
+            {hasLlamaSwap && (
               <Switch
                 label="Follow loaded model"
                 checked={
@@ -1404,21 +1532,27 @@ function Bloom() {
           </div>
         </Pop>
       )}
-      {(pop === 'compareReview' || extending) && (
+      {(pop === 'compareReview' || compareTarget) && (
         <Compare
-          key={compareChat + pop} owner={owner}
+          key={compareChat + pop + (compareSeed?.choiceId || '')}
+          owner={owner}
           thread={compareThread}
           choices={choices}
+          currentModel={model}
+          tuningOf={tuningOf}
           ready={swapStates}
           stars={modelStars.ids}
           running={data.jobs.some((j) => j.chat === compareChat && j.status === 'running')}
-          add={extending}
-          start={(ids, group) => runModels(compareThread, ids, group)}
+          target={compareTarget}
+          start={(entries, target, stage) => runModels(compareThread, entries, target, 1, !!stage)}
           review={pop === 'compareReview'}
           revisit={async (turn) => {
             if (await act('select', { chat: compareChat, turn })) popup('');
           }}
-          close={() => popup('')}
+          close={() => {
+            setCompareSeed(undefined);
+            popup('');
+          }}
         />
       )}
       {pop === 'wallpaper' && (
@@ -1460,10 +1594,37 @@ function Bloom() {
           owner={owner}
           title={pop !== 'appearance' ? 'Samplers' : room.card.name + ' · Appearance'}
           position={pop !== 'appearance' ? 'samplerSheet' : 'top'}
-          expand={pop !== 'appearance' ? () => open('tuning', owner) : undefined}
           close={() => popup('')}
         >
-          {app(pop !== 'appearance' ? 'tuning' : 'appearance', pop)}
+          {pop !== 'appearance' ? (
+            choice ? (
+              <Samplers
+                key={model}
+                model={choice.baseRef}
+                engine={engine}
+                automatic={choice.automatic}
+                server={choice.server}
+                capacity={choice.capacity}
+                supported={choice.supported}
+                sheetMode={pop}
+                preview={{
+                  room,
+                  thread: !mobile && owner === 'second' && other && threads[other] ? threads[other] : thread,
+                  draft:
+                    drafts.items[
+                      (!mobile && owner === 'second' && other && threads[other] ? threads[other] : thread).chat.id
+                    ],
+                  requestProfile,
+                }}
+                tune={tune}
+                save={saveTuning}
+              />
+            ) : (
+              <button onClick={() => open('models')}>Choose a model to adjust its settings</button>
+            )
+          ) : (
+            app('appearance', pop)
+          )}
         </Pop>
       )}
       {toast && (
@@ -1490,6 +1651,9 @@ function Bloom() {
       <PopupAssistant
         activeApp={view || 'home'}
         config={data.assistantConfig}
+        open={askOpen}
+        onOpenChange={setAskOpen}
+        hideTrigger
       />
     </main>
   );

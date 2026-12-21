@@ -14,7 +14,7 @@
   border-radius:9px;
 }
 .artSlots button[aria-pressed=true] {border-color:var(--accent)}
-.artSlots button > span:last-child {padding:5px 3px;font-size:12px;text-wrap:balance;white-space:normal;align-self:center}
+.artSlots button > span:last-child {padding:5px 3px;font-size:calc(12px * var(--ui, 1));text-wrap:balance;white-space:normal;align-self:center}
 .artSlots img,.artEmpty,.artPair img,.artChoices img {
   width:100%;
   height:clamp(62px,10dvh,98px);
@@ -32,14 +32,14 @@
 .artChoices img {height:auto;aspect-ratio:1}
 .artChoices button:disabled {opacity:.4}
 .characterAccess {border-block:1px solid var(--line)}
-.characterAccess summary {min-height:44px;cursor:pointer;line-height:1.35;font-size:14px;width:100%;border:0;background:none;padding:12px 0;margin:0}
+.characterAccess summary {min-height:44px;cursor:pointer;line-height:1.35;font-size:calc(14px * var(--ui, 1));width:100%;border:0;background:none;padding:12px 0;margin:0}
 .characterAccess summary small {float:right;margin-left:8px}
 .characterAccess[open] summary small {display:none}
 .characterAccess > small,.characterAccess select {display:block;margin-bottom:10px;line-height:1.45}
 .characterAccess select {width:100%}
 .editReceipt {margin-top:8px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.editReceipt button {background:var(--soft);border:1px solid var(--line);padding:6px 12px;border-radius:8px;font-size:14px}
-.editReview {overflow-wrap:anywhere;font-size:14px;line-height:1.45}
+.editReceipt button {background:var(--soft);border:1px solid var(--line);padding:6px 12px;border-radius:8px;font-size:calc(14px * var(--ui, 1))}
+.editReview {overflow-wrap:anywhere;font-size:calc(14px * var(--ui, 1));line-height:1.45}
 .editReview section > div {white-space:pre-wrap}
 .editReview section > small {color:var(--accent)}
 .editReview section > small:first-of-type {color:inherit;opacity:.75}

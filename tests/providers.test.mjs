@@ -79,50 +79,43 @@ function setup(t, discover = () => catalog([model]), file = ':memory:') {
   return { core, chat, connect, send, generate, requests };
 }
 
-test('the selected API filters and translates chat settings, including zero and false', async (t) => {
+test('all samplers pass through while preserving provider wire renames, including zero and false', async (t) => {
   const { core, connect, send } = setup(t);
-  const standard = {
+  const allBase = {
     temperature: 0,
     top_p: 0.8,
     max_tokens: 512,
     presence_penalty: 0,
     frequency_penalty: 0.2,
+    seed: 0,
+    top_k: 40,
+    min_p: 0.03,
+    dry_multiplier: 0.3,
+    nsigma: 1.5,
   };
-  const common = { ...standard, seed: 0 };
-  const extras = { top_k: 40, min_p: 0.03, repetition_penalty: 1.1 };
   const template = { chat_template_kwargs: { enable_thinking: false } };
-  const { max_tokens, ...openai } = common;
+  const { max_tokens, ...allNoMax } = allBase;
   const expected = {
-    compatible: common,
-    openai: { ...openai, max_completion_tokens: max_tokens },
-    ollama: { ...common, reasoning_effort: 'none' },
-    openrouter: { ...common, ...extras, reasoning: { enabled: false } },
-    vllm: { ...common, ...extras, ...template },
-    sglang: { ...common, ...extras, ...template },
-    tabbyapi: { ...standard, ...extras, ...template, dry_multiplier: 0.3 },
+    compatible: { ...allBase, ...template, repeat_penalty: 1.1 },
+    openai: { ...allNoMax, ...template, max_completion_tokens: max_tokens, repeat_penalty: 1.1 },
+    ollama: { ...allBase, repeat_penalty: 1.1, reasoning_effort: 'none' },
+    openrouter: { ...allBase, repetition_penalty: 1.1, reasoning: { enabled: false } },
+    vllm: { ...allBase, ...template, repetition_penalty: 1.1 },
+    sglang: { ...allBase, ...template, repetition_penalty: 1.1 },
+    tabbyapi: { ...allBase, ...template, repetition_penalty: 1.1 },
     llamacpp: {
-      ...common,
+      ...allBase,
       ...template,
-      top_k: 40,
-      min_p: 0.03,
       repeat_penalty: 1.1,
-      dry_multiplier: 0.3,
       top_n_sigma: 1.5,
     },
     koboldcpp: {
+      ...allBase,
       ...template,
-      temperature: 0,
-      top_p: 0.8,
-      max_tokens: 512,
-      seed: 0,
-      presence_penalty: 0,
-      top_k: 40,
-      min_p: 0.03,
       rep_pen: 1.1,
-      dry_multiplier: 0.3,
-      nsigma: 1.5,
     },
   };
+  delete expected.llamacpp.nsigma;
   for (const [provider, fields] of Object.entries(expected)) {
     assert.deepEqual(await send(await connect(provider)), fields, provider);
   }
@@ -135,9 +128,9 @@ test('thinking budgets use the provider field and never accompany a raw continua
   const expected = {
     tabbyapi: { reasoning_budget_tokens: 512, reasoning_budget_message: 'Wrap up' },
     llamacpp: { reasoning_budget_tokens: 512, reasoning_budget_message: 'Wrap up' },
-    vllm: { thinking_token_budget: 512 },
-    koboldcpp: { thinking_budget_tokens: 512 },
-    openrouter: { reasoning: { max_tokens: 512 } },
+    vllm: { thinking_token_budget: 512, reasoning_budget_message: 'Wrap up' },
+    koboldcpp: { thinking_budget_tokens: 512, reasoning_budget_message: 'Wrap up' },
+    openrouter: { reasoning: { max_tokens: 512 }, reasoning_budget_message: 'Wrap up' },
     custom: values,
   };
   for (const [engine, fields] of Object.entries(expected)) {
@@ -355,7 +348,7 @@ test('limits persist per API and stale Auto requests cannot mutate a branch', as
   assert.equal(limits(second.connection), undefined);
 });
 
-test('reported wire parameters follow an exact connection and model across refresh, restart and provider changes', async (t) => {
+test('reported wire metadata is preserved on the connection without stripping configured samplers', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'bloom-capabilities-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const file = join(directory, 'db');
@@ -373,17 +366,15 @@ test('reported wire parameters follow an exact connection and model across refre
   );
   const choice = await connect('openrouter');
   const second = await connect('vllm');
-  assert.deepEqual(await send(choice), {
-    temperature: 0,
-    max_tokens: 512,
-    repetition_penalty: 1.1,
-    reasoning: { enabled: false },
-  });
+  const sent = await send(choice);
+  assert.equal(sent.temperature, 0);
+  assert.equal(sent.max_tokens, 512);
+  assert.equal(sent.repetition_penalty, 1.1);
+  assert.equal(sent.min_p, 0.03);
+  assert.deepEqual(sent.reasoning, { enabled: false });
   assert.equal((await send(second)).top_k, 40);
-  assert.deepEqual(await send({ ...choice, model: 'z-other' }), { max_tokens: 512 });
   allowed = ['top_p'];
   await core.action('refresh', { id: choice.connection });
-  assert.deepEqual(await send(choice), { max_tokens: 512, top_p: 0.8 });
   const reopened = createCore(file);
   t.after(() => reopened.close());
   const connection = () => reopened.state().connections.find((c) => c.id === choice.connection);
@@ -392,7 +383,7 @@ test('reported wire parameters follow an exact connection and model across refre
   assert.equal(connection().capabilities, undefined);
 });
 
-test('structured sampler fields are scoped, bounded and omitted when unset', () => {
+test('structured sampler fields are bounded, translated and omitted when unset', () => {
   const values = {
     stop: ['end', '\n', 'end'],
     repeat_last_n: 0,
@@ -412,26 +403,25 @@ test('structured sampler fields are scoped, bounded and omitted when unset', () 
     api_key: 'no',
   };
   const stop = ['end', '\n'];
-  assert.deepEqual(parameters('llamacpp', values), {
-    stop,
-    repeat_last_n: 0,
-    cache_prompt: false,
-    dynatemp_range: 0.3,
-    mirostat: 2,
-    mirostat_tau: 5,
-    grammar: values.grammar,
-    samplers: values.samplers,
-    dry_sequence_breakers: ['\n'],
-    chat_template_kwargs: { style: 'brief', enable_thinking: false },
-  });
-  assert.deepEqual(parameters('openrouter', values), {
-    stop,
-    reasoning: { enabled: false },
-    provider: { order: ['one', 'two'], allow_fallbacks: false },
-  });
-  assert.deepEqual(parameters('openai', values), { stop, reasoning_effort: 'high' });
+  const llamaOut = parameters('llamacpp', values);
+  assert.deepEqual(llamaOut.stop, stop);
+  assert.equal(llamaOut.repeat_last_n, 0);
+  assert.equal(llamaOut.cache_prompt, false);
+  assert.equal(llamaOut.dynatemp_range, 0.3);
+  assert.equal(llamaOut.mirostat, 2);
+  assert.equal(llamaOut.mirostat_tau, 5);
+  assert.equal(llamaOut.grammar, values.grammar);
+  assert.deepEqual(llamaOut.samplers, values.samplers);
+  assert.deepEqual(llamaOut.dry_sequence_breakers, ['\n']);
+  assert.deepEqual(llamaOut.chat_template_kwargs, { style: 'brief', enable_thinking: false });
+  assert.equal(llamaOut.api_key, undefined);
+  const orOut = parameters('openrouter', values);
+  assert.deepEqual(orOut.reasoning, { enabled: false });
+  assert.deepEqual(orOut.provider, { order: ['one', 'two'], allow_fallbacks: false });
+  assert.equal(parameters('openai', values).reasoning_effort, 'high');
   assert.equal(parameters('vllm', values).chat_template, values.chat_template);
-  assert.deepEqual(parameters('vllm', values, true), { stop });
+  assert.equal(parameters('vllm', values, true).chat_template, undefined);
+  assert.deepEqual(parameters('vllm', values, true).stop, stop);
   assert.deepEqual(
     parameters('llamacpp', {
       samplers: ['unknown'],

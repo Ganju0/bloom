@@ -298,7 +298,12 @@ export type Candidate = {
   server: string;
   connection?: string;
   preset?: string;
+  variant?: string;
   job?: string;
+  turn?: string;
+  original?: boolean;
+  staged?: boolean;
+  tuning?: Partial<Tuning>;
   cost?: number;
   error?: string;
 };
@@ -745,6 +750,7 @@ export const tuningDefaults = {
   reasoning_budget_message: '',
   thinking: 'auto',
   system: '',
+  authorNote: '',
 };
 export type Tuning = typeof tuningDefaults;
 export function defaultsFor(engine: string): Tuning {
@@ -777,7 +783,7 @@ export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tu
 }
 export function profile(ref: string, t: Tuning, capacity?: number) {
   const [connection, ...rest] = ref.split(':');
-  const { context, autoContext, autoReply, system, thinking, ...values } = t;
+  const { context, autoContext, autoReply, system, authorNote, thinking, ...values } = t;
   const params: Record<string, unknown> = {};
   for (const [key, v] of Object.entries(values)) {
     if (v === '' || v == null) continue;
@@ -800,13 +806,13 @@ export function profile(ref: string, t: Tuning, capacity?: number) {
     contextSource: autoContext ? (capacity ? 'reported' : 'fallback') : 'manual',
     reserve: t.max_tokens === '' ? 0 : Number(t.max_tokens),
     system,
+    authorNote: authorNote || '',
   };
 }
 export const appList = {
   rooms: ['Characters', 'Users', '#ffb951'],
   models: ['Models', 'Cpu', '#61cafa'],
   llamaswap: ['llama-swap', 'RefreshCw', '#4ade80'],
-  tuning: ['Samplers', 'SlidersHorizontal', '#c2a4ff'],
   chats: ['Chats', 'GitBranch', '#ce8dfc'],
   media: ['Media Studio', 'Images', '#f0a868'],
   canvas: ['Canvas', 'PanelsTopLeft', '#50c9ef'],

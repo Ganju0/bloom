@@ -1,7 +1,13 @@
 import { AppActivity } from './activity';
 import { LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
-import { ComparisonReplies, modelRef } from './compare';
+import {
+  ComparisonReplies,
+  laneKey,
+  modelRef,
+  type CompareDraftEntry,
+  type FocusedComparison,
+} from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
 import { notesGrant } from '../server/app-tools.mjs';
@@ -31,7 +37,7 @@ import {
 import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
-import { Game, htmlOf } from './canvas';
+import { FloatingHtmlWindow, Game, htmlOf } from './canvas';
 import './chat-mobile.css';
 export { Canvas, htmlOf } from './canvas';
 
@@ -55,8 +61,12 @@ export type ChatProps = {
   look: Look;
   act: Action;
   mobile: boolean;
+  askOpen?: boolean;
+  onAsk?: () => void;
   sheet: Sheet;
   setSheet: (s: Sheet) => void;
+  sheetHeight?: string | null;
+  setSheetHeight?: (h: string | null) => void;
   choose: (id: string) => void;
   tabs: string[];
   closeTab: (id: string) => void;
@@ -73,6 +83,7 @@ export type ChatProps = {
   attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
   swapStrip?: {
+    ready?: boolean;
     loading?: { model: string; since: number; stopping?: boolean };
     error?: { model?: string; message: string };
     vram?: string;
@@ -83,9 +94,21 @@ export type ChatProps = {
   regens: number;
   setRegens: (value: number) => void;
   models?: string[];
-  testModels: (ids: string[], add?: Comparison) => Promise<boolean>;
+  testModels: (entries: CompareDraftEntry[], add?: Comparison, repeats?: number) => Promise<boolean>;
+  tweakComparison?: (group: Comparison, item: import('./api').Candidate) => void;
+  saveComparisonSetup?: (
+    item: import('./api').Candidate,
+    mode: 'chat' | 'custom',
+    name?: string,
+  ) => Promise<void>;
   useModel: (id: string, adjust?: boolean) => void;
-  send: (mode: string, id?: string, text?: string, ref?: string) => Promise<boolean>;
+  send: (
+    mode: string,
+    id?: string,
+    text?: string,
+    ref?: string,
+    keepComparison?: { comparison: string; turn: string },
+  ) => Promise<boolean>;
 };
 function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; close: () => void }) {
   const [mode, setMode] = useState('correct');
@@ -293,6 +316,7 @@ function Message({
   const position = choices.indexOf(turn);
   const [panel, show] = useState('');
   const [inline, setInline] = useState(false);
+  const [floatingHtml, setFloatingHtml] = useState(false);
   const [copied, copy] = useState(false);
   const change = (type: string, data = {}) =>
     act(type, { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, turn: turn.id, ...data });
@@ -354,6 +378,14 @@ function Message({
       {!user && !opening && (
         <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
       )}
+      {!user && !opening && !comparison && (
+        <Btn
+          label="Compare with another model"
+          icon="Columns2"
+          disabled={job?.status === 'running'}
+          run={() => p.open('compareTurn:' + turn.id)}
+        />
+      )}
       {!opening && (
         <Btn
           label="Delete message"
@@ -405,7 +437,7 @@ function Message({
       )}
     </button>
   );
-  const alternates = !user && !runs.some((r) => r.settings?.comparison) && (
+  const alternates = !user && n > 1 && !runs.some((r) => r.settings?.comparison) && (
     <div className="alternates" data-multiple={n > 1 || undefined}>
       <Btn
         label="Previous alternative"
@@ -474,11 +506,31 @@ function Message({
                 label="Expand canvas"
                 run={() => {
                   setInline(false);
-                  p.open('canvas:' + turn.id);
+                  setFloatingHtml(true);
                 }}
               />
             </div>
             {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} />}
+            {floatingHtml && (
+              <FloatingHtmlWindow
+                title={turn.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'HTML view'}
+                onClose={() => setFloatingHtml(false)}
+                onOpenManager={() => {
+                  setFloatingHtml(false);
+                  p.open('canvas:' + turn.id);
+                }}
+              >
+                <Game
+                  turn={turn}
+                  character={room.card.name}
+                  thread={thread}
+                  act={act}
+                  model={p.model}
+                  profile={p.profile}
+                  busy={job?.status === 'running'}
+                />
+              </FloatingHtmlWindow>
+            )}
           </div>
         )}
         {thread.characterEdits?.filter(d=>d.turn===turn.id).map(edit=>
@@ -723,8 +775,10 @@ export function ChatPane(p: ChatProps) {
   const [stuck, setStuck] = useState(true);
   const sheetRef = useRef(p.sheet);
   const setSheetRef = useRef(p.setSheet);
+  const setSheetHeightRef = useRef(p.setSheetHeight);
   sheetRef.current = p.sheet;
   setSheetRef.current = p.setSheet;
+  setSheetHeightRef.current = p.setSheetHeight;
   // Clip Home at the moving sheet edge so icons never show through translucent chat.
   useLayoutEffect(() => {
     if (!mobile) return;
@@ -771,6 +825,7 @@ export function ChatPane(p: ChatProps) {
     reportImage('');
   };
   const running = job?.status === 'running';
+  const swapReady = !!p.swapStrip?.ready;
   const swapLoading = p.swapStrip?.loading;
   const swapError = p.swapStrip?.error;
   const [swapTick, setSwapTick] = useState(() => Date.now());
@@ -832,7 +887,7 @@ export function ChatPane(p: ChatProps) {
     if (!el) return;
     lastSize.current = { w: el.clientWidth, h: el.clientHeight };
     const observe = new ResizeObserver(() => {
-      if (!el.clientHeight) return;
+      if (!el.clientHeight || el.closest('.chat.moving')) return;
       // Also covers visualViewport changes, the keyboard and the phone sheet.
       lastSize.current = { w: el.clientWidth, h: el.clientHeight };
       el.scrollTop = stick.current ? el.scrollHeight : readingTop.current;
@@ -855,22 +910,28 @@ export function ChatPane(p: ChatProps) {
       anchorY: number;
       scrollTop: number;
       startHeight: number;
+      available: number;
       time: number;
       mode: 'pending' | 'scroll' | 'sheet';
+      raf: number;
+      pendingY: number;
     };
     let pull: PullState | null = null;
     const onStart = (e: TouchEvent) => {
       if (e.touches.length !== 1 || sheetRef.current === 'peek') return;
       const target = e.target as Element | null;
-      if (target?.closest('textarea, input, select, iframe')) return;
+      if (target?.closest('textarea, input, select, iframe, .testTrack, .thinkingBlock')) return;
       pull = {
         x: e.touches[0].clientX,
         y: e.touches[0].clientY,
         anchorY: e.touches[0].clientY,
         scrollTop: el.scrollTop,
         startHeight: panel.offsetHeight,
+        available: innerHeight - 34,
         time: performance.now(),
         mode: 'pending',
+        raf: 0,
+        pendingY: 0,
       };
     };
     const onMove = (e: TouchEvent) => {
@@ -889,31 +950,53 @@ export function ChatPane(p: ChatProps) {
         pull.mode = 'sheet';
         pull.anchorY = pull.y;
         pull.time = performance.now();
+        panel.style.height = pull.available + 'px';
+        panel.style.transform = `translate3d(0,${Math.round(pull.available - pull.startHeight)}px,0)`;
         panel.classList.add('moving');
       }
       if (e.cancelable) e.preventDefault();
-      const available = innerHeight - 34;
       const dragDown = touch.clientY - pull.anchorY;
-      panel.style.height = Math.min(available, Math.max(24, pull.startHeight - dragDown)) + 'px';
+      const targetHeight = Math.min(pull.available, Math.max(24, pull.startHeight - dragDown));
+      pull.pendingY = Math.round(pull.available - targetHeight);
+      if (!pull.raf) {
+        pull.raf = requestAnimationFrame(() => {
+          if (!pull) return;
+          pull.raf = 0;
+          panel.style.transform = `translate3d(0,${pull.pendingY}px,0)`;
+        });
+      }
     };
     const onEnd = (e: TouchEvent) => {
       if (!pull) return;
       const current = pull;
       pull = null;
+      if (current.raf) cancelAnimationFrame(current.raf);
       if (current.mode !== 'sheet') return;
+      panel.style.transform = '';
       panel.style.height = '';
       panel.classList.remove('moving');
       if (e.type === 'touchcancel') return;
-      const available = innerHeight - 34;
+      const available = current.available;
       const endY = e.changedTouches[0]?.clientY ?? current.anchorY;
       const dist = current.anchorY - endY;
       const ratio = (current.startHeight + dist) / available;
       const elapsed = performance.now() - current.time;
-      const curSheet = sheetRef.current;
-      if (dist < -28 && elapsed < 320) setSheetRef.current(curSheet === 'full' ? 'half' : 'peek');
-      else if (dist > 28 && elapsed < 320)
-        setSheetRef.current(curSheet === 'peek' ? 'half' : 'full');
-      else setSheetRef.current(ratio < 0.24 ? 'peek' : ratio < 0.75 ? 'half' : 'full');
+      if (dist < -28 && elapsed < 320) {
+        setSheetHeightRef.current?.(null);
+        setSheetRef.current('peek');
+      } else if (dist > 28 && elapsed < 320) {
+        setSheetHeightRef.current?.(null);
+        setSheetRef.current('full');
+      } else if (ratio < 0.2) {
+        setSheetHeightRef.current?.(null);
+        setSheetRef.current('peek');
+      } else if (ratio > 0.82) {
+        setSheetHeightRef.current?.(null);
+        setSheetRef.current('full');
+      } else {
+        setSheetHeightRef.current?.(Math.round(ratio * 100) + '%');
+        setSheetRef.current('half');
+      }
     };
     el.addEventListener('touchstart', onStart, { passive: true });
     el.addEventListener('touchmove', onMove, { passive: false });
@@ -924,7 +1007,11 @@ export function ChatPane(p: ChatProps) {
       el.removeEventListener('touchmove', onMove);
       el.removeEventListener('touchend', onEnd);
       el.removeEventListener('touchcancel', onEnd);
-      if (pull?.mode === 'sheet' && panel.closest('.phone')) panel.style.height = '';
+      if (pull?.raf) cancelAnimationFrame(pull.raf);
+      if (pull?.mode === 'sheet' && panel.closest('.phone')) {
+        panel.style.transform = '';
+        panel.style.height = '';
+      }
       panel.classList.remove('moving');
     };
   }, [mobile]);
@@ -1002,12 +1089,35 @@ export function ChatPane(p: ChatProps) {
       : job?.mode === 'title'
         ? 'Stop title suggestion'
         : 'Stop reply';
+  const focusedComp = useRef<FocusedComparison | null>(null);
   const submit = async () => {
     if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
     wait(true);
     try {
-      if (p.models) await p.testModels(p.models);
-      else await p.send('send', undefined, draft.trim() ? draft : 'Describe this image.');
+      const latestGroup =
+        tests.get(path.at(-1)?.id || '') ||
+        (path.length >= 2 ? tests.get(path.at(-2)?.id || '') : undefined);
+      const focused =
+        latestGroup && focusedComp.current?.comparison === latestGroup.id
+          ? focusedComp.current
+          : null;
+      const keep =
+        focused?.turn && focused.turn !== thread.chat.leaf
+          ? { comparison: focused.comparison, turn: focused.turn }
+          : undefined;
+      const focusedRef = focused?.item ? modelRef(focused.item) : '';
+      if (keep && focusedRef) p.useModel(focusedRef);
+      if (p.models) {
+        await p.testModels(p.models.map((choiceId) => ({ choiceId })));
+      } else {
+        await p.send(
+          'send',
+          undefined,
+          draft.trim() ? draft : 'Describe this image.',
+          keep && focusedRef ? focusedRef : undefined,
+          keep,
+        );
+      }
     } finally {
       wait(false);
     }
@@ -1044,32 +1154,69 @@ export function ChatPane(p: ChatProps) {
         : '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok'}
     </span>
   );
+  const gripPointer = useRef(false);
   const drag = (e: React.PointerEvent) => {
     if ((e.target as Element).closest('button')) return;
+    gripPointer.current = true;
     const el = e.currentTarget.parentElement!;
     const start = el.offsetHeight,
       available = innerHeight - 34;
     const from = e.clientY,
       time = performance.now();
-    el.classList.add('moving');
-    const move = (ev: PointerEvent) =>
-      (el.style.height = Math.min(available, Math.max(24, start + from - ev.clientY)) + 'px');
+    let started = false;
+    let raf = 0;
+    let pendingY = Math.round(available - start);
+    const begin = () => {
+      if (started) return;
+      started = true;
+      el.style.height = available + 'px';
+      el.style.transform = `translate3d(0,${Math.round(available - start)}px,0)`;
+      el.classList.add('moving');
+    };
+    const move = (ev: PointerEvent) => {
+      const dy = from - ev.clientY;
+      if (!started && Math.abs(dy) < 4) return;
+      begin();
+      const targetHeight = Math.min(available, Math.max(24, start + dy));
+      pendingY = Math.round(available - targetHeight);
+      if (!raf) {
+        raf = requestAnimationFrame(() => {
+          raf = 0;
+          el.style.transform = `translate3d(0,${pendingY}px,0)`;
+        });
+      }
+    };
     const done = (ev: PointerEvent) => {
+      if (raf) cancelAnimationFrame(raf);
+      el.style.transform = '';
       el.style.height = '';
       el.classList.remove('moving');
       const dist = from - ev.clientY;
       const ratio = (start + dist) / available;
       if (ev.type !== 'pointercancel') {
-        if (Math.abs(dist) < 5) p.setSheet(p.sheet === 'half' ? 'full' : 'half');
-        else if (performance.now() - time < 300 && Math.abs(dist) < available * 0.4)
-          p.setSheet(
-            dist > 0 ? (p.sheet === 'peek' ? 'half' : 'full') : p.sheet === 'full' ? 'half' : 'peek',
-          );
-        else p.setSheet(ratio < 0.24 ? 'peek' : ratio < 0.75 ? 'half' : 'full');
+        if (Math.abs(dist) < 5) {
+          p.setSheetHeight?.(null);
+          p.setSheet(p.sheet === 'peek' ? 'full' : 'peek');
+        } else if (performance.now() - time < 320 && Math.abs(dist) > 28) {
+          p.setSheetHeight?.(null);
+          p.setSheet(dist > 0 ? 'full' : 'peek');
+        } else if (ratio < 0.2) {
+          p.setSheetHeight?.(null);
+          p.setSheet('peek');
+        } else if (ratio > 0.82) {
+          p.setSheetHeight?.(null);
+          p.setSheet('full');
+        } else {
+          p.setSheetHeight?.(Math.round(ratio * 100) + '%');
+          p.setSheet('half');
+        }
       }
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', done);
       window.removeEventListener('pointercancel', done);
+      window.setTimeout(() => {
+        gripPointer.current = false;
+      }, 0);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', done);
@@ -1078,21 +1225,90 @@ export function ChatPane(p: ChatProps) {
   return (
     <section
       data-pane={p.owner}
-      style={mobile ? undefined : p.frame.style}
+      style={
+        mobile
+          ? p.sheet === 'half' && p.sheetHeight
+            ? { height: p.sheetHeight }
+            : undefined
+          : p.frame.style
+      }
       onPointerDownCapture={mobile ? undefined : p.frame.focus}
       className={'chat ' + (mobile ? p.sheet : '')}
       aria-label={secondary ? 'Second chat' : 'Chat'}
     >
       {mobile ? (
-        <header className="grip" onPointerDown={drag}>
-          <span className={'dot ' + (running ? 'live' : '')} />
+        <header
+          className="grip"
+          data-loading={swapLoading ? 'true' : undefined}
+          onPointerDown={drag}
+          onClick={(e) => {
+            if (gripPointer.current) {
+              gripPointer.current = false;
+              return;
+            }
+            if ((e.target as Element).closest('button')) return;
+            p.setSheetHeight?.(null);
+            p.setSheet(p.sheet === 'peek' ? 'full' : 'peek');
+          }}
+        >
+          <span
+            className={
+              'dot ' +
+              (swapError
+                ? 'error'
+                : swapLoading
+                  ? 'loading'
+                  : running
+                    ? 'live'
+                    : swapReady
+                      ? 'ready'
+                      : '')
+            }
+          />
           <strong>{room.card.name}</strong>
           <b />
           <i />
-          {tokenEstimate}
+          {swapLoading ? (
+            <button
+              type="button"
+              className="gripStatus loading"
+              title="Open llama-swap logs"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => p.swapStrip?.onLogs()}
+            >
+              {swapLoading.stopping ? 'Unloading ' : 'Loading '}
+              {swapLoading.model} · {swapElapsed}
+            </button>
+          ) : swapError ? (
+            <button
+              type="button"
+              className="gripStatus error"
+              title={swapError.message}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => p.swapStrip?.onLogs()}
+            >
+              Load failed
+            </button>
+          ) : (
+            tokenEstimate
+          )}
+          {p.onAsk && (
+            <button
+              type="button"
+              className="popupAssistantTrigger gripAsk"
+              aria-label="Ask assistant (Alt+K)"
+              aria-expanded={!!p.askOpen}
+              title="Ask assistant (Alt+K)"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={p.onAsk}
+            >
+              <Icon name="Sparkles" size={13} />
+            </button>
+          )}
         </header>
       ) : (
         <header
+          data-loading={swapLoading ? 'true' : undefined}
           title="Drag to move · Double-click to dock"
           onPointerDown={(e) => p.frame.drag(e)}
           onDoubleClick={(e) => {
@@ -1101,8 +1317,26 @@ export function ChatPane(p: ChatProps) {
         >
           <Btn icon="PanelLeft" label="Recent chats" run={() => setMenu('Recent chats')} />
           <strong>{room.card.name}</strong>
-          <button className="model" title={modelLabel} onClick={() => open(modelAction)}>
-            {modelLabel}
+          <button
+            className={'model' + (swapLoading ? ' loading' : swapError ? ' error' : swapReady ? ' ready' : '')}
+            title={swapLoading ? 'Open llama-swap logs' : swapError ? swapError.message : modelLabel}
+            onClick={() => (swapLoading || swapError ? p.swapStrip?.onLogs() : open(modelAction))}
+          >
+            {(swapLoading || swapError || swapReady) && (
+              <span
+                className={
+                  'modelTopDot ' + (swapError ? 'error' : swapLoading ? 'loading' : 'ready')
+                }
+                aria-hidden="true"
+              />
+            )}
+            <span>
+              {swapLoading
+                ? (swapLoading.stopping ? 'Unloading ' : 'Loading ') + swapLoading.model + ' · ' + swapElapsed
+                : swapError
+                  ? 'Load failed · ' + modelLabel
+                  : modelLabel}
+            </span>
           </button>
           <i />
           {tokenEstimate}
@@ -1166,8 +1400,13 @@ export function ChatPane(p: ChatProps) {
             const index = first + offset;
             const group = tests.get(turn.id);
             const previous = turn.parent && tests.get(turn.parent);
-            const belongs = previous && previous.candidates.some((c) =>
-              c.job && runById.get(c.job)?.target === turn.id);
+            const belongs =
+              previous &&
+              previous.candidates.some(
+                (c) =>
+                  c.turn === turn.id || (c.job && runById.get(c.job)?.target === turn.id),
+              );
+            const isLatestComparison = index >= path.length - 2;
             return (
             <Fragment key={turn.id}>
               {!belongs && <Message
@@ -1181,17 +1420,35 @@ export function ChatPane(p: ChatProps) {
               {group && <ComparisonReplies
                 key={group.id} owner={p.owner}
                 group={group} thread={thread} runs={runById} turns={turnById}
-                selected={path[index+1]?.id} busy={running}
+                selected={path[index+1]?.id}
+                latest={isLatestComparison}
+                busy={running}
                 add={() => open('compare:' + group.id)}
-                tune={(ref) => p.useModel(ref, true)}
+                tweak={(item) => p.tweakComparison?.(group, item)}
+                saveSetup={p.saveComparisonSetup}
+                onFocus={(focused) => {
+                  if (isLatestComparison) focusedComp.current = focused;
+                }}
                 regens={p.regens}
-                retry={(refs) => void p.testModels(refs, group)}
-                keep={async ({ item, run }) => {
+                retry={(items, count) =>
+                  void p.testModels(
+                    items.map((item) => ({
+                      choiceId: modelRef(item),
+                      tuning: item.tuning as import('./api').Tuning | undefined,
+                      label: item.name,
+                      variant: item.variant,
+                    })),
+                    group,
+                    count,
+                  )
+                }
+                keep={async ({ item, run, turn: replyTurn }) => {
                   if (await act('keepComparison', {
                     chat: thread.chat.id, leaf: thread.chat.leaf, contextId: thread.chat.contextId,
-                    comparison: group.id, job: run?.id, revisit: true,
+                    comparison: group.id, job: run?.id, turn: replyTurn?.id, revisit: true,
                   })) {
-                    p.useModel(modelRef(item));
+                    const ref = modelRef(item);
+                    if (ref) p.useModel(ref);
                   }
                 }}
                 message={(reply, item) => (
@@ -1199,11 +1456,21 @@ export function ChatPane(p: ChatProps) {
                     key={reply.id}
                     records={records} siblings={[reply]} turn={reply}
                     index={index + 1} latest={index >= path.length - 2}
-                    comparison={{ comparison: group.id, candidate: item.job, siblingRevision: reply.revision ?? null }}
+                    comparison={{ comparison: group.id, candidate: item.job || laneKey(item), siblingRevision: reply.revision ?? null }}
                     p={{ ...p,
                       send: (mode, target, text) => mode === 'regen'
-                        ? p.testModels([modelRef(item)], group)
-                        : p.send(mode, target, text, modelRef(item)),
+                        ? p.testModels(
+                            [
+                              {
+                                choiceId: modelRef(item),
+                                tuning: item.tuning as import('./api').Tuning | undefined,
+                                label: item.name,
+                                variant: item.variant,
+                              },
+                            ],
+                            group,
+                          )
+                        : p.send(mode, target, text, modelRef(item) || undefined),
                     }}
                   />
                 )}
@@ -1492,7 +1759,6 @@ export function ChatPane(p: ChatProps) {
                   </div>
                 </div>
               )}
-              <RegenCount key={thread.chat.id} regens={p.regens} setRegens={p.setRegens} />
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
               <div className="viewLinks inspectionLinks">
                 <LinkRow icon="ScrollText" label="Prompt inspector" run={()=>setMenu('Prompt inspector')}/>
@@ -1523,6 +1789,7 @@ export function ChatPane(p: ChatProps) {
                 label="System prompt & author’s note"
                 run={() => setMenu('System prompt & author’s note')}
               />
+              <RegenCount key={thread.chat.id} regens={p.regens} setRegens={p.setRegens} />
               <div className="viewLinks">
                 <LinkRow icon="PanelsTopLeft" label="Live view" run={()=>setMenu('Live view')}/>
                 <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />

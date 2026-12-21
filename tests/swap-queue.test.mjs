@@ -343,7 +343,7 @@ test('three models receive matching seeds by run across swaps, single reruns and
   assert.equal(sent.at(-1).seed,undefined);
 });
 
-test('comparisons honor unsupported seeds while keeping the shared round available',async t=>{
+test('comparisons pass shared seeds across models regardless of sparse supported_parameters',async t=>{
   const sent=[];
   const core=createCore(':memory:',{fetcher:async(url,init)=>{
     if (url.endsWith('/models')) return Response.json({data:[
@@ -358,9 +358,9 @@ test('comparisons honor unsupported seeds while keeping the shared round availab
   const profiles=['NoSeed','WithSeed'].map(model=>({connection,model,context:8192,reserve:128,params:{seed:42}}));
   await core.action('compare',{...branch(core,chat),profiles,text:'A test'});
   for(let i=0;i<100 && core.thread(chat).comparison.status==='running';i++) await sleep(5);
-  assert.equal(sent[0].seed,undefined);
+  assert.equal(sent[0].seed,42);
   assert.equal(sent[1].seed,42);
   const run=core.thread(chat).runs.find(r=>r.model==='NoSeed');
-  assert.equal(run.settings.params.seed,undefined);
+  assert.equal(run.settings.params.seed,42);
   assert.equal(run.settings.round,1);
 });

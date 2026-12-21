@@ -50,7 +50,7 @@ function Permissions({room,thread,model,supported,comparing}:Props) {
     ['Media Studio',!studio?.enabled?'Off':!studio.active?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
       'When enabled across this character’s chats, the model can inspect and import workflows, configure controls, list models and Gallery media, prepare drafts and request generation. The provider can receive workflow inputs and Gallery prompts. '+
       (card?'Character editing blocks direct Studio wallpaper changes.':'Studio access allows direct wallpaper changes. Approval for generation is separate.'),
-      'Characters → Edit → Memory → ComfyUI tools'],
+      'Settings → Apps → ComfyUI tools'],
     ['Canvas','Review each time',
       'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
       'Review below the widget'],

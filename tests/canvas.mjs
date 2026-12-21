@@ -74,7 +74,6 @@ export async function checkCanvas(p,core,shot,requests) {
   assert.equal(Number(await game.locator('output').textContent()),roll);
   await capture('expanded');
   await p.reload();
-  await tap("Chat");
   await tap('Roll a d20');
   await pending.waitFor();
   assert.equal(Number(await game.locator('output').textContent()),roll);

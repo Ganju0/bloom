@@ -353,6 +353,7 @@ export function assemble(
   const noteParts = [
     ...lore.noteTop.map(({source,text}) => ({source,text})),
     ...(chat.note ? [{ source: 'Author’s note', text: render(chat.note) }] : []),
+    ...(profile.authorNote ? [{ source: 'Model author’s note', text: render(profile.authorNote) }] : []),
     ...lore.noteBottom.map(({source,text}) => ({source,text})),
   ];
   const note = noteParts.length ? message('system', noteParts) : null;
@@ -567,21 +568,67 @@ export function providerMessages(report, picture) {
 }
 
 // Preserve the exact selected history, lore, edits, notes and global prompts.
-// Only the candidate's own model instruction and budget vary within a test.
+// A candidate can vary its model instructions, model author's note, and budget.
 export function comparisonVariant(frozen, profile) {
-  const { model, context, contextSource, reserve, system } = profile;
-  return { model, context, contextSource, reserve,
-    instruction: system ? expand(system, frozen.character, frozen.user) : '' };
+  const { model, context, contextSource, reserve, system, authorNote } = profile;
+  return {
+    model,
+    context,
+    contextSource,
+    reserve,
+    instruction: system ? expand(system, frozen.character, frozen.user) : '',
+    modelNote: authorNote ? expand(authorNote, frozen.character, frozen.user) : '',
+  };
 }
 
 export function comparisonReport(frozen, variant) {
-  const { instruction, ...fields } = variant;
+  const { instruction, modelNote, ...fields } = variant;
   const { report } = frozen;
   const [first, ...rest] = report.messages;
   const parts = first.parts.filter((item) => item.source !== 'Model instructions');
-  if (instruction) parts.splice(parts[0]?.source === 'Global instructions' ? 1 : 0, 0,
-    { source: 'Model instructions', text: instruction });
+  if (instruction)
+    parts.splice(parts[0]?.source === 'Global instructions' ? 1 : 0, 0, {
+      source: 'Model instructions',
+      text: instruction,
+    });
   const header = message('system', parts);
-  return { ...report, ...fields, input: report.input - first.tokens + header.tokens,
-    messages: [header, ...rest] };
+  let inputDelta = header.tokens - first.tokens;
+  const nextRest = rest.map((m) => ({ ...m, parts: [...m.parts] }));
+  let noteIdx = nextRest.findIndex((m) =>
+    m.parts.some((p) => p.source === 'Author’s note' || p.source === 'Model author’s note'),
+  );
+  if (noteIdx >= 0) {
+    const prevTokens = nextRest[noteIdx].tokens;
+    const filtered = nextRest[noteIdx].parts.filter((p) => p.source !== 'Model author’s note');
+    if (modelNote) {
+      const chatNoteIdx = filtered.findIndex((p) => p.source === 'Author’s note');
+      filtered.splice(chatNoteIdx >= 0 ? chatNoteIdx + 1 : 0, 0, {
+        source: 'Model author’s note',
+        text: modelNote,
+      });
+    }
+    if (filtered.length) {
+      const updated = message(nextRest[noteIdx].role, filtered);
+      nextRest[noteIdx] = updated;
+      inputDelta += updated.tokens - prevTokens;
+    } else {
+      nextRest.splice(noteIdx, 1);
+      inputDelta -= prevTokens;
+    }
+  } else if (modelNote) {
+    const added = message('system', [{ source: 'Model author’s note', text: modelNote }]);
+    const depth = Math.max(0, Number(frozen.depth ?? 2));
+    const historyEnd = nextRest.findIndex(
+      (m) => m.role === 'system' && m.parts.some((p) => p.source === 'Character post-history' || p.source === 'Global post-history'),
+    );
+    const tail = historyEnd >= 0 ? historyEnd : nextRest.length;
+    nextRest.splice(Math.max(0, tail - depth), 0, added);
+    inputDelta += added.tokens;
+  }
+  return {
+    ...report,
+    ...fields,
+    input: report.input + inputDelta,
+    messages: [header, ...nextRest],
+  };
 }

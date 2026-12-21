@@ -102,3 +102,36 @@ test('room notes require the original value and cannot write through another roo
   assert.equal(state().notes.find(n=>n.id===note.id).body,'Tower');
   assert.equal((await act('listFiles',{})).total,0);
 });
+
+test('direct file uploads store arbitrary files in files/, deduplicate names, and support raw read & delete', async t => {
+  const directory = mkdtempSync(join(tmpdir(), 'bloom-upload-'));
+  const root = join(directory, 'files');
+  const core = createCore(join(directory, 'test.db'), { directory });
+  t.after(async () => {
+    await core.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const pngBytes = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]);
+  const first = core.uploadFile('../sub/screenshot.png', pngBytes);
+  assert.equal(first.name, 'screenshot.png');
+  assert.equal(first.editable, false);
+  assert.equal(first.mime, 'image/png');
+  assert.deepEqual(readFileSync(join(root, 'screenshot.png')), pngBytes);
+
+  const second = core.uploadFile('screenshot.png', Buffer.from([9, 8, 7]));
+  assert.equal(second.name, 'screenshot (2).png');
+  assert.equal(second.bytes, 3);
+
+  const listing = await core.action('listFiles', {});
+  assert.equal(listing.total, 2);
+  assert.equal(listing.folder, root);
+  assert.ok(listing.items.some((i) => i.name === 'screenshot.png' && i.editable === false));
+
+  const raw = core.readRawFile('screenshot.png');
+  assert.deepEqual(raw.bytes, pngBytes);
+  assert.equal(raw.mime, 'image/png');
+
+  await core.action('deleteFile', { name: 'screenshot.png' });
+  assert.equal(existsSync(join(root, 'screenshot.png')), false);
+  assert.equal((await core.action('listFiles', {})).total, 1);
+});

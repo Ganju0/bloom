@@ -48,7 +48,7 @@ test('logit_bias validates integer token IDs, enforces [-100, 100] bounds, and o
   assert.deepEqual(parameters('llamacpp', { logit_bias: {} }, false), {});
 });
 
-test('banned_strings is scoped to supporting engines and bounded', () => {
+test('banned_strings passes through across engines and stays bounded', () => {
   assert.deepEqual(
     parameters('tabbyapi', { banned_strings: ['spoiler', 'spoiler', 'secret'] }, false).banned_strings,
     ['spoiler', 'secret'],
@@ -57,13 +57,9 @@ test('banned_strings is scoped to supporting engines and bounded', () => {
     parameters('koboldcpp', { banned_strings: ['forbidden'] }, false).banned_strings,
     ['forbidden'],
   );
-  assert.equal(
-    parameters('openai', { banned_strings: ['forbidden'] }, false).banned_strings,
-    undefined,
-  );
-  assert.equal(
+  assert.deepEqual(
     parameters('compatible', { banned_strings: ['forbidden'] }, false).banned_strings,
-    undefined,
+    ['forbidden'],
   );
   const tooMany = Array.from({ length: 33 }, (_, i) => `word-${i}`);
   assert.equal(parameters('tabbyapi', { banned_strings: tooMany }, false).banned_strings, undefined);

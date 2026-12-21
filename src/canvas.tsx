@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   api,
   branch,
@@ -11,7 +12,7 @@ import {
   type VaultAppVersion,
 } from './api';
 import type { PromptProfile } from './inspector';
-import { Icon } from './ui';
+import { Btn, Icon } from './ui';
 import './canvas.css';
 
 export const htmlOf = (text: string) => text.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1];
@@ -271,6 +272,71 @@ function formatTime(ms: number) {
   }
 }
 
+let fullscreenGameCount = 0;
+
+export function FloatingHtmlWindow({
+  title,
+  onClose,
+  onOpenManager,
+  children,
+}: {
+  title: string;
+  onClose: () => void;
+  onOpenManager?: () => void;
+  children: ReactNode;
+}) {
+  useEffect(() => {
+    const host = document.querySelector('main');
+    fullscreenGameCount++;
+    host?.setAttribute('data-game-fullscreen', 'true');
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      fullscreenGameCount = Math.max(0, fullscreenGameCount - 1);
+      if (fullscreenGameCount === 0) host?.removeAttribute('data-game-fullscreen');
+    };
+  }, [onClose]);
+
+  const target = document.querySelector('main') || document.body;
+  return createPortal(
+    <div
+      className="floatingCanvasBackdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <section
+        className="floatingCanvasWin"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
+        <header className="floatingCanvasBar">
+          <strong>{title}</strong>
+          <i />
+          {onOpenManager && (
+            <Btn
+              icon="PanelsTopLeft"
+              label="Open in Canvas app"
+              size={14}
+              run={onOpenManager}
+            />
+          )}
+          <Btn icon="X" label="Close fullscreen HTML" size={15} run={onClose} />
+        </header>
+        <div className="floatingCanvasBody">{children}</div>
+      </section>
+    </div>,
+    target,
+  );
+}
+
 export function Canvas({
   roomId,
   selected,
@@ -286,6 +352,7 @@ export function Canvas({
   const [library, setLibrary] = useState<CanvasLibrary | null>(null);
   const [selection, setSelection] = useState<string>(selected ? `turn:${selected}` : '');
   const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
+  const [fullscreen, setFullscreen] = useState(false);
   const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
   const [vaultVersions, setVaultVersions] = useState<VaultAppVersion[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
@@ -607,44 +674,53 @@ export function Canvas({
   return (
     <div className="stack fill canvasApp">
       <div className="canvasToolbar">
-        <select
-          className="canvasPicker"
-          value={pickerValue}
-          aria-label="Canvas"
-          onChange={(e) => {
-            setSelection(e.target.value);
-            setPanel('none');
-            setErrMsg('');
-          }}
-        >
-          {visibleChatTurns.length > 0 && (
-            <optgroup label="This chat">
-              {visibleChatTurns.map((m, i) => (
-                <option key={m.id} value={`turn:${m.id}`}>
-                  {titleOfTurn(m, i)}
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {vaultApps.length > 0 && (
-            <optgroup label="HTML Vault (Saved apps)">
-              {vaultApps.map((a) => (
-                <option key={a.id} value={`vault:${a.id}`}>
-                  {a.title} (v{a.version})
-                </option>
-              ))}
-            </optgroup>
-          )}
-          {roomCanvases.length > 0 && (
-            <optgroup label="Room history">
-              {roomCanvases.map((c) => (
-                <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
-                  {c.title} · {c.chatTitle}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
+        <div className="canvasTopRow">
+          <select
+            className="canvasPicker"
+            value={pickerValue}
+            aria-label="Canvas"
+            onChange={(e) => {
+              setSelection(e.target.value);
+              setPanel('none');
+              setErrMsg('');
+            }}
+          >
+            {visibleChatTurns.length > 0 && (
+              <optgroup label="This chat">
+                {visibleChatTurns.map((m, i) => (
+                  <option key={m.id} value={`turn:${m.id}`}>
+                    {titleOfTurn(m, i)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {vaultApps.length > 0 && (
+              <optgroup label="HTML Vault (Saved apps)">
+                {vaultApps.map((a) => (
+                  <option key={a.id} value={`vault:${a.id}`}>
+                    {a.title} (v{a.version})
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {roomCanvases.length > 0 && (
+              <optgroup label="Room history">
+                {roomCanvases.map((c) => (
+                  <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
+                    {c.title} · {c.chatTitle}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+          <Btn
+            icon="Maximize2"
+            label="Fullscreen HTML"
+            cls="canvasFullBtn"
+            size={14}
+            run={() => setFullscreen(true)}
+          />
+        </div>
 
         <div className="canvasActions">
           {(resolved.kind === 'chat' || resolved.kind === 'vault') && (
@@ -916,7 +992,7 @@ export function Canvas({
         </section>
       )}
 
-      {resolved.kind === 'chat' && (
+      {!fullscreen && resolved.kind === 'chat' && (
         <Game
           key={resolved.turn.id}
           {...props}
@@ -929,7 +1005,7 @@ export function Canvas({
         />
       )}
 
-      {resolved.kind === 'room' && (
+      {!fullscreen && resolved.kind === 'room' && (
         <>
           <small>
             Viewing room history from “{resolved.entry.chatTitle}”. Save to Apps or download HTML to reuse it.
@@ -943,7 +1019,7 @@ export function Canvas({
         </>
       )}
 
-      {resolved.kind === 'vault' && (
+      {!fullscreen && resolved.kind === 'vault' && (
         <VaultFrame
           roomId={effectiveRoom}
           app={resolved.app}
@@ -952,6 +1028,50 @@ export function Canvas({
             void loadLibrary();
           }}
         />
+      )}
+
+      {fullscreen && (
+        <FloatingHtmlWindow
+          title={
+            resolved.kind === 'chat'
+              ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
+              : resolved.kind === 'vault'
+                ? resolved.app.title
+                : resolved.entry.title
+          }
+          onClose={() => setFullscreen(false)}
+        >
+          {resolved.kind === 'chat' && (
+            <Game
+              key={resolved.turn.id}
+              {...props}
+              turn={resolved.turn}
+              reloadKey={reloadKey}
+              onSaved={() => {
+                void loadLibrary();
+                if (panel === 'versions') void loadVersions();
+              }}
+            />
+          )}
+          {resolved.kind === 'room' && (
+            <iframe
+              title={resolved.entry.title}
+              sandbox="allow-scripts"
+              key={`room-fs:${resolved.entry.turnId}`}
+              src={'/canvas?id=' + encodeURIComponent(resolved.entry.turnId)}
+            />
+          )}
+          {resolved.kind === 'vault' && (
+            <VaultFrame
+              roomId={effectiveRoom}
+              app={resolved.app}
+              reloadKey={reloadKey}
+              onSaved={() => {
+                void loadLibrary();
+              }}
+            />
+          )}
+        </FloatingHtmlWindow>
       )}
     </div>
   );

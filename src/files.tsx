@@ -2,14 +2,20 @@ import { useEffect, useRef, useState } from 'react';
 import { api, type Note } from './api';
 import { Btn, Icon } from './ui';
 
-type Entry = { name: string; bytes: number; at: number; id?: string };
+type Entry = { name: string; bytes: number; at: number; id?: string; editable?: boolean; mime?: string };
 type Document = Entry & { body: string; revision?: string };
-type Listing = { items: Entry[]; total: number };
+type Listing = { items: Entry[]; total: number; folder?: string };
 const empty = {name:'',body:'',bytes:0,at:0};
 const message = (e:unknown) => e instanceof Error ? e.message : 'Check the connection and retry.';
 const stamp = (at:number) => new Date(at).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'});
 const filename = (name:string) => /\.[^.]+$/.test(name.trim()) ? name.trim() : name.trim()+'.md';
 const copyName = (name:string) => name.replace(/(\.(?:md|txt))$/i,' copy$1');
+const isPreviewImage = (mime?: string) => !!mime && /^image\/(png|jpeg|webp|gif|avif)$/.test(mime);
+function formatSize(bytes: number) {
+  if (bytes < 1024) return bytes + ' bytes';
+  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / (1024 * 1024)).toFixed(2) + ' MB';
+}
 
 function useExitGuard(app:string,dirty:boolean,busy:boolean) {
   useEffect(()=>{
@@ -62,9 +68,11 @@ function Preview({body,markdown}:{body:string;markdown:boolean}) {
 
 export function Files({revision}:{revision:string}) {
   const upload=useRef<HTMLInputElement>(null);
-  const [view,go]=useState<'files'|'edit'|'trash'|'history'>('files');
+  const directUpload=useRef<HTMLInputElement>(null);
+  const [view,go]=useState<'files'|'edit'|'asset'|'trash'|'history'>('files');
   const [base,setBase]=useState<Document>(empty);
   const [draft,set]=useState<Document>(empty);
+  const [asset,setAsset]=useState<Entry>();
   const [dirty,mark]=useState(false);
   const [preview,show]=useState(false);
   const [snapshot,review]=useState<Document>();
@@ -79,7 +87,7 @@ export function Files({revision}:{revision:string}) {
   useExitGuard('Files',dirty,!!busy);
   const history=view==='history', trash=view==='trash';
   useEffect(()=>{
-    if(view==='edit'||snapshot) return;
+    if(view==='edit'||view==='asset'||snapshot) return;
     let current=true;
     results(undefined);
     const timer=setTimeout(async()=>{
@@ -134,6 +142,34 @@ export function Files({revision}:{revision:string}) {
       open({...empty,name:file.name,body},true);
     });
   }
+  function uploadDirect(files:FileList){
+    const batch=Array.from(files);
+    if(!batch.length) return;
+    void run(batch.length>1?'Uploading '+batch.length+' files…':'Uploading…',async()=>{
+      const saved: Entry[] = [];
+      for(const f of batch){
+        if(f.size > 50 * 1024 * 1024) throw Error(f.name+' exceeds the 50 MB upload limit.');
+        const res=await fetch('/api/file-upload?name='+encodeURIComponent(f.name),{
+          method:'POST',
+          headers:{'x-bloom':'1','Content-Type':'application/octet-stream'},
+          body:f,
+        });
+        const data=await res.json().catch(()=>({}));
+        if(!res.ok) throw Error(data.error || 'Upload failed.');
+        saved.push(data as Entry);
+      }
+      retry(n=>n+1);
+      tell(saved.length===1
+        ? 'Uploaded '+saved[0].name+' ('+formatSize(saved[0].bytes)+') to files/'
+        : 'Uploaded '+saved.length+' files to files/');
+    });
+  }
+  function downloadRaw(name:string){
+    const link=document.createElement('a');
+    link.href='/api/file-raw?name='+encodeURIComponent(name)+'&download=1';
+    link.download=name;
+    link.click();
+  }
   function download(){
     const url=URL.createObjectURL(new Blob([draft.body],{type:'text/plain;charset=utf-8'}));
     const link=document.createElement('a');
@@ -179,6 +215,38 @@ export function Files({revision}:{revision:string}) {
           e.preventDefault();if(dirty && draft.name.trim()) save();
         }}}/>}
   </>);
+  if(view==='asset' && asset) return wrap(<>
+    <div className="row">
+      {back(()=>{setAsset(undefined);navigate('files');})}
+      <strong title={asset.name}>{asset.name}</strong>
+      <button className="primary" disabled={!!busy} onClick={()=>downloadRaw(asset.name)}>Download</button>
+    </div>
+    <div className="row fileTools">
+      <small>{formatSize(asset.bytes)} · {stamp(asset.at)}</small>
+      <i/>
+      <Btn label="Delete file" icon="Trash2" disabled={!!busy} run={()=>{
+        if(confirm('Delete '+asset.name+' from the server?')) void run('Deleting…',async()=>{
+          await api('deleteFile',{name:asset.name});
+          setAsset(undefined);
+          navigate('files');
+          tell('Deleted '+asset.name);
+        });
+      }}/>
+    </div>
+    {notice}
+    {list?.folder && <small className="filePathHint">Server path: {list.folder}/{asset.name}</small>}
+    {isPreviewImage(asset.mime) ? (
+      <div className="filePreviewBox">
+        <img
+          className="filePreviewImg"
+          src={'/api/file-raw?name='+encodeURIComponent(asset.name)}
+          alt={asset.name}
+        />
+      </div>
+    ) : (
+      <p>Stored on the server in the <code>files/</code> folder. Tap Download to save a copy to this device.</p>
+    )}
+  </>);
   if(snapshot) return wrap(<>
     <div className="row">
       {back(()=>{review(undefined);error('');})}
@@ -204,9 +272,11 @@ export function Files({revision}:{revision:string}) {
       {back(()=>navigate(history?'edit':'files'))}
       <strong>{trash?'Trash':'History · '+base.name}</strong>
     </div> : <>
-      <div className="row">
+      <div className="row fileTopRow">
         <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
-        <Btn label="Import" icon="Upload" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
+        <Btn label="Upload" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
+        <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
+          onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>
         <input ref={upload} type="file" hidden aria-label="Import text file" accept=".md,.txt"
           onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importText(f);}}/>
         <i/><button disabled={!!busy} onClick={()=>navigate('trash')}>Trash</button>
@@ -218,18 +288,22 @@ export function Files({revision}:{revision:string}) {
     {issue && !list && <button onClick={()=>{error('');retry(reload+1);}}>Retry</button>}
     {!list && !issue && <small role="status">Loading…</small>}
     {list && !list.total && <p>{history?'No earlier versions of this filename.':trash?'Trash is empty.':
-      query?'No matching files.':'Write a Markdown or text file, or import one up to 1 MB. Files are shared across all rooms.'}</p>}
+      query?'No matching files.':'Write a Markdown or text file, or upload any file (up to 50 MB) straight to the server files folder. Files are shared across all rooms.'}</p>}
     {!!list?.total && <>
-      <small>{trash?'Open a deleted file to restore it.':history?'Select a version to review before saving.':'Shared across rooms'}</small>
+      <small>
+        {trash?'Open a deleted file to restore it.':history?'Select a version to review before saving.':
+          'Shared across rooms'+(list.folder?' · '+list.folder:'')}
+      </small>
       <div className="results" key={offset}>
         {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
           onClick={()=>void run('Opening…',async()=>{
             if(item.id) review(await api<Document>('fileVersion',{id:item.id}));
-            else open(await api<Document>('readFile',{name:item.name}));
+            else if(item.editable !== false) open(await api<Document>('readFile',{name:item.name}));
+            else { setAsset(item); go('asset'); }
           })}>
-          <Icon name={history?'RotateCcw':'FileText'}/>
+          <Icon name={history?'RotateCcw':item.editable===false?(isPreviewImage(item.mime)?'Image':'Folder'):'FileText'}/>
           <span><strong>{history?stamp(item.at):item.name}</strong>
-            <small>{!history && stamp(item.at)+' · '}{item.bytes} bytes</small></span>
+            <small>{!history && stamp(item.at)+' · '}{formatSize(item.bytes)}</small></span>
           <Icon name="ChevronRight"/>
         </button>)}
       </div>

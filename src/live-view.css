@@ -41,14 +41,14 @@
 .viewTitle button {min-width:32px;min-height:32px}
 .viewTitle .viewName {min-width:0;flex:1;justify-content:flex-start;gap:9px;text-align:left}
 .viewName svg {color:var(--view-accent);flex:none}
-.viewName strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:15px}
+.viewName strong {overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:calc(15px * var(--ui, 1))}
 .viewScroll {
   flex:1;
   overflow:auto;
   overscroll-behavior:contain;
   scrollbar-width:thin;
   padding:14px;
-  font-size:14px;
+  font-size:calc(14px * var(--ui, 1));
   line-height:1.5;
   overflow-wrap:anywhere;
 }
@@ -60,7 +60,7 @@
   .viewScroll {padding:20px;font-size:15px}
 }
 .viewBlock {min-width:0}
-.liveView small {display:block;font-size:12px;font-weight:550;color:var(--view-accent);margin-bottom:4px}
+.liveView small {display:block;font-size:calc(12px * var(--ui, 1));font-weight:550;color:var(--view-accent);margin-bottom:4px}
 .liveView p {margin:0;white-space:pre-wrap;color:inherit;line-height:1.56}
 .liveView strong,.liveView button {color:inherit}
 .viewReply {margin-bottom:16px;border-bottom:1px solid var(--view-line);padding-bottom:14px}
@@ -81,7 +81,7 @@
   background:color-mix(in srgb,var(--view-accent) 8%,transparent);
   color:inherit;
   border-radius:9px;
-  font-size:14px;
+  font-size:calc(14px * var(--ui, 1));
   text-align:left;
   white-space:normal;
   padding:8px 11px;

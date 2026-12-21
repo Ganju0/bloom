@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { isPhoneViewport } from './viewport';
 
 type Reply = {
   question: string;
@@ -12,6 +13,9 @@ type Props = {
   activeApp: string;
   config?: { name: string; instructions: string };
   onConfigSaved?: (cfg: { name: string; instructions: string }) => void;
+  open?: boolean;
+  onOpenChange?: (next: boolean) => void;
+  hideTrigger?: boolean;
 };
 
 const QUICK_QUESTIONS = [
@@ -21,8 +25,21 @@ const QUICK_QUESTIONS = [
   'How do context limits and Inspect work?',
 ];
 
-export function PopupAssistant({ activeApp, config, onConfigSaved }: Props) {
-  const [open, setOpen] = useState(false);
+export function PopupAssistant({
+  activeApp,
+  config,
+  onConfigSaved,
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+}: Props) {
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = controlledOpen ?? internalOpen;
+  const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
+    const value = typeof next === 'function' ? next(open) : next;
+    if (onOpenChange) onOpenChange(value);
+    else setInternalOpen(value);
+  };
   const [question, setQuestion] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -52,8 +69,11 @@ export function PopupAssistant({ activeApp, config, onConfigSaved }: Props) {
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
 
+  // Only auto-focus on desktop so opening Ask on a phone never pops up the keyboard unexpectedly.
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 0);
+    if (open && !isPhoneViewport()) {
+      setTimeout(() => inputRef.current?.focus(), 0);
+    }
   }, [open]);
 
   async function ask(text: string) {
@@ -106,128 +126,78 @@ export function PopupAssistant({ activeApp, config, onConfigSaved }: Props) {
 
   return (
     <>
-      <button
-        type="button"
-        className="popupAssistantTrigger"
-        aria-label="Ask assistant (Alt+K)"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        style={{
-          position: 'fixed',
-          right: '12px',
-          bottom: '12px',
-          zIndex: 80,
-          padding: '6px 11px',
-          borderRadius: '999px',
-          border: '1px solid var(--line, rgba(255,255,255,0.18))',
-          background: 'var(--surface, rgba(24,24,30,0.92))',
-          color: 'var(--ink, #f4f4f6)',
-          fontSize: '12px',
-          cursor: 'pointer',
-        }}
-      >
-        Ask
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          className="popupAssistantTrigger"
+          aria-label="Ask assistant (Alt+K)"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          Ask
+        </button>
+      )}
       {open && (
         <section
           role="dialog"
+          aria-modal="true"
           aria-label="Popup Assistant"
-          className="popupAssistantDialog"
-          style={{
-            position: 'fixed',
-            right: '12px',
-            bottom: '50px',
-            width: 'min(360px, calc(100vw - 24px))',
-            maxHeight: 'min(480px, calc(100vh - 80px))',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '8px',
-            padding: '12px',
-            borderRadius: '14px',
-            border: '1px solid var(--line, rgba(255,255,255,0.18))',
-            background: 'var(--surface, rgba(22,22,28,0.97))',
-            color: 'var(--ink, #f4f4f6)',
-            boxShadow: '0 12px 32px rgba(0,0,0,0.38)',
-            zIndex: 90,
-            overflow: 'hidden',
-            boxSizing: 'border-box',
-          }}
+          className="glass popupAssistantDialog"
         >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-            <div>
-              <strong style={{ display: 'block', fontSize: '13px' }}>{name}</strong>
-              <small style={{ opacity: 0.72, fontSize: '11px' }}>
+          <div className="popupAssistantHead">
+            <div className="popupAssistantTitle">
+              <strong>{name}</strong>
+              <small>
                 {activeApp || 'Bloom'} · Conversation not loaded · No operator privileges
               </small>
             </div>
-            <div style={{ display: 'flex', gap: '6px' }}>
-              <button type="button" onClick={() => setEditing((v) => !v)} style={{ fontSize: '11px' }}>
+            <div className="popupAssistantActions">
+              <button type="button" onClick={() => setEditing((v) => !v)}>
                 {editing ? 'Back' : 'Customize'}
               </button>
-              <button type="button" aria-label="Close assistant" onClick={() => setOpen(false)} style={{ fontSize: '11px' }}>
+              <button type="button" aria-label="Close assistant" onClick={() => setOpen(false)}>
                 Close
               </button>
             </div>
           </div>
 
           {editing ? (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-              <label style={{ fontSize: '12px' }}>
+            <div className="stack compact popupAssistantEdit">
+              <label>
                 Assistant name
-                <input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '3px' }}
-                />
+                <input value={name} onChange={(e) => setName(e.target.value)} />
               </label>
-              <label style={{ fontSize: '12px' }}>
+              <label>
                 Instructions
                 <textarea
                   rows={3}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
-                  style={{ width: '100%', boxSizing: 'border-box', marginTop: '3px' }}
                 />
               </label>
-              <button type="button" disabled={busy} onClick={saveConfig}>
+              <button type="button" className="primary" disabled={busy} onClick={saveConfig}>
                 Save assistant settings
               </button>
             </div>
           ) : (
             <>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+              <div className="popupAssistantChips" role="group" aria-label="Quick questions">
                 {QUICK_QUESTIONS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => ask(q)}
-                    style={{ fontSize: '11px', padding: '3px 7px' }}
-                  >
+                  <button key={q} type="button" disabled={busy} onClick={() => ask(q)}>
                     {q}
                   </button>
                 ))}
               </div>
 
-              <div
-                style={{
-                  flex: 1,
-                  minHeight: '64px',
-                  maxHeight: '220px',
-                  overflowY: 'auto',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '8px',
-                  fontSize: '12px',
-                }}
-              >
+              <div className="popupAssistantFeed">
                 {replies.length === 0 ? (
-                  <p style={{ margin: 0, opacity: 0.78 }}>
-                    Ask about Bloom settings, shortcuts, permissions, or recent actions. Your active character chat is never loaded.
+                  <p className="popupAssistantEmpty">
+                    Ask about Bloom settings, shortcuts, permissions, or recent actions. Your active
+                    character chat is never loaded.
                   </p>
                 ) : (
                   replies.map((r, i) => (
-                    <div key={i} style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                    <div key={i} className="popupAssistantTurn">
                       <strong>{r.question}</strong>
                       <span>{r.answer}</span>
                     </div>
@@ -238,21 +208,21 @@ export function PopupAssistant({ activeApp, config, onConfigSaved }: Props) {
               {err && <small role="alert">{err}</small>}
 
               <form
+                className="popupAssistantForm"
                 onSubmit={(e) => {
                   e.preventDefault();
-                  ask(question);
+                  void ask(question);
                 }}
-                style={{ display: 'flex', gap: '6px' }}
               >
                 <input
                   ref={inputRef}
+                  type="text"
                   aria-label="Ask Bloom assistant"
-                  placeholder="Ask about settings, shortcuts, or this app…"
+                  placeholder="Type a question about Bloom…"
                   value={question}
                   onChange={(e) => setQuestion(e.target.value)}
-                  style={{ flex: 1, minWidth: 0 }}
                 />
-                <button type="submit" disabled={busy || !question.trim()}>
+                <button type="submit" className="primary" disabled={busy || !question.trim()}>
                   Send
                 </button>
               </form>

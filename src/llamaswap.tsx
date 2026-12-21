@@ -293,8 +293,14 @@ export function LlamaSwapApp({
         <button
           type="button"
           className="swapUnloadBtn"
-          disabled={!activeModels.length || inflight.length > 0 || busyKey === 'unload-all'}
-          title={inflight.length ? 'Finish or cancel active requests first' : 'Unload all models'}
+          disabled={!connected || !activeModels.length || inflight.length > 0 || busyKey === 'unload-all'}
+          title={
+            !connected
+              ? 'Server is offline'
+              : inflight.length
+                ? 'Finish or cancel active requests first'
+                : 'Unload all models'
+          }
           onClick={() => {
             const name = state?.connections.find((c) => c.id === connId)?.name || 'this server';
             if (window.confirm('Unload all models on ' + name + '?')) void runAction('unload-all', 'unload', {});
@@ -370,14 +376,20 @@ export function LlamaSwapApp({
 
           <div className="swapSection">
             <div className="swapSectionHead">
-              <small className="swapHeading">{stateCounts || 'Models in memory'}</small>
+              <small className="swapHeading">
+                {!connected && activeModels.length
+                  ? 'Last known state (offline)'
+                  : stateCounts || 'Models in memory'}
+              </small>
               <button type="button" className="swapTextBtn" onClick={openModels}>
                 Manage models ({models.length})
               </button>
             </div>
             {!activeModels.length ? (
               <div className="swapEmptyCard">
-                <p className="swapQuiet">No models currently loaded in VRAM.</p>
+                <p className="swapQuiet">
+                  {connected ? 'No models currently loaded in VRAM.' : 'Server offline — status unavailable.'}
+                </p>
                 <button type="button" onClick={openModels}>
                   Open Models
                 </button>
@@ -394,12 +406,16 @@ export function LlamaSwapApp({
                       ? 'Loading · ' + (formatElapsed(m.since, now) || '0:00')
                       : 'Unloading…';
                 return (
-                  <div key={m.id} className={'swapLoadedCard ' + m.state}>
+                  <div key={m.id} className={'swapLoadedCard ' + m.state + (connected ? '' : ' stale')}>
                     <div className="swapLoadedHead">
-                      <span className={'swapDot ' + m.state} title={m.state} />
+                      <span
+                        className={'swapDot ' + (connected ? m.state : 'stale')}
+                        title={connected ? m.state : 'offline'}
+                      />
                       <div className="swapLoadedTitle">
                         <strong>{m.id}</strong>
                         <small>
+                          {!connected && 'Last seen · '}
                           {stateText}
                           {m.proxy ? ' · ' + m.proxy : ''}
                         </small>
@@ -408,7 +424,7 @@ export function LlamaSwapApp({
                         icon="Square"
                         size={13}
                         label={'Unload ' + m.id}
-                        disabled={busy}
+                        disabled={!connected || busy || m.state === 'stopping'}
                         run={() => void runAction('unload:' + m.id, 'unload', { model: m.id })}
                       />
                     </div>

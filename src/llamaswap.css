@@ -71,6 +71,12 @@
   background: #f87171;
 }
 
+.swapDot.stale {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+  box-shadow: none;
+  animation: none;
+}
+
 @keyframes swapPulse {
   0%,
   100% {
@@ -384,6 +390,11 @@
 
 .swapLoadedCard.starting {
   background: color-mix(in srgb, #f5b951 8%, transparent);
+}
+
+.swapLoadedCard.stale {
+  background: color-mix(in srgb, var(--soft, #ffffff12) 45%, transparent);
+  opacity: 0.65;
 }
 
 .swapLoadedHead {

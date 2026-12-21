@@ -30,12 +30,25 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   const [editing,show]=useState<'notes'|'diagnostics'|''>('');
   const [inspecting,inspect]=useState(false);
   const [status,tell]=useState('');
+  const [comfyBusy,setComfyBusy]=useState(false);
   const active=notesGrant(access.character.noteGrants,access.chat.id);
   const elsewhere=!active && access.character.noteGrants?.length;
+  const comfy=access.character.comfy||{enabled:true,confirm:false,active:false};
   const diag=access.diagnostics;
   const diagDetail=diag?.enabled
     ? (diag.disclosures.length ? `On · ${diag.disclosures.length} ${diag.disclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
     : 'Off';
+  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean}) {
+    setComfyBusy(true);
+    try {
+      await api('comfyGrant',{room:access.character.id,...patch});
+      await access.refresh();
+    } catch (e) {
+      tell(e instanceof Error ? e.message : 'Could not update Media Studio tools.');
+    } finally {
+      setComfyBusy(false);
+    }
+  }
   if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
   if(editing==='notes') return <NotesAccess {...access} close={text=>{tell(text);show('');}}/>;
   if(editing==='diagnostics') return <JobDiagnosticsSettings diagnostics={diag} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
@@ -45,11 +58,29 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
       <LinkRow label="Permissions & activity" icon="Activity" detail={access.chat.title} run={()=>inspect(true)}/>
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
         run={()=>{tell('');show('notes');}}/>
-      <LinkRow label="Job diagnostics" icon="Activity" detail={diagDetail}
-        run={()=>{tell('');show('diagnostics');}}/>
+      <Switch
+        label="ComfyUI tools"
+        icon="Images"
+        detail="Inspect workflows, configure Media Studio and generate media"
+        checked={comfy.enabled}
+        change={(enabled)=>{ if(!comfyBusy) void updateComfy({enabled}); }}
+      />
+      {comfy.enabled && (
+        <Switch
+          label="Ask before running"
+          detail="Require 1-tap approval before starting a GPU job"
+          checked={comfy.confirm}
+          change={(confirm)=>{ if(!comfyBusy) void updateComfy({confirm}); }}
+        />
+      )}
     </div>
     <CharacterAccess key={access.character.id} room={access.character} refresh={access.refresh}/>
     {status && <small role="status">{status}</small>}
+    <h3>OS &amp; diagnostics</h3>
+    <div className="group">
+      <LinkRow label="Job diagnostics" icon="Activity" detail={diagDetail}
+        run={()=>{tell('');show('diagnostics');}}/>
+    </div>
     {children}
   </div>;
 }
