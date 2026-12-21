@@ -39,7 +39,7 @@ files=(
   .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs build-manifest.json plan-html.mjs
   start.sh start-herdr.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
-  src/*.{ts,tsx,css} server/*.mjs server/starters.json scripts/*.mjs
+  src/*.{ts,tsx,css,mjs} server/*.mjs server/starters.json scripts/*.mjs
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
   public/fonts/*.woff2 public/fonts/LICENSE.txt
   tests/*.mjs tests/herdr.sh tests/publish.sh
@@ -60,7 +60,7 @@ declare -A allowed_paths=()
 for file in "${files[@]}"; do allowed_paths["$file"]=1; done
 release_path() {
   # Deleted or renamed source files no longer appear in the shell globs.
-  [[ -n ${allowed_paths[$1]:-} || $1 =~ ^(src/[^./][^/]*[.](tsx?|css)|(server|tests|scripts)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md|public/fonts/[^./][^/]*[.]woff2)$ ]]
+  [[ -n ${allowed_paths[$1]:-} || $1 =~ ^(src/[^./][^/]*[.](tsx?|css|mjs)|(server|tests|scripts)/[^./][^/]*[.]mjs|docs/[^./][^/]*[.]md|public/fonts/[^./][^/]*[.]woff2)$ ]]
 }
 
 stage=$(mktemp -d "$root/.publish.XXXXXX")

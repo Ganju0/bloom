@@ -2,6 +2,12 @@
 
 **Proposal for the next stages.** A character can work with the user in any app, compose a temporary interface for the task, and report what the app actually did. A user can inspect, limit, stop and reverse changes. A new kind of roleplay should work with the same tools as a writing session. There is no separate RPG mode.
 
+## App-building jobs · proposed 21 December
+
+The [coding tool roadmap](ROADMAP.md#app-builder-with-interchangeable-coding-tools) proposes Pi first and an optional Aider comparison. Treat a coding request as a proposal for one versioned app. Only an approved job can receive a limited copy of its source, a task and selected diagnostics. A repository map is additional model input. Exclude other apps, credentials, conversation history and host files. Keep the worker isolated independently of prompt instructions, CLI settings and Git. Review the patch and preview before applying a version. Recheck scope, cancellation and revision at publication. Record the result in Activity. A character cannot select a host workspace, invoke a shell or elevate its role by choosing a coding backend.
+
+**Current limits** · The [integration audit](INTEGRATION-FINDINGS.md) found that catalog Pause, Last run, automated event sources and per-room diagnostics history need further work. Revoke individual grants to stop access. Verify those repairs before adding automatic app-building actions. Local Ask uses canned help. Ovis remains a human control surface.
+
 ## Profile boundary
 
 Reserve future agent mode for one designated Pi power-user profile. Omit it from the ordinary chat menu and app settings. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.

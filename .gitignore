@@ -19,3 +19,4 @@ data/
 /*.ttf
 /*.woff
 /*.woff2
+.aider*

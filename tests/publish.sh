@@ -6,7 +6,7 @@ bash -n publish-github.sh
 
 list=$(./publish-github.sh --list)
 grep -Fxq 'server/starters.json' <<<"$list"
-for file in docs/HANDOFF.md build-manifest.json server/views.mjs src/live-view.tsx src/live-view.css tests/views.mjs tests/views.test.mjs; do
+for file in docs/HANDOFF.md build-manifest.json src/desktop-layout.mjs server/views.mjs src/live-view.tsx src/live-view.css tests/views.mjs tests/views.test.mjs; do
   grep -Fxq "$file" <<<"$list"
 done
 grep -Fxq 'tests/publish.sh' <<<"$list"
@@ -138,15 +138,19 @@ git restore --staged --worktree -- README.md
 # files and the user's other staged work exactly where they were.
 mkdir -p .commandcode data
 echo local > .commandcode/settings.json
+echo local > .aider.chat.history.md
+echo local > .aider.conf.yml
 echo private > data/notes.db
 echo scratch > scratch.txt
 git add scratch.txt
 echo 'New release' >> README.md
 git add README.md
 echo 'export const value = 1;' > server/new-file.mjs
+echo 'export const layout = {};' > src/new-layout.mjs
 rm tests/compare.mjs
 index=$(git write-tree)
 out=$(./publish-github.sh --dry-run)
+grep -q 'src/new-layout.mjs' <<<"$out"
 grep -q 'server/new-file.mjs' <<<"$out"
 grep -q 'tests/compare.mjs' <<<"$out"
 [[ $(git write-tree) == "$index" && $(remote_head) == "$second" && $(git rev-parse HEAD) == "$second" ]]
@@ -159,9 +163,16 @@ echo 'export const value = 1;' > server/new-file.mjs
 [[ $(git rev-parse HEAD^) == "$second" ]]
 second=$(remote_head)
 [[ $(git rev-parse HEAD) == "$second" ]]
-diff -u <(printf '%s\n' README.md server/new-file.mjs tests/compare.mjs) <(git diff --name-only HEAD^ HEAD)
+diff -u <(printf '%s\n' README.md server/new-file.mjs src/new-layout.mjs tests/compare.mjs) <(git diff --name-only HEAD^ HEAD)
 [[ $(git diff --cached --name-only) == scratch.txt && $(git show :scratch.txt) == scratch ]]
-[[ -f .commandcode/settings.json && -f data/notes.db ]]
+[[ -f .commandcode/settings.json && -f data/notes.db && -f .aider.chat.history.md ]]
+# Private absolute paths remain forbidden in client modules and tests.
+for path in src/new-layout.mjs tests/diagnostics.test.mjs; do
+  printf '\n%s%s/%s\n' / home private >> "$path"
+  if ./publish-github.sh --dry-run > rejected.log 2>&1; then exit 1; fi
+  grep -Fq "Absolute home path appears in $path" rejected.log
+  git restore --worktree -- "$path"
+done
 git restore --staged -- scratch.txt
 ./publish-github.sh > push.log 2>&1
 [[ $(git rev-parse HEAD) == "$second" && $(remote_head) == "$second" ]]

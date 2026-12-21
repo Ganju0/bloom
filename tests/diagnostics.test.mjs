@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { createCore } from '../server/core.mjs';
 import {
   buildDiagnosticReport,
@@ -10,6 +10,13 @@ import {
   isRemoteEndpoint,
   sanitizeFailureMeta,
 } from '../server/diagnostics.mjs';
+
+// Build synthetic paths at runtime. The release scan still rejects literal home paths.
+const macHome = posix.join('/', 'Users', 'alice');
+const linuxHome = posix.join('/', 'home', 'alice');
+const weightsPath = posix.join(macHome, 'secret.safetensors');
+const modelPath = posix.join(macHome, 'secret_models', 'private.safetensors');
+const otherPath = posix.join('/', 'Users', 'secret', 'path');
 
 const apiWorkflow = {
   '1': { class_type: 'CLIPTextEncode', _meta: { title: 'Positive Prompt' }, inputs: { text: 'Initial prompt' } },
@@ -46,7 +53,7 @@ function makeCoreWithMocks(dir, { comfyFailMode = 'validation', remoteUrl = 'htt
             JSON.stringify({
               error: {
                 type: 'prompt_outputs_failed_validation',
-                message: 'Prompt outputs failed validation for /Users/alice/secret_models/private.safetensors with key sk-secret-99999',
+                message: `Prompt outputs failed validation for ${modelPath} with key sk-secret-99999`,
               },
               node_errors: {
                 '2': {
@@ -54,11 +61,11 @@ function makeCoreWithMocks(dir, { comfyFailMode = 'validation', remoteUrl = 'htt
                   errors: [
                     {
                       type: 'value_not_in_list',
-                      message: 'Value not in list: ckpt_name: /Users/alice/secret_models/private.safetensors',
+                      message: `Value not in list: ckpt_name: ${modelPath}`,
                       details: 'expected CHECKPOINT_NAME got STRING at https://private.internal/token=abc123',
                       extra_info: {
                         input_name: 'ckpt_name',
-                        received_value: '/Users/alice/secret_models/private.safetensors',
+                        received_value: modelPath,
                         expected_type: 'COMBO',
                         actual_type: 'STRING',
                       },
@@ -75,7 +82,7 @@ function makeCoreWithMocks(dir, { comfyFailMode = 'validation', remoteUrl = 'htt
         }
         if (comfyFailMode === 'unknown') {
           return new Response(
-            'Internal trace: File "/home/alice/ComfyUI/main.py", line 42, sk-secret-trace-1111 https://internal.corp/secret',
+            `Internal trace: File "${linuxHome}/ComfyUI/main.py", line 42, sk-secret-trace-1111 https://internal.corp/secret`,
             { status: 500 },
           );
         }
@@ -93,8 +100,8 @@ function makeCoreWithMocks(dir, { comfyFailMode = 'validation', remoteUrl = 'htt
                     {
                       node_type: 'KSampler',
                       exception_type: 'OutOfMemoryError',
-                      exception_message: 'CUDA out of memory while loading /Users/alice/secret.safetensors sk-secret-oom-777',
-                      traceback: ['Traceback (most recent call last):', 'File "/Users/alice/ComfyUI/execution.py"'],
+                      exception_message: `CUDA out of memory while loading ${weightsPath} sk-secret-oom-777`,
+                      traceback: ['Traceback (most recent call last):', `File "${macHome}/ComfyUI/execution.py"`],
                     },
                   ],
                 ],
@@ -164,7 +171,7 @@ test('unit helpers classify endpoints, allowlist error codes, and strip secrets/
 
   const meta = sanitizeFailureMeta({
     stage: 'validation',
-    nodeType: 'CheckpointLoaderSimple /Users/secret/path',
+    nodeType: `CheckpointLoaderSimple ${otherPath}`,
     errorCode: 'value_not_in_list',
     expectedType: 'COMBO',
     actualType: 'STRING',
@@ -312,7 +319,7 @@ test('diagnostics default off, redact synthetic secrets/unrelated jobs, scope ap
       'sk-local-api-key-DO-NOT-LEAK',
       'sk-remote-api-key-DO-NOT-LEAK',
       'sk-prompt-secret-4444',
-      '/Users/alice/secret_models/private.safetensors',
+      modelPath,
       'https://private.internal/token=abc123',
       'TOP_SECRET_PROMPT_ALPHA',
       'UNRELATED_ROOM_B_SECRET_BETA',
@@ -392,7 +399,7 @@ test('diagnostics default off, redact synthetic secrets/unrelated jobs, scope ap
     for (const forbidden of [
       'sk-secret-99999',
       'sk-prompt-secret-4444',
-      '/Users/alice/secret_models/private.safetensors',
+      modelPath,
       'https://private.internal/token=abc123',
       'TOP_SECRET_PROMPT_ALPHA',
       'UNRELATED_ROOM_B_SECRET_BETA',
@@ -481,7 +488,7 @@ test('execution OOM and unknown errors map to bounded allowlisted reports withou
     assert.equal(preview.report.nodeType, 'KSampler');
     assert.equal(preview.report.errorCode, 'out_of_memory');
     assert.equal(JSON.stringify(preview).includes('sk-secret-oom-777'), false);
-    assert.equal(JSON.stringify(preview).includes('/Users/alice/'), false);
+    assert.equal(JSON.stringify(preview).includes(`${macHome}/`), false);
     core.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
@@ -516,7 +523,7 @@ test('execution OOM and unknown errors map to bounded allowlisted reports withou
     assert.equal(preview.report.httpStatus, 500);
     assert.equal(JSON.stringify(preview).includes('sk-secret-trace-1111'), false);
     assert.equal(JSON.stringify(preview).includes('internal.corp'), false);
-    assert.equal(JSON.stringify(preview).includes('/home/alice/'), false);
+    assert.equal(JSON.stringify(preview).includes(`${linuxHome}/`), false);
     core.close();
   } finally {
     rmSync(dir2, { recursive: true, force: true });

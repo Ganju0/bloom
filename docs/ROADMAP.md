@@ -2,13 +2,48 @@
 
 The [project plan](PROJECT-PLAN.md) is the member of this documentation set displayed in Bloom. Its topics describe what works, why each feature exists and the next check. The [design summary](design/language.md) records the owner’s decisions. The [menu inventory](MENU-PARITY.md) compares the web app. Use the original Bloom blueprint (local `../../bloom/PROJECT.md`) and owner annotations (local `../../bloom/UI_COMMENTS.md`) for rationale.
 
-## Suggested next checkpoint
+## Current tasks · 21 December 2026
 
-Start with the [handoff and acceptance checks](HANDOFF.md). Use the proposed sequence there for new work. The notes below record earlier milestones and outstanding checks. The original planning documents are optional historical references on the owner’s machine.
+This list supersedes the dated milestones below. The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 through `9f16ce5`. The current review includes three subsequent local commits through `903e3b4`. The list describes the checked-out history. A merged PR establishes that code landed. Device checks and the completion conditions below remain separate.
 
-**Current checkpoint** · Follow the [integration audit brief](INTEGRATION-AUDIT.md) for PRs #7–37. Verify permission enforcement, automation, model requests, isolation, recovery, the Live view scroll regression and release packaging. Record reproducible findings before recommending changes. Follow with physical phone and laptop verification for live providers, large media playback, restored chats and the one-time view helper. Keep automatic delegation deferred.
+### Repair queue
 
-## Milestones and outstanding checks
+- [ ] **First, enforce Pause (F-02, #7, #21).** A paused catalog entry can still use a Notes grant. Revoke access explicitly in the meantime. Check the same state during preview, tool selection, dispatch and final writes for each built-in. Test queued and in-flight requests, a restart and two clients. Resume must respect a later revoke.
+- [ ] **Protect saved work (F-07, #10, #33).** Preserve the ordered Canvas versions on tree restore, remap turn IDs and verify sibling histories and undo. Keep restored grants off. Until verified, keep a separate data-directory backup.
+- [ ] **Correct diagnostics and activity (F-09, F-10, F-11, #7, #9, #21).** Capture the actual explanation request and assert its intended token limit and temperature. Scope disclosure history by room, identify job diagnostics in Activity and record real last-run times for each built-in.
+- [ ] **Finish event wiring (F-03, #21, #28).** Connect the catalog and rule editor to real event producers. Start with one local note from one sent phrase, no additional inference. Prove that preview, replay, edits and duplicate delivery cannot repeat the action. Check budgets, pause, Stop and timers before enabling wider automation.
+- [ ] **Clarify Ask (F-04, #29).** Make local answers, stored instructions and recent-action labels accurate. Keep scoped, model-powered help, settings actions, Sakura onboarding and reviewed history edits as later work.
+- [ ] **Preserve CHARX assets (F-08, #24, #30).** Round-trip the default main icon with and without an uploaded portrait.
+- [ ] **Stabilize the helper test (F-06, #8).** The audit traced the phone scroll change to field focus before the response. Wait for focus scrolling to settle, then check the same anchor across a real patch. Keep the privacy, focus, draft and pointer assertions.
+- [x] **Move Ask away from Hard Stop (F-01, #29).** The UI follow-up docked Ask. Firefox recovery now passes. Repeat keyboard, lock and HTTPS reconnect checks on the phone and laptop.
+- [x] **Repair publishing (F-05, #9, #19).** Include client MJS modules and build synthetic diagnostic paths at runtime. Keep the real path, starter and history checks. Dry run and local bare-remote publication passed. No GitHub push was performed in this pass.
+
+### Other merged work and remaining checks
+
+| PRs | Delivered | Verify next |
+| --- | --- | --- |
+| #11, #12, #15, #25, #27 | Context edits and conditions, split branch cursors, macros, paged history and on-demand settings | Check Inspect against Send on divergent long branches. Full message-body paging remains open. |
+| #13, #17, #19 | Theme presets, per-display wallpaper crop, atmosphere and four-window layout | Verify glare, scrolling, rotation, focus and attached menus on actual devices. |
+| #14, #16, #34 | Connection editing, detection, sampler constraints and favorite ordering | Check overlapping refreshes, provider wire names and unsupported explicit fields on real engines. Named thinking levels remain planned. |
+| #18, #23, #24, #26, #30 | Card versioning, field and artwork impact previews, CHARX, Trash and asset fields | Test recovery and conflicts. Add visual before-and-after artwork comparison. |
+| #20, #22, #37 | Thumbnails, video ranges and retained partial outputs | Interrupt a batch, restart, seek a large video and check saved outputs are neither lost nor repeated. |
+| #31, #32, #33, #35, #36 | Import preview, memory conflict guards, backup preview, selected-path export and tab-local Notes drafts | Test stale edits on two devices, draft isolation, import cancellation and branch-only export. |
+
+**After the PRs** · `2367b9f` added [vLLM diagnostics](VLLM-DEBUG.md) and `05d8923` addressed buffered stream display. Check the real provider through the owner's network path. `903e3b4` moved comparison setup into replies, restored single-model switching, added staged variants and custom author’s notes, retired standalone Samplers, updated the phone layout and added direct file uploads. Check waiting for Start, per-round seeds, focused-reply continuation, long-bubble swipes, GPU swaps, game performance and multi-file uploads. Older checkbox and bottom-half launcher milestones record superseded decisions.
+
+## App builder with interchangeable coding tools
+
+**Owner-requested exploration** · Let a character request a new app or a repair while normal dialogue continues. Keep the coding job separate from dialogue and from the future authenticated Pi operator. The Pi coding SDK is the first candidate. Aider is optional. Neither is a runtime dependency today.
+
+1. **Define the job.** Begin with a user-approved task, one app revision, allowed files and a selected model. Queue it with Bloom's existing local scheduling. Return progress, proposed changes, diagnostics, resource use and a preview. Keep Stop available. Do not give the character a terminal.
+2. **Prove containment and recovery.** Use an isolated copy of the app. Exclude the host checkout, unrelated rooms, drafts, keys and arbitrary network access. Recheck authorization and source revision at apply. Reject late results after Stop or revoke. Verify a failed build leaves the installed version untouched and rollback restores the previous version.
+3. **Pilot Pi.** After permission and recovery work, try an explicitly requested single-file Vault repair. Run the same task with direct model generation as the baseline. Use the same review screen and job records for each.
+4. **Benchmark Aider.** Try the same controlled setup with a pinned CLI in a separate worker. Disable automatic commits. Restrict the repository map to the supplied app. Compare creation, one targeted edit and repair from a redacted error. Use identical starting files, model, budget and acceptance tests. Record success, unrelated changes, latency, model loads, tokens and retries. Retain Aider only if results justify the extra runtime.
+5. **Expand only after review.** Add multi-file Vault bundles, manifests, packages, scoped app events and opt-in background repairs as separate work. Keep automatic delegation off pending an owner decision.
+
+Using Aider to review Bloom's source during development is independent of this roadmap. A developer can try it on a disposable clone with an approved model. Bloom's runtime, release script and normal development commands must continue to work without it.
+
+## Historical milestones and outstanding checks
 
 Media output recovery · Media Studio keeps saved outputs with their original job when later downloads fail, Stop wins or Bloom restarts. Check Queue and the originating chat for the saved count and the failure state. Recovery uses local records only. It never reruns the workflow, approves a request or applies a wallpaper.
 
@@ -97,9 +132,9 @@ For the side assistant, start with a settings lookup that loads no chat content.
 This is a proposed delivery order for Bloom A. Several phases have partial builds. The status of another implementation cannot establish completion here.
 
 1. **Blueprint and independent foundation.** Keep a single-owner browser OS, independent Node and SQLite code, an explicit migration and private local data. Update the plan when decisions change. The standalone project is published as bloom. One publishing command checks the final build, plan and handoff, scans outgoing history, commits release edits and pushes to origin/main. New files, edits, deletions, local exclusions and safe retries passed against a disposable remote. Keep local data out of releases. The phone has Home icons and a separate Recents view. Desktop keeps its full-width launcher and window controls.
-2. **Backend.** Chat jobs support event replay and interruption recovery. Extend cancellation to future queues. Provider selection and sampler translation cover the current OpenAI-compatible controls. Catalog parameter lists now narrow the allowed settings per model. Verify the mappings with real providers and extend detection beyond reported lists. Verify existing llama-swap status and GPU readings on real hardware. Extend telemetry and add indexed media, thumbnails and safe bundle storage. Verify backup, rollback and read-only migration before moving real data.
-3. **Shell, chat and tuning.** Verify the compact phone sheet, independent desktop windows, branch cursors, prompt breakdown and response metadata. Five tuning pages and a Send preview are available. Finish engine-specific constraints. Check named model profiles, llama-swap, the active load and error strip and sequential comparison together on live hardware. Keep records after disconnect.
-4. **Studios and app control.** Cards, personas, scoped lorebooks, Notes, Files, live scene patches, Media Studio and shared permission inspection are available for device testing. The one-time view helper is available. Add richer card and asset history, Canvas versions, HTML Vault, app bundles and background rules. Use [approved app actions](APPLICATION-CONTROLS.md) for drafts, inspections and ComfyUI jobs. No dedicated RPG mode.
+2. **Backend.** Chat jobs support event replay and interruption recovery. Extend cancellation to future queues. Provider selection and sampler translation cover the current OpenAI-compatible controls. Model metadata informs tool support. Owner-selected sampler values are translated without catalog filtering. Check real provider behavior. Verify existing llama-swap status and GPU readings on real hardware. Verify thumbnail caching and range playback. Extend telemetry, media indexing and bundle storage. Verify backup, rollback and read-only migration before moving real data.
+3. **Shell, chat and tuning.** Verify the compact phone sheet, independent desktop windows, branch cursors, prompt breakdown and response metadata. The compact tuning sheet, model detail pages and Send preview are available. Verify sampler constraints and add per-model thinking levels. Check named model profiles, llama-swap, the active load and error strip and sequential comparison together on live hardware. Keep records after disconnect.
+4. **Studios and app control.** Cards, personas, scoped lorebooks, Notes, Files, live scene patches, Media Studio and shared permission inspection are available for device testing. The one-time view helper is available. Preserve version history on restore. Extend single-file HTML Vault to packages and connect background rules. Use [approved app actions](APPLICATION-CONTROLS.md) for drafts, inspections and ComfyUI jobs. No dedicated RPG mode.
 5. **Operator, stage and release.** Reserve elevated operation for one designated Pi profile after owner authentication and network restrictions. Keep models away from privileged controls in the password-free build. Human-operated Ovis is a native Bloom app backed by the local Ovis herdr plugin bridge with workspace/pane list, device selection, agent conversation, prompt answers, terminal view and replies. Owner verified it on the physical phone and laptop. Keep its privileged pane control on trusted networks until Bloom has owner authentication. Plan the Run Log, scoped workspace and dashboard actions. Test reaction video, optional Live2D, PWA installation and an optional Electron package. Keep shared media and private room history distinct.
 
 ## Live views
