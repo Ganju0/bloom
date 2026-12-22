@@ -1,30 +1,139 @@
 // Shared by chat, prompt assembly and the sandbox routes. Never interpret
 // arbitrary tags in prose as apps. Raw replies need a complete HTML root.
-const documentStart = /\s*(?:<!--\s*bloom:(?:app|wallpaper)\s*-->\s*)?(?:<!doctype\s+html\s*>\s*)?<html(?=[\s>])/iy;
-const opening = /(`{3}|~~~)[ \t]*(html)?[ \t]*\r?\n|<!--\s*bloom:(?:app|wallpaper)\s*-->|<!doctype\s+html\s*>|^[ \t]*<html(?=[\s>])/gim;
+const documentStart =
+  /\s*(?:<!--\s*bloom:(?:app|wallpaper)\s*-->\s*)?(?:<!doctype\s+html\s*>\s*)?<html(?=[\s>])/iy;
+
+function findFenceClose(text, fenceChar, fenceLen, from) {
+  const re = new RegExp(`^[ \\t]*${fenceChar}{${fenceLen},}[ \\t]*(?=\\r?\\n|$)`, 'gm');
+  re.lastIndex = from;
+  return re.exec(text);
+}
+
+function findRawHtmlClose(text, from) {
+  // Scan for </html> while skipping <script>...</script> and <style>...</style> bodies
+  // so string literals like `const s = "</html>";` inside scripts never truncate the document.
+  const token = /<(script|style)(?=[\s>])[^>]*>|<\/html\s*>/gi;
+  token.lastIndex = from;
+  let m;
+  while ((m = token.exec(text))) {
+    if (m[1]) {
+      const endTag = new RegExp(`<\\/${m[1]}\\s*>`, 'gi');
+      endTag.lastIndex = token.lastIndex;
+      const closed = endTag.exec(text);
+      if (!closed) return null;
+      token.lastIndex = endTag.lastIndex;
+    } else {
+      return { index: m.index, end: token.lastIndex };
+    }
+  }
+  return null;
+}
+
+function findCodeRanges(text) {
+  // Identify non-HTML fenced code blocks and inline backtick code spans so HTML
+  // examples inside ```text, ```markdown, or `<!doctype html>...` are never extracted.
+  const ranges = [];
+  let i = 0;
+  const len = text.length;
+  while (i < len) {
+    const atLineStart = i === 0 || text[i - 1] === '\n';
+    if (atLineStart) {
+      let j = i;
+      while (j < len && (text[j] === ' ' || text[j] === '\t')) j++;
+      if ((text[j] === '`' || text[j] === '~') && text[j + 1] === text[j] && text[j + 2] === text[j]) {
+        const ch = text[j];
+        let k = j;
+        while (k < len && text[k] === ch) k++;
+        const fenceLen = k - j;
+        const nl = text.indexOf('\n', k);
+        const infoEnd = nl === -1 ? len : nl;
+        const info = text.slice(k, infoEnd).trim().toLowerCase();
+        const close = nl === -1 ? null : findFenceClose(text, ch, fenceLen, nl + 1);
+        const blockEnd = close ? close.index + close[0].length : len;
+        if (info && info !== 'html') {
+          ranges.push([i, blockEnd]);
+        }
+        i = blockEnd;
+        continue;
+      }
+    }
+    if (text[i] === '`') {
+      let k = i;
+      while (k < len && text[k] === '`') k++;
+      const tickLen = k - i;
+      const delim = '`'.repeat(tickLen);
+      let search = k;
+      let found = -1;
+      while (search < len) {
+        const idx = text.indexOf(delim, search);
+        if (idx === -1) break;
+        if (text[idx - 1] !== '`' && text[idx + tickLen] !== '`') {
+          found = idx + tickLen;
+          break;
+        }
+        search = idx + 1;
+      }
+      if (found !== -1) {
+        ranges.push([i, found]);
+        i = found;
+        continue;
+      }
+    }
+    i++;
+  }
+  return ranges;
+}
+
+function insideRanges(pos, ranges) {
+  for (const [a, b] of ranges) {
+    if (pos >= a && pos < b) return b;
+    if (a > pos) break;
+  }
+  return -1;
+}
+
+const opening =
+  /^[ \t]*(`{3,}|~{3,})[ \t]*(html)?[ \t]*\r?\n|<!--\s*bloom:(?:app|wallpaper)\s*-->|<!doctype\s+html\s*>|^[ \t]*<html(?=[\s>])/gim;
 
 function* blocks(text) {
+  const skipRanges = findCodeRanges(text);
   const scan = new RegExp(opening);
   let match;
   while ((match = scan.exec(text))) {
-    const [, fence, language] = match;
     const start = match.index;
+    const skipTo = insideRanges(start, skipRanges);
+    if (skipTo !== -1) {
+      scan.lastIndex = skipTo;
+      continue;
+    }
+    const [, fence, language] = match;
     const body = fence ? scan.lastIndex : start;
     if (!language) {
       documentStart.lastIndex = body;
       if (!documentStart.test(text)) continue;
     }
-    const close = fence ? new RegExp(fence, 'g') : /<\/html\s*>/gi;
-    close.lastIndex = body;
-    const end = close.exec(text);
-    if (!end) {
-      // Suppress source during generation without making a partial document runnable.
-      if (fence || /^\s*<(?:!doctype|!--|html\b[^>]*>\s*<)/i.test(text.slice(body)))
-        yield {start, end:text.length, html:''};
-      break;
+    if (fence) {
+      const end = findFenceClose(text, fence[0], fence.length, body);
+      if (!end) {
+        // Suppress source during generation without making a partial document runnable.
+        yield { start, end: text.length, html: '' };
+        return;
+      }
+      const blockEnd = end.index + end[0].length;
+      const html = text.slice(body, end.index);
+      yield { start, end: blockEnd, html };
+      return;
+    } else {
+      const end = findRawHtmlClose(text, body);
+      if (!end) {
+        // Suppress partial raw HTML document during streaming without executing it.
+        if (/^\s*<(?:!doctype|!--|html(?:\s|>))/i.test(text.slice(body)))
+          yield { start, end: text.length, html: '' };
+        return;
+      }
+      yield { start, end: end.end, html: text.slice(body, end.end) };
+      return;
     }
-    scan.lastIndex = close.lastIndex;
-    yield {start, end:scan.lastIndex, html:text.slice(body, fence ? end.index : scan.lastIndex)};
   }
 }
 
@@ -35,9 +144,10 @@ export function extractCanvasHtml(content) {
 }
 
 export function replaceCanvasHtml(content, replacement = '[Interactive HTML canvas]') {
-  let result = '', offset = 0;
+  let result = '',
+    offset = 0;
   for (const block of blocks(content)) {
-    result += content.slice(offset,block.start) + replacement;
+    result += content.slice(offset, block.start) + replacement;
     offset = block.end;
   }
   return result + content.slice(offset);

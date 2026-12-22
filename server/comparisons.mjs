@@ -126,7 +126,7 @@ export function comparisons({ one, all, run }) {
         if (message.turn) message.turn = mapped(message.turn);
         if (message.image) message.image = mapped(message.image);
       }
-      const candidates = group.candidates.map((item) => ({ ...item, job: jobs.get(item.job) }));
+      const candidates = group.candidates.map((item) => ({ ...item, job: jobs.get(item.job), ...(item.turn ? { turn: mapped(item.turn) } : {}) }));
       start(id, chat, mapped(group.parent), candidates, frozen);
       run('UPDATE comparison_sets SET status=?,kept=? WHERE id=?',
         group.status === 'running' ? 'interrupted' : group.status, mapped(group.kept), id);
