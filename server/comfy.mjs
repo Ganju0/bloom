@@ -236,7 +236,7 @@ function collectNotes(nodes, notes) {
   }
 }
 
-function flattenGraph(graph, subgraphsById, objectInfo, prefix, outerInputLookup, notes, promotedHints) {
+function flattenGraph(graph, subgraphsById, objectInfo, prefix, outerInputLookup, notes, promotedHints, visiting = new Set()) {
   const api = {};
   const meta = {};
   const links = normalizeLinks(graph.links);
@@ -250,6 +250,9 @@ function flattenGraph(graph, subgraphsById, objectInfo, prefix, outerInputLookup
   // First recursively expand any subgraph nodes inside this graph.
   function expandSubgraph(node) {
     if (subResults.has(node.id)) return subResults.get(node.id);
+    if (visiting.has(node.type) || visiting.size >= 32) {
+      throw new Error('Cyclic ComfyUI subgraph detected.');
+    }
     const subDef = subgraphsById.get(node.type);
     const subPrefix = prefix ? prefix + ':' + node.id : String(node.id);
     const subInputMap = new Map();
@@ -302,6 +305,8 @@ function flattenGraph(graph, subgraphsById, objectInfo, prefix, outerInputLookup
       }
     }
 
+    const nextVisiting = new Set(visiting);
+    nextVisiting.add(node.type);
     const inner = flattenGraph(
       subDef,
       subgraphsById,
@@ -310,6 +315,7 @@ function flattenGraph(graph, subgraphsById, objectInfo, prefix, outerInputLookup
       subInputMap,
       notes,
       promotedHints,
+      nextVisiting,
     );
     Object.assign(api, inner.api);
     Object.assign(meta, inner.meta);

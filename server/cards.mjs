@@ -1,9 +1,21 @@
 import { crc32 } from 'node:zlib';
 import { readCharx } from './charx.mjs';
+function rejectUnresolvedEmbeddedAssets(card) {
+  const assets = card?.data?.assets;
+  if (!Array.isArray(assets)) return;
+  for (const asset of assets) {
+    if (typeof asset?.uri === 'string' && asset.uri.startsWith('embeded://')) {
+      throw Error('Missing embedded CHARX asset.');
+    }
+  }
+}
+
 export function parseCard(bytes) {
   if (bytes.length >= 4 && bytes.readUInt32LE(0) === 0x04034b50) return readCharx(bytes);
   if (!bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
-    return { card: JSON.parse(bytes.toString()), image: null };
+    const card = JSON.parse(bytes.toString());
+    rejectUnresolvedEmbeddedAssets(card);
+    return { card, image: null };
   }
   const fields = {};
   for (let i = 8; i + 12 <= bytes.length; ) {
@@ -17,7 +29,9 @@ export function parseCard(bytes) {
   }
   const data = fields.ccv3 || fields.chara;
   if (!data) throw Error('No character data in this PNG. Use a V2/V3 card or JSON.');
-  return { card: JSON.parse(Buffer.from(data, 'base64').toString()), image: bytes };
+  const card = JSON.parse(Buffer.from(data, 'base64').toString());
+  rejectUnresolvedEmbeddedAssets(card);
+  return { card, image: bytes };
 }
 
 export function character(card) {

@@ -83,6 +83,7 @@ function normalizeCondition(trigger, raw) {
       throw new Error('Timer intervalMs must be between 1000 ms and 30 days.');
     }
     ensure(dueAt !== null || intervalMs !== null, 'Timer rules require dueAt or intervalMs.');
+    ensure(!(dueAt !== null && intervalMs !== null), 'Timer rules must specify either dueAt or intervalMs, not both.');
     return { dueAt, intervalMs };
   }
   // app_event
@@ -215,6 +216,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
     const maxReplies = clampInt(input.maxReplies, 5, 0, MAX_BUDGET, 'Max replies');
     const callBudget = clampInt(input.callBudget, 10, 0, MAX_BUDGET, 'Call budget');
     const room = input.room ? String(input.room) : null;
+    ensure(!(trigger === 'timer' && effect === 'add_note' && !room), 'Timer add_note rules require a target room.');
     const paused = input.paused ? 1 : 0;
     const now = Date.now();
     const id = 'er_' + crypto.randomUUID().slice(0, 12);
@@ -251,6 +253,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
     const pattern = patch.pattern !== undefined ? cleanText(patch.pattern, 200, 'Trigger pattern', true) : existing.pattern;
     const effect = patch.effect !== undefined ? String(patch.effect) : existing.effect;
     ensure(VALID_EFFECTS.has(effect), 'Unsupported effect type.');
+    ensure(!(trigger === 'timer' && effect === 'add_note' && !existing.room), 'Timer add_note rules require a target room.');
     const condition =
       patch.condition !== undefined || patch.trigger !== undefined
         ? normalizeCondition(trigger, patch.condition ?? existing.condition)
@@ -496,15 +499,16 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       // A scheduled tick belongs to one rule. Avoid repeatedly logging an
       // exhausted budget every 15 seconds until the owner resets it.
       if (rule.callBudget && rule.callsUsed >= rule.callBudget) continue;
+      if (rule.effect === 'add_note' && !rule.room) continue;
       if (rule.effect === 'queue_notice' && rule.maxReplies && rule.repliesUsed >= rule.maxReplies) continue;
       if (rule.condition.intervalMs != null && ts - (rule.lastTriggeredAt ?? rule.createdAt) < rule.condition.intervalMs) continue;
       if (rule.lastTriggeredAt != null && ts - rule.lastTriggeredAt < rule.cooldownMs) continue;
       const check = matchesTrigger(rule, { trigger: 'timer', now: ts });
       if (!check.hit) continue;
       const slot =
-        rule.condition.dueAt != null
-          ? `due:${rule.condition.dueAt}`
-          : `slot:${Math.floor(ts / rule.condition.intervalMs)}`;
+        rule.condition.intervalMs != null
+          ? `slot:${Math.floor(ts / rule.condition.intervalMs)}`
+          : `due:${rule.condition.dueAt}`;
       const res = fire({
         trigger: 'timer',
         room: rule.room,

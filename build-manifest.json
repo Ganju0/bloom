@@ -8,7 +8,7 @@
   "public/project-plan.html": "038df5653f569bc71b81dd8451f64ef138c791a6045bd11d10abed483f19fdf6",
   "server/app-tools.mjs": "eb7a4713596fdfd57de1868506b22538f618e7542acf1a5c1dbc8825ae3a1212",
   "server/canvas-html.mjs": "700afe4fef174a87794bf1462c3ce05cad45f62209f9f99cd6f468ffce722012",
-  "server/comfy.mjs": "49e4ad7c2ab5b3c477502c7bba119039777628372b813ce3e4070da0a625f12a",
+  "server/comfy.mjs": "e5f4d419defe95f049e81365af25e00f210cb4e83f995a8b0e5a450ccf5eba78",
   "server/context.mjs": "d4533927b98794612fcfdad4d9e18787e2e7e1ca40b48c0efb1702f3b1ac6451",
   "server/engines.mjs": "0c1fc22be8c76a6ce3355acddaa8d4049d693d38d9de71426588fa025d8d15b4",
   "server/inference.mjs": "23de62686d1b1198f8f91843f78d2fd84a5fc8dbdfeb4da888a5f5f5d39a01fa",
