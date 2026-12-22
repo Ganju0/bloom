@@ -329,3 +329,15 @@ main.phone .floatingCanvasWin {
 .linkPanel label { display:grid; grid-template-columns:auto minmax(0,1fr); }
 .linkPanel summary { padding:12px 0; cursor:pointer; }
 .vaultChat .appActions { flex-wrap:wrap; gap:4px; }
+@media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
+  .floatingCanvasBar {
+    min-height: 48px;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+  }
+  .floatingCanvasBar button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+}

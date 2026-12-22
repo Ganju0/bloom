@@ -949,6 +949,28 @@ nav,
 .ovisText del {
   opacity: 0.7;
 }
+.chat .prose .proseTableWrap {
+  overflow-x: auto;
+  max-width: 100%;
+  margin: 6px 0;
+}
+.chat .prose table {
+  border-collapse: collapse;
+  min-width: 100%;
+  font-size: 0.95em;
+  white-space: normal;
+}
+.chat .prose th,
+.chat .prose td {
+  border: 1px solid var(--line);
+  padding: 4px 6px;
+  text-align: left;
+  vertical-align: top;
+  white-space: normal;
+}
+.chat .prose th {
+  background: var(--soft);
+}
 .ovisText .proseTableWrap {
   overflow-x: auto;
   margin: 6px 0;

@@ -766,6 +766,7 @@ export function Appearance({
   accent,
   original,
   mobile,
+  frameView,
   fonts,
   uploadFont,
   switchGlass,
@@ -775,6 +776,7 @@ export function Appearance({
   accent: string;
   original?: boolean;
   mobile: boolean;
+  frameView: 'desktop' | 'mobile';
   fonts: CustomFont[];
   uploadFont: (file: File) => Promise<CustomFont | undefined>;
   switchGlass: (mode: 'openbloom' | 'room' | 'classic') => void;
@@ -799,6 +801,17 @@ export function Appearance({
     y: 'Wallpaper Y',
     zoom: 'Zoom',
   };
+  const savedFrame = look.frames?.[frameView];
+  const frameX = savedFrame?.x ?? look.x;
+  const frameY = savedFrame?.y ?? look.y;
+  const frameZoom = savedFrame?.zoom ?? look.zoom;
+  const updateFrame = (patch: Partial<{ x: number; y: number; zoom: number }>) => {
+    const nextFrames = {
+      ...(look.frames || {}),
+      [frameView]: { x: frameX, y: frameY, zoom: frameZoom, fit: savedFrame?.fit ?? look.fit ?? '', ...patch },
+    };
+    set({ ...look, frames: nextFrames });
+  };
   const sliders = (keys: string[]) =>
     Object.entries(fields)
       .filter(([key]) => keys.includes(key))
@@ -806,7 +819,15 @@ export function Appearance({
         const min = key === 'size' ? 11 : key === 'zoom' ? 100 : 0;
         const max =
           key === 'size' ? 22 : key === 'zoom' ? 250 : ['blur', 'frost'].includes(key) ? 32 : 100;
-        const value = look[key as keyof typeof fields];
+        const isFrame = key === 'x' || key === 'y' || key === 'zoom';
+        const value =
+          key === 'x'
+            ? frameX
+            : key === 'y'
+              ? frameY
+              : key === 'zoom'
+                ? frameZoom
+                : look[key as keyof typeof fields];
         return (
           <label key={key} className="range simple">
             {title}
@@ -816,7 +837,11 @@ export function Appearance({
               max={max}
               value={value}
               style={trackFill(value, min, max)}
-              onChange={(e) => set({ ...look, [key]: +e.target.value })}
+              onChange={(e) =>
+                isFrame
+                  ? updateFrame({ [key]: +e.target.value })
+                  : set({ ...look, [key]: +e.target.value })
+              }
             />
             <small>{value}</small>
           </label>
@@ -956,7 +981,7 @@ export function Appearance({
         </div>
         {fontError && <small role="alert">{fontError}</small>}
         {sliders(['size', 'x', 'y', 'zoom'])}
-        <button className="quiet" onClick={() => set({ ...look, x: 50, y: 50, zoom: 100 })}>
+        <button className="quiet" onClick={() => updateFrame({ x: 50, y: 50, zoom: 100 })}>
           Center wallpaper
         </button>
       </div>
