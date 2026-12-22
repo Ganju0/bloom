@@ -362,3 +362,158 @@ test('HTTP server exposes /api/llamaswap endpoints without leaking connection ke
   await service.core.action('deleteCustomModel', { id: saved.customModel.id, expectedUpdated: saved.customModel.updated });
   assert.equal(service.core.state().customModels.length, 0);
 });
+
+test('llama-swap scrubs proxy URLs, --hf-token flags, and quoted JSON secrets in state, logs, and SSE', async (t) => {
+  assert.equal(
+    sanitizeCommand('llama-server --hf-token hf_secret123 --hf_token=hf_secret456 --api-key="sk-999"'),
+    'llama-server --hf-token [redacted] --hf_token=[redacted] --api-key=[redacted]',
+  );
+  assert.equal(
+    sanitizeCommand('http://admin:superpass@127.0.0.1:9000/v1?token=tok123&api_key=ak456'),
+    'http://[redacted]@127.0.0.1:9000/v1?token=[redacted]&api_key=[redacted]',
+  );
+  const scrubbedLog = sanitizeLogLine('{"api_key":"sk-live-999","password":"pw-secret","hf_token":"hf_secret_val"}');
+  assert.ok(!scrubbedLog.includes('sk-live-999'), scrubbedLog);
+  assert.ok(!scrubbedLog.includes('pw-secret'), scrubbedLog);
+  assert.ok(!scrubbedLog.includes('hf_secret_val'), scrubbedLog);
+
+  const bridge = createLlamaSwapBridge({
+    getConnections: () => [
+      { id: 'sec-1', name: 'Swap', url: 'http://swap.invalid:8888/v1', key: 'conn-key', models: ['M1'] },
+    ],
+    fetcher: async (url) => {
+      const u = String(url);
+      if (u.endsWith('/running')) {
+        return Response.json({
+          running: [
+            {
+              model: 'M1',
+              state: 'ready',
+              cmd: 'llama-server --hf-token hf_secret123',
+              proxy: 'http://user:pass@127.0.0.1:9000/?token=proxy_tok',
+            },
+          ],
+        });
+      }
+      if (u.endsWith('/api/events')) {
+        const stream = new ReadableStream({
+          start(ctrl) {
+            ctrl.enqueue(
+              new TextEncoder().encode(
+                'data:' +
+                  JSON.stringify({
+                    type: 'logData',
+                    data: JSON.stringify({ data: '{"api_key":"sk-live-999","password":"pw-secret"}\n', source: 'proxy' }),
+                  }) +
+                  '\n\n',
+              ),
+            );
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      return Response.json({});
+    },
+  });
+  t.after(() => bridge.close());
+
+  const st = await bridge.fullState('sec-1');
+  await new Promise((r) => setTimeout(r, 30));
+  const st2 = await bridge.fullState('sec-1');
+  const serialized = JSON.stringify(st2);
+  for (const secret of ['hf_secret123', 'user:pass', 'proxy_tok', 'sk-live-999', 'pw-secret']) {
+    assert.ok(!serialized.includes(secret), `Secret leaked in fullState: ${secret}`);
+  }
+
+  // Verify SSE subscriber snapshot also scrubs cmd, proxy, and logs
+  const chunks = [];
+  const fakeRes = {
+    writeHead() {},
+    write(chunk) { chunks.push(String(chunk)); },
+    end() {},
+    on() {},
+  };
+  bridge.handle(
+    { method: 'GET', headers: {} },
+    fakeRes,
+    new URL('http://127.0.0.1/api/llamaswap/events?id=sec-1'),
+  );
+  const sseText = chunks.join('');
+  for (const secret of ['hf_secret123', 'user:pass', 'proxy_tok', 'sk-live-999', 'pw-secret']) {
+    assert.ok(!sseText.includes(secret), `Secret leaked in SSE snapshot: ${secret}`);
+  }
+});
+
+test('llama-swap clearLogs clears/filters logTimeline and URL/key changes reset tracker state', async (t) => {
+  let conn = { id: 'c1', name: 'Swap A', url: 'http://swap-a.invalid:8888/v1', key: 'key-a', models: ['Model-A'] };
+  let activeStream = true;
+  const bridge = createLlamaSwapBridge({
+    getConnections: () => [conn],
+    fetcher: async (url, opts = {}) => {
+      const u = String(url);
+      if (u.endsWith('/running')) {
+        if (u.includes('swap-a')) {
+          return Response.json({ running: [{ model: 'Model-A', state: 'ready', cmd: 'llama-server' }] });
+        }
+        if (opts.headers?.Authorization === 'Bearer key-b') {
+          return Response.json({ running: [{ model: 'Model-C', state: 'ready', cmd: 'llama-server' }] });
+        }
+        return Response.json({ running: [{ model: 'Model-B', state: 'ready', cmd: 'llama-server' }] });
+      }
+      if (u.endsWith('/api/version')) return Response.json({ version: u.includes('swap-a') ? 'v1' : 'v2' });
+      if (u.endsWith('/api/profiles')) {
+        return Response.json({ active: u.includes('swap-a') ? 'p-a' : 'p-b', profiles: [u.includes('swap-a') ? 'p-a' : 'p-b'] });
+      }
+      if (u.endsWith('/api/events')) {
+        const stream = new ReadableStream({
+          start(ctrl) {
+            if (u.includes('swap-a')) {
+              ctrl.enqueue(new TextEncoder().encode('data:' + JSON.stringify({ type: 'logData', data: JSON.stringify({ data: 'proxy-a\n', source: 'proxy' }) }) + '\n\n'));
+              ctrl.enqueue(new TextEncoder().encode('data:' + JSON.stringify({ type: 'logData', data: JSON.stringify({ data: 'upstream-a\n', source: 'upstream' }) }) + '\n\n'));
+            }
+            opts.signal?.addEventListener('abort', () => {
+              try { ctrl.close(); } catch {}
+            });
+          },
+        });
+        return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+      }
+      return Response.json({});
+    },
+  });
+  t.after(() => bridge.close());
+
+  await bridge.fullState('c1');
+  await new Promise((r) => setTimeout(r, 30));
+  const beforeClear = await bridge.fullState('c1');
+  assert.ok(beforeClear.logs.timeline.some((e) => e.source === 'proxy'));
+  assert.ok(beforeClear.logs.timeline.some((e) => e.source === 'upstream'));
+
+  // M-05: clearing proxy filters logTimeline
+  bridge.clearLogs('c1', 'proxy');
+  const afterProxyClear = await bridge.fullState('c1');
+  assert.equal(afterProxyClear.logs.proxy.length, 0);
+  assert.ok(!afterProxyClear.logs.timeline.some((e) => e.source === 'proxy'));
+  assert.ok(afterProxyClear.logs.timeline.some((e) => e.source === 'upstream'));
+
+  // M-05: clearing all empties logTimeline
+  bridge.clearLogs('c1', 'all');
+  const afterAllClear = await bridge.fullState('c1');
+  assert.equal(afterAllClear.logs.upstream.length, 0);
+  assert.equal(afterAllClear.logs.timeline.length, 0);
+
+  // M-04: changing URL resets stale models, logs, version, profiles
+  conn = { id: 'c1', name: 'Swap B', url: 'http://swap-b.invalid:9999/v1', key: 'key-a', models: ['Model-B'] };
+  const afterUrlChange = await bridge.fullState('c1');
+  assert.ok(!afterUrlChange.models.some((m) => m.id === 'Model-A'), 'Stale Model-A should not survive URL change');
+  assert.ok(afterUrlChange.models.some((m) => m.id === 'Model-B'));
+  assert.equal(afterUrlChange.version, 'v2');
+  assert.equal(afterUrlChange.profiles.active, 'p-b');
+  assert.equal(afterUrlChange.logs.timeline.length, 0);
+
+  // M-04: changing key also resets tracker state
+  conn = { id: 'c1', name: 'Swap B', url: 'http://swap-b.invalid:9999/v1', key: 'key-b', models: ['Model-C'] };
+  const afterKeyChange = await bridge.fullState('c1');
+  assert.ok(!afterKeyChange.models.some((m) => m.id === 'Model-B'), 'Stale Model-B should not survive key change');
+  assert.ok(afterKeyChange.models.some((m) => m.id === 'Model-C'));
+});
