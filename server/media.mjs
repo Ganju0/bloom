@@ -1224,6 +1224,49 @@ export function createMediaSystem({
     return task.submitted;
   }
 
+  async function awaitJobCompletion(id, signal) {
+    const task = liveJobs.get(id);
+    if (task?.done) {
+      if (signal) {
+        signal.throwIfAborted();
+        await new Promise((resolve, reject) => {
+          const onAbort = () => reject(signal.reason || new DOMException('Aborted', 'AbortError'));
+          signal.addEventListener('abort', onAbort, { once: true });
+          task.done.then(
+            () => {
+              signal.removeEventListener('abort', onAbort);
+              resolve();
+            },
+            (err) => {
+              signal.removeEventListener('abort', onAbort);
+              reject(err);
+            },
+          );
+        });
+      } else {
+        await task.done;
+      }
+    }
+    const row = one('SELECT * FROM comfy_jobs WHERE id=?', id);
+    if (!row) return { ok: false, status: 'failed', error: 'Job not found.', media: [] };
+    const job = formatJob(row);
+    const items = job.mediaIds
+      .map((mid) => one('SELECT id, kind, mime FROM media_assets WHERE id=?', mid))
+      .filter(Boolean)
+      .map((a) => ({
+        id: a.id,
+        kind: a.kind,
+        mime: a.mime,
+        url: '/api/media?id=' + encodeURIComponent(a.id),
+      }));
+    return {
+      ok: job.status === 'done',
+      status: job.status,
+      error: job.error || null,
+      media: items,
+    };
+  }
+
   function onChatDeleted(chatId) {
     run('UPDATE comfy_jobs SET chat=NULL, turn=NULL WHERE chat=?', chatId);
     run('UPDATE media_assets SET chat_id=NULL, turn_id=NULL WHERE chat_id=?', chatId);
@@ -1265,6 +1308,7 @@ export function createMediaSystem({
     dismissJob,
     stopJob,
     awaitJobSubmission,
+    awaitJobCompletion,
     onChatDeleted,
     hasRunning: () => liveJobs.size > 0,
     close: async () => {

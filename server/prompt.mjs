@@ -317,6 +317,7 @@ export function assemble(
       add(
         'ComfyUI instructions',
         'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_list_media to see recent Gallery images/videos, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, comfy_send_to_studio to draft a prompt and settings into the Media Studio Create UI without running the GPU, ' + (editing?.enabled ? 'and comfy_generate for Gallery media. Wallpaper requires artwork review.' : 'comfy_set_wallpaper to apply a Gallery image as this room’s wallpaper (or reset it), and comfy_generate to generate an image/video inline in chat (optionally setting it as wallpaper on completion).') +
+          ' Gallery images and videos returned by comfy_list_media or comfy_generate (pass wait: true to get finished /api/media?id=... URLs in the same reply) can be embedded directly in HTML Canvas apps, Vault apps, and HTML wallpapers via <img src="/api/media?id=...">, <video src="/api/media?id=...">, or CSS background-image.' +
           (comfy.confirm ? ' GPU runs require owner confirmation before starting.' : ''),
       );
     }
