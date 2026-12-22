@@ -53,4 +53,23 @@ export async function checkPopupAssistant(page) {
 
   await page.click('button[aria-label="Close assistant"]');
   await page.waitForSelector('.popupAssistantDialog', { state: 'detached' });
+
+  // Phone gripAsk alignment & hit target (UI-BUG-4) + landscape Chat menu fit (UI-BUG-2)
+  const gripBox320 = await page.locator('.chat .grip').boundingBox();
+  const askBox320 = await page.locator('.grip .gripAsk').boundingBox();
+  assert.ok(gripBox320 && askBox320, 'Phone grip and gripAsk must be visible at 320px');
+  assert.ok(askBox320.y >= gripBox320.y, `gripAsk must not clip above grip (${askBox320.y} < ${gripBox320.y})`);
+  assert.ok(askBox320.width >= 32, `gripAsk width should be >= 32px, got ${askBox320.width}`);
+
+  await page.setViewportSize({ width: 844, height: 390 });
+  const gripBoxLand = await page.locator('.chat .grip').boundingBox();
+  const askBoxLand = await page.locator('.grip .gripAsk').boundingBox();
+  assert.ok(gripBoxLand && askBoxLand && askBoxLand.y >= gripBoxLand.y, 'gripAsk must not clip in phone landscape');
+  await page.getByRole('button', { name: 'Chat menu', exact: true }).click();
+  await page.waitForSelector('.pop');
+  const menuBox = await page.locator('.pop').boundingBox();
+  assert.ok(menuBox && menuBox.y >= gripBoxLand.y + gripBoxLand.height, `Landscape Chat menu must stay below grip (y=${menuBox?.y})`);
+  assert.ok(menuBox.y + menuBox.height <= 390.5, 'Landscape Chat menu must stay inside viewport');
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.pop', { state: 'detached' });
 }
