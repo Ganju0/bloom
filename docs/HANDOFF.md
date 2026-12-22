@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This handles one owner-approved reply on the primary chat and reviewed sends. Pause covers this bridge. Assignment A remains open for other tools. Test LAN reconnect and real models before extending access.
+
 **22 December · HTML apps and wallpapers** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
 
 **22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 is repaired for new backups. Pause (F-02) remains open. Check the current source before relying on older status notes.

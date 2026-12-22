@@ -2,6 +2,16 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Chat inside a saved app
+
+Owner direction · Connect standalone HTML apps to the same conversation and model setup as standard chat. Keep history readable without an app.
+
+Implemented · App chat targets the selected primary conversation. The owner may share the current reply or review and send a separate text draft, including an app suggestion. Bloom runs the ordinary chat job with model tools off and forwards display snapshots for that one answer. Switching interfaces preserves the job. Each viewer has independent access tied to its app version, room, branch and turn. Pause ends these grants and cancels app messages waiting for dispatch. End sharing detaches only this window. Stop cancels the chat job. A visible app receiving the reply no longer gets a duplicate toast over its controls. Other reply notifications strip hidden reasoning and HTML.
+
+Scope · No attachments, transcript reads, direct provider requests, independent jobs or automatic sending. A granted app can retain shared text. A browser reload requires a fresh share. The broader built-in Pause repair is still open.
+
+Verification · The build, TypeScript, 49 test files and publication dry run passed. Firefox simulated a 320 px phone review, editing an app proposal, switching mid-stream to native chat and back, receiving the completed reply and sharing it again with one provider request. Desktop cancel, Pause from another client, Settings → Apps and Project Plan passed. Server checks covered two viewers, buffered completion, saved usage, revocation, Stop, restart, branch and version invalidation, and Pause while queued for a local model. A tight-context regression led to a shorter Canvas prompt. Canvas activity no longer advances the Notes timestamp. Repeat on a physical phone and laptop with a real model, a network interruption and a phone lock.
+
 ## 22 December · Room apps and live wallpaper
 
 Owner direction · Let a character make single-file HTML apps and live wallpaper in normal chat. The user previews the reply and chooses Install app or Set wallpaper. The suggestion changes which action appears first. It grants no permission. The server checks the reviewed HTML against the assistant turn in this room.
@@ -50,7 +60,7 @@ Owner direction · Bloom can become the setting of a game. A character can resha
 
 Design rule · Configure models once. A new interface should be able to reuse the conversation, or request its own bounded task using a saved model. Preserve the standard chat for everyday use, inspection and recovery. Keep inline HTML, native Live views above the composer and independent apps as complementary choices. Use game examples and themes to test what users can invent. Avoid a separate mode or fixed palette for every example.
 
-Status · In progress. Vault apps launch independently and save state. Observing app activity, coordinating multiple props, streaming to HTML and requesting inference from HTML are open. See [Project Plan](../PROJECT-PLAN.md) topics `living-desktop` and `app-models`. The proposed test order and unresolved save boundaries are in the [roadmap](../ROADMAP.md#living-desktop-and-shared-models).
+Status · In progress. Vault apps launch independently, save state, receive individual approved replies and propose user messages. App observation, coordination and independent inference remain open. See the [roadmap](../ROADMAP.md#living-desktop-and-shared-models).
 
 Plan verification · Build, TypeScript and Project Plan browser checks passed at 320–1920 px. All 39 prior topics survived. The HTML edition contains the new chat extensions topic for 40 total. A disposable mock comparison verified six requests, matched seeds and recovery of settings and prompts. No extension, drift benchmark or embedding trial ran. The existing inline Canvas fork test passed. Standalone app branching and group chat remain planned. 46 of 47 test files passed. The remaining Vault HTTP test could not bind loopback in this sandbox (EPERM). Physical phone and laptop checks and live model trials remain outstanding. This update changes planning and generated documentation only.
 

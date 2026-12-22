@@ -1,3 +1,4 @@
+import { viewerBridge } from './vault-chat.mjs';
 import { sendMedia } from './media-response.mjs';
 import { canvasBridge } from './canvas.mjs';
 import { planDocuments } from './plan-documents.mjs';
@@ -199,7 +200,8 @@ export function app({
           'Content-Security-Policy':
             "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
         });
-        return res.end(canvasBridge(app.state, null) + app.html);
+        const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
+        return res.end(canvasBridge(app.state, null) + bridge + app.html);
       }
       if (path === '/api/canvas-library') {
         return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));

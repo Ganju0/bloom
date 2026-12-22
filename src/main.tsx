@@ -1,3 +1,4 @@
+import { visibleReply } from './history';
 import { Files, Notes, useNoteDrafts } from './files';
 import { Lorebooks } from './books';
 import {
@@ -44,7 +45,7 @@ import { MediaStudio } from './media';
 import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
-import { VaultFrame } from './canvas';
+import { StandaloneApp } from './vault-chat';
 import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
@@ -112,6 +113,7 @@ function Bloom() {
     [compareSeed, setCompareSeed] = useState<CompareTarget['seed']>(),
     [error, alert] = useState(''),
     [canvas, setCanvas] = useState('');
+  const appViewer = useRef<{app:AppId;leaf:string} | null>(null);
   const [toast, notify] = useState<{ id?: string; text: string }>();
   const [info, system] = useState<SystemInfo>();
   const [swapSummary, setSwapSummary] = useState<LlamaSwapSummary>({
@@ -301,6 +303,8 @@ function Bloom() {
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
   const stateRequest = useRef(Promise.resolve());
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
+  const activeApp = useRef(active?.id);
+  activeApp.current = active?.id;
   const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
@@ -531,10 +535,12 @@ function Bloom() {
           if (!chat || (!open && event !== 'done')) continue;
           requests.push(
             load(chat).then((t) => {
+              const viewed = appViewer.current;
+              if (viewed && viewed.app === activeApp.current && viewed.leaf === t.chat.leaf) return;
               if (event === 'done' && (!visible || !open)) {
                 notify({
                   id: chat,
-                  text: t.turns.find((m) => m.id === t.chat.leaf)?.content.slice(0, 96) || 'New reply',
+                  text: visibleReply(t.turns.find((m) => m.id === t.chat.leaf)?.content || '').slice(0, 96) || 'New reply',
                 });
               }
             }),
@@ -777,9 +783,13 @@ function Bloom() {
   };
   const app = (key: AppId | 'appearance', sheetMode = '') => {
     const savedApp = key !== 'appearance' && vault.get(key);
-    if (savedApp) return <div className="standaloneHtml">
-      <VaultFrame roomId={rid} app={savedApp} reloadKey={0} />
-    </div>;
+    if (savedApp) return <StandaloneApp key={savedApp.id+':'+savedApp.version}
+      onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
+      app={savedApp} chat={thread.chat} profile={requestProfile} model={modelName}
+      paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
+      busy={data.jobs.some(j=>j.chat===id && j.status==='running')}
+      canFollow={thread.turns.some(t=>t.id===thread.chat.leaf && !!t.parent && t.role==='assistant')}
+      sync={()=>Promise.all([load(id),refresh()])} />;
     switch (key) {
       case 'rooms':
         return (

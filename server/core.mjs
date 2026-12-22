@@ -1,3 +1,4 @@
+import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
 import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
@@ -318,6 +319,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Message not found in this chat.',
     );
+  const viewer = vaultChat({db,one,run,getChat,getRoom,getTurn,tree,checkBranchVersion,history,installedApps});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],
@@ -1112,7 +1114,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return { chat: chat.id, comparison, job: task.job || task.queueId };
   }
 
-  async function generate(chat, options, batch, canvasResult) {
+  async function generate(chat, options, batch, canvasResult, vaultRequest) {
     const comparing = !!batch?.task.comparison;
     const mode = batch ? (comparing ? 'compare' : 'regen') : options.mode || 'send';
     const selection = options.profile;
@@ -1132,7 +1134,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ? { ...resolved.profile, params: { ...resolved.profile.params } }
       : resolved.profile;
     if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
-    const appTools = !batch && !auxiliary && !continuing && !canvasResult;
+    const appTools = !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
     const comfyGrant = appTools ? media.grant(chat.room) : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
@@ -1316,13 +1318,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (!continuing && !auxiliary)
         run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
-      return { ...prepared, job };
+      const share = vaultRequest ? viewer.grant(getChat(chat.id),vaultRequest,job) : undefined;
+      if (vaultRequest) history.record(chat.id,job,id,'vault_send','shared');
+      return { ...prepared, job, share };
     });
     const { answer, job, messages, prior } = info;
     const controller = batch?.task.controller ?? new AbortController();
     const task = batch?.task ?? { controller };
     const slot = batch ? null : modelQueue.acquire([{ resolved: { conn, profile } }],
       controller.signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    if (vaultRequest) task.vaultWaiting = true;
     task.waitingForSlot = !!slot?.ready;
     task.job = job;
     live.set(chat.id, task);
@@ -1495,6 +1500,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           let roundText = '';
           let roundUsage;
           let needBreak = text.length > 0 && !text.endsWith('\n');
+          if (vaultRequest) {
+            viewer.checkApp(vaultRequest);
+            task.vaultWaiting = false;
+          }
           const outcome = await complete(
             fetcher,
             conn,
@@ -2005,6 +2014,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       await task.done;
       return { job, chat: chat.id, suggestion };
     }
+    if (vaultRequest) return info.share;
     return canvasResult ? {job} : { job, chat: chat.id };
   }
 
@@ -2104,6 +2114,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type === 'vaultReply') return viewer.snapshot(p);
+    if (type === 'vaultRevoke') return viewer.revoke(p.ticket);
+    if (type === 'vaultFollow') return transaction(() => viewer.follow(p));
     recordRecentAction(type, p?.room || p?.activeApp || null);
     if (type==='compareCard') return edits.compare(p);
     if (type === 'runPage') {
@@ -2682,6 +2695,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = installedApps.install(p);
     } else if (type === 'appPause') {
       result = installedApps.setPaused(p.id, Boolean(p.paused));
+      if (p.id === 'builtin-canvas' && p.paused)
+        await cancel([...live.values()].filter(task => task.vaultWaiting));
     } else if (type === 'appRemove') {
       result = installedApps.remove(p.id);
     } else if (type === 'mediaDelete') {
@@ -2905,6 +2920,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         });
         changed(chat.id);
         return { chat: chat.id };
+      }
+      if (type === 'vaultSend') {
+        viewer.validate(chat,p);
+        return generate(chat,{mode:'send',leaf:p.leaf,text:clean(p.text,8000),profile:p.profile},null,null,p);
       }
       if (type === 'generate') {
         const repeats = regenCount(p.repeats);

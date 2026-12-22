@@ -219,12 +219,12 @@ Today • A saved Vault app belongs to a room and has one current save across it
 Next • Try one game save tied to the story. Use the usual Branch action. Verify that picking up a key on one path leaves the other path and personal notes untouched. Keep room data separate by default and resume the active world across chat switches. Test apps that know nothing about rooms. Decide reset and shared world behavior separately.
 
 ### One model setup for every interface
-<!-- app-models | Planned | Owner direction • Proposed first test -->
+<!-- app-models | In progress | Owner direction • 22 December -->
 Keep the entire conversation readable in standard chat even if a fullscreen HTML app presents it differently or later disappears. Give users and less capable models built-in ways to customize chat without writing code. Also let an approved app use a saved model for its own task, such as writing dialogue for a shopkeeper. Bloom manages the endpoint, model settings, queue, Stop and usage records.
 
-Today • Bloom stores connections and custom models and streams replies to standard chat. An inline Canvas can offer a result for the user to send to chat. Saved HTML apps cannot subscribe to a reply or request a model job.
+Today • In a standalone HTML window, open **App chat**. **Share current reply** sends the selected primary chat’s latest generated answer to that app once, including live updates while it runs. **Send & share reply** lets you write or edit a proposed message and confirm the model. You can return to standard chat at any time. Both interfaces use the same saved user message, assistant response, model settings and usage record. Your ordinary composer draft stays separate. An app must listen for replies to display them and can keep what you share. End sharing disconnects this viewer. Stop cancels generation.
 
-Next • Start with a read-only view of one reply. Switch interfaces mid-reply, lock and reconnect the phone and verify one generation, one saved answer and one usage record. Then test sending a turn and running an independent task as separate permissions. Reusing a model must never silently share private chat history, credentials or tools.
+Next • Verify the same turn across a phone lock, reconnect and laptop with real models. Plan a separate permission for app-only inference with its own input, usage and cancellation. Keep credentials and conversation history private.
 
 ### Transforming views and the fast helper
 <!-- transform | In progress | Blueprint §0.3–4, §6 • Pins 9, 12 • Later owner decisions -->

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
   api,
@@ -269,7 +269,9 @@ export function VaultFrame({
   app,
   reloadKey,
   onSaved,
+  onPort,
 }: {
+  onPort?: (port: MessagePort | null) => void;
   roomId: string;
   app: Pick<VaultApp,'id'|'title'|'version'>;
   reloadKey: number;
@@ -277,6 +279,23 @@ export function VaultFrame({
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState('');
+
+  useLayoutEffect(() => {
+    if (!onPort) return;
+    let port: MessagePort | undefined;
+    const connect = (event: MessageEvent) => {
+      if (port || !frame.current || event.source !== frame.current.contentWindow || event.origin !== 'null' ||
+          event.data?.type !== 'bloom:viewer' || event.data.version !== app.version || event.ports.length !== 1) return;
+      port = event.ports[0];
+      onPort(port);
+    };
+    window.addEventListener('message', connect);
+    return () => {
+      window.removeEventListener('message', connect);
+      port?.close();
+      onPort(null);
+    };
+  }, [onPort, app.id, app.version, reloadKey]);
 
   useEffect(() => {
     let stopped = false;
@@ -309,7 +328,7 @@ export function VaultFrame({
         sandbox="allow-scripts"
         ref={frame}
         key={`vault:${app.id}:${app.version}:${reloadKey}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
       />
       {error && <small role="alert">{error}</small>}
     </>

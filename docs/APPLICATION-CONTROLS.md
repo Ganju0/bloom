@@ -4,7 +4,7 @@
 
 Implemented by owner request. The model returns one fenced HTML document with a title. Optional `<!-- bloom:app -->` or `<!-- bloom:wallpaper -->` hints prioritize an action. Only the owner can use Install app or Set wallpaper. A stale or cross-room preview fails. These actions work without granting Studio, character editing or model tools.
 
-Saved apps use the room’s Vault and run scripts in sandboxed frames. The host accepts a JSON save from the matching app frame for the current app version. Use `window.bloom.state` and `window.bloom.save(value)`. Only an inline Canvas can offer a result for the owner to send. A standalone app has no chat or inference grant. A wallpaper has no bridge, no input and no access to app state. Both formats are single-file and capped at 512 KiB. Keep resources inline. A display override replaces the previous custom wallpaper and Reset returns to the default scene.
+Saved apps use the room’s Vault and run scripts in sandboxed frames. The host accepts a JSON save from the matching app frame for the current app version. Use `window.bloom.state` and `window.bloom.save(value)`. Only an inline Canvas can offer a result for the owner to send. Standalone apps start with no access to replies. See App chat below. A wallpaper has no bridge, no input and no access to app state. Both formats are single-file and capped at 512 KiB. Keep resources inline. A display override replaces the previous custom wallpaper and Reset returns to the default scene.
 
 **Proposal for the next stages.** A character can work with the user in any app, compose a temporary interface for the task, and report what the app actually did. A user can inspect, limit, stop and reverse changes. A new kind of roleplay should work with the same tools as a writing session. There is no separate RPG mode.
 
@@ -145,7 +145,20 @@ Sharing a save grants no access to other chats, prompts, tools or files. Keep th
 
 ## Model access for HTML apps
 
-Owner goal · Reuse the installation’s model connections and custom models across interfaces. Today Vault accepts state saves. The inline Canvas result review is a separate feature. Neither provides a live model stream to an app.
+Owner goal · Reuse the installation’s model connections and custom models across interfaces. App chat is available in standalone windows. Inline previews and wallpapers have no chat channel. Inline Canvas result review stays separate.
+
+**App chat · implemented 22 December.** The trusted window shows the primary chat and model. Open App chat to share the current generated reply, or review a message and tap Send & share reply. This is an ordinary text turn with model tools disabled. The host picks the conversation, model, queue, settings and branch. The app cannot override them. One confirmation covers one user message and its answer. The normal draft and attachments stay untouched.
+
+In a standalone app, use a visible user action to call `window.bloom.propose(text)` with up to 8,000 characters. Bloom lets the owner edit, cancel or confirm. Listen on `window` for `bloom:reply` and replace the displayed text on each snapshot. Use `window.bloom.reply` for the latest delivered snapshot. A viewer receives only `text` and `status`. For example, a scene can use the following code.
+
+```js
+window.addEventListener('bloom:reply', ({detail}) => {
+  scene.textContent = detail.text;
+});
+choice.onclick = () => window.bloom?.propose?.('Open the door');
+```
+
+The host checks the opaque frame source and version, then delivers through a private MessagePort. A temporary server ticket binds the saved app version, room, chat, branch context, reply and job for up to 30 minutes. The host refreshes saved checkpoints while visible. It releases the ticket on completion, close, chat switch or End sharing. Pause cancels waiting app submissions and cuts off delivery to every viewer. Resume never revives a ticket. To cancel active inference use Stop. Reload or server restart requires fresh approval. A recipient may keep earlier text. No raw provider events, model credentials or other chat messages are shared.
 
 Owner decision · Bloom keeps the readable conversation available in standard chat. A choice that sends a turn needs a durable text label so the transcript still makes sense if the interface disappears. Store replies through the same conversation service. Local animation, private simulation state and independent model jobs stay separate.
 

@@ -24,6 +24,8 @@ const actions = {
   view_patch: 'Update live view',
   canvas_result: 'Offer Canvas result',
   canvas_dismiss: 'Dismiss Canvas result',
+  vault_follow: 'Share one reply with a saved app',
+  vault_send: 'Send reviewed app message',
   canvas_share: 'Share Canvas result',
 };
 

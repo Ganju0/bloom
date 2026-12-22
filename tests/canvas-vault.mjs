@@ -6,7 +6,12 @@ const counterCanvasHtml = `<!doctype html>
 <body style="font-family:sans-serif;margin:8px">
   <div id="val">Count: 0</div>
   <button id="inc" type="button">Add 1</button>
+  <button id="ask" onclick="window.bloom.propose('Turn the lantern on')">Ask</button>
+  <div id="scene">Idle</div>
   <script>
+    window.addEventListener('bloom:reply',({detail})=>{
+      document.querySelector('#scene').textContent=detail.status+' '+detail.text;
+    });
     let count = (window.bloom && window.bloom.state && window.bloom.state.count) || 0;
     const el = document.getElementById('val');
     const render = () => { el.textContent = 'Count: ' + count; };
@@ -20,7 +25,23 @@ const counterCanvasHtml = `<!doctype html>
 </body>
 </html>`;
 
+let finish, requests = 0;
 export function canvasVaultReply(request) {
+  if (request.messages.at(-1).content === 'Light the lantern') {
+    requests++;
+    return new Response(new ReadableStream({
+      start(controller) {
+        const send = content => controller.enqueue(new TextEncoder().encode('data: '+
+          JSON.stringify({choices:[{delta:{content}}]})+'\n\n'));
+        send('<think>private</think>The lantern');
+        finish = () => {
+          send(' glows.');
+          controller.enqueue(new TextEncoder().encode('data: [DONE]\n\n'));
+          controller.close();
+        };
+      },
+    }),{headers:{'content-type':'text/event-stream'}});
+  }
   const wallpaper = request.messages.at(-1).content === 'Set a live wallpaper';
   const html = wallpaper ? `<!-- bloom:wallpaper --><title>Night sky</title>
     <style>body{background:linear-gradient(140deg,#251443,#054256);color:white}</style>
@@ -145,6 +166,32 @@ export async function checkCanvasVault(p, core, shot) {
   await standalone.waitFor();
   assert.equal(await standalone.getAttribute('sandbox'), 'allow-scripts');
   await shot('standalone-html-phone');
+  const host = p.locator('.window:visible .vaultChat');
+  const viewer = p.frameLocator('.standaloneHtml iframe[title="Lantern Counter"]');
+  await viewer.locator('#ask').tap();
+  const draft = host.getByLabel('Message from app');
+  await draft.waitFor();
+  assert.equal(await draft.inputValue(),'Turn the lantern on');
+  assert.equal(requests,0);
+  await draft.fill('Light the lantern');
+  await p.setViewportSize({width:320,height:568});
+  await shot('app-chat-review-320');
+  await host.getByRole('button',{name:'Send & share reply'}).tap();
+  await viewer.getByText('running The lantern',{exact:true}).waitFor();
+  await button('Chat').tap();
+  await p.locator('.stream .prose').getByText('The lantern',{exact:true}).waitFor();
+  await button('Recents').tap();
+  await p.locator('.pop').getByRole('button',{name:'Lantern Counter',exact:true}).tap();
+  await viewer.getByText('running The lantern',{exact:true}).waitFor();
+  finish();
+  await viewer.getByText('done The lantern glows.',{exact:true}).waitFor();
+  await host.getByText('Reply shared').waitFor();
+  assert.equal(requests,1);
+  await p.setViewportSize({width:390,height:844});
+  await host.getByText('App chat').tap();
+  await host.getByText('Share current reply').tap();
+  await host.getByText('Reply shared').waitFor();
+  assert.equal(requests,1);
   await button('Manage Lantern Counter in Canvas').tap();
   await canvasApp.locator('iframe[title="Lantern Counter"]').waitFor();
   await button('Chat').tap();
@@ -170,7 +217,18 @@ export async function checkCanvasVault(p, core, shot) {
   await standalone.waitFor();
   await button('Maximize Lantern Counter').click();
   await button('Restore Lantern Counter').click();
+  await viewer.locator('#ask').click();
+  await draft.waitFor();
   await shot('standalone-html-desktop');
+  await host.getByText('Cancel').click();
+  assert.equal(requests,1);
+  await core.action('appPause',{id:'builtin-canvas',paused:true});
+  await p.getByText('Chat sharing paused in Settings → Apps').waitFor();
+  await viewer.locator('#ask').click();
+  assert.equal(await draft.count(),0);
+  await core.action('appPause',{id:'builtin-canvas',paused:false});
+  await host.getByText('App chat').waitFor();
+  assert.equal(await draft.count(),0);
   await button('Wallpaper').click();
   await button('Reset wallpaper').click();
   await wall.waitFor({state:'detached'});

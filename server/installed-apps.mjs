@@ -74,15 +74,20 @@ const BUILTIN_APPS = [
     kind: 'window',
     version: '1.0.0',
     author: 'Bloom',
-    description: 'Runs interactive HTML apps in an isolated sandbox with private per-branch saves.',
+    description: 'Runs sandboxed HTML. Installed apps can receive one approved reply or suggest a message for review.',
     rules: [
       {
         trigger: 'Canvas submits a structured result',
         condition: 'Owner confirms sending the result',
         effect: 'Attach one structured result to the next reply',
       },
+      {
+        trigger: 'App chat in an installed HTML window',
+        condition: 'Owner chooses a reply or confirms a message with Canvas unpaused',
+        effect: 'Share one visible reply. Pause ends sharing and cancels queued app messages.',
+      },
     ],
-    access: ['Private branch save (out of provider prompts until confirmed)'],
+    access: ['Private branch or app save', 'One reply in the selected chat, on approval'],
   },
   {
     id: 'builtin-media-studio',
@@ -167,6 +172,10 @@ export function installedAppsStore({ one, all, run }) {
   }
 
   seedBuiltins();
+  // Refresh the shipped description without resetting the owner's Pause setting.
+  const canvas = BUILTIN_APPS.find(app => app.id === 'builtin-canvas');
+  run('UPDATE installed_apps SET description=?,rules_json=?,access_json=? WHERE id=? AND builtin=1',
+    canvas.description, JSON.stringify(canvas.rules), JSON.stringify(canvas.access), canvas.id);
 
   function format(row) {
     let rules = [];
@@ -196,7 +205,7 @@ export function installedAppsStore({ one, all, run }) {
 
   function list() {
     // Also surface latest activity timestamp for builtin-notes-tools if recorded in app_activity
-    const lastNotes = one('SELECT MAX(at) AS at FROM app_activity')?.at || null;
+    const lastNotes = one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('notes_read','notes_list')")?.at || null;
     return all('SELECT * FROM installed_apps ORDER BY builtin ASC, paused ASC, name COLLATE NOCASE ASC').map((row) => {
       const item = format(row);
       if (item.id === 'builtin-notes-tools' && lastNotes && (!item.lastRunAt || lastNotes > item.lastRunAt)) {

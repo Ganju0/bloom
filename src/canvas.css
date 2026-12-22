@@ -265,3 +265,30 @@ main.phone .floatingCanvasWin {
   transform: translateZ(0);
   will-change: transform;
 }
+
+.vaultChat {
+  display: grid;
+  gap: 5px;
+  padding: 4px 9px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--line);
+  overflow: auto;
+  max-height: 55%;
+  flex: none;
+  overflow-wrap: anywhere;
+}
+.vaultChat .row > span {
+  flex: 1;
+  min-width: 0;
+  max-height: 3.6em;
+  overflow: auto;
+}
+.vaultChat button {
+  flex: none;
+  min-height: 32px;
+  padding: 4px 8px;
+  gap: 5px;
+  font-size: 12px;
+}
+.phone .vaultChat button { min-height: 40px; }
+.vaultChat textarea { resize: vertical; }

@@ -43,6 +43,8 @@ If a test file fails without details, rerun it with `node --test --experimental-
 
 ## A · Enforce Pause across devices
 
+**Already covered by App chat.** Preserve the one-reply checks in `server/vault-chat.mjs`, queued cancellation in `server/core.mjs` and independent Stop. Test `tests/vault-chat.test.mjs` and `tests/swap-queue.test.mjs` when integrating A. This covers the new standalone chat path only. Other built-ins and inline Canvas still need the audit.
+
 **Reproduce.** Use the Notes probe in [the audit brief](INTEGRATION-AUDIT.md) and `tests/app-fixture.mjs`. Grant a note, verify the provider can request it, pause Notes on the other client and repeat. Capture both the advertised tools and the executed result. The old bug persists a flag while the provider still has access.
 
 The 22 December mock probe returned `paused=true`, `preview=true`, `offered=true` and `received=true` while paused. Keep the first value true and make the other three false. The granted and resumed controls must still succeed. Explicit revocation already blocked the read.
@@ -67,7 +69,7 @@ Inspect the explanation call in `server/core.mjs` and payload assembly in `serve
 
 ## E · Make Last run accurate
 
-Trace successful tool effects to `server/installed-apps.mjs`. Use existing redacted activity and the built-in mapping from A. Verify all six timestamps independently after restart. Preview, viewing settings, failed permission checks and paused or cancelled actions must not appear as successful runs. Verify that the UI discloses no input or result contents. Run `node --test tests/installed-apps.test.mjs tests/activity.test.mjs` and browser flags `CHECK_APPS` and `CHECK_ACTIVITY`.
+App chat records Canvas activity and the Notes timestamp fallback now filters to Notes reads and lists. Trace the remaining successful tool effects to `server/installed-apps.mjs`. Use existing redacted activity and the built-in mapping from A. Verify all six timestamps independently after restart. Preview, viewing settings, failed permission checks and paused or cancelled actions must not appear as successful runs. Verify that the UI discloses no input or result contents. Run `node --test tests/installed-apps.test.mjs tests/activity.test.mjs` and browser flags `CHECK_APPS` and `CHECK_ACTIVITY`.
 
 ## After these repairs
 

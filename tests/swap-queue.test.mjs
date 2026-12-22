@@ -364,3 +364,26 @@ test('comparisons pass shared seeds across models regardless of sparse supported
   assert.equal(run.settings.params.seed,42);
   assert.equal(run.settings.round,1);
 });
+
+test('Canvas Pause removes a queued app message before model dispatch even after Resume',async t=>{
+  const hold=Promise.withResolvers(), started=Promise.withResolvers();
+  const {core,chat,start,done,calls,variant}=await router(t,ready,async()=>{
+    started.resolve();
+    await hold.promise;
+  });
+  const room=core.thread(chat).chat.room;
+  const {chat:other}=await core.action('new',{room});
+  const {app}=await core.action('vaultSaveApp',{room,title:'Scene',html:'<p>Scene</p>'});
+  await start();
+  await started.promise;
+  try {
+    const {job}=await core.action('vaultSend',{...branch(core,other),room,appId:app.id,version:app.version,
+      profile:await variant('hot',0.9),text:'Open the door'});
+    assert.equal(core.state().jobs.find(j=>j.id===job).queue.waiting,true);
+    await core.action('appPause',{id:'builtin-canvas',paused:true});
+    await core.action('appPause',{id:'builtin-canvas',paused:false});
+    assert.equal(core.state().jobs.find(j=>j.id===job).status,'stopped');
+  } finally { hold.resolve(); }
+  assert.equal((await done()).status,'done');
+  assert.ok(!calls.some(call=>call[1]===0.9));
+});
