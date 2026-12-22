@@ -30,15 +30,21 @@ export function sanitizeLogLine(line) {
   return String(line || '')
     .replace(ANSI_RE, '')
     .replace(/\r/g, '')
-    .replace(/(\b(?:authorization\s*[:=]?\s*bearer|bearer)\s+)[^\s,;"']+/gi, '$1[redacted]')
-    .replace(/(\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|token)\b\s*(?:=|:|\s)\s*)["']?[^\s,;"']+/gi, '$1[redacted]')
+    .replace(/(\bhttps?:\/\/)[^/\s@]+@/gi, '$1[redacted]@')
+    .replace(/(["']?\bauthorization["']?\s*[:=]\s*["']?bearer\s+|\bbearer\s+)[^\s,;"'}\]>]+/gi, '$1[redacted]')
+    .replace(
+      /(["']?\b(?:[a-z0-9_-]*[-_])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|passwd|secret|token)\b["']?\s*(?:=|:|\s)\s*)(["']?)[^\s,;"'}\]>]+\2/gi,
+      '$1$2[redacted]$2',
+    )
     .slice(0, 2000);
 }
 
 export function sanitizeCommand(command) {
   return String(command || '')
-    .replace(/(--(?:api[-_]?key|access[-_]?token|token|password|passwd|secret)(?:=|\s+))([^\s]+)/gi, '$1[redacted]')
-    .replace(/(\b[A-Z0-9_]*(?:API_KEY|ACCESS_TOKEN|PASSWORD|SECRET|TOKEN)=["']?)([^\s"']+)/gi, '$1[redacted]')
+    .replace(/(\bhttps?:\/\/)[^/\s@]+@/gi, '$1[redacted]@')
+    .replace(/([?&](?:[a-z0-9_-]*[-_])?(?:api[_-]?key|access[_-]?token|refresh[_-]?token|token|password|passwd|secret)=)[^&\s"']+/gi, '$1[redacted]')
+    .replace(/(--(?:[a-z0-9_-]*[-_])?(?:api[-_]?key|access[-_]?token|refresh[-_]?token|token|password|passwd|secret)(?:=|\s+))["']?[^\s"']+["']?/gi, '$1[redacted]')
+    .replace(/((?:^|\s)[A-Z0-9_]*(?:API_KEY|ACCESS_TOKEN|REFRESH_TOKEN|PASSWORD|SECRET|TOKEN)=["']?)([^\s"']+)/gi, '$1[redacted]')
     .replace(/(\b(?:Authorization:\s*Bearer\s+|Bearer\s+))[^\s"']+/gi, '$1[redacted]');
 }
 
@@ -121,12 +127,28 @@ export function createLlamaSwapBridge({
       };
       states.set(conn.id, st);
     } else {
+      const nextKey = conn.key || '';
+      const endpointChanged = st.base !== base || st.key !== nextKey;
       st.name = conn.name;
       st.url = conn.url;
-      st.key = conn.key || '';
-      if (st.base !== base) {
-        st.base = base;
+      st.key = nextKey;
+      if (endpointChanged) {
         stopSse(st);
+        st.base = base;
+        st.connected = false;
+        st.version = null;
+        st.error = null;
+        st.updatedAt = 0;
+        st.models.clear();
+        st.runningMeta.clear();
+        st.loadingSince.clear();
+        st.manualUnloads.clear();
+        st.inflight.clear();
+        st.profiles = { active: null, list: [] };
+        st.logs = { proxy: [], upstream: [] };
+        st.logTimeline = [];
+        st.lastError = null;
+        st.retryMs = 2000;
       }
     }
     // Seed known model IDs from connection catalog so unloaded models appear immediately.
@@ -195,7 +217,7 @@ export function createLlamaSwapBridge({
         engine: meta?.engine || null,
         ttl: meta?.ttl ?? null,
         cmd: sanitizeCommand(meta?.cmd || ''),
-        proxy: meta?.proxy || '',
+        proxy: sanitizeCommand(meta?.proxy || ''),
         since: st.loadingSince.get(m.id) || null,
       });
     }
@@ -358,8 +380,8 @@ export function createLlamaSwapBridge({
         st.runningMeta.set(item.model, {
           engine,
           ttl: typeof item.ttl === 'number' ? item.ttl : null,
-          cmd: typeof item.cmd === 'string' ? item.cmd.replace(/\s*\n\s*/g, ' ').trim() : '',
-          proxy: typeof item.proxy === 'string' ? item.proxy.trim() : '',
+          cmd: sanitizeCommand(typeof item.cmd === 'string' ? item.cmd.replace(/\s*\n\s*/g, ' ').trim() : ''),
+          proxy: sanitizeCommand(typeof item.proxy === 'string' ? item.proxy.replace(/\s*\n\s*/g, ' ').trim() : ''),
         });
         const prev = st.models.get(item.model);
         st.models.set(item.model, {
@@ -488,16 +510,19 @@ export function createLlamaSwapBridge({
           st.error = sanitizeSwapError(e?.message || 'Event stream disconnected.');
         }
       } finally {
-        const wasConnected = st.connected;
-        st.connected = false;
-        st.sseRunning = false;
-        if (st.sseAbort === ac) st.sseAbort = null;
-        if (wasConnected && !closed) {
-          pushSubscriberEvent(st, 'connection', { connected: false, error: st.error });
-          scheduleSummaryBroadcast(st);
+        const isCurrent = st.sseAbort === ac;
+        if (isCurrent) {
+          const wasConnected = st.connected;
+          st.connected = false;
+          st.sseRunning = false;
+          st.sseAbort = null;
+          if (wasConnected && !closed) {
+            pushSubscriberEvent(st, 'connection', { connected: false, error: st.error });
+            scheduleSummaryBroadcast(st);
+          }
         }
-        // Only reconnect if this connection is still configured and either has open UI subscribers or recent activity.
-        if (!closed && states.get(st.id) === st) {
+        // Only reconnect if this connection is still configured and was not intentionally aborted.
+        if (!closed && !ac.signal.aborted && states.get(st.id) === st) {
           const delay = st.retryMs;
           st.retryMs = Math.min(15000, st.retryMs * 2);
           st.retryTimer = setTimeout(() => {
@@ -747,6 +772,11 @@ export function createLlamaSwapBridge({
     if (!st) return { ok: true };
     if (source === 'proxy' || source === 'all') st.logs.proxy = [];
     if (source === 'upstream' || source === 'all') st.logs.upstream = [];
+    if (source === 'all') {
+      st.logTimeline = [];
+    } else if (source === 'proxy' || source === 'upstream') {
+      st.logTimeline = st.logTimeline.filter((entry) => entry.source !== source);
+    }
     pushSubscriberEvent(st, 'logsCleared', { source });
     return { ok: true };
   }
