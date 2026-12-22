@@ -140,9 +140,10 @@ export function herdrCall(method, params, socketPath, timeoutMs = 30000) {
     });
     socket.on('error', (error) => {
       finish(
-        Object.assign(new Error(`Cannot reach herdr at ${socketPath}: ${error.message}`), {
-          code: 'connect_failed',
-        }),
+        Object.assign(
+          new Error(`Cannot reach herdr (${error?.code || 'connection failed'}).`),
+          { code: 'connect_failed' },
+        ),
       );
     });
     socket.on('close', () => {
@@ -226,11 +227,8 @@ export function createOvisBridge(options = {}) {
         signal: AbortSignal.timeout(timeout),
       });
     } catch (error) {
-      throw new OvisError(
-        502,
-        'ovis_unavailable',
-        `Cannot reach Ovis at ${url}: ${error?.message || error}`,
-      );
+      const reason = error?.cause?.code || error?.code || 'connection failed';
+      throw new OvisError(502, 'ovis_unavailable', `Cannot reach Ovis (${reason}).`);
     }
     if (allow304 && response.status === 304) return response;
     if (!response.ok) {
@@ -619,7 +617,10 @@ export function createOvisBridge(options = {}) {
     } catch (error) {
       const status = error instanceof OvisError ? error.status : 500;
       const code = error instanceof OvisError ? error.code : 'ovis_error';
-      const message = error?.message || 'Ovis request failed.';
+      const raw = String(error?.message || 'Ovis request failed.');
+      const message = raw
+        .replace(/https?:\/\/[^\s'"]+/gi, '[redacted-url]')
+        .replace(/(?:[A-Za-z]:\\|\/(?:home|Users|var|tmp|run|etc|opt|srv)\/)[^\s'"`:]+/g, '[redacted-path]');
       json(res, status, { error: { code, message } });
       return true;
     }

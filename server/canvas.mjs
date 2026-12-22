@@ -294,6 +294,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function listSaveVersions(chatId, turnId) {
+    const turn = getTurn(chatId, turnId);
+    check(turn && turn.role === 'assistant' && extractCanvasHtml(turn.content), 'Canvas not found.');
     const rows = all(
       `SELECT id, state, summary, kind, created_at FROM canvas_save_versions
        WHERE chat=? AND turn=? ORDER BY created_at DESC, rowid DESC LIMIT ?`,
@@ -301,7 +303,9 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       turnId,
       MAX_SAVE_VERSIONS,
     );
-    const current = one('SELECT state FROM games WHERE turn=?', turnId)?.state ?? null;
+    const current =
+      one('SELECT g.state FROM games g JOIN turns t ON t.id=g.turn WHERE g.turn=? AND t.chat=?', turnId, chatId)
+        ?.state ?? null;
     return {
       currentState: current,
       versions: rows.map((r, idx) => ({
@@ -316,10 +320,16 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     };
   }
 
-  function restoreSave(chat, p) {
-    if (p.leaf !== undefined) source(chat, p);
-    const turn = getTurn(chat.id, p.turn);
+  function activeCanvasTurn(chat, p) {
+    if (p.leaf !== undefined) return source(chat, p);
+    check(typeof p.turn === 'string' && onPath(chat, p.turn), stale);
+    const turn = tree.resolve(chat, getTurn(chat.id, p.turn));
     check(turn && turn.role === 'assistant' && extractCanvasHtml(turn.content), 'Select a game canvas.');
+    return turn;
+  }
+
+  function restoreSave(chat, p) {
+    const turn = activeCanvasTurn(chat, p);
     const rows = all(
       `SELECT id, state FROM canvas_save_versions WHERE chat=? AND turn=? ORDER BY created_at DESC, rowid DESC`,
       chat.id,
@@ -339,9 +349,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function clearSave(chat, p) {
-    if (p.leaf !== undefined) source(chat, p);
-    const turn = getTurn(chat.id, p.turn);
-    check(turn && turn.role === 'assistant' && extractCanvasHtml(turn.content), 'Select a game canvas.');
+    const turn = activeCanvasTurn(chat, p);
     const existing = one('SELECT state FROM games WHERE turn=?', turn.id);
     if (!existing) return { cleared: false };
     const recorded = recordSave(chat.id, turn.id, null, 'clear');
@@ -633,6 +641,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     lastResult,
     version,
     source,
+    activeCanvasTurn,
     recordSave,
     listSaveVersions,
     restoreSave,

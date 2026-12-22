@@ -2908,27 +2908,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(chat.id);
         return {};
       }
-      if (type === 'game') {
-        if (p.leaf!==undefined) canvas.source(chat,p);
-        const t = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
-        ensure(t.role === 'assistant' && extractCanvasHtml(t.content), 'Select a game canvas.');
-        const state = JSON.stringify(p.state);
-        ensure(state.length < 100000, 'Game save too large.');
-        const saved = transaction(() => canvas.recordSave(chat.id, p.turn, state, 'save'));
-        return { versionId: saved.id };
-      }
       if (type === 'canvasSaveVersions') {
         return canvas.listSaveVersions(chat.id, p.turn);
-      }
-      if (type === 'canvasRestoreSave') {
-        const res = transaction(() => canvas.restoreSave(chat, p));
-        changed(chat.id);
-        return res;
-      }
-      if (type === 'canvasClearSave') {
-        const res = transaction(() => canvas.clearSave(chat, p));
-        changed(chat.id);
-        return res;
       }
       if (type === 'canvasHide') {
         const res = transaction(() => canvas.hideCanvas(chat, p.turn));
@@ -2941,6 +2922,23 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return res;
       }
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      if (type === 'game') {
+        canvas.activeCanvasTurn(chat, p);
+        const state = JSON.stringify(p.state);
+        ensure(state.length < 100000, 'Game save too large.');
+        const saved = transaction(() => canvas.recordSave(chat.id, p.turn, state, 'save'));
+        return { versionId: saved.id };
+      }
+      if (type === 'canvasRestoreSave') {
+        const res = transaction(() => canvas.restoreSave(chat, p));
+        changed(chat.id);
+        return res;
+      }
+      if (type === 'canvasClearSave') {
+        const res = transaction(() => canvas.clearSave(chat, p));
+        changed(chat.id);
+        return res;
+      }
       if (
         [
           'context',
