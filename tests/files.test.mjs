@@ -135,3 +135,18 @@ test('direct file uploads store arbitrary files in files/, deduplicate names, an
   assert.equal(existsSync(join(root, 'screenshot.png')), false);
   assert.equal((await core.action('listFiles', {})).total, 1);
 });
+
+test('deleteFile archives editable .md/.txt documents to Trash instead of permanently unlinking them', async t => {
+  const { act } = fixture(t);
+  await act('saveFile', { name: 'journal.md', body: 'Important entry' });
+  const result = await act('deleteFile', { name: 'journal.md' });
+  assert.equal(result.deleted, 'journal.md');
+  assert.equal(result.trashed, true);
+  assert.ok(result.id);
+  assert.equal((await act('listFiles', {})).total, 0);
+  const trash = await act('fileHistory', {});
+  assert.equal(trash.total, 1);
+  assert.equal(trash.items[0].name, 'journal.md');
+  const restored = await act('restoreFile', { id: result.id, name: 'journal.md' });
+  assert.equal(restored.body, 'Important entry');
+});
