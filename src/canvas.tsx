@@ -1,12 +1,14 @@
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { pausedBuiltins } from '../server/app-tools.mjs';
 import {
   api,
   branch,
   type Action,
   type CanvasLibrary,
   type CanvasSaveVersion,
+  type InstalledApp,
   type Room,
   type Thread,
   type Turn,
@@ -81,6 +83,7 @@ type Props = {
   model: string;
   character: string;
   busy: boolean;
+  installedApps?: InstalledApp[];
 };
 type Receipt = { id: string; status: 'pending' | 'shared'; value: string };
 
@@ -94,10 +97,12 @@ export function Game({
   model,
   character,
   busy,
+  installedApps,
   reloadKey = 0,
   onSaved,
 }: Props & { turn: Turn; reloadKey?: number; onSaved?: () => void }) {
   const { chat } = thread;
+  const paused = pausedBuiltins(installedApps).canvas;
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, report] = useState('');
   const [saving, wait] = useState(false);
@@ -246,14 +251,18 @@ export function Game({
               <strong>Canvas result</strong>
               <pre tabIndex={0}>{JSON.stringify(JSON.parse(receipt.value), null, 2)}</pre>
               <small>
-                {model ? character + ' will reply once using ' + model + '.' : 'Choose a chat model to send this result.'}
+                {paused
+                  ? 'Canvas result handoff is paused in Apps.'
+                  : model
+                    ? character + ' will reply once using ' + model + '.'
+                    : 'Choose a chat model to send this result.'}
               </small>
               <div className="row">
                 <button disabled={saving} onClick={() => decide(false)}>
                   Dismiss
                 </button>
                 <i />
-                <button className="primary" disabled={saving || busy || !model} onClick={() => decide(true)}>
+                <button className="primary" disabled={saving || busy || !model || paused} onClick={() => decide(true)}>
                   Send to chat
                 </button>
               </div>

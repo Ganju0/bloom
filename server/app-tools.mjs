@@ -20,6 +20,27 @@ export const notesTools = [
     {id:text,revision:text,offset},['id','revision']),
 ];
 
+export const BUILTIN_APP_IDS = {
+  notes: 'builtin-notes-tools',
+  character: 'builtin-character-edit',
+  view: 'builtin-live-views',
+  canvas: 'builtin-canvas',
+  comfy: 'builtin-media-studio',
+  memory: 'builtin-memory',
+};
+
+export function pausedBuiltins(apps) {
+  const paused = new Set(Array.isArray(apps) ? apps.filter((a) => a?.paused).map((a) => a.id) : []);
+  return {
+    notes: paused.has(BUILTIN_APP_IDS.notes),
+    character: paused.has(BUILTIN_APP_IDS.character),
+    view: paused.has(BUILTIN_APP_IDS.view),
+    canvas: paused.has(BUILTIN_APP_IDS.canvas),
+    comfy: paused.has(BUILTIN_APP_IDS.comfy),
+    memory: paused.has(BUILTIN_APP_IDS.memory),
+  };
+}
+
 export function notesGrant(grants, chat) {
   return grants?.find(g=>g.chat === chat || g.chat === null);
 }

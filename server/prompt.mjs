@@ -16,10 +16,10 @@ const reviewedComfy = comfyTools.filter(t=>t.function.name!=='comfy_set_wallpape
   delete copy.function.parameters.properties.setWallpaper;
   return copy;
 });
-function declarations(memory,comfy,notes,editing,images,view) {
+function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing) {
   return [
     ...(memory ? memoryTools : []),
-    ...(comfy ? (editing ? reviewedComfy : comfyTools) : []),
+    ...(comfy ? (restrictWallpaper ? reviewedComfy : comfyTools) : []),
     ...(notes ? notesTools : []),
     ...(editing ? characterTools(images) : []),
     ...(view ? viewTools : []),
@@ -29,12 +29,20 @@ function declarations(memory,comfy,notes,editing,images,view) {
  * @param {{enabled:boolean}|null} [notes]
  * @param {{enabled:boolean,images:boolean}|null} [character]
  * @param {{enabled:boolean,scene?:object|null}|null} [view]
+ * @param {{notes?:boolean,character?:boolean,view?:boolean,canvas?:boolean,comfy?:boolean,memory?:boolean}|null} [paused]
  */
-export function promptTools(memory, comfy, supported, notes = null, character = null, view = null) {
+export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null) {
   const toolsUnsupported = !!supported && !supported.includes('tools');
-  const enabled = (grant) => grant?.enabled ? { ...grant, toolsUnsupported } : null;
-  const tools = toolsUnsupported ? [] : declarations(memory?.enabled,comfy?.enabled,notes?.enabled,character?.enabled,character?.images,view?.enabled);
-  return { view: enabled(view), character: enabled(character), notes: enabled(notes), memory: enabled(memory), comfy: enabled(comfy), tools: tools.length ? tools : null };
+  const enabled = (grant, isPaused) => !isPaused && grant?.enabled ? { ...grant, toolsUnsupported } : null;
+  const memGrant = enabled(memory, paused?.memory);
+  const comfyGrant = enabled(comfy, paused?.comfy);
+  const noteGrant = enabled(notes, paused?.notes);
+  const charGrant = enabled(character, paused?.character);
+  const viewGrant = enabled(view, paused?.view);
+  const tools = toolsUnsupported
+    ? []
+    : declarations(memGrant?.enabled, comfyGrant?.enabled, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled);
+  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, tools: tools.length ? tools : null };
 }
 
 function schemaCost(tools) {

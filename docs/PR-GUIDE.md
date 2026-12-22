@@ -12,7 +12,7 @@ Copy the paragraph below and replace **A** with one assignment letter. Give each
 
 | Assignment | Goal | Coordination |
 | --- | --- | --- |
-| A · F-02 | Make Pause effective for built-in tools | First priority. Own the generation and permission paths. |
+| A · F-02 | Make Pause effective for built-in tools | Fixed in this checkout. Verify the regression and browser checks on the target branch. |
 | B · F-08 | Preserve a CHARX main icon | Fixed in this checkout. Verify the regression on the target branch before assigning. |
 | C · F-06 | Stabilize the Live view phone regression | Fixed in this checkout. Verify touch and mouse coverage before assigning. |
 | D · F-09 and F-10 | Correct diagnostic requests and disclosure scope | Start after A merges. Both edit the server dispatcher. |

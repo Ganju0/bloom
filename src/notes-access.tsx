@@ -2,7 +2,7 @@ import { AppActivity } from './activity';
 import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
 import { notesGrant } from '../server/app-tools.mjs';
-import { api, type Chat, type DiagnosticState, type Note, type NoteGrant, type Room, type Thread } from './api';
+import { api, type Chat, type DiagnosticState, type InstalledApp, type Note, type NoteGrant, type Room, type Thread } from './api';
 import { LinkRow, Switch, usePage } from './menus';
 import { Btn, Icon } from './ui';
 
@@ -16,6 +16,7 @@ type Props = {
   supported?: string[];
   comparing?: boolean;
   diagnostics?: DiagnosticState;
+  installedApps?: InstalledApp[];
   refresh: () => Promise<void>;
 };
 

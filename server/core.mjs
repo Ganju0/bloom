@@ -7,6 +7,7 @@ import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, san
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
 import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
+import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { createEventRules, eventRulesSchema } from './event-rules.mjs';
 import { answerAssistantQuestion, normalizeAssistantConfig } from './assistant-help.mjs';
 import { fileSchema, fileStore } from './files.mjs';
@@ -121,10 +122,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
   const personas = personaStore({ one, all, run, parseImage });
-  const views = liveViews({one,run});
-  const history = appHistory({all,run});
-  const access = appAccess({one,all,run});
   const installedApps = installedAppsStore({ one, all, run });
+  const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
+  const history = appHistory({all,run});
+  const access = appAccess({ one, all, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.notes) });
   const files = fileStore(directory, { one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
@@ -190,8 +191,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
     },
     onJobFailed: (jobId, meta) => diagnostics.recordFailureMeta(jobId, meta),
+    isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.comfy),
   });
-  const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath});
+  const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath,isPaused:()=>installedApps.isPaused(BUILTIN_APP_IDS.character)});
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id)';
@@ -1156,8 +1158,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ? getTurn(chat.id,options.turn || chat.leaf).parent
       : mode==='retry' ? options.turn : chat.leaf;
     const viewGrant=appTools ? views.access(chat,viewBase) : null;
+    if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
     const { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant);
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins());
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -1226,6 +1229,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             parentTurn = chosenTurn;
           }
         }
+        if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
         id = append(chat.id, parentTurn, 'user', text);
         if (canvasResult) canvas.claim(canvasResult.result,id);
         if (options.image) attach(id, options.image);
@@ -1435,6 +1439,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let totalCalls = 0;
       let roundTools = activeTools;
       let round = 0;
+      let releaseNotesGrant = false;
       const sumUsage = (base, next) => {
         if (!next) return base;
         if (!base) return { ...next };
@@ -1502,8 +1507,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (!roundTools?.length) roundTools=null;
           }
           if (info.report.notesEnabled && !apps.valid()) {
-            ensure(!apps.log.some(entry=>entry.tool.startsWith('notes_') && entry.status==='ok'),'Notes access changed. Send again to continue.');
+            const notesSucceeded = apps.log.some(entry=>entry.tool.startsWith('notes_') && entry.status==='ok');
+            ensure(!notesSucceeded,'Notes access changed. Send again to continue.');
+            if (installedApps.isPaused(BUILTIN_APP_IDS.notes)) releaseNotesGrant = true;
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('notes_'));
+            if (!roundTools?.length) roundTools=null;
+          }
+          if (info.report.memoryEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.memory) || !memory.profile(chat.room).enabled)) {
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('memory_'));
+            if (!roundTools?.length) roundTools=null;
+          }
+          if (info.report.comfyEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.comfy) || !media.grant(chat.room).enabled)) {
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('comfy_'));
             if (!roundTools?.length) roundTools=null;
           }
           if (conversation.length > messages.length) {
@@ -1614,8 +1629,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } else if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+            } else if (isComfyTool && installedApps.isPaused(BUILTIN_APP_IDS.comfy)) {
+              payload = { error: 'Media Studio is paused.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (isComfyTool && !liveComfy.enabled) {
               payload = { error: 'ComfyUI tools are turned off for this profile.' };
+              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+            } else if (!isComfyTool && installedApps.isPaused(BUILTIN_APP_IDS.memory)) {
+              payload = { error: 'Character Memory is paused.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (!isComfyTool && !liveProfile.enabled) {
               payload = { error: 'Memory is turned off for this profile.' };
@@ -1802,6 +1823,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     };
                   }
                 } else if (fn === 'comfy_generate') {
+                  ensure(!installedApps.isPaused(BUILTIN_APP_IDS.comfy), 'Media Studio is paused.');
                   const wp = ['both', 'desktop', 'mobile'].includes(args.setWallpaper)
                     ? args.setWallpaper
                     : null;
@@ -1886,14 +1908,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     at: Date.now(),
                   };
                 } else if (fn === 'memory_save') {
-                  const saved = transaction(() =>
-                    memory.save(chat.room, {
+                  const saved = transaction(() => {
+                    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.memory), 'Character Memory is paused.');
+                    return memory.save(chat.room, {
                       content: args.content,
                       chatId: chat.id,
                       chatTitle: chat.title,
                       requireEnabled: true,
-                    }),
-                  );
+                    });
+                  });
                   mutatedMemory = true;
                   payload = {
                     saved: true,
@@ -1917,9 +1940,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       content: saved.entry.content,
                     });
                 } else if (fn === 'memory_update') {
-                  const updated = transaction(() =>
-                    memory.update(chat.room, args.id, args.content, { requireEnabled: true }),
-                  );
+                  const updated = transaction(() => {
+                    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.memory), 'Character Memory is paused.');
+                    return memory.update(chat.room, args.id, args.content, { requireEnabled: true });
+                  });
                   mutatedMemory = true;
                   payload = { updated: true, id: updated.id, content: updated.content };
                   entryLog = {
@@ -1937,9 +1961,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       content: updated.content,
                     });
                 } else if (fn === 'memory_delete') {
-                  const removed = transaction(() =>
-                    memory.remove(chat.room, args.id, { requireEnabled: true }),
-                  );
+                  const removed = transaction(() => {
+                    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.memory), 'Character Memory is paused.');
+                    return memory.remove(chat.room, args.id, { requireEnabled: true });
+                  });
                   mutatedMemory = true;
                   payload = { deleted: true, id: removed.id };
                   entryLog = {
@@ -2009,6 +2034,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           if (status === 'done' && !auxiliary && !continuing && info.report.loreStarts?.length)
             run('INSERT INTO lore_events VALUES(?,?)', answer, JSON.stringify(info.report.loreStarts));
+          const notesSucceeded = apps.log.some(entry => entry.tool.startsWith('notes_') && entry.status === 'ok');
+          if (!notesSucceeded && (releaseNotesGrant || (info.report.notesEnabled && installedApps.isPaused(BUILTIN_APP_IDS.notes)))) {
+            access.release(job);
+          }
           const viewSaved = status==='done' && viewSession.commit();
           finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
@@ -2723,8 +2752,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'appPause') {
       result = installedApps.setPaused(p.id, Boolean(p.paused));
       tasks.revokeInvalid();
-      if (p.id === 'builtin-canvas' && p.paused)
-        await cancel([...live.values()].filter(task => task.vaultWaiting));
+      if (p.id === BUILTIN_APP_IDS.canvas && p.paused)
+        await cancel([...live.values()].filter((task) => task.vaultWaiting));
+      if (p.id === BUILTIN_APP_IDS.view && p.paused) {
+        const helpers = [...live.values()].filter((task) => task.view);
+        if (helpers.length) await cancel(helpers);
+      }
     } else if (type === 'appRemove') {
       result = installedApps.remove(p.id);
     } else if (type === 'mediaDelete') {
@@ -2822,7 +2855,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat));
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins());
         return draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -2909,7 +2942,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       if (type === 'updateView') return updateView(chat,p);
       if (type === 'canvasResult') {
+        ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
         const result=transaction(()=>{
+          ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
           const staged=canvas.stage(chat,p);
           if (!staged.duplicate) history.record(chat.id,'',chat.leaf,'canvas_result','offered');
           return staged;
@@ -2918,6 +2953,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return result;
       }
       if (type === 'shareCanvas') {
+        ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
         return generate(chat,{mode:'send',leaf:p.leaf,profile:p.profile},null,p);
       }
       if (type === 'compare') return compare(chat, p);

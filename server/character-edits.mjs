@@ -54,7 +54,7 @@ const format = card=>card.spec==='chara_card_v2'?2:3;
 const changed = 'Character or artwork changed. Reopen the editor or request a fresh proposal.';
 export const proposalLifetime = 24*60*60*1000;
 
-export function characterEdits({one,all,run,media,parseImage,validateImage,onPath}) {
+export function characterEdits({one,all,run,media,parseImage,validateImage,onPath,isPaused=()=>false}) {
   function revision(room) {
     return one('SELECT revision FROM room_edits WHERE room=?',room)?.revision || 'initial';
   }
@@ -193,11 +193,12 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     const parent=permission && one("SELECT u.id FROM turns t JOIN turns u ON u.id=t.parent WHERE t.id=? AND u.role='user' AND u.chat=?",turn,chat.id)?.id;
     const attachment=parent && messages?.some(m=>m.image===parent)?parent:null;
     const cache=new Map();
-    const valid=()=>!!permission && !signal.aborted && grant(room)?.revision===permission.revision &&
+    const valid=()=>!!permission && !isPaused() && !signal.aborted && grant(room)?.revision===permission.revision &&
       revision(room)===permission.base;
     function execute(call,args,offered) {
       const tool=call.function.name;
       try {
+        check(!isPaused(),'AI character editing is paused.');
         check(offered && valid() && one("SELECT 1 FROM jobs WHERE id=? AND status='running'",job),'Character access unavailable or changed.');
         const signature=JSON.stringify([tool,args]);
         if(call.id && cache.has(call.id)) {
@@ -279,6 +280,7 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     check(JSON.stringify(hashes)===JSON.stringify(proposal.hashes),'Gallery image changed.');
     if(action==='reviewCharacterEdit') return {changes:proposal.changes,images:proposal.images,attachment};
     check(action==='approveCharacterEdit');
+    check(!isPaused(),'AI character editing is paused.');
     const version=write(room,proposal.card,proposal.result,false,'ai');
     decision('applied');
     run("UPDATE character_drafts SET status='applied',patch=NULL,version=?,applied=? WHERE id=?",version,revision(room),id);

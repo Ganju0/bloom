@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { promptTools } from '../server/prompt.mjs';
-import { notesGrant } from '../server/app-tools.mjs';
-import { branch, type NoteGrant, type Room, type Thread } from './api';
+import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { branch, type InstalledApp, type NoteGrant, type Room, type Thread } from './api';
 import { Btn } from './ui';
 import './activity.css';
 
 type Props = {
   room: Room;
   thread: Thread;
+  installedApps?: InstalledApp[];
   model: string;
   supported?: string[];
   comparing?: boolean;
@@ -21,37 +22,43 @@ const names: Record<string,string> = {
   comfy:'Media Studio', canvas:'Canvas', unknown:'Other',
 };
 
-function Permissions({room,thread,model,supported,comparing}:Props) {
+function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {
   const note:NoteGrant|undefined=notesGrant(room.noteGrants,thread.chat.id);
   const card=room.characterGrant;
   const studio=room.comfy;
+  const paused=pausedBuiltins(installedApps);
   const duration={once:'Next reply',chat:'This chat',room:'All chats'};
   const tools=model && !comparing ? promptTools(room.memory,studio?.active ? studio : null,
-    supported,note,card,thread.liveView).tools : null;
+    supported,note,card,thread.liveView,paused).tools : null;
   const availability=comparing ? 'Comparisons run without tools.' :
     !model ? 'Choose a model to use tools.' :
     supported && !supported.includes('tools') ? 'This model reports no tool support.' :
     tools ? 'Ordinary replies can use '+tools.length+' tools if the provider accepts them.' :
     'No app tools are enabled for the next reply.';
   const rows=[
-    ['Notes',note ? note.enabled ? duration[note.scope]+' · '+note.notes.length+' selected' : 'In use this reply'
+    ['Notes',paused.notes ? (note ? 'Paused · grant kept' : 'Paused')
+      : note ? note.enabled ? duration[note.scope]+' · '+note.notes.length+' selected' : 'In use this reply'
       : room.noteGrants?.length ? 'Off here' : 'Off',
       'With access, the provider can receive selected titles and passages on request, including future edits. No writes.',
       'Settings → Apps → Notes access'],
-    ['Character editing',card ? card.images?'Card + images':'Card only' : 'Off',
+    ['Character editing',paused.character ? (card ? 'Paused · grant kept' : 'Paused')
+      : card ? card.images?'Card + images':'Card only' : 'Off',
       'When enabled, the provider can read saved fields including prompts and creator notes, across all chats. Image access adds Gallery references and artwork proposals. You review each edit in chat.',
       'Settings → Apps → AI character editing'],
-    ['Live view',thread.liveView ? 'This chat' : 'Off',
+    ['Live view',paused.view ? (thread.liveView ? 'Paused · grant kept' : 'Paused')
+      : thread.liveView ? 'This chat' : 'Off',
       'When enabled, the provider receives a scene outline. The model can read and change the scene on each branch. Only successful replies save changes. Private fields stay local unless you add them to a message and send it.',
       'Chat menu → Live view'],
-    ['Memory',room.memory?.enabled?'All chats':'Off',
+    ['Memory',paused.memory ? (room.memory?.enabled ? 'Paused · grant kept' : 'Paused')
+      : room.memory?.enabled?'All chats':'Off',
       'When enabled, the provider receives your memory instructions. The model can search, save, change and delete memories across this character’s chats. Searches can send matching entries to the provider. This grants no transcript access.',
       'Characters → Edit → Memory'],
-    ['Media Studio',!studio?.enabled?'Off':!studio.active?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
+    ['Media Studio',paused.comfy ? (studio?.enabled ? 'Paused · grant kept' : 'Paused')
+      : !studio?.enabled?'Off':!studio.active?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
       'When enabled across this character’s chats, the model can inspect and import workflows, configure controls, list models and Gallery media, prepare drafts and request generation. The provider can receive workflow inputs and Gallery prompts. '+
       (card?'Character editing blocks direct Studio wallpaper changes.':'Studio access allows direct wallpaper changes. Approval for generation is separate.'),
       'Settings → Apps → ComfyUI tools'],
-    ['Canvas','Review each time',
+    ['Canvas',paused.canvas ? 'Paused' : 'Review each time',
       'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
       'Review below the widget'],
   ];

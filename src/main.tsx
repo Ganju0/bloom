@@ -808,7 +808,7 @@ function Bloom() {
       case 'models':
         return (
           <Models
-            preview={{ room, thread, draft: drafts.items[thread.chat.id], requestProfile }}
+            preview={{ room, thread, installedApps: data.installedApps || [], draft: drafts.items[thread.chat.id], requestProfile }}
             stars={modelStars}
             stats={data.modelStats || []}
             connections={data.connections}
@@ -882,6 +882,7 @@ function Bloom() {
       case 'canvas':
         return <Canvas roomId={room.id} selected={canvas}
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
+          installedApps={data.installedApps || []}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
@@ -903,6 +904,7 @@ function Bloom() {
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
               diagnostics:data.diagnostics,
+              installedApps:data.installedApps || [],
               notes:data.notes.filter(n=>n.room===room.id)}}
             installedApps={data.installedApps || []}
             eventRules={data.eventRules || []}
@@ -1036,6 +1038,7 @@ function Bloom() {
         owner={secondary ? 'second' : 'first'}
         room={room!}
         thread={t}
+        installedApps={data?.installedApps || []}
         models={lineups[key]}
         regens={regens}
         setRegens={(value) => setRegenCounts(prev => ({ ...prev, [key]: value }))}
@@ -1647,6 +1650,7 @@ function Bloom() {
                 preview={{
                   room,
                   thread: !mobile && owner === 'second' && other && threads[other] ? threads[other] : thread,
+                  installedApps: data.installedApps || [],
                   draft:
                     drafts.items[
                       (!mobile && owner === 'second' && other && threads[other] ? threads[other] : thread).chat.id

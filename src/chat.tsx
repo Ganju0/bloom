@@ -10,7 +10,7 @@ import {
 } from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
-import { notesGrant } from '../server/app-tools.mjs';
+import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
@@ -24,6 +24,7 @@ import {
   type Chat,
   type Thread,
   type Comparison,
+  type InstalledApp,
   type Job,
   type ModelChoice,
   type MediaAsset,
@@ -53,6 +54,7 @@ export type ChatProps = {
   job?: Job;
   thinking?: string;
   supported?: string[];
+  installedApps?: InstalledApp[];
   choices: ModelChoice[];
   canSwitch: boolean;
   changeThinking: (v: string) => void;
@@ -512,7 +514,7 @@ function Message({
                 }}
               />
             </div>
-            {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} />}
+            {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} installedApps={p.installedApps} />}
             <HtmlActions proposal={html} key={turn.revision || turn.id} turn={turn} room={room} mobile={p.mobile} act={act} open={p.open}/>
             {floatingHtml && (
               <FloatingHtmlWindow
@@ -531,6 +533,7 @@ function Message({
                   model={p.model}
                   profile={p.profile}
                   busy={job?.status === 'running'}
+                  installedApps={p.installedApps}
                 />
               </FloatingHtmlWindow>
             )}
@@ -1031,7 +1034,7 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
-    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView);
+    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps));
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1800,12 +1803,13 @@ export function ChatPane(p: ChatProps) {
             </div>
           ) : menu === 'Activity' ? (
             <AppActivity key={thread.chat.id} fromChat room={room} thread={thread} back={()=>setMenu('Chat')}
-              model={model} supported={p.supported} comparing={!!p.models}
+              model={model} supported={p.supported} comparing={!!p.models} installedApps={p.installedApps}
               stop={running ? {label:stopLabel,run:()=>void act('stop',{job:job.id})} : undefined}/>
           ) : menu === 'Live view' ? (
-            <ViewSettings choices={p.choices} running={running} thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported}/>
+            <ViewSettings choices={p.choices} running={running} thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported} installedApps={p.installedApps}/>
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
+              installedApps={p.installedApps}
               key={thread.chat.id}
               summaryActions={
                 <>
