@@ -52,7 +52,9 @@ export function canvasVaultReply(request) {
       {
         message: {
           role: 'assistant',
-          content: '```html\n' + html + '\n```',
+          content: request.messages.at(-1).content === 'Make a standalone app'
+            ? 'Here is the counter.\n\n' + html + '\n\nTry adding one.'
+            : '```html\n' + html + '\n```',
         },
         finish_reason: 'stop',
       },
@@ -160,6 +162,12 @@ export async function checkCanvasVault(p, core, shot) {
   await button('Chat').tap();
   await p.locator('.composer textarea').fill('Make a standalone app');
   await button('Send').tap();
+  const reply = p.locator('.stream article').filter({hasText:'Here is the counter.'});
+  await reply.getByText(/Try adding one/).waitFor();
+  assert.doesNotMatch(await reply.innerText(), /<script>|bloom:app|<!doctype/i);
+  await reply.locator('.game .line').tap();
+  await reply.frameLocator('.game iframe').getByText('Count: 0').waitFor();
+  await reply.locator('.game .line').tap();
   await button('Install app').tap();
   await button('Open app').nth(1).tap();
   const standalone = p.locator('.standaloneHtml iframe[title="Lantern Counter"]');

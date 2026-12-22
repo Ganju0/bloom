@@ -2,7 +2,7 @@
 
 ## 22 December · Room HTML from chat
 
-Implemented by owner request. The model returns one fenced HTML document with a title. Optional `<!-- bloom:app -->` or `<!-- bloom:wallpaper -->` hints prioritize an action. Only the owner can use Install app or Set wallpaper. A stale or cross-room preview fails. These actions work without granting Studio, character editing or model tools.
+Implemented by owner request. The model gets a literal example of one fenced HTML document with a title. Bloom also recognizes a complete HTML document when the model omits the fences. Prose before and after the document remains in chat. An incomplete document has no install control. Optional `<!-- bloom:app -->` or `<!-- bloom:wallpaper -->` hints prioritize an action. Only the owner can use Install app or Set wallpaper. A stale or cross-room preview fails. These actions work without granting Studio, character editing or model tools.
 
 Saved apps use the room’s Vault and run scripts in sandboxed frames. The host accepts a JSON save from the matching app frame for the current app version. Use `window.bloom.state` and `window.bloom.save(value)`. Only an inline Canvas can offer a result for the owner to send. Standalone apps start with no access to replies. See App chat below. A wallpaper has no bridge, no input and no access to app state. Both formats are single-file and capped at 512 KiB. Keep resources inline. A display override replaces the previous custom wallpaper and Reset returns to the default scene.
 

@@ -1,3 +1,4 @@
+import { extractCanvasHtml } from './canvas-html.mjs';
 // The thread stores only changes, keyed by stable transcript IDs. A numeric
 // message position is a display label and must never be used as an edit target.
 const roles = ['assistant', 'user', 'system'];
@@ -168,7 +169,7 @@ export function dialogue(path, chat) {
     )
       continue;
     const text = edit?.text ?? turn.content;
-    if (!text.trim() || /```html\s*\n/i.test(text)) continue;
+    if (!text.trim() || extractCanvasHtml(text)) continue;
     rows.push({ id: turn.id, number: index + 1, role, text });
   }
   return rows;

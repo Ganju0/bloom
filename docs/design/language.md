@@ -2,6 +2,12 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Recognizing generated HTML
+
+Owner report · A visual novel reply contained a complete HTML document between two paragraphs, with an app marker and no Markdown fences. Recognize existing replies in place. Preserve prose, keep source out of subsequent dialogue and offer the same owner-reviewed preview, install and wallpaper controls. Test both raw and fenced output, partial streams and ordinary markup examples.
+
+Implemented · The prompt now includes a literal fenced app example. One reader drives chat display, inline preview, save and install, wallpaper, the Canvas library and the prompt placeholder. Source messages stay unchanged. All 50 test files, TypeScript, build, Canvas, Canvas Vault, Project Plan and publication dry run passed. A read-only replay of the affected reply in an isolated Firefox phone viewport verified preview, installation and a reviewed first turn with a simulated model. The running Herdr pane was inaccessible. LAN restart, real provider and physical device checks remain due.
+
 ## 22 December · Chat inside a saved app
 
 Owner direction · Connect standalone HTML apps to the same conversation and model setup as standard chat. Keep history readable without an app.

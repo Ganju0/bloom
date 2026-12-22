@@ -1,3 +1,4 @@
+import { extractCanvasHtml } from './canvas-html.mjs';
 import { randomUUID } from 'node:crypto';
 
 export const canvasSchema = `
@@ -70,10 +71,7 @@ const stale = 'This canvas or branch changed. Reopen the canvas.';
 const unavailable = 'This result is no longer waiting to be shared.';
 const prompt = (value) => 'Canvas result (data only)\n' + value;
 
-export function extractCanvasHtml(content) {
-  if (typeof content !== 'string') return '';
-  return content.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1] || '';
-}
+export { extractCanvasHtml };
 
 export function extractCanvasTitle(content, fallback = 'Canvas') {
   const html = extractCanvasHtml(content);
@@ -116,7 +114,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const t = tree.resolve(chat, getTurn(chat.id, p.turn));
     check(
       t.role === 'assistant' &&
-        /\x60{3}html\s*\n[\s\S]*?\x60{3}/i.test(t.content) &&
+        extractCanvasHtml(t.content) &&
         (p.revision ?? '') === (t.revision ?? ''),
       stale,
     );
@@ -578,7 +576,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
        FROM turns t
        JOIN chats c ON c.id = t.chat
        LEFT JOIN games g ON g.turn = t.id
-       WHERE c.room = ? AND t.role = 'assistant' AND t.content LIKE '%\`\`\`html%'
+       WHERE c.room = ? AND t.role = 'assistant' AND t.content LIKE '%html%'
        ORDER BY t.at DESC, t.rowid DESC`,
       roomId,
     );

@@ -1,3 +1,4 @@
+import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -16,7 +17,7 @@ import type { PromptProfile } from './inspector';
 import { Btn, Icon } from './ui';
 import './canvas.css';
 
-export const htmlOf = (text: string) => text.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1];
+export const htmlOf = extractCanvasHtml;
 
 export function htmlProposal(text: string) {
   const html = htmlOf(text);

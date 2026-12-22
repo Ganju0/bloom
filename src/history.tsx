@@ -1,3 +1,4 @@
+import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useEffect, useState } from 'react';
 import { visibleReply } from '../server/transcript.mjs';
 export { visibleReply };
@@ -25,7 +26,7 @@ const time = (ms: number | null) =>
 function preview(content: string) {
   return (
     visibleReply(content) ||
-    (/```html/i.test(content) ? 'Canvas' : content ? 'No visible text' : 'Writing…')
+    (extractCanvasHtml(content) ? 'Canvas' : content ? 'No visible text' : 'Writing…')
   );
 }
 

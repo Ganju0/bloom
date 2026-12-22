@@ -2824,7 +2824,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (type === 'game') {
         if (p.leaf!==undefined) canvas.source(chat,p);
         const t = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
-        ensure(t.role === 'assistant' && /```html/i.test(t.content), 'Select a game canvas.');
+        ensure(t.role === 'assistant' && extractCanvasHtml(t.content), 'Select a game canvas.');
         const state = JSON.stringify(p.state);
         ensure(state.length < 100000, 'Game save too large.');
         const saved = transaction(() => canvas.recordSave(chat.id, p.turn, state, 'save'));

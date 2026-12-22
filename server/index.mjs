@@ -1,6 +1,6 @@
 import { viewerBridge } from './vault-chat.mjs';
 import { sendMedia } from './media-response.mjs';
-import { canvasBridge } from './canvas.mjs';
+import { canvasBridge, extractCanvasHtml } from './canvas.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
 import { encodeCardPng } from './cards.mjs';
@@ -183,7 +183,7 @@ export function app({
         return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res);
       if (path === '/canvas') {
         const t = core.canvas(id);
-        const html = t?.content.match(/```html\s*\n([\s\S]*?)```/i)?.[1];
+        const html = extractCanvasHtml(t?.content);
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',

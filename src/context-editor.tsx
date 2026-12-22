@@ -1,3 +1,4 @@
+import { replaceCanvasHtml } from '../server/canvas-html.mjs';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api, branch, type Thread, type ContextEdit, type ContextEdits, type Action } from './api';
 import { FindList } from './menus';
@@ -256,7 +257,7 @@ function EditTurn({
   );
   const original =
     turn.role === 'assistant'
-      ? turn.content.replace(/```html\s*\n[\s\S]*?```/gi, '[Interactive HTML canvas]')
+      ? replaceCanvasHtml(turn.content)
       : turn.content;
   const [text, change] = useState(current?.text ?? original);
   const [through, setEnd] = useState(String(index + 1));
