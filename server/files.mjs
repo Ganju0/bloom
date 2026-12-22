@@ -256,7 +256,21 @@ export function fileStore(directory, { one, all, run }) {
     },
     deleteFile({name}) {
       const target = anyPath(name);
-      check(regularAny(lstatSync(target, { throwIfNoEntry: false })), changed);
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      check(regularAny(stat), changed);
+      if (valid(name) && stat.size <= limit) {
+        let doc = null;
+        try { doc = read(name); } catch {}
+        if (doc) {
+          const id = archive(doc, true);
+          try { unlinkSync(target); }
+          catch (e) {
+            run('UPDATE file_versions SET trash=0 WHERE id=?', id);
+            throw e;
+          }
+          return { deleted: name, trashed: true, id };
+        }
+      }
       unlinkSync(target);
       return { deleted: name };
     },

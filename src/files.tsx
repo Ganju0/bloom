@@ -274,6 +274,7 @@ export function Files({revision}:{revision:string}) {
     </div> : <>
       <div className="row fileTopRow">
         <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
+        <Btn label="Import" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
         <Btn label="Upload" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
         <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
           onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>

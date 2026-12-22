@@ -24,7 +24,10 @@ export async function checkFiles(p,core,shot) {
   await button('Files').tap();
   await app.getByText(/shared across all rooms/).waitFor();
   await capture('empty');
-  const upload=(name,buffer)=>text('Import text file').setInputFiles({name,mimeType:'text/plain',buffer});
+  const upload=async (name,buffer)=>{
+    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),tap('Import')]);
+    await chooser.setFiles({name,mimeType:'text/plain',buffer});
+  };
   await upload('bad.txt',Buffer.from([0xff]));
   await app.getByRole('alert').waitFor();
   await capture('invalid');
