@@ -292,7 +292,7 @@ export function Wallpaper({
     try {
       if (await act('wallpaper', { room, view, image })) {
         reset(image === null);
-        if (image === null) close();
+        close();
       }
     } finally {
       setBusy(false);
@@ -304,6 +304,7 @@ export function Wallpaper({
     try {
       if (await act('wallpaper', { room, view, mediaId })) {
         reset(false);
+        close();
       }
     } finally {
       setBusy(false);
