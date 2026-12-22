@@ -1,3 +1,4 @@
+import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
 import { liveViews, viewSchema } from './views.mjs';
@@ -178,6 +179,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     fetcher,
     changed,
     applyWallpaper: (room, view, mime, bytes) => {
+      validateImage(mime, bytes);
       run(
         'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
         room,
@@ -420,7 +422,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
     }
     run('DELETE FROM pending_replies WHERE job=?', job);
-    run('UPDATE jobs SET status=?,error=? WHERE id=?', status, error, job);
+    const safeError = error == null ? null : (sanitizeErrorText(error, 260) || 'Generation failed.');
+    run('UPDATE jobs SET status=?,error=? WHERE id=?', status, safeError, job);
   }
   transaction(() => {
     migrate(all, run);
@@ -469,6 +472,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       (mime==='image/webp' && bytes.toString('ascii',0,4)==='RIFF' && bytes.toString('ascii',8,12)==='WEBP');
     ensure(valid && bytes.length <= 8 * 1024 * 1024, 'Choose a valid image up to 8 MB.');
     return {mime,bytes};
+  }
+  function validateWallpaperAsset(room, mediaId) {
+    const found = ensure(media.readMedia(mediaId), 'Image not found in Gallery.');
+    ensure(
+      found.asset.room === room || found.asset.sharedGlobal,
+      'Choose an image from this room or shared Gallery.',
+    );
+    ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
+    validateImage(found.asset.mime, found.bytes);
+    return found;
   }
   function attach(id, data) {
     const { mime, bytes } = parseImage(data);
@@ -1771,12 +1784,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       args.mediaId ||
                       media.listRoomMedia(chat.room, 20).find((a) => a.kind === 'image')?.id;
                     ensure(targetId, 'No image available in this room’s Gallery.');
-                    const found = ensure(media.readMedia(targetId), 'Image not found in Gallery.');
-                    ensure(
-                      found.asset.room === chat.room || found.asset.sharedGlobal,
-                      'Choose an image from this room or shared Gallery.',
-                    );
-                    ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
+                    const found = validateWallpaperAsset(chat.room, targetId);
                     transaction(() => {
                       for (const v of views) {
                         run(
@@ -2402,17 +2410,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
       if (p.image === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', p.room, p.view);
       else if (p.mediaId) {
-        const found = ensure(media.readMedia(p.mediaId), 'Image not found in Gallery.');
-        ensure(
-          found.asset.room === p.room || found.asset.sharedGlobal,
-          'Choose an image from this room or shared Gallery.',
-        );
-        ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
-        ensure(
-          ['image/png', 'image/jpeg', 'image/webp'].includes(found.asset.mime) &&
-            found.bytes.length <= 8 * 1024 * 1024,
-          'Choose a PNG, JPEG or WebP up to 8 MB.',
-        );
+        const found = validateWallpaperAsset(p.room, p.mediaId);
         run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), found.asset.mime, found.bytes);
       } else {
         const { mime, bytes } = parseImage(p.image);
@@ -2571,24 +2569,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       });
     } else if (type === 'diagnosticExplain') {
       getRoom(p.room);
+      const conn = one('SELECT * ' + connections + ' WHERE id=?', p.connectionId);
+      ensure(conn, 'The approved model connection is no longer available.');
+      const models = JSON.parse(conn.models || '[]');
+      ensure(
+        !models.length || models.includes(p.modelId),
+        'The approved model is no longer available on this connection.',
+      );
       const claimed = diagnostics.claimApproval({
         approvalId: p.approvalId,
         room: p.room,
         jobId: p.jobId,
         connectionId: p.connectionId,
         modelId: p.modelId,
+        connectionUrl: conn.url,
       });
-      const conn = one('SELECT * ' + connections + ' WHERE id=?', claimed.connectionId);
-      ensure(conn, 'The approved model connection is no longer available.');
-      const models = JSON.parse(conn.models || '[]');
-      ensure(
-        !models.length || models.includes(claimed.modelId),
-        'The approved model is no longer available on this connection.',
-      );
-      ensure(
-        isRemoteEndpoint(conn.url) === claimed.destinationRemote,
-        'The connection endpoint changed between local and remote. Preview again.',
-      );
       const messages = [
         { role: 'system', content: DIAGNOSTIC_SYSTEM_PROMPT },
         { role: 'user', content: JSON.stringify(claimed.report, null, 2) },
@@ -2717,8 +2712,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'mediaUseWallpaper') {
       getRoom(p.room);
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
-      const found = ensure(media.readMedia(p.id), 'Media asset not found.');
-      ensure(found.asset.kind === 'image', 'Choose an image for the wallpaper.');
+      const found = validateWallpaperAsset(p.room, p.id);
       run(
         'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
         p.room,

@@ -1,3 +1,4 @@
+import { sanitizeErrorText } from './sanitize-error.mjs';
 import { commandEngine } from './engines.mjs';
 import { provider } from './providers.mjs';
 
@@ -47,12 +48,7 @@ export function canUnloadAll(inflight) {
 }
 
 export function sanitizeSwapError(raw) {
-  return sanitizeLogLine(raw)
-    .replace(ANSI_RE, '')
-    .replace(/\/(?:home|Users|mnt|tmp|var|etc)\/[^\s"':]+/g, '[path]')
-    .replace(/https?:\/\/[^\s"']+/g, '[url]')
-    .trim()
-    .slice(0, 260);
+  return sanitizeErrorText(sanitizeLogLine(raw), 260);
 }
 
 function authHeaders(key, extra = {}) {
