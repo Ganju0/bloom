@@ -16,6 +16,10 @@ const actions = {
   comfy_send_to_studio: 'Prepare Studio draft',
   comfy_set_wallpaper: 'Change wallpaper',
   comfy_generate: 'Generate media',
+  horde_list_models: 'List AI Horde models',
+  horde_list_styles: 'List AI Horde styles',
+  horde_send_to_studio: 'Prepare AI Horde draft',
+  horde_generate: 'Generate AI Horde image',
   character_read: 'Read card field',
   character_images: 'List Gallery images',
   character_propose: 'Propose character edit',
@@ -40,7 +44,7 @@ export function appHistory({all,run}) {
       if(tool==='memory_save' && detail.duplicate) summary+=' · already saved';
       if(tool==='view_create' || tool==='view_patch' || tool==='character_propose') status='staged';
     }
-    const media=tool==='comfy_generate' && detail.media;
+    const media=(tool==='comfy_generate' || tool==='horde_generate') && detail.media;
     run('INSERT INTO app_activity VALUES(?,?,?,?,?,?,?,?)',chat,job,turn,
       known?tool:'unknown',status,summary,Date.now(),media?JSON.stringify({media}):'[]');
   }
@@ -62,7 +66,7 @@ export function appHistory({all,run}) {
       LEFT JOIN jobs j ON j.id=a.job AND j.chat=a.chat
       LEFT JOIN character_drafts d ON d.job=a.job AND d.chat=a.chat
       LEFT JOIN room_edits e ON e.room=d.room
-      LEFT JOIN comfy_jobs m ON a.tool='comfy_generate' AND m.id=json_extract(a.sources,'$.media')
+      LEFT JOIN comfy_jobs m ON a.tool IN ('comfy_generate','horde_generate') AND m.id=json_extract(a.sources,'$.media')
         AND m.chat=a.chat AND m.turn=a.turn
       ORDER BY a.at DESC,a.receipt DESC`,Date.now()-proposalLifetime,chat);
   }

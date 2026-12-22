@@ -160,6 +160,9 @@ export function app({
       if (path === '/api/memories') return json(core.memories(id, url.searchParams.get('q') || ''));
       if (path === '/api/comfy-status') return json(await core.comfyStatus());
       if (path === '/api/comfy-workflow') return json(await core.comfyWorkflow(id));
+      if (path === '/api/horde-status') return json(await core.hordeStatus());
+      if (path === '/api/horde-models') return json(await core.hordeModels(Object.fromEntries(url.searchParams)));
+      if (path === '/api/horde-styles') return json(await core.hordeStyles(Object.fromEntries(url.searchParams)));
       if (path === '/api/gallery') return json(core.gallery(Object.fromEntries(url.searchParams)));
       if (path === '/api/state') return json({ ...core.state(), fonts: fonts.list() });
       if (path === '/api/font') {

@@ -9,6 +9,11 @@ import {
   type ComfyStudioDraft,
   type ComfyWorkflow,
   type Connection,
+  type HordeConfig,
+  type HordeModel,
+  type HordePreset,
+  type HordeStatus,
+  type HordeStyle,
   type DiagnosticDisclosure,
   type DiagnosticPreview,
   type DiagnosticState,
@@ -20,6 +25,13 @@ import {
 import { Pages, Switch } from './menus';
 import { Btn, Icon, Pop } from './ui';
 import { isPhoneViewport } from './viewport';
+import {
+  applyDraftToHordeForm,
+  defaultHordeForm,
+  HordeCreatePanel,
+  HordeModelsTab,
+  type HordeFormState,
+} from './horde-studio';
 import './media.css';
 
 type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: number };
@@ -782,6 +794,7 @@ export function MediaStudio({
     jobs: ComfyJob[];
     studioDrafts?: Record<string, ComfyStudioDraft>;
     stabilityMatrix?: StabilityMatrixState;
+    horde?: HordeConfig & { presets: HordePreset[] };
   };
   media: MediaAsset[];
   connections?: Connection[];
@@ -830,6 +843,61 @@ export function MediaStudio({
   const [galleryBusy, setGalleryBusy] = useState(false);
   const [confirmDeleteWf, setConfirmDeleteWf] = useState('');
   const importFileRef = useRef<HTMLInputElement>(null);
+  const horde: HordeConfig & { presets: HordePreset[] } = comfy.horde || {
+    enabled: false,
+    hasKey: false,
+    anonymous: true,
+    baseUrl: 'https://aihorde.net/api/v2',
+    defaultModel: '',
+    nsfw: false,
+    censorNsfw: false,
+    trustedWorkers: false,
+    slowWorkers: true,
+    r2: true,
+    shared: false,
+    allowDowngrade: true,
+    activeBackend: 'comfy',
+    updatedAt: 0,
+    presets: [],
+  };
+  const [backend, setBackend] = useState<'comfy' | 'horde'>(horde.activeBackend || 'comfy');
+  const [hordeForm, setHordeForm] = useState<HordeFormState>(() => defaultHordeForm(horde));
+  const [hordeModels, setHordeModels] = useState<HordeModel[]>([]);
+  const [hordeStyles, setHordeStyles] = useState<HordeStyle[]>([]);
+  const [hordeStatus, setHordeStatus] = useState<HordeStatus>();
+  const [loadingHordeCatalog, setLoadingHordeCatalog] = useState(false);
+
+  useEffect(() => {
+    if (horde.activeBackend) setBackend(horde.activeBackend);
+  }, [horde.activeBackend]);
+
+  const refreshHordeCatalog = (force = false) => {
+    if (!horde.enabled && !force) return;
+    setLoadingHordeCatalog(true);
+    const qs = force ? '?force=1' : '';
+    Promise.allSettled([
+      api<HordeStatus>('horde-status'),
+      api<{ models: HordeModel[] }>('horde-models' + qs),
+      api<{ styles: HordeStyle[] }>('horde-styles' + qs),
+    ])
+      .then(([stRes, modRes, styRes]) => {
+        if (stRes.status === 'fulfilled') setHordeStatus(stRes.value);
+        if (modRes.status === 'fulfilled') setHordeModels(modRes.value.models || []);
+        if (styRes.status === 'fulfilled') setHordeStyles(styRes.value.styles || []);
+      })
+      .finally(() => setLoadingHordeCatalog(false));
+  };
+
+  useEffect(() => {
+    if (horde.enabled && backend === 'horde') {
+      refreshHordeCatalog(false);
+    }
+  }, [horde.enabled, backend]);
+
+  const switchBackend = (next: 'comfy' | 'horde') => {
+    setBackend(next);
+    void act('hordeBackend', { backend: next });
+  };
 
   useEffect(() => {
     if (comfy.url) setUrlInput(comfy.url);
@@ -859,8 +927,14 @@ export function MediaStudio({
     if (dirtyRef.current && !window.confirm('Replace your unsaved Studio changes with this chat draft?')) return;
     setAppliedDraft(draft);
     dirtyRef.current = false;
-    setSelectedId(draft.workflowId);
-    setFormValues((prev) => ({ ...prev, [draft.workflowId]: { ...draft.values } }));
+    if (draft.backend === 'horde' || draft.workflowId === 'horde') {
+      setBackend('horde');
+      setHordeForm((prev) => applyDraftToHordeForm(prev, draft.values || {}));
+    } else {
+      setBackend('comfy');
+      setSelectedId(draft.workflowId);
+      setFormValues((prev) => ({ ...prev, [draft.workflowId]: { ...draft.values } }));
+    }
     showCreate((n) => n + 1);
   }, [requestedDraft, studioDraft?.id]);
 
@@ -970,8 +1044,12 @@ export function MediaStudio({
     }
   };
 
-  const activeJob = jobs.find((j) => j.status === 'running' || j.status === 'queued');
-  const latestDone = jobs.find((j) => j.status === 'done' && j.mediaIds.length > 0);
+  const backendJobs = useMemo(
+    () => jobs.filter((j) => (j.backend || 'comfy') === backend),
+    [jobs, backend],
+  );
+  const activeJob = backendJobs.find((j) => j.status === 'running' || j.status === 'queued');
+  const latestDone = backendJobs.find((j) => j.status === 'done' && j.mediaIds.length > 0);
   const latestAssets = useMemo(
     () =>
       (latestDone?.mediaIds || [])
@@ -991,9 +1069,55 @@ export function MediaStudio({
 
   return (
     <div className="mediaStudio">
-      <Pages key={createView} labels={['Create', 'Gallery', 'Workflows', 'Queue']}>
+      <Pages key={createView} labels={['Create', 'Gallery', backend === 'horde' ? 'Models' : 'Workflows', 'Queue']}>
         <div className="stack">
-          {!comfy.url ? (
+          <div className="backendToggle" role="group" aria-label="Image generation backend">
+            <button
+              type="button"
+              aria-pressed={backend === 'comfy'}
+              onClick={() => switchBackend('comfy')}
+            >
+              ComfyUI
+            </button>
+            <button
+              type="button"
+              aria-pressed={backend === 'horde'}
+              onClick={() => switchBackend('horde')}
+            >
+              AI Horde
+            </button>
+          </div>
+          {backend === 'horde' ? (
+            <HordeCreatePanel
+              room={room}
+              horde={horde}
+              form={hordeForm}
+              setForm={(updater) => {
+                dirtyRef.current = true;
+                setHordeForm(updater);
+              }}
+              models={hordeModels}
+              styles={hordeStyles}
+              status={hordeStatus}
+              loadingCatalog={loadingHordeCatalog}
+              onRefreshCatalog={refreshHordeCatalog}
+              galleryImages={galleryImages}
+              onUpload={uploadToGallery}
+              activeJob={activeJob}
+              latestAssets={latestAssets}
+              onInspectAsset={(a) => {
+                setInspectAsset(a);
+                setConfirmDeleteMedia(false);
+              }}
+              appliedDraft={appliedDraft}
+              onDismissDraft={() => {
+                if (appliedDraft?.id === studioDraft?.id)
+                  void act('comfyClearDraft', { room: room.id, id: appliedDraft?.id });
+                else setAppliedDraft(undefined);
+              }}
+              act={act}
+            />
+          ) : !comfy.url ? (
             <div className="stack memoryForm">
               <strong>Connect ComfyUI</strong>
               <small>Enter your local ComfyUI server URL to sync workflows and generate media.</small>
@@ -1278,7 +1402,25 @@ export function MediaStudio({
         </div>
 
         <div className="stack">
-          {editingWf ? (
+          {backend === 'horde' ? (
+            <HordeModelsTab
+              horde={horde}
+              models={hordeModels}
+              styles={hordeStyles}
+              status={hordeStatus}
+              loadingCatalog={loadingHordeCatalog}
+              onRefreshCatalog={refreshHordeCatalog}
+              onSelectModel={(name) => {
+                setHordeForm((prev) => ({ ...prev, model: name }));
+                showCreate((n) => n + 1);
+              }}
+              onSelectStyle={(name) => {
+                setHordeForm((prev) => ({ ...prev, style: name }));
+                showCreate((n) => n + 1);
+              }}
+              act={act}
+            />
+          ) : editingWf ? (
             <WorkflowMapper workflowId={editingWf} act={act} close={() => setEditingWf('')} />
           ) : (
             <>

@@ -110,7 +110,7 @@ ${diagnosticsSchema}
 ${installedAppsSchema}
 `;
 
-export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null } = {}) {
+export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null, hordeOptions = {} } = {}) {
   const db = new DatabaseSync(file);
   db.exec(schema);
   const plan = planStorage(db, changed);
@@ -188,6 +188,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
     },
     onJobFailed: (jobId, meta) => diagnostics.recordFailureMeta(jobId, meta),
+    hordeOptions,
   });
   const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath});
   // Connections saved before provider selection retain Bloom's original sampler fields.
@@ -615,6 +616,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
     const studioReady = media.isReady();
+    const hordeReady = media.isHordeReady();
+    const comfyReady = media.isComfyReady();
     // Waiting batches have no inference job yet. Advertise a stoppable
     // handle without creating a fake generation in statistics or history.
     const waiting = [...live.values()].map(t => t.waiting).filter(Boolean);
@@ -640,7 +643,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         backgrounds: backgrounds.get(r.id) || {},
         noteGrants: access.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
-        comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id) },
+        comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id), horde: hordeReady, comfyReady },
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
       comfy: {
@@ -649,6 +652,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         jobs: media.listJobs(),
         studioDrafts: media.listStudioDrafts(),
         stabilityMatrix: media.getStabilityMatrix(),
+        horde: {
+          ...media.getHordeConfig(),
+          presets: media.listHordePresets(),
+        },
       },
       media: media.listMedia(),
       diagnostics: {
@@ -1143,7 +1150,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
     const appTools = !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
-    const comfyGrant = appTools ? media.grant(chat.room) : null;
+    const comfyGrant = appTools ? { ...media.grant(chat.room), horde: media.isHordeReady(), comfyReady: media.isComfyReady() } : null;
     const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
     const notePermission = appTools ? access.grant(chat) : null;
     const permission = appTools ? edits.grant(chat.room) : null;
@@ -1593,7 +1600,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } catch {
               parseError = 'Invalid JSON tool arguments.';
             }
-            const isComfyTool = fn.startsWith('comfy_');
+            const isComfyTool = fn.startsWith('comfy_') || fn.startsWith('horde_');
             const isNotesTool = fn.startsWith('notes_');
             const offered = roundTools.some(tool=>tool.function.name===fn);
             const liveProfile = memory.profile(chat.room);
@@ -1625,7 +1632,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else {
               try {
-                if ((fn==='comfy_set_wallpaper' || (fn==='comfy_generate' && args?.setWallpaper)) &&
+                if ((fn==='comfy_set_wallpaper' || ((fn==='comfy_generate' || fn==='horde_generate') && args?.setWallpaper)) &&
                     (permission || edits.grant(chat.room))) throw Error('Wallpaper requires character artwork review.');
                 if (fn === 'comfy_list_workflows') {
                   const workflows = media.listWorkflows().map((w) => ({
@@ -1853,6 +1860,113 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       at: Date.now(),
                     };
                   }
+                } else if (fn === 'horde_list_models') {
+                  const found = await media.listHordeModels({
+                    query: args.query,
+                    limit: args.limit || 20,
+                  });
+                  payload = found;
+                  entryLog = {
+                    tool: fn,
+                    status: 'ok',
+                    summary: found.models.length + ' active models',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'horde_list_styles') {
+                  const found = await media.listHordeStyles({
+                    query: args.query,
+                    limit: args.limit || 15,
+                  });
+                  payload = found;
+                  entryLog = {
+                    tool: fn,
+                    status: 'ok',
+                    summary: found.styles.length + ' styles',
+                    at: Date.now(),
+                  };
+                } else if (fn === 'horde_send_to_studio') {
+                  const { preset, openStudio, ...vals } = args || {};
+                  const draft = media.saveHordeStudioDraft({
+                    room: chat.room,
+                    values: vals,
+                    preset,
+                    chat: chat.id,
+                    turn: answer,
+                    openStudio: !!openStudio,
+                  });
+                  payload = {
+                    sent: true,
+                    draftId: draft.id,
+                    backend: 'horde',
+                    model: draft.workflowName,
+                    values: draft.values,
+                  };
+                  entryLog = {
+                    tool: fn,
+                    workflow: draft.workflowName,
+                    status: 'ok',
+                    summary: 'Sent AI Horde draft to Media Studio',
+                    prompt: draft.promptText,
+                    at: Date.now(),
+                  };
+                } else if (fn === 'horde_generate') {
+                  const wp = ['both', 'desktop', 'mobile'].includes(args.setWallpaper)
+                    ? args.setWallpaper
+                    : null;
+                  const { preset, setWallpaper: _sw, ...vals } = args || {};
+                  const created = media.createHordeJob({
+                    room: chat.room,
+                    values: vals,
+                    preset,
+                    chat: chat.id,
+                    turn: answer,
+                    awaitApproval: liveComfy.confirm,
+                    setWallpaper: wp,
+                  });
+                  history.record(chat.id, job, answer, fn, 'queued', { media: created.id });
+                  let submitOutcome = null;
+                  if (!liveComfy.confirm) {
+                    submitOutcome = await media.awaitJobSubmission(created.id);
+                  }
+                  if (submitOutcome && !submitOutcome.ok) {
+                    payload = {
+                      error: submitOutcome.error,
+                      jobId: created.id,
+                      status: 'failed',
+                      backend: 'horde',
+                      workflow: created.workflowName,
+                    };
+                    entryLog = {
+                      tool: fn,
+                      workflow: created.workflowName,
+                      status: 'error',
+                      error: submitOutcome.error,
+                      prompt: created.promptText,
+                      at: Date.now(),
+                    };
+                  } else {
+                    payload = {
+                      jobId: created.id,
+                      backend: 'horde',
+                      ...(submitOutcome?.promptId ? { promptId: submitOutcome.promptId } : {}),
+                      ...(submitOutcome?.kudos != null ? { estimatedKudos: submitOutcome.kudos } : {}),
+                      ...(submitOutcome?.warnings?.length ? { warnings: submitOutcome.warnings } : {}),
+                      status: created.status,
+                      model: created.workflowName,
+                      applied: created.values,
+                      ...(wp ? { setWallpaper: wp } : {}),
+                    };
+                    entryLog = {
+                      tool: fn,
+                      workflow: created.workflowName,
+                      status: 'ok',
+                      summary:
+                        (created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued on AI Horde') +
+                        (wp ? ' · wallpaper' : ''),
+                      prompt: created.promptText,
+                      at: Date.now(),
+                    };
+                  }
                 } else if (fn === 'memory_search') {
                   const query = typeof args.query === 'string' ? args.query : '';
                   const matches = memory.search(chat.room, query, {
@@ -1958,7 +2072,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               }
             }
             // A submitted Studio job already has a receipt linked to its own lifecycle.
-            if (entryLog && !(fn==='comfy_generate' && payload.jobId))
+            if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
               history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
             if (isComfyTool) comfyCalls.push(entryLog);
             else if (!isNotesTool && !isCharacterTool && !isViewTool) memoryCalls.push(entryLog);
@@ -2538,6 +2652,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = await media.stopJob(p.id);
     } else if (type === 'comfyClearDraft') {
       result = media.clearStudioDraft(p.room, p.id);
+    } else if (type === 'hordeConfig') {
+      result = await media.setHordeConfig(p || {});
+    } else if (type === 'hordeBackend') {
+      result = media.setActiveBackend(p?.backend);
+    } else if (type === 'hordeRun') {
+      result = { job: media.createHordeJob(p || {}) };
+    } else if (type === 'hordePresetSave') {
+      result = { preset: media.saveHordePreset(p || {}) };
+    } else if (type === 'hordePresetDelete') {
+      result = media.deleteHordePreset(p?.id);
     } else if (type === 'diagnosticSettings') {
       result = {
         diagnostics: {
@@ -2803,7 +2927,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (p.rules !== undefined) {
           chat.rules = validateContextRules(chat, p);
         }
-        const cg = media.grant(chat.room);
+        const cg = { ...media.grant(chat.room), horde: media.isHordeReady(), comfyReady: media.isComfyReady() };
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
@@ -3165,6 +3289,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     memories: (room, query) => memory.list(room, query),
     comfyStatus: () => media.status(),
     comfyWorkflow: (id) => media.inspectWorkflow(id),
+    hordeStatus: () => media.hordeStatus(),
+    hordeModels: (opts) => media.listHordeModels(opts),
+    hordeStyles: (opts) => media.listHordeStyles(opts),
     llamaSwapConnections: () =>
       all('SELECT * ' + connections + " WHERE router='llama-swap'").map((c) => ({
         id: c.id,

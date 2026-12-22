@@ -12,6 +12,15 @@ import {
   sanitizeComfyError,
   validateBindings,
 } from './comfy.mjs';
+import {
+  HORDE_ANON_KEY,
+  HORDE_DEFAULT_URL,
+  buildHordePayload,
+  createHordeClient,
+  detectImageMime,
+  hordeEndpoint,
+  sanitizeHordeError,
+} from './horde.mjs';
 import { generateThumbnail } from './thumbnails.mjs';
 import {
   detectStabilityMatrixDir,
@@ -32,6 +41,28 @@ CREATE TABLE IF NOT EXISTS sm_config(
   id INTEGER PRIMARY KEY CHECK(id=1),
   path TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS horde_config(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  enabled INTEGER NOT NULL DEFAULT 0,
+  api_key TEXT NOT NULL DEFAULT '',
+  base_url TEXT NOT NULL DEFAULT '',
+  default_model TEXT NOT NULL DEFAULT '',
+  nsfw INTEGER NOT NULL DEFAULT 0,
+  censor_nsfw INTEGER NOT NULL DEFAULT 0,
+  trusted_workers INTEGER NOT NULL DEFAULT 0,
+  slow_workers INTEGER NOT NULL DEFAULT 1,
+  r2 INTEGER NOT NULL DEFAULT 1,
+  shared INTEGER NOT NULL DEFAULT 0,
+  allow_downgrade INTEGER NOT NULL DEFAULT 1,
+  active_backend TEXT NOT NULL DEFAULT 'comfy',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS horde_presets(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  values_json TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS comfy_grants(
   room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
@@ -172,6 +203,7 @@ export function createMediaSystem({
   changed = () => {},
   applyWallpaper = () => {},
   onJobFailed = () => {},
+  hordeOptions = {},
 }) {
   const mediaDir = directory ? join(directory, 'media') : null;
   const thumbDir = directory ? join(directory, 'thumbnails') : null;
@@ -180,9 +212,22 @@ export function createMediaSystem({
   const memoryBlobs = new Map();
   const memoryThumbs = new Map();
   const client = createComfyClient({ fetcher });
+  const hordeClient = createHordeClient({ fetcher, ...hordeOptions });
   const liveJobs = new Map();
   let cachedObjectInfo = { url: '', at: 0, data: {} };
   let cachedSm = { path: '', at: 0, data: null };
+  let cachedHordeModels = { url: '', at: 0, data: [] };
+  let cachedHordeStyles = { key: '', at: 0, data: [] };
+
+  // Safe migration for existing databases adding dual-backend tracking
+  const jobCols = new Set(all('PRAGMA table_info(comfy_jobs)').map((c) => c.name));
+  if (!jobCols.has('backend')) {
+    run("ALTER TABLE comfy_jobs ADD COLUMN backend TEXT NOT NULL DEFAULT 'comfy'");
+  }
+  const draftCols = new Set(all('PRAGMA table_info(comfy_studio_drafts)').map((c) => c.name));
+  if (!draftCols.has('backend')) {
+    run("ALTER TABLE comfy_studio_drafts ADD COLUMN backend TEXT NOT NULL DEFAULT 'comfy'");
+  }
 
   // In-memory workers are gone. A submitted prompt can still be running remotely.
   run(`UPDATE comfy_jobs SET status='interrupted', stage='Interrupted', progress=NULL,
@@ -443,10 +488,250 @@ export function createMediaSystem({
     return map;
   }
 
-  function isReady() {
+  function isComfyReady() {
     if (getConfig().url) return true;
     if (getSmConfig().path) return true;
     return !!one('SELECT id FROM comfy_workflows LIMIT 1');
+  }
+
+  function getHordeRawConfig() {
+    const row = one('SELECT * FROM horde_config WHERE id=1');
+    if (!row) {
+      return {
+        enabled: false,
+        apiKey: '',
+        baseUrl: HORDE_DEFAULT_URL,
+        defaultModel: '',
+        nsfw: false,
+        censorNsfw: false,
+        trustedWorkers: false,
+        slowWorkers: true,
+        r2: true,
+        shared: false,
+        allowDowngrade: true,
+        activeBackend: 'comfy',
+        updatedAt: 0,
+      };
+    }
+    return {
+      enabled: !!row.enabled,
+      apiKey: row.api_key || '',
+      baseUrl: row.base_url || HORDE_DEFAULT_URL,
+      defaultModel: row.default_model || '',
+      nsfw: !!row.nsfw,
+      censorNsfw: !!row.censor_nsfw,
+      trustedWorkers: !!row.trusted_workers,
+      slowWorkers: !!row.slow_workers,
+      r2: !!row.r2,
+      shared: !!row.shared,
+      allowDowngrade: !!row.allow_downgrade,
+      activeBackend: row.active_backend === 'horde' ? 'horde' : 'comfy',
+      updatedAt: row.updated_at || 0,
+    };
+  }
+
+  function getHordeConfig() {
+    const raw = getHordeRawConfig();
+    const hasKey = Boolean(raw.apiKey && raw.apiKey !== HORDE_ANON_KEY);
+    return {
+      enabled: raw.enabled,
+      hasKey,
+      anonymous: !hasKey,
+      baseUrl: raw.baseUrl,
+      defaultModel: raw.defaultModel,
+      nsfw: raw.nsfw,
+      censorNsfw: raw.censorNsfw,
+      trustedWorkers: raw.trustedWorkers,
+      slowWorkers: raw.slowWorkers,
+      r2: raw.r2,
+      shared: raw.shared,
+      allowDowngrade: raw.allowDowngrade,
+      activeBackend: raw.activeBackend,
+      updatedAt: raw.updatedAt,
+    };
+  }
+
+  function isHordeReady() {
+    return getHordeRawConfig().enabled;
+  }
+
+  function isReady() {
+    return isComfyReady() || isHordeReady();
+  }
+
+  async function setHordeConfig(patch = {}) {
+    const cur = getHordeRawConfig();
+    const nextEnabled = typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled;
+    const nextBaseUrl =
+      patch.baseUrl !== undefined ? hordeEndpoint(patch.baseUrl) : cur.baseUrl || HORDE_DEFAULT_URL;
+    let nextKey = cur.apiKey;
+    if (patch.clearKey) {
+      nextKey = '';
+    } else if (patch.apiKey !== undefined) {
+      const trimmed = String(patch.apiKey || '').trim();
+      nextKey = trimmed === HORDE_ANON_KEY ? '' : trimmed;
+    }
+    const nextDefaultModel =
+      patch.defaultModel !== undefined ? String(patch.defaultModel || '').trim().slice(0, 160) : cur.defaultModel;
+    const nextNsfw = typeof patch.nsfw === 'boolean' ? patch.nsfw : cur.nsfw;
+    const nextCensorNsfw = typeof patch.censorNsfw === 'boolean' ? patch.censorNsfw : cur.censorNsfw;
+    const nextTrusted = typeof patch.trustedWorkers === 'boolean' ? patch.trustedWorkers : cur.trustedWorkers;
+    const nextSlow = typeof patch.slowWorkers === 'boolean' ? patch.slowWorkers : cur.slowWorkers;
+    const nextR2 = typeof patch.r2 === 'boolean' ? patch.r2 : cur.r2;
+    const nextShared = typeof patch.shared === 'boolean' ? patch.shared : cur.shared;
+    const nextDowngrade = typeof patch.allowDowngrade === 'boolean' ? patch.allowDowngrade : cur.allowDowngrade;
+    const nextActiveBackend =
+      patch.activeBackend === 'horde' || patch.activeBackend === 'comfy'
+        ? patch.activeBackend
+        : nextEnabled && !cur.enabled
+          ? 'horde'
+          : cur.activeBackend;
+
+    let st = null;
+    const shouldVerify =
+      !patch.skipCheck &&
+      nextEnabled &&
+      (!cur.enabled || patch.apiKey !== undefined || patch.clearKey || patch.baseUrl !== undefined);
+    if (shouldVerify) {
+      st = await hordeClient.status(nextBaseUrl, nextKey || HORDE_ANON_KEY);
+    }
+
+    run(
+      `INSERT OR REPLACE INTO horde_config(
+        id, enabled, api_key, base_url, default_model, nsfw, censor_nsfw,
+        trusted_workers, slow_workers, r2, shared, allow_downgrade, active_backend, updated_at
+      ) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      Number(nextEnabled),
+      nextKey,
+      nextBaseUrl,
+      nextDefaultModel,
+      Number(nextNsfw),
+      Number(nextCensorNsfw),
+      Number(nextTrusted),
+      Number(nextSlow),
+      Number(nextR2),
+      Number(nextShared),
+      Number(nextDowngrade),
+      nextActiveBackend,
+      Date.now(),
+    );
+    cachedHordeModels = { url: '', at: 0, data: [] };
+    cachedHordeStyles = { key: '', at: 0, data: [] };
+    return { config: getHordeConfig(), status: st };
+  }
+
+  function setActiveBackend(backend) {
+    const clean = backend === 'horde' ? 'horde' : 'comfy';
+    const cur = getHordeRawConfig();
+    run(
+      `INSERT OR REPLACE INTO horde_config(
+        id, enabled, api_key, base_url, default_model, nsfw, censor_nsfw,
+        trusted_workers, slow_workers, r2, shared, allow_downgrade, active_backend, updated_at
+      ) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      Number(cur.enabled),
+      cur.apiKey,
+      cur.baseUrl || HORDE_DEFAULT_URL,
+      cur.defaultModel,
+      Number(cur.nsfw),
+      Number(cur.censorNsfw),
+      Number(cur.trustedWorkers),
+      Number(cur.slowWorkers),
+      Number(cur.r2),
+      Number(cur.shared),
+      Number(cur.allowDowngrade),
+      clean,
+      Date.now(),
+    );
+    return { activeBackend: clean, config: getHordeConfig() };
+  }
+
+  async function hordeStatus() {
+    const raw = getHordeRawConfig();
+    if (!raw.enabled) return { configured: false, ok: false, anonymous: true };
+    try {
+      const st = await hordeClient.status(raw.baseUrl, raw.apiKey || HORDE_ANON_KEY);
+      return { configured: true, ...st };
+    } catch (e) {
+      return {
+        configured: true,
+        ok: false,
+        anonymous: !raw.apiKey || raw.apiKey === HORDE_ANON_KEY,
+        baseUrl: raw.baseUrl,
+        error: sanitizeHordeError(e, raw.apiKey),
+      };
+    }
+  }
+
+  async function listHordeModels({ query = '', limit = 80, force = false } = {}) {
+    const raw = getHordeRawConfig();
+    const base = raw.baseUrl || HORDE_DEFAULT_URL;
+    let models = cachedHordeModels.data;
+    if (force || cachedHordeModels.url !== base || !models.length || Date.now() - cachedHordeModels.at > 60000) {
+      models = await hordeClient.listModels(base);
+      cachedHordeModels = { url: base, at: Date.now(), data: models };
+    }
+    const q = String(query || '').trim().toLowerCase();
+    const filtered = q ? models.filter((m) => m.name.toLowerCase().includes(q)) : models;
+    const bounded = Math.max(1, Math.min(200, Number(limit) || 80));
+    return { total: models.length, count: filtered.length, models: filtered.slice(0, bounded) };
+  }
+
+  async function listHordeStyles({ query = '', sort = 'popular', page = 1, tag = '', model = '', limit = 25, force = false } = {}) {
+    const raw = getHordeRawConfig();
+    const base = raw.baseUrl || HORDE_DEFAULT_URL;
+    const cacheKey = `${base}|${sort}|${page}|${tag}|${model}`;
+    let styles = cachedHordeStyles.data;
+    if (force || cachedHordeStyles.key !== cacheKey || !styles.length || Date.now() - cachedHordeStyles.at > 120000) {
+      styles = await hordeClient.listStyles(base, { sort, page, tag, model });
+      cachedHordeStyles = { key: cacheKey, at: Date.now(), data: styles };
+    }
+    const q = String(query || '').trim().toLowerCase();
+    const filtered = q
+      ? styles.filter(
+          (s) =>
+            s.name.toLowerCase().includes(q) ||
+            s.info.toLowerCase().includes(q) ||
+            s.tags.some((t) => t.toLowerCase().includes(q)) ||
+            s.models.some((m) => m.toLowerCase().includes(q)),
+        )
+      : styles;
+    const bounded = Math.max(1, Math.min(50, Number(limit) || 25));
+    return { total: styles.length, count: filtered.length, styles: filtered.slice(0, bounded) };
+  }
+
+  function listHordePresets() {
+    return all('SELECT id, name, values_json, updated_at FROM horde_presets ORDER BY updated_at DESC, name COLLATE NOCASE').map(
+      (r) => ({
+        id: r.id,
+        name: r.name,
+        values: JSON.parse(r.values_json || '{}'),
+        updatedAt: r.updated_at,
+      }),
+    );
+  }
+
+  function saveHordePreset({ name, values = {} }) {
+    const cleanName = String(name || '').trim().slice(0, 80);
+    ensure(cleanName, 'Enter a preset name.');
+    const cleanValues = values && typeof values === 'object' && !Array.isArray(values) ? values : {};
+    const existing = one('SELECT id FROM horde_presets WHERE lower(name)=lower(?)', cleanName);
+    const id = existing?.id || uid();
+    const now = Date.now();
+    run(
+      `INSERT INTO horde_presets(id, name, values_json, updated_at) VALUES(?,?,?,?)
+       ON CONFLICT(id) DO UPDATE SET name=excluded.name, values_json=excluded.values_json, updated_at=excluded.updated_at`,
+      id,
+      cleanName,
+      JSON.stringify(cleanValues),
+      now,
+    );
+    return { id, name: cleanName, values: cleanValues, updatedAt: now };
+  }
+
+  function deleteHordePreset(id) {
+    const res = run('DELETE FROM horde_presets WHERE id=?', id);
+    ensure(res.changes > 0, 'Preset not found.');
+    return { id };
   }
 
   function setGrant(room, patch = {}) {
@@ -696,6 +981,7 @@ export function createMediaSystem({
     return {
       id: row.id,
       room: row.room,
+      backend: row.backend || 'comfy',
       workflowId: row.workflow_id,
       workflowName: row.workflow_name,
       values: JSON.parse(row.values_json || '{}'),
@@ -771,6 +1057,59 @@ export function createMediaSystem({
     });
     const draft = formatStudioDraft(one('SELECT * FROM comfy_studio_drafts WHERE room=?', room));
     changed(chat || '', 'studio', { room, draftId: id, openStudio: !!openStudio });
+    return draft;
+  }
+
+  function saveHordeStudioDraft({ room, values = {}, preset, chat = null, turn = null, openStudio = false }) {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    let merged = {};
+    if (preset) {
+      const found = listHordePresets().find((p) => p.name.toLowerCase() === String(preset).toLowerCase());
+      if (found?.values) merged = { ...found.values };
+    }
+    merged = { ...merged, ...(values || {}) };
+    delete merged.sourceImageBase64;
+    delete merged.sourceMaskBase64;
+    if (merged.sourceImage) {
+      resolveHordeSourceImage(room, merged.sourceImage);
+    }
+    const promptText = String(merged.prompt ?? '').slice(0, 4000);
+    const modelLabel = String(merged.model || getHordeRawConfig().defaultModel || 'AI Horde').trim();
+    const id = uid();
+    const now = Date.now();
+    transaction(() => {
+      run(
+        `INSERT OR REPLACE INTO comfy_studio_drafts(room, id, workflow_id, workflow_name, values_json, prompt_text, chat, turn, updated_at, backend)
+         VALUES(?,?,?,?,?,?,?,?,?,'horde')`,
+        room,
+        id,
+        'horde',
+        modelLabel,
+        JSON.stringify(merged),
+        promptText,
+        chat,
+        turn,
+        now,
+      );
+      if (chat && turn) {
+        run(
+          `INSERT INTO comfy_jobs(id, room, chat, turn, workflow_id, workflow_name, status, prompt_id, stage, progress, prompt_text, values_json, raw_overrides_json, media_ids_json, error, created_at, updated_at, backend)
+           VALUES(?,?,?,?,'horde',?,'studio_draft',NULL,'Sent to Media Studio',NULL,?,?,?,'[]',NULL,?,?,'horde')`,
+          id,
+          room,
+          chat,
+          turn,
+          modelLabel,
+          promptText,
+          JSON.stringify(merged),
+          '{}',
+          now,
+          now,
+        );
+      }
+    });
+    const draft = formatStudioDraft(one('SELECT * FROM comfy_studio_drafts WHERE room=?', room));
+    changed(chat || '', 'studio', { room, draftId: id, openStudio: !!openStudio, backend: 'horde' });
     return draft;
   }
 
@@ -866,6 +1205,7 @@ export function createMediaSystem({
     return {
       id: row.id,
       room: row.room,
+      backend: row.backend || 'comfy',
       chat: row.chat || null,
       turn: row.turn || null,
       workflowId: row.workflow_id,
@@ -1182,10 +1522,305 @@ export function createMediaSystem({
     return startJobExecution(id);
   }
 
+  function resolveHordeSourceImage(room, sourceImage) {
+    const val = String(sourceImage || '').trim();
+    if (!val) return null;
+    if (val.startsWith('media:')) {
+      const assetId = val.slice(6);
+      const found = readMedia(assetId);
+      ensure(found, 'Referenced input image was not found in Gallery.');
+      ensure(found.asset.room === room || found.asset.sharedGlobal, 'Share this image with this room before using it.');
+      ensure(found.asset.kind === 'image', 'AI Horde source image must be an image.');
+      return found.bytes.toString('base64');
+    }
+    if (val.startsWith('data:image/')) {
+      const m = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(val);
+      ensure(m, 'Choose a PNG, JPEG or WebP input image.');
+      const bytes = Buffer.from(m[2], 'base64');
+      ensure(bytes.length > 0 && bytes.length <= 24 * 1024 * 1024, 'Input image must be under 24 MB.');
+      ensure(detectImageMime(bytes), 'Choose a valid PNG, JPEG or WebP input image.');
+      return m[2];
+    }
+    throw Error('Choose a Gallery image or upload a PNG, JPEG or WebP image.');
+  }
+
+  function startHordeJobExecution(jobId) {
+    const jobRow = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', jobId), 'Job not found.');
+    const rawCfg = getHordeRawConfig();
+    ensure(rawCfg.enabled, 'Enable AI Horde in Media Studio first.');
+    const baseUrl = rawCfg.baseUrl || HORDE_DEFAULT_URL;
+    const apiKey = rawCfg.apiKey || HORDE_ANON_KEY;
+
+    const controller = new AbortController();
+    let resolveSubmitted;
+    const submitted = new Promise((resolve) => {
+      resolveSubmitted = resolve;
+    });
+    const settleSubmitted = (outcome) => {
+      if (!resolveSubmitted) return;
+      const fn = resolveSubmitted;
+      resolveSubmitted = null;
+      fn(outcome);
+    };
+    const task = { id: jobId, backend: 'horde', controller, promptId: null, url: baseUrl, submitted };
+    liveJobs.set(jobId, task);
+
+    run(
+      "UPDATE comfy_jobs SET status='running', stage='Submitting to AI Horde', progress=NULL, error=NULL, updated_at=? WHERE id=?",
+      Date.now(),
+      jobId,
+    );
+    changed(jobRow.chat || '');
+
+    task.done = (async () => {
+      try {
+        const values = JSON.parse(jobRow.values_json || '{}');
+        const input = { ...values };
+        delete input.sourceImageBase64;
+        delete input.sourceMaskBase64;
+        if (input.sourceImage) {
+          input.sourceImageBase64 = resolveHordeSourceImage(jobRow.room, input.sourceImage);
+        }
+        const { payload, applied } = buildHordePayload(input, rawCfg);
+        controller.signal.throwIfAborted();
+
+        task.submitting = true;
+        const sub = await hordeClient.submitGeneration(baseUrl, apiKey, payload);
+        task.promptId = sub.id;
+        task.submitting = false;
+        run('UPDATE comfy_jobs SET prompt_id=? WHERE id=?', sub.id, jobId);
+
+        if (controller.signal.aborted) {
+          throw controller.signal.reason || new Error('Stopped by user.');
+        }
+
+        const initStage = sub.kudos != null ? `Queued on AI Horde (~${Math.round(sub.kudos)} kudos)` : 'Queued on AI Horde';
+        run(
+          'UPDATE comfy_jobs SET stage=?, updated_at=? WHERE id=?',
+          initStage,
+          Date.now(),
+          jobId,
+        );
+        settleSubmitted({ ok: true, promptId: sub.id, kudos: sub.kudos, warnings: sub.warnings });
+        changed(jobRow.chat || '');
+
+        let lastEmit = 0;
+        const result = await hordeClient.waitForGeneration(baseUrl, sub.id, controller.signal, (prog) => {
+          const now = Date.now();
+          run(
+            'UPDATE comfy_jobs SET stage=?, progress=?, updated_at=? WHERE id=?',
+            prog.stage || 'Running',
+            prog.percent ?? null,
+            now,
+            jobId,
+          );
+          if (now - lastEmit > 250) {
+            lastEmit = now;
+            changed(jobRow.chat || '', 'comfy', {
+              jobId,
+              backend: 'horde',
+              status: 'running',
+              stage: prog.stage || 'Running',
+              progress: prog.percent ?? null,
+            });
+          }
+        }, apiKey);
+        controller.signal.throwIfAborted();
+
+        const gens = Array.isArray(result?.generations) ? result.generations : [];
+        if (!gens.length) {
+          const err = Error('AI Horde finished without returning any images.');
+          err.diagnostic = { stage: 'download_output', errorCode: 'no_output' };
+          throw err;
+        }
+
+        const promptText = String(applied.prompt || jobRow.prompt_text || '');
+        const resolvedModels = new Set();
+        const resolvedWorkers = new Set();
+
+        for (let i = 0; i < gens.length; i++) {
+          controller.signal.throwIfAborted();
+          const downloaded = await hordeClient.downloadGeneration(gens[i], i);
+          controller.signal.throwIfAborted();
+          const assetId = uid();
+          const ext = extFor(downloaded.mime, downloaded.filename);
+          const filename = assetId + ext;
+          saveBlob(filename, downloaded.bytes);
+          ensureThumb(assetId, downloaded.bytes, downloaded.mime);
+          if (downloaded.model) resolvedModels.add(downloaded.model);
+          if (downloaded.workerName) resolvedWorkers.add(downloaded.workerName);
+          const assetParams = {
+            ...applied,
+            backend: 'horde',
+            ...(downloaded.seed ? { seed: downloaded.seed } : {}),
+            ...(downloaded.model ? { model: downloaded.model } : {}),
+            ...(downloaded.workerName ? { worker: downloaded.workerName } : {}),
+            ...(downloaded.censored ? { censored: true } : {}),
+            ...(typeof result.kudos === 'number' ? { kudos: result.kudos } : {}),
+            ...(downloaded.genMetadata?.length ? { genMetadata: downloaded.genMetadata } : {}),
+          };
+          const now = Date.now();
+          transaction(() => {
+            run(
+              `INSERT INTO media_assets(id, room, shared_global, kind, mime, filename, size_bytes, prompt, workflow_id, workflow_name, params_json, job_id, chat_id, turn_id, created_at)
+               VALUES(?,?,0,'image',?,?,?,?,?,?,?,?,?,?,?)`,
+              assetId,
+              jobRow.room,
+              downloaded.mime,
+              filename,
+              downloaded.bytes.length,
+              promptText.slice(0, 4000),
+              'horde',
+              downloaded.model || jobRow.workflow_name || 'AI Horde',
+              JSON.stringify(assetParams),
+              jobId,
+              jobRow.chat || null,
+              jobRow.turn || null,
+              now,
+            );
+            run(
+              "UPDATE comfy_jobs SET media_ids_json=json_insert(media_ids_json, '$[#]', ?), updated_at=? WHERE id=?",
+              assetId,
+              now,
+              jobId,
+            );
+          });
+        }
+
+        const finalValues = {
+          ...applied,
+          ...(typeof result.kudos === 'number' ? { kudos: result.kudos } : {}),
+          ...(resolvedModels.size ? { resolvedModel: [...resolvedModels][0] } : {}),
+          ...(resolvedWorkers.size ? { worker: [...resolvedWorkers][0] } : {}),
+        };
+        const wfName = [...resolvedModels][0] || jobRow.workflow_name || 'AI Horde';
+        run(
+          "UPDATE comfy_jobs SET status='done', stage='Completed', progress=100, workflow_name=?, values_json=?, updated_at=? WHERE id=?",
+          wfName,
+          JSON.stringify(finalValues),
+          Date.now(),
+          jobId,
+        );
+
+        const wpOpt = one('SELECT set_wallpaper FROM comfy_job_options WHERE job=?', jobId)?.set_wallpaper;
+        if (wpOpt) {
+          const mediaIds = JSON.parse(one('SELECT media_ids_json FROM comfy_jobs WHERE id=?', jobId).media_ids_json);
+          const firstImg = mediaIds.map((mid) => readMedia(mid)).find((m) => m?.asset.kind === 'image');
+          if (firstImg) {
+            const views = wpOpt === 'both' ? ['desktop', 'mobile'] : [wpOpt];
+            for (const view of views) {
+              if (view === 'desktop' || view === 'mobile') {
+                applyWallpaper(jobRow.room, view, firstImg.asset.mime, firstImg.bytes);
+              }
+            }
+          }
+        }
+      } catch (e) {
+        const aborted = controller.signal.aborted;
+        let cancelConfirmed = true;
+        if (aborted && task.promptId) {
+          const cancelled = await hordeClient.cancelGeneration(baseUrl, task.promptId, apiKey);
+          cancelConfirmed = cancelled.ok;
+        }
+        const uncertain = aborted && (task.submitting || (task.promptId && !cancelConfirmed));
+        const msg = uncertain
+          ? 'Could not confirm cancellation with AI Horde.'
+          : aborted
+            ? null
+            : sanitizeHordeError(e, apiKey);
+        settleSubmitted({ ok: false, error: msg || 'Stopped.' });
+        const finalStatus = uncertain ? 'interrupted' : aborted ? 'stopped' : 'failed';
+        run(
+          'UPDATE comfy_jobs SET status=?, stage=?, error=?, updated_at=? WHERE id=?',
+          finalStatus,
+          uncertain ? 'Cancellation unconfirmed' : aborted ? 'Stopped' : 'Failed',
+          msg,
+          Date.now(),
+          jobId,
+        );
+        if (finalStatus === 'failed' || finalStatus === 'interrupted') {
+          onJobFailed(
+            jobId,
+            e?.diagnostic || {
+              stage: finalStatus === 'interrupted' ? 'interrupted' : 'unknown',
+              errorCode: finalStatus === 'interrupted' ? 'interrupted' : 'unknown_error',
+              message: sanitizeHordeError(e, apiKey),
+            },
+          );
+        }
+      } finally {
+        settleSubmitted({ ok: false, error: 'Job finished.' });
+        liveJobs.delete(jobId);
+        changed(jobRow.chat || '');
+      }
+    })();
+
+    return formatJob(one('SELECT * FROM comfy_jobs WHERE id=?', jobId));
+  }
+
+  function createHordeJob({
+    room,
+    values = {},
+    preset,
+    chat = null,
+    turn = null,
+    awaitApproval = false,
+    setWallpaper = null,
+  }) {
+    ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
+    const rawCfg = getHordeRawConfig();
+    ensure(rawCfg.enabled, 'Enable AI Horde in Media Studio first.');
+
+    let mergedValues = {};
+    if (preset) {
+      const found = listHordePresets().find((p) => p.name.toLowerCase() === String(preset).toLowerCase());
+      if (found?.values) mergedValues = { ...found.values };
+    }
+    mergedValues = { ...mergedValues, ...(values || {}) };
+    delete mergedValues.sourceImageBase64;
+    delete mergedValues.sourceMaskBase64;
+    if (mergedValues.sourceImage) {
+      resolveHordeSourceImage(room, mergedValues.sourceImage);
+    }
+
+    // Validate payload synchronously so bad parameters fail immediately
+    const { applied } = buildHordePayload(mergedValues, rawCfg);
+    const promptText = String(applied.prompt || '').slice(0, 4000);
+    const modelLabel = String(applied.model || rawCfg.defaultModel || 'AI Horde').trim();
+
+    const id = uid();
+    const now = Date.now();
+    run(
+      `INSERT INTO comfy_jobs(id, room, chat, turn, workflow_id, workflow_name, status, prompt_id, stage, progress, prompt_text, values_json, raw_overrides_json, media_ids_json, error, created_at, updated_at, backend)
+       VALUES(?,?,?,?,'horde',?,?,NULL,?,NULL,?,?,?,'[]',NULL,?,?,'horde')`,
+      id,
+      room,
+      chat,
+      turn,
+      modelLabel,
+      awaitApproval ? 'awaiting_approval' : 'queued',
+      awaitApproval ? 'Waiting for approval' : 'Queued',
+      promptText,
+      JSON.stringify(mergedValues),
+      '{}',
+      now,
+      now,
+    );
+    if (setWallpaper && ['both', 'desktop', 'mobile'].includes(setWallpaper)) {
+      run('INSERT OR REPLACE INTO comfy_job_options VALUES(?,?)', id, setWallpaper);
+    }
+
+    if (awaitApproval) {
+      changed(chat || '');
+      return formatJob(one('SELECT * FROM comfy_jobs WHERE id=?', id));
+    }
+    return startHordeJobExecution(id);
+  }
+
   function approveJob(id) {
     const row = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', id), 'Job not found.');
     ensure(row.status === 'awaiting_approval', 'This job is not waiting for approval.');
-    return startJobExecution(id);
+    return row.backend === 'horde' ? startHordeJobExecution(id) : startJobExecution(id);
   }
 
   function dismissJob(id) {
@@ -1233,7 +1868,20 @@ export function createMediaSystem({
     getConfig,
     setConfig,
     status,
+    isComfyReady,
+    isHordeReady,
     isReady,
+    getHordeConfig,
+    setHordeConfig,
+    setActiveBackend,
+    hordeStatus,
+    listHordeModels,
+    listHordeStyles,
+    listHordePresets,
+    saveHordePreset,
+    deleteHordePreset,
+    saveHordeStudioDraft,
+    createHordeJob,
     getStabilityMatrix,
     setStabilityMatrixPath,
     syncStabilityMatrixWorkflows,
