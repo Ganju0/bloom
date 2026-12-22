@@ -84,7 +84,7 @@ function change(previous,args) {
   return validate({...previous,...style,revision:revision+1,blocks:[...entries.values()]});
 }
 
-export function liveViews({one,run}) {
+export function liveViews({one,run,isPaused=()=>false}) {
   const permission=chat=>one("SELECT revision FROM app_grants WHERE app='view' AND chat=? AND room=?",chat.id,chat.room)?.revision ?? null;
   function configure(chat,{expected,enabled}) {
     check(typeof enabled==='boolean' && expected===permission(chat),'View access changed. Reopen this chat.');
@@ -110,6 +110,7 @@ export function liveViews({one,run}) {
   }
   // A helper never gets a general patch tool. Bind the target and field on the host.
   function helperTarget(chat,p) {
+    check(!isPaused(),'Live views is paused.');
     const grant=access(chat);
     const scene=grant?.scene;
     check(scene && grant.revision===p.expected && scene.id===p.scene && scene.revision===p.revision,
@@ -152,10 +153,11 @@ export function liveViews({one,run}) {
     let scene=grant?.scene;
     let changed=false;
     const seen=new Map();
-    const valid=()=>!!grant && !signal.aborted && permission(chat)===grant.revision;
+    const valid=()=>!!grant && !isPaused() && !signal.aborted && permission(chat)===grant.revision;
     function execute(call,args,offered) {
       const tool=call.function.name;
       try {
+        check(!isPaused(),'Live views is paused.');
         check(valid() && offered,'Live view access unavailable.');
         const signature=JSON.stringify([tool,args]);
         check(signature.length<=16000,'Request too large.');

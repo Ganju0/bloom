@@ -35,7 +35,7 @@ function validate(schema,args) {
     });
 }
 
-export function appAccess({one,all,run}) {
+export function appAccess({one,all,run,isPaused=()=>false}) {
   function grants(room) {
     return all("SELECT revision,chat,scope,selection,claimed FROM app_grants WHERE room=? AND app='notes' ORDER BY revision",room)
       .map(({selection,claimed,...row})=>({...row,enabled:!claimed,notes:JSON.parse(selection)}));
@@ -65,6 +65,9 @@ export function appAccess({one,all,run}) {
     if(value?.scope==='once') requireValue(
       run('UPDATE app_grants SET claimed=? WHERE revision=? AND claimed IS NULL',job,value.revision).changes===1,
       'Notes access has expired.');
+  }
+  function release(job) {
+    run('UPDATE app_grants SET claimed=NULL WHERE claimed=?',job);
   }
   function finish(job) {
     run('DELETE FROM app_grants WHERE claimed=?',job);
@@ -114,7 +117,7 @@ export function appAccess({one,all,run}) {
   function session(chat,job,turn,permission,signal) {
     const seen=new Map();
     const log=[];
-    const valid=()=>!!permission && !!one(`SELECT 1 FROM app_grants WHERE app='notes' AND revision=? AND room=?
+    const valid=()=>!!permission && !isPaused() && !!one(`SELECT 1 FROM app_grants WHERE app='notes' AND revision=? AND room=?
       AND (chat IS NULL OR chat=?) AND (scope!='once' OR claimed=?)`,permission.revision,chat.room,chat.id,job);
     function execute(call,args,available) {
       signal.throwIfAborted();
@@ -124,7 +127,9 @@ export function appAccess({one,all,run}) {
       const signature=JSON.stringify([fn,args]);
       const cached=seen.get(id);
       let result;
-      if(!schema || !available || !valid())
+      if(isPaused())
+        result={status:'blocked',summary:'Notes lookup is paused',payload:{error:'Notes lookup is paused.'}};
+      else if(!schema || !available || !valid())
         result={status:'blocked',summary:'Access unavailable',payload:{error:'Notes access unavailable.'}};
       else if(!id || !validate(schema,args) || (cached && cached.signature!==signature))
         result={status:'invalid',summary:'Invalid request',payload:{error:'Invalid Notes request.'}};
@@ -141,5 +146,5 @@ export function appAccess({one,all,run}) {
     }
     return {log,valid,execute};
   }
-  return {grants,update,grant,claim,finish,session,activity,receipt};
+  return {grants,update,grant,claim,release,finish,session,activity,receipt};
 }

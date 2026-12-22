@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { branch, type Thread, type Room, type Tuning, type profile } from './api';
+import { branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
 import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
-import { notesGrant } from '../server/app-tools.mjs';
+import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
 
@@ -10,6 +10,7 @@ export type Preview = {
   supported?: string[];
   room: Room;
   thread: Thread;
+  installedApps?: InstalledApp[];
   draft?: { text: string; image?: Blob };
   requestProfile: ReturnType<typeof profile> & { pre: string; post: string };
 };
@@ -19,7 +20,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
-  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView);
+  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(preview.installedApps));
   const report =
     include && ready
       ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy, grants.notes, grants.character, grants.view)

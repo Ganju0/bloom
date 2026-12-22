@@ -5,6 +5,7 @@ import {
   type Action,
   type AppCall,
   type ComfyCall,
+  type InstalledApp,
   type MemoryCall,
   type Thread,
   type Chat,
@@ -98,6 +99,7 @@ export function PromptInspector({
   profile,
   text,
   image,
+  installedApps,
 }: {
   chat: Chat;
   summaryActions?: React.ReactNode;
@@ -109,6 +111,7 @@ export function PromptInspector({
   profile?: PromptProfile;
   text?: string;
   image?: boolean;
+  installedApps?: InstalledApp[];
 }) {
   const [result, setResult] = useState<Inspection>();
   const [attempt, retry] = useState(0);
@@ -121,7 +124,7 @@ export function PromptInspector({
   // A state refresh can replace the card object without changing any of its fields.
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
-  const accessKey = JSON.stringify([room?.noteGrants,room?.characterGrant,thread?.liveView?.revision]);
+  const accessKey = JSON.stringify([room?.noteGrants,room?.characterGrant,thread?.liveView?.revision,installedApps?.map(a=>[a.id,a.paused])]);
   const { connection, model, context, contextSource, reserve, pre, system, post } = profile || {};
   useEffect(() => {
     let active = true;

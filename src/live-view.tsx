@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { art, type ModelChoice, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
+import { pausedBuiltins } from '../server/app-tools.mjs';
+import { art, type InstalledApp, type ModelChoice, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
 import { Btn, Icon } from './ui';
 import { Switch } from './menus';
 import './live-view.css';
@@ -29,8 +30,8 @@ export function useViewLayout(chat:string,mobile:boolean) {
 }
 type Layout=ReturnType<typeof useViewLayout>;
 
-function ViewUpdate({thread,choices,act,close,back,running}:{
-  thread:Thread;choices:ModelChoice[];act:Action;close:()=>void;back:()=>void;running:boolean;
+function ViewUpdate({thread,choices,act,close,back,running,paused}:{
+  thread:Thread;choices:ModelChoice[];act:Action;close:()=>void;back:()=>void;running:boolean;paused?:boolean;
 }) {
   const {chat,turns}=thread;
   const access=thread.liveView!;
@@ -44,7 +45,8 @@ function ViewUpdate({thread,choices,act,close,back,running}:{
   const selected=models.find(m=>m.id===model);
   const target=blocks.find(b=>b.id===block);
   const tip=turns.find(t=>t.id===chat.leaf);
-  const reason=running?'Wait for the current job or use Stop.':
+  const reason=paused?'Live views is paused in Apps.':
+    running?'Wait for the current job or use Stop.':
     tip?.role!=='assistant' || turns.some(t=>t.parent===chat.leaf)?'Choose the last reply or fork this branch first.':
     !blocks.length?'This view has no values to update. Fields and images stay private.':
     !models.length?'Connect a model with tool support in Models first.':'';
@@ -89,17 +91,18 @@ function ViewUpdate({thread,choices,act,close,back,running}:{
   </div>;
 }
 
-export function ViewSettings({thread,layout,act,close,supported,choices,running}:{
-  choices:ModelChoice[];running:boolean;
+export function ViewSettings({thread,layout,act,close,supported,choices,running,installedApps}:{
+  choices:ModelChoice[];running:boolean;installedApps?:InstalledApp[];
   thread:Thread;layout:Layout;act:Action;close:()=>void;supported?:string[];
 }) {
   const access=thread.liveView;
   const scene=access?.scene;
+  const paused=pausedBuiltins(installedApps).view;
   const [busy,wait]=useState(false);
   const [editing,edit]=useState(false);
   if(editing && scene) return <ViewUpdate
     key={[thread.chat.id,thread.chat.leaf,thread.chat.contextId,access.revision,scene.id,scene.revision].join(':')}
-    thread={thread} act={act} choices={choices} running={running} close={close} back={()=>edit(false)}/>;
+    thread={thread} act={act} choices={choices} running={running} paused={paused} close={close} back={()=>edit(false)}/>;
   async function toggle(enabled:boolean) {
     if(busy) return;
     wait(true);
@@ -110,6 +113,7 @@ export function ViewSettings({thread,layout,act,close,supported,choices,running}
   return <div className="stack viewPrefs">
     <Switch label="Allow live views" checked={!!access} change={toggle} icon="PanelsTopLeft" detail="This chat and its branches"/>
     <small>The model can build and update a view and read its displayed content. Choices and fields go into your draft only when you add them.</small>
+    {paused && <small role="alert">Live views is paused in Apps. Saved views stay visible, and updates resume when unpaused.</small>}
     {supported && !supported.includes('tools') && <small role="alert">Choose a model that supports tools to create or update views.</small>}
     {access && !scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
     {scene && <>

@@ -172,6 +172,7 @@ export function createMediaSystem({
   changed = () => {},
   applyWallpaper = () => {},
   onJobFailed = () => {},
+  isPaused = () => false,
 }) {
   const mediaDir = directory ? join(directory, 'media') : null;
   const thumbDir = directory ? join(directory, 'thumbnails') : null;
@@ -980,6 +981,7 @@ export function createMediaSystem({
         await resolveInputImages(jobRow.room, url, prompt, bindings);
         controller.signal.throwIfAborted();
 
+        if (jobRow.turn && isPaused()) throw Error('Media Studio is paused.');
         task.submitting = true;
         const promptId = await client.submitPrompt(url, prompt, clientId);
         task.promptId = promptId;
@@ -1077,7 +1079,7 @@ export function createMediaSystem({
           jobId,
         );
         const wpOpt = one('SELECT set_wallpaper FROM comfy_job_options WHERE job=?', jobId)?.set_wallpaper;
-        if (wpOpt) {
+        if (wpOpt && !(jobRow.turn && isPaused())) {
           const mediaIds = JSON.parse(one('SELECT media_ids_json FROM comfy_jobs WHERE id=?', jobId).media_ids_json);
           const firstImg = mediaIds.map((mid) => readMedia(mid)).find((m) => m?.asset.kind === 'image');
           if (firstImg) {
@@ -1185,6 +1187,7 @@ export function createMediaSystem({
   function approveJob(id) {
     const row = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', id), 'Job not found.');
     ensure(row.status === 'awaiting_approval', 'This job is not waiting for approval.');
+    if (row.turn) ensure(!isPaused(), 'Media Studio is paused.');
     return startJobExecution(id);
   }
 

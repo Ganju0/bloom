@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { BUILTIN_APP_IDS, pausedBuiltins as mapPausedBuiltins } from './app-tools.mjs';
 
 export const installedAppsSchema = `
 CREATE TABLE IF NOT EXISTS installed_apps (
@@ -264,5 +265,13 @@ export function installedAppsStore({ one, all, run }) {
     return { id };
   }
 
-  return { list, install, setPaused, recordRun, remove };
+  function isPaused(id) {
+    return Boolean(one('SELECT paused FROM installed_apps WHERE id=?', id)?.paused);
+  }
+
+  function pausedBuiltins() {
+    return mapPausedBuiltins(all('SELECT id, paused FROM installed_apps WHERE builtin=1'));
+  }
+
+  return { list, install, setPaused, recordRun, remove, isPaused, pausedBuiltins, BUILTIN_APP_IDS };
 }
