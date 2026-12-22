@@ -4,6 +4,8 @@ Use the design audit (local `../../OPENBLOOM-DESIGN-AUDIT.md`) and reference cap
 
 | Entry point | Implemented in Bloom A | Remaining differences |
 | --- | --- | --- |
+| Automated rules · owner extension | Settings → Apps → Automated rules → Add rule. Use sent phrases or timers to append room notes or record notices. Inspect recent runs, pause, resume or delete a rule. | App-defined events and permission to start model turns |
+| Ask · owner extension | Tray, phone chat grip, Recents or Alt+K → Show recent actions. Local answers show redacted chat activity and session action labels. Customize saves instructions for later. | Scoped model help and reviewed edits |
 | Chat extensions · proposed | Settings → Apps lists tools. Comparisons support model and tuning variants. | One chat entry shows active changes. Open an extension’s own page for scope, explanation, on/off and optional HTML controls. Compare a trial beside the original. Keep adopting a setup separate from picking a reply. |
 | Character continuity · proposed | Prompt inspector and context edits expose individual prompt inputs. | Let users explain a change in plain language, preview the affected text and try one reply. Offer refinement and branch-level reuse without a graph editor or personality mode. |
 | Group chat · owner decision | The V3 character editor has Group greeting. Chats have one character. | Start fresh or clone the current experience and adjust it afterward. Add or remove characters. Default each newcomer to history from arrival onward. Allow an individual override. Proposed · pick the next speaker separately from the model. |

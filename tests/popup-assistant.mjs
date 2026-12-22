@@ -11,6 +11,10 @@ export async function checkPopupAssistant(page) {
   await page.waitForSelector('.popupAssistantDialog');
   const badgeText = await page.locator('.popupAssistantDialog').innerText();
   assert.match(badgeText, /Conversation not loaded/i);
+  assert.match(badgeText, /Local help .no model calls./i);
+  await page.getByRole('button', { name: 'Customize', exact: true }).click();
+  await page.getByText('Stored for future model-powered help.', { exact: false }).waitFor();
+  await page.locator('.popupAssistantDialog').getByRole('button', { name: 'Back', exact: true }).click();
 
   // Ask a settings question
   await page.fill('input[aria-label="Ask Bloom assistant"]', 'How do Settings work?');

@@ -2,6 +2,12 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Local rules and Ask
+
+Owner goal · Let the owner inspect and control automation. PRs #42 and #43 add room rules and explain the scope of local help. Sent phrases run in the chat transaction. The server checks timers every 15 seconds and waits one interval before the first recurring run. Each due rule has its own event ID. Upgrade preserves earlier receipts. Changing chats clears Ask answers and drafts. Recent session labels can span rooms, while redacted Activity belongs to the selected chat.
+
+Verification · Build, TypeScript and all 50 test files passed, including the older database schema, restart, replay, budgets, two concurrent timers and chat isolation. Firefox passed Apps, Ask and Plan at simulated phone and laptop widths. Real device switching and reconnect remain due.
+
 ## 22 December · Recognizing generated HTML
 
 Owner report · A visual novel reply contained a complete HTML document between two paragraphs, with an app marker and no Markdown fences. Recognize existing replies in place. Preserve prose, keep source out of subsequent dialogue and offer the same owner-reviewed preview, install and wallpaper controls. Test both raw and fenced output, partial streams and ordinary markup examples.

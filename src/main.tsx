@@ -1683,6 +1683,7 @@ function Bloom() {
         </div>
       )}
       <PopupAssistant
+        key={chat?.id}
         activeApp={view || 'home'}
         chatId={chat?.id}
         config={data.assistantConfig}
