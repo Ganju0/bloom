@@ -32,9 +32,12 @@ CREATE TABLE IF NOT EXISTS event_rule_runs(
   reason TEXT NOT NULL,
   model_calls INTEGER NOT NULL,
   output_json TEXT,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  event_id TEXT
 );
 CREATE INDEX IF NOT EXISTS event_rule_runs_rule ON event_rule_runs(rule_id, at);
+CREATE UNIQUE INDEX IF NOT EXISTS event_rule_runs_dedupe ON event_rule_runs(rule_id, event_id)
+  WHERE event_id IS NOT NULL AND status='executed';
 `;
 
 const VALID_TRIGGERS = new Set(['phrase_match', 'timer', 'app_event']);
@@ -167,10 +170,19 @@ function parseRunRow(row) {
     modelCalls: row.model_calls,
     output: row.output_json ? JSON.parse(row.output_json) : null,
     at: row.at,
+    eventId: row.event_id ?? null,
   };
 }
 
 export function createEventRules({ one, all, run, transaction, onAddNote }) {
+  try {
+    run('ALTER TABLE event_rule_runs ADD COLUMN event_id TEXT');
+  } catch {}
+  try {
+    run(
+      "CREATE UNIQUE INDEX IF NOT EXISTS event_rule_runs_dedupe ON event_rule_runs(rule_id, event_id) WHERE event_id IS NOT NULL AND status='executed'",
+    );
+  } catch {}
   function list(room = undefined) {
     const rows =
       room === undefined
@@ -359,9 +371,10 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
 
   function recordRun(rule, event, status, reason, output, at) {
     const runId = 'err_' + crypto.randomUUID().slice(0, 12);
+    const eventId = event.eventId ? String(event.eventId).slice(0, 160) : null;
     run(
-      `INSERT INTO event_rule_runs(id, rule_id, room, chat, trigger_type, status, reason, model_calls, output_json, at)
-       VALUES(?,?,?,?,?,?,?,0,?,?)`,
+      `INSERT INTO event_rule_runs(id, rule_id, room, chat, trigger_type, status, reason, model_calls, output_json, at, event_id)
+       VALUES(?,?,?,?,?,?,?,0,?,?,?)`,
       runId,
       rule.id,
       event.room ?? rule.room ?? null,
@@ -371,6 +384,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       reason,
       output ? JSON.stringify(output) : null,
       at,
+      eventId,
     );
     return {
       id: runId,
@@ -381,6 +395,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       modelCalls: 0,
       output,
       at,
+      eventId,
     };
   }
 
@@ -392,6 +407,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
     const candidates = list(room ?? undefined).filter(
       (r) => r.trigger === trigger && (r.room === null || r.room === room),
     );
+    const eventId = event.eventId ? String(event.eventId).slice(0, 160) : null;
     const matched = [];
     const skipped = [];
 
@@ -399,6 +415,13 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       for (const rule of candidates) {
         if (rule.paused) {
           skipped.push(recordRun(rule, event, 'skipped', 'Rule is paused', null, now));
+          continue;
+        }
+        if (
+          eventId &&
+          one("SELECT 1 FROM event_rule_runs WHERE rule_id=? AND event_id=? AND status='executed'", rule.id, eventId)
+        ) {
+          skipped.push(recordRun(rule, event, 'skipped', 'Duplicate event already processed', null, now));
           continue;
         }
         const check = matchesTrigger(rule, { ...event, now });
@@ -466,5 +489,31 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
     return { matched, skipped, modelCalls: 0 };
   }
 
-  return { list, listRuns, get, create, update, setPaused, resetBudget, remove, fire };
+  function tickTimers(now = Date.now()) {
+    const ts = Number(now ?? Date.now());
+    const timerRules = all("SELECT * FROM event_rules WHERE trigger='timer' AND paused=0 ORDER BY created_at DESC").map(
+      parseRuleRow,
+    );
+    const matched = [];
+    const skipped = [];
+    for (const rule of timerRules) {
+      const check = matchesTrigger(rule, { trigger: 'timer', now: ts });
+      if (!check.hit) continue;
+      const slot =
+        rule.condition.dueAt != null
+          ? `due:${rule.condition.dueAt}`
+          : `slot:${Math.floor(ts / rule.condition.intervalMs)}`;
+      const res = fire({
+        trigger: 'timer',
+        room: rule.room,
+        now: ts,
+        eventId: `timer:${rule.id}:${slot}`,
+      });
+      matched.push(...res.matched);
+      skipped.push(...res.skipped);
+    }
+    return { matched, skipped, modelCalls: 0 };
+  }
+
+  return { list, listRuns, get, create, update, setPaused, resetBudget, remove, fire, tickTimers };
 }

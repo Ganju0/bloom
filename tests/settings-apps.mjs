@@ -37,6 +37,19 @@ export async function checkSettingsApps(p, shot) {
   await win.getByText('Removed Journal watcher').waitFor();
   assert.equal(await win.getByRole('button', { name: /Journal watcher/ }).count(), 0, 'Removed tool should disappear from list');
 
+  // Create, pause/resume, and delete an Automated local rule (F-03)
+  await win.getByRole('button', { name: '+ Add rule', exact: true }).click();
+  await win.getByLabel('Rule name').fill('Harbor promise');
+  await win.getByLabel('Phrase to match').fill('I promise');
+  await win.getByLabel('Note title').fill('Promises');
+  await win.getByLabel('Note body').fill('Check harbor');
+  await win.getByRole('button', { name: 'Save rule', exact: true }).click();
+  await win.getByText('Harbor promise').first().waitFor();
+  await win.getByRole('button', { name: 'Pause rule', exact: true }).click();
+  await win.getByRole('button', { name: 'Resume rule', exact: true }).waitFor();
+  await win.getByRole('button', { name: 'Delete rule', exact: true }).click();
+  await win.getByText('Deleted rule Harbor promise').waitFor();
+
   // 2. Phone (320px): resize into phone layout and verify Settings -> Apps renders cleanly with no horizontal overflow
   await p.setViewportSize({ width: 320, height: 640 });
   await p.getByText('Installed tools').waitFor();

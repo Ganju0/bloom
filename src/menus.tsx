@@ -1,7 +1,7 @@
 import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
 import { AppPermissions } from './notes-access';
 import { InstalledAppsManager } from './apps-manager';
-import type { InstalledApp } from './api';
+import type { EventRule, EventRuleRun, InstalledApp } from './api';
 import { Btn, Icon } from './ui';
 import { appList, ids, type AppId, type Chat, type Action } from './api';
 
@@ -342,6 +342,8 @@ export const uiDefaults = {
 export function Settings({
   access,
   installedApps = [],
+  eventRules = [],
+  eventRuleRuns = [],
   theme,
   room,
   hidden,
@@ -352,6 +354,8 @@ export function Settings({
 }: {
   access: React.ComponentProps<typeof AppPermissions>['access'];
   installedApps?: InstalledApp[];
+  eventRules?: EventRule[];
+  eventRuleRuns?: EventRuleRun[];
   theme: ReactNode;
   room: string;
   hidden: AppId[];
@@ -371,7 +375,13 @@ export function Settings({
   return (
     <Pages labels={['Apps', 'Theme', 'System & Media']}>
       <AppPermissions key={access.chat.id} access={access}>
-        <InstalledAppsManager apps={installedApps} refresh={access.refresh} />
+        <InstalledAppsManager
+          apps={installedApps}
+          eventRules={eventRules}
+          eventRuleRuns={eventRuleRuns}
+          roomId={access.character.id}
+          refresh={access.refresh}
+        />
         <h3>Visible apps · {room}</h3>
         <div className="group">
           {ids

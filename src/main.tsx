@@ -903,6 +903,8 @@ function Bloom() {
               diagnostics:data.diagnostics,
               notes:data.notes.filter(n=>n.room===room.id)}}
             installedApps={data.installedApps || []}
+            eventRules={data.eventRules || []}
+            eventRuleRuns={data.eventRuleRuns || []}
             theme={
               <Theme
                 look={look}

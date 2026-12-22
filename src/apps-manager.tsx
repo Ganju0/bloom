@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type InstalledApp } from './api';
+import { api, type EventRule, type EventRuleRun, type InstalledApp } from './api';
 import { LinkRow } from './menus';
 import { Btn } from './ui';
 
@@ -17,9 +17,15 @@ const KIND_ICONS: Record<InstalledApp['kind'], 'Layers' | 'Cpu' | 'Sparkles'> = 
 
 export function InstalledAppsManager({
   apps,
+  eventRules = [],
+  eventRuleRuns = [],
+  roomId,
   refresh,
 }: {
   apps: InstalledApp[];
+  eventRules?: EventRule[];
+  eventRuleRuns?: EventRuleRun[];
+  roomId?: string;
   refresh: () => Promise<void>;
 }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -36,6 +42,18 @@ export function InstalledAppsManager({
   const [effect, setEffect] = useState('');
   const [accessText, setAccessText] = useState('');
 
+  // Automated local event rules state
+  const [addingRule, setAddingRule] = useState(false);
+  const [ruleName, setRuleName] = useState('');
+  const [ruleTrigger, setRuleTrigger] = useState<'phrase_match' | 'timer'>('phrase_match');
+  const [rulePattern, setRulePattern] = useState('');
+  const [ruleIntervalSec, setRuleIntervalSec] = useState('60');
+  const [ruleEffect, setRuleEffect] = useState<'add_note' | 'queue_notice'>('add_note');
+  const [noteTitle, setNoteTitle] = useState('Rule note');
+  const [noteBody, setNoteBody] = useState('');
+  const [noticeText, setNoticeText] = useState('');
+  const [callBudget, setCallBudget] = useState('10');
+
   const selected = selectedId ? apps.find((a) => a.id === selectedId) : undefined;
   const pausedCount = apps.filter((a) => a.paused).length;
   const bgCount = apps.filter((a) => a.kind === 'background' || a.kind === 'hybrid').length;
@@ -44,6 +62,8 @@ export function InstalledAppsManager({
     if (filter === 'background') return a.kind === 'background' || a.kind === 'hybrid';
     return true;
   });
+  const roomRules = eventRules.filter((r) => !roomId || r.room === null || r.room === roomId);
+  const roomRuns = eventRuleRuns.filter((r) => !roomId || r.room === null || r.room === roomId).slice(0, 8);
 
   async function togglePause(app: InstalledApp) {
     if (busy) return;
@@ -113,6 +133,90 @@ export function InstalledAppsManager({
     }
   }
 
+  async function submitRule(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy || !ruleName.trim() || !rulePattern.trim()) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const intervalMs = Math.max(1000, Math.round((Number(ruleIntervalSec) || 60) * 1000));
+      await api('eventRuleCreate', {
+        room: roomId || null,
+        name: ruleName.trim(),
+        author: 'owner',
+        trigger: ruleTrigger,
+        pattern: rulePattern.trim(),
+        condition: ruleTrigger === 'timer' ? { intervalMs } : { caseSensitive: false },
+        effect: ruleEffect,
+        effectConfig:
+          ruleEffect === 'add_note'
+            ? { title: noteTitle.trim() || 'Rule note', body: noteBody.trim() || rulePattern.trim() }
+            : { notice: noticeText.trim() || ruleName.trim() },
+        callBudget: Math.max(1, Math.min(1000, Math.round(Number(callBudget) || 10))),
+      });
+      setRuleName('');
+      setRulePattern('');
+      setNoteBody('');
+      setNoticeText('');
+      setAddingRule(false);
+      await refresh();
+      setStatus('Saved automated rule');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not save rule.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function toggleRulePause(rule: EventRule) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await api('eventRulePause', { id: rule.id, paused: !rule.paused });
+      await refresh();
+      setStatus(rule.paused ? `Resumed rule ${rule.name}` : `Paused rule ${rule.name}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update rule.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetRuleBudget(rule: EventRule) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await api('eventRuleResetBudget', { id: rule.id });
+      await refresh();
+      setStatus(`Reset budget for ${rule.name}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not reset budget.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRule(rule: EventRule) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await api('eventRuleDelete', { id: rule.id });
+      await refresh();
+      setStatus(`Deleted rule ${rule.name}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not delete rule.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   if (selected) {
     return (
       <div className="stack installedAppDetail">
@@ -160,7 +264,8 @@ export function InstalledAppsManager({
           )}
         </div>
         <div className="stack compact">
-          <strong>Rules</strong>
+          <strong>Described behavior</strong>
+          <small>Catalog summary only. Active local rules are managed under Automated rules.</small>
           {selected.rules.length ? (
             <div className="group">
               {selected.rules.map((r, i) => (
@@ -180,7 +285,7 @@ export function InstalledAppsManager({
               ))}
             </div>
           ) : (
-            <small>No automated rules configured.</small>
+            <small>No behavior notes recorded.</small>
           )}
         </div>
         <div className="row">
@@ -289,6 +394,130 @@ export function InstalledAppsManager({
           <small>No tools match this filter.</small>
         )}
       </div>
+
+      <div className="row">
+        <h3>Automated rules</h3>
+        <i />
+        <button type="button" className="quiet" onClick={() => setAddingRule((v) => !v)}>
+          {addingRule ? 'Cancel' : '+ Add rule'}
+        </button>
+      </div>
+      <small>Local rules run inside Bloom with zero model calls when a sent message matches or a timer is due.</small>
+      {addingRule && (
+        <form className="stack compact" onSubmit={submitRule}>
+          <label>
+            Rule name
+            <input value={ruleName} onChange={(e) => setRuleName(e.target.value)} placeholder="Promise watcher" required />
+          </label>
+          <div className="row">
+            <label style={{ flex: 1 }}>
+              Trigger
+              <select value={ruleTrigger} onChange={(e) => setRuleTrigger(e.target.value as 'phrase_match' | 'timer')}>
+                <option value="phrase_match">Sent phrase</option>
+                <option value="timer">Timer interval</option>
+              </select>
+            </label>
+            <label style={{ flex: 1 }}>
+              Effect
+              <select value={ruleEffect} onChange={(e) => setRuleEffect(e.target.value as 'add_note' | 'queue_notice')}>
+                <option value="add_note">Add room note</option>
+                <option value="queue_notice">Queue notice</option>
+              </select>
+            </label>
+          </div>
+          <label>
+            {ruleTrigger === 'phrase_match' ? 'Phrase to match' : 'Timer label'}
+            <input
+              value={rulePattern}
+              onChange={(e) => setRulePattern(e.target.value)}
+              placeholder={ruleTrigger === 'phrase_match' ? 'I promise' : 'harbor-bell'}
+              required
+            />
+          </label>
+          {ruleTrigger === 'timer' && (
+            <label>
+              Interval (seconds)
+              <input
+                type="number"
+                min={1}
+                value={ruleIntervalSec}
+                onChange={(e) => setRuleIntervalSec(e.target.value)}
+              />
+            </label>
+          )}
+          {ruleEffect === 'add_note' ? (
+            <>
+              <label>
+                Note title
+                <input value={noteTitle} onChange={(e) => setNoteTitle(e.target.value)} placeholder="Promises" required />
+              </label>
+              <label>
+                Note body
+                <input value={noteBody} onChange={(e) => setNoteBody(e.target.value)} placeholder="Check the harbor" required />
+              </label>
+            </>
+          ) : (
+            <label>
+              Notice text
+              <input value={noticeText} onChange={(e) => setNoticeText(e.target.value)} placeholder="Reminder due" required />
+            </label>
+          )}
+          <label>
+            Call budget
+            <input type="number" min={1} max={1000} value={callBudget} onChange={(e) => setCallBudget(e.target.value)} />
+          </label>
+          <button type="submit" className="primary" disabled={busy || !ruleName.trim() || !rulePattern.trim()}>
+            Save rule
+          </button>
+        </form>
+      )}
+      <div className="group">
+        {roomRules.length ? (
+          roomRules.map((rule) => (
+            <div className="stack compact" key={rule.id}>
+              <div className="row">
+                <strong>{rule.name}</strong>
+                <i />
+                <small>
+                  {rule.paused ? 'Paused' : 'Active'} · {rule.callsUsed}/{rule.callBudget}
+                </small>
+              </div>
+              <small>{rule.disclosure.startsBy}</small>
+              <small>{rule.disclosure.canChange}</small>
+              <div className="row">
+                <button type="button" className="quiet" disabled={busy} onClick={() => toggleRulePause(rule)}>
+                  {rule.paused ? 'Resume rule' : 'Pause rule'}
+                </button>
+                <button type="button" className="quiet" disabled={busy} onClick={() => resetRuleBudget(rule)}>
+                  Reset budget
+                </button>
+                <button type="button" className="quiet" disabled={busy} onClick={() => deleteRule(rule)}>
+                  Delete rule
+                </button>
+              </div>
+            </div>
+          ))
+        ) : (
+          <small>No automated rules configured for this room.</small>
+        )}
+      </div>
+      {roomRuns.length > 0 && (
+        <div className="stack compact">
+          <strong>Recent rule runs</strong>
+          <div className="group">
+            {roomRuns.map((r) => (
+              <div className="stack compact" key={r.id}>
+                <small>
+                  <strong>{r.status}</strong> · {r.reason} · {r.modelCalls} model calls
+                </small>
+                {r.output?.title && <small>Note: {r.output.title}</small>}
+                {r.output?.notice && <small>Notice: {r.output.notice}</small>}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
       {status && <small role="status">{status}</small>}
       {error && <small role="alert">{error}</small>}
     </div>
