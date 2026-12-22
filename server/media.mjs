@@ -114,10 +114,66 @@ const MIME_EXT = {
   'image/jpeg': '.jpg',
   'image/webp': '.webp',
   'image/gif': '.gif',
+  'image/avif': '.avif',
   'video/mp4': '.mp4',
   'video/webm': '.webm',
   'video/quicktime': '.mov',
 };
+
+const SAFE_VIDEO_MIME = new Set(['video/mp4', 'video/webm', 'video/quicktime']);
+const ACTIVE_MARKUP_RE = /^\s*(?:<!doctype\b|<\?xml\b|<(?:html|head|body|script|svg|iframe|object|embed|meta|style)\b)/i;
+
+function looksLikeActiveMarkup(bytes) {
+  if (!bytes || !bytes.length) return false;
+  let offset = 0;
+  if (bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) offset = 3;
+  const head = Buffer.from(bytes.subarray(offset, Math.min(bytes.length, offset + 512))).toString('utf8');
+  return ACTIVE_MARKUP_RE.test(head);
+}
+
+function sniffMediaBytes(bytes) {
+  if (!bytes || bytes.length < 4) return '';
+  if (
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+    bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+  ) return 'image/png';
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length >= 6) {
+    const hdr6 = Buffer.from(bytes.subarray(0, 6)).toString('ascii');
+    if (hdr6 === 'GIF87a' || hdr6 === 'GIF89a') return 'image/gif';
+  }
+  if (
+    bytes.length >= 12 &&
+    Buffer.from(bytes.subarray(0, 4)).toString('ascii') === 'RIFF' &&
+    Buffer.from(bytes.subarray(8, 12)).toString('ascii') === 'WEBP'
+  ) return 'image/webp';
+  if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) return 'video/webm';
+  if (bytes.length >= 12 && Buffer.from(bytes.subarray(4, 8)).toString('ascii') === 'ftyp') {
+    const brand = Buffer.from(bytes.subarray(8, 12)).toString('ascii').toLowerCase();
+    if (brand === 'avif' || brand === 'avis') return 'image/avif';
+    if (brand === 'qt  ') return 'video/quicktime';
+    return 'video/mp4';
+  }
+  return '';
+}
+
+function resolveSafeMediaMime(bytes, mimeHint = '', filename = '', { requireImageMagic = true } = {}) {
+  ensure(bytes && bytes.length > 0, 'Empty media payload.');
+  ensure(!looksLikeActiveMarkup(bytes), 'Unsupported media type. Upload a PNG, JPEG, WebP, GIF, AVIF, MP4, WebM, or MOV file.');
+  const hint = String(mimeHint || '').split(';')[0].trim().toLowerCase();
+  const sniffed = sniffMediaBytes(bytes);
+  if (hint && hint !== 'application/octet-stream' && !MIME_EXT[hint]) {
+    throw Error('Unsupported media type. Upload a PNG, JPEG, WebP, GIF, AVIF, MP4, WebM, or MOV file.');
+  }
+  if (sniffed) return sniffed;
+  if (hint && (SAFE_VIDEO_MIME.has(hint) || (!requireImageMagic && MIME_EXT[hint]))) return hint;
+  const lower = String(filename || '').toLowerCase();
+  if (/\.(mp4|webm|mov)$/.test(lower) && (!hint || hint === 'application/octet-stream')) {
+    return lower.endsWith('.webm') ? 'video/webm' : lower.endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
+  }
+  throw Error('Unsupported media type. Upload a PNG, JPEG, WebP, GIF, AVIF, MP4, WebM, or MOV file.');
+}
 
 function ensure(v, message) {
   if (!v) throw Error(message);
@@ -812,11 +868,8 @@ export function createMediaSystem({
   function saveUploadedMedia(room, name, bytes, mimeHint = '') {
     ensure(one('SELECT id FROM rooms WHERE id=?', room), 'Room not found.');
     ensure(bytes && bytes.length > 0 && bytes.length <= 24 * 1024 * 1024, 'Upload a file up to 24 MB.');
-    const ext = extFor(mimeHint, name);
-    const mime =
-      mimeHint ||
-      Object.entries(MIME_EXT).find(([, e]) => e === ext)?.[0] ||
-      (bytes[0] === 0x89 && bytes[1] === 0x50 ? 'image/png' : bytes[0] === 0xff && bytes[1] === 0xd8 ? 'image/jpeg' : 'image/png');
+    const mime = resolveSafeMediaMime(bytes, mimeHint, name);
+    const ext = MIME_EXT[mime] || extFor(mime, name);
     const id = uid();
     const filename = id + ext;
     saveBlob(filename, bytes);
@@ -1040,11 +1093,12 @@ export function createMediaSystem({
           const file = await client.downloadOutput(url, out);
           controller.signal.throwIfAborted();
           const assetId = uid();
-          const ext = extFor(file.mime, file.filename);
+          const safeMime = resolveSafeMediaMime(file.bytes, file.mime, file.filename, { requireImageMagic: false });
+          const ext = MIME_EXT[safeMime] || extFor(safeMime, file.filename);
           const filename = assetId + ext;
           saveBlob(filename, file.bytes);
-          const kind = out.kind || kindFor(file.mime, filename);
-          if (kind === 'image') ensureThumb(assetId, file.bytes, file.mime);
+          const kind = kindFor(safeMime, filename);
+          if (kind === 'image') ensureThumb(assetId, file.bytes, safeMime);
           const now = Date.now();
           transaction(() => {
             run(
@@ -1053,7 +1107,7 @@ export function createMediaSystem({
               assetId,
               jobRow.room,
               kind,
-              file.mime,
+              safeMime,
               filename,
               file.bytes.length,
               promptText.slice(0, 4000),

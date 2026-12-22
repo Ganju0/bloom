@@ -1,5 +1,5 @@
 import { viewerBridge } from './vault-chat.mjs';
-import { sendMedia } from './media-response.mjs';
+import { safeMediaHeaders, sendMedia } from './media-response.mjs';
 import { canvasBridge, extractCanvasHtml } from './canvas.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
@@ -129,7 +129,7 @@ export function app({
           if (!found) return json({ error: 'Media unavailable.' }, 404);
           const { asset, bytes, isThumb } = found;
           res.writeHead(200, {
-            'Content-Type': asset.mime,
+            ...safeMediaHeaders(asset.mime),
             'Content-Length': String(bytes.length),
             'Cache-Control': 'private,max-age=86400',
             'X-Bloom-Thumb': isThumb ? '1' : '0',

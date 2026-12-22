@@ -1,5 +1,28 @@
 import { pipeline } from 'node:stream/promises';
 
+export const SAFE_MEDIA_MIME = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+  'image/gif',
+  'image/avif',
+  'video/mp4',
+  'video/webm',
+  'video/quicktime',
+]);
+
+export function safeMediaHeaders(mime) {
+  const norm = String(mime || '').split(';')[0].trim().toLowerCase();
+  const safe = SAFE_MEDIA_MIME.has(norm);
+  const headers = {
+    'Content-Type': safe ? norm : 'application/octet-stream',
+    'X-Content-Type-Options': 'nosniff',
+    'Content-Security-Policy': "default-src 'none'; sandbox",
+  };
+  if (!safe) headers['Content-Disposition'] = 'attachment';
+  return headers;
+}
+
 // Ignore malformed or multiple ranges. A valid single range outside the
 // representation gets 416 instead of an unexpectedly large full response.
 function byteRange(header, size) {
@@ -18,7 +41,7 @@ export async function sendMedia(req, res, { file, mime }) {
     const stat = await file.stat();
     if (!stat.isFile()) return res.writeHead(404).end();
     const size = stat.size;
-    const headers = { 'Accept-Ranges': 'bytes', 'Content-Type': mime };
+    const headers = { 'Accept-Ranges': 'bytes', ...safeMediaHeaders(mime) };
     // No validators are issued, so an If-Range condition cannot be verified.
     const range = req.method === 'GET' && !req.headers['if-range']
       ? byteRange(req.headers.range, size) : null;
