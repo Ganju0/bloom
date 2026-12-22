@@ -164,9 +164,17 @@ export function resizePngPure(bytes, maxDim = THUMB_MAX) {
   if (!width || !height || bitDepth !== 8 || !channels || interlace !== 0 || !idatParts.length) return null;
   if (width <= maxDim && height <= maxDim) return null;
 
+  const MAX_PURE_PNG_DIM = 4096;
+  const MAX_PURE_PNG_PIXELS = 16 * 1024 * 1024;
+  const MAX_PURE_PNG_INFLATE = 64 * 1024 * 1024;
+  if (width > MAX_PURE_PNG_DIM || height > MAX_PURE_PNG_DIM) return null;
+  if (width * height > MAX_PURE_PNG_PIXELS) return null;
+  const expectedBytes = height * (width * channels + 1);
+  if (expectedBytes > MAX_PURE_PNG_INFLATE) return null;
+
   let inflated;
   try {
-    inflated = inflateSync(Buffer.concat(idatParts));
+    inflated = inflateSync(Buffer.concat(idatParts), { maxOutputLength: MAX_PURE_PNG_INFLATE });
   } catch {
     return null;
   }

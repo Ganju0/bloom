@@ -197,7 +197,7 @@ export function validSummaries(chat, edits, revisions) {
     s.ids.every(
       (id) =>
         !edits?.[id]?.excluded &&
-        !edits?.[id]?.pinned &&
+        Boolean(edits?.[id]?.pinned) === Boolean(chat.edits?.[id]?.pinned) &&
         edits?.[id]?.text === chat.edits?.[id]?.text &&
         edits?.[id]?.role === chat.edits?.[id]?.role &&
         edits?.[id]?.order === chat.edits?.[id]?.order &&

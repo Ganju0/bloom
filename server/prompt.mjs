@@ -156,14 +156,22 @@ export function recentPrompts() {
   const inputs = new Map();
   let size = 0;
   function drop(job) {
-    size -= inputs.get(job).data.length;
+    const entry = inputs.get(job);
+    if (!entry) return;
+    size = Math.max(0, size - entry.data.length);
     inputs.delete(job);
   }
   return {
     remember(job, turn, report) {
       const data = Buffer.from(JSON.stringify(report));
-      if (data.length > limit) return;
-      while (inputs.size >= 64 || size + data.length > limit) drop(inputs.keys().next().value);
+      if (data.length > limit) {
+        if (inputs.has(job)) drop(job);
+        return;
+      }
+      if (inputs.has(job)) drop(job);
+      while (inputs.size > 0 && (inputs.size >= 64 || size + data.length > limit)) {
+        drop(inputs.keys().next().value);
+      }
       inputs.set(job, { turn, data });
       size += data.length;
     },

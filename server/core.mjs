@@ -913,6 +913,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (input.image) attach(parent, input.image);
         if (chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+        eventRules.onSend({
+          trigger: 'phrase_match',
+          room: chat.room,
+          chat: chat.id,
+          text,
+          eventId: `send:${chat.id}:${parent}`,
+        });
       }
       if (promoting) {
         const prevJob = one(
@@ -1152,8 +1159,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const viewBase=appTools && ['regen','correct','guided'].includes(mode)
       ? getTurn(chat.id,options.turn || chat.leaf).parent
       : mode==='retry' ? options.turn : chat.leaf;
-    const viewGrant=appTools ? views.access(chat,viewBase) : null;
-    const { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
+    let viewGrant=appTools ? views.access(chat,viewBase) : null;
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
@@ -1221,6 +1228,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             run('UPDATE comparison_sets SET kept=? WHERE id=?', chosenTurn, group.id);
             Object.assign(chat, getChat(chat.id));
             parentTurn = chosenTurn;
+            if (appTools) {
+              viewGrant = views.access(chat, chosenTurn);
+              ({
+                view: viewForPrompt,
+                character: characterForPrompt,
+                notes: notesForPrompt,
+                memory: memoryForPrompt,
+                comfy: comfyForPrompt,
+                tools: activeTools,
+              } = promptTools(
+                memProfile,
+                comfyActive ? comfyGrant : null,
+                supported,
+                notePermission,
+                characterPermission,
+                viewGrant,
+              ));
+            }
           }
         }
         id = append(chat.id, parentTurn, 'user', text);
@@ -1344,7 +1369,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     task.waitingForSlot = !!slot?.ready;
     task.job = job;
     live.set(chat.id, task);
-    if (!auxiliary && !comparing) prompts.remember(job, answer, info.report);
+    if (!auxiliary && !comparing) { try { prompts.remember(job, answer, info.report); } catch {} }
     changed(chat.id);
     let suggestion;
     const done = (async () => {
