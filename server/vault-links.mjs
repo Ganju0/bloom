@@ -6,7 +6,7 @@ function check(test,message) {
 
 // An approved event is a reversible change to one destination's shared values.
 // Never merge it into a private save or execute a rule based on an app-supplied name.
-export function vaultLinks({db,one,all,run,transaction,viewer,changed}) {
+export function vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS vault_links(
       id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
@@ -83,9 +83,10 @@ export function vaultLinks({db,one,all,run,transaction,viewer,changed}) {
     check(revision(p.target)===p.expected,'Receiving app changed. Choose it again.');
     check(one('SELECT count(*) AS n FROM vault_links WHERE target=? AND value IS NOT NULL',p.target).n<32,
       'This app has 32 changes. Undo or clear changes in its Links panel first.');
-    const id=randomUUID();
+    const id=randomUUID(), at=Date.now();
     run('INSERT INTO vault_links VALUES(?,?,?,?,?,?,?,?,?,?)',id,p.appId,p.version,p.action,
-      p.target,p.targetVersion,p.name,value,icon,Date.now());
+      p.target,p.targetVersion,p.name,value,icon,at);
+    recordCanvasRun(at);
     run('INSERT OR REPLACE INTO vault_link_revisions VALUES(?,?)',p.target,id);
     return {id,duplicate:false};
   }

@@ -1,6 +1,6 @@
 # Bloom PR assignments
 
-22 December 2026 · Prepared on top of `3bbc61e` with the local Canvas backup fix. Check the actual base of your branch. The [audit](INTEGRATION-FINDINGS.md) describes an older revision. The [repair queue](ROADMAP.md#repair-queue) tracks current status.
+22 December 2026 · Assignments A–E are complete in this review. Use the checks below to verify a change or reproduce a regression. Check the actual base of your branch. The [audit](INTEGRATION-FINDINGS.md) describes an older revision. The [repair queue](ROADMAP.md#repair-queue) tracks current status.
 
 ## Prompt for a fresh agent
 
@@ -16,9 +16,9 @@ Copy the paragraph below and replace **A** with one assignment letter. Give each
 | B · F-08 | Preserve a CHARX main icon | Fixed in this checkout. Verify the regression on the target branch before assigning. |
 | C · F-06 | Stabilize the Live view phone regression | Fixed in this checkout. Verify touch and mouse coverage before assigning. |
 | D · F-09 and F-10 | Correct diagnostic requests and disclosure scope | Fixed in this checkout. Verify diagnostics and activity regressions on the target branch. |
-| E · F-11 | Report actual tool activity | Follow A and D. Reuse the runtime checks from A. |
+| E · F-11 | Report actual tool activity | Fixed in this checkout. Verify successful effects and restart, including model tasks and app shares. |
 
-If only one agent is available, start with A. Merge ready independent fixes individually. Rebase the remaining branches and regenerate the build after resolving source conflicts. All branches may touch shared plan documents and generated files. Preserve unrelated edits and stable plan IDs. Do not accept an entire generated bundle from one side of a conflict.
+For a regression, reproduce it on the target branch first. Merge ready independent fixes individually. Rebase the remaining branches and regenerate the build after resolving source conflicts. All branches may touch shared plan documents and generated files. Preserve unrelated edits and stable plan IDs. Do not accept an entire generated bundle from one side of a conflict.
 
 ## Shared setup and completion
 
@@ -73,4 +73,4 @@ App chat records Canvas activity and the Notes timestamp fallback now filters to
 
 ## After these repairs
 
-Review the remaining event rules and local Ask work in the roadmap. Group rooms, shared worlds, alternative chat interfaces, Pi and Aider are design directions. Keep them out of repair PRs. Before adding extension behavior, use the [integration review](CHAT-EXTENSIONS.md) to plan one behavior-preserving change to request preparation and compare real outgoing mock payloads for send, regenerate and comparison.
+Event rules and local Ask are in place. Verify them with two devices before adding automation. Group rooms, shared worlds, alternative chat interfaces, Pi and Aider are design directions. Keep them out of repair PRs. Before adding extension behavior, use the [integration review](CHAT-EXTENSIONS.md) to plan one behavior-preserving change to request preparation and compare real outgoing mock payloads for send, regenerate and comparison.

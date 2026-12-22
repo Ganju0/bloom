@@ -1,3 +1,4 @@
+import { useEscapeLayer } from './ui';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Connection, type ModelChoice, type VaultApp } from './api';
 
@@ -46,12 +47,9 @@ export function TaskPanel({app,port,initial,choices,preferred,connections,sync,c
 
   useLayoutEffect(()=>{
     alive.current = true;
-    const escape = (e:KeyboardEvent)=>{
-      if (e.key==='Escape') { e.stopPropagation(); close(); }
-    };
-    window.addEventListener('keydown',escape,true);
-    return ()=>{ alive.current=false; window.removeEventListener('keydown',escape,true); };
-  },[port,close]);
+    return ()=>{ alive.current=false; };
+  },[port]);
+  useEscapeLayer(close);
 
   async function loadResult(id:string,share:boolean) {
     report('');

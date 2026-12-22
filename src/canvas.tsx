@@ -2,7 +2,7 @@ import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { pausedBuiltins } from '../server/app-tools.mjs';
-import { pushEscapeLayer } from './ui';
+import { useEscapeLayer } from './ui';
 import {
   api,
   branch,
@@ -375,13 +375,12 @@ export function FloatingHtmlWindow({
     const host = document.querySelector('main');
     fullscreenGameCount++;
     host?.setAttribute('data-game-fullscreen', 'true');
-    const unreg = pushEscapeLayer(onClose);
     return () => {
-      unreg();
       fullscreenGameCount = Math.max(0, fullscreenGameCount - 1);
       if (fullscreenGameCount === 0) host?.removeAttribute('data-game-fullscreen');
     };
-  }, [onClose]);
+  }, []);
+  useEscapeLayer(onClose);
 
   const target = document.querySelector('main') || document.body;
   return createPortal(

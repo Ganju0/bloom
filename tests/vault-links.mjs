@@ -41,6 +41,9 @@ export async function checkLinks(p,core,shot,requests){
     await panel.getByLabel('Launcher icon').selectOption('📍');
   };
   await offer();
+  await p.keyboard.press('Escape');
+  await panel.waitFor({state:'hidden'});
+  await offer();
   await panel.getByText('Cancel').tap();
   assert.equal(core.state().rooms.find(r=>r.id===room).vaultApps.some(a=>a.linkCount),false);
   await offer();

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {fixture} from './app-fixture.mjs';
 
+const lastRun = f => f.core().state().installedApps.find(app=>app.id==='builtin-canvas').lastRunAt;
+
 async function setup(t) {
   const f=await fixture(t);
   const create=async(title,room=f.room)=>(await f.act('vaultSaveApp',{room,title,html:'<p>'+title+'</p>'})).app;
@@ -19,6 +21,7 @@ test('room event changes an icon and a closed app, deduplicates retries and surv
   const f=await setup(t);
   const before=f.thread();
   await f.act('vaultSaveState',{...f.scope(f.target),state:{treasure:'private'}});
+  assert.equal(lastRun(f),null);
   const [first,second]=await Promise.all([f.share(),f.share()]);
   assert.ok(second.duplicate);
   assert.equal(first.id,second.id);
@@ -29,6 +32,9 @@ test('room event changes an icon and a closed app, deduplicates retries and surv
   await f.restart();
   const result=await f.read();
   assert.equal(result.entries.length,1);
+  assert.equal(lastRun(f),result.entries[0].created);
+  assert.ok((await f.share()).duplicate);
+  assert.equal(lastRun(f),result.entries[0].created);
   assert.equal(result.entries[0].source,'Letter');
   assert.deepEqual(result.entries[0].value,{label:'Silver harbor'});
   assert.equal(f.launcher().linkIcon,'📍');

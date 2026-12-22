@@ -1,3 +1,4 @@
+import { useEscapeLayer } from './ui';
 import { useEffect, useState } from 'react';
 import { api, type VaultLauncher } from './api';
 
@@ -64,13 +65,7 @@ export function LinkPanel({app,apps,proposal,inbox,close,launch,ask,sync}:Props)
   const {received}=inbox;
   const last=received?.entries[0];
   const icons=[...new Set([proposal?.icon,'📍','⭐','✉️','🔑','🌙'].filter((v):v is string=>!!v && /^\p{Extended_Pictographic}\uFE0F?$/u.test(v)))];
-  useEffect(()=>{
-    const escape=(e:KeyboardEvent)=>{
-      if(e.key==='Escape'){e.stopPropagation(); if(!pending)close();}
-    };
-    window.addEventListener('keydown',escape,true);
-    return ()=>window.removeEventListener('keydown',escape,true);
-  },[pending,close]);
+  useEscapeLayer(()=>{if(!pending)close();});
 
   async function apply(operation:'Share'|'Undo'|'Clear') {
     if (pending) return;

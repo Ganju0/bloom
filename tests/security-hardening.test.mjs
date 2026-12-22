@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { createCore } from '../server/core.mjs';
@@ -15,9 +15,9 @@ const PNG_1X1 = Buffer.from(
 
 function makeCore(fetcher) {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-sec-'));
-  const core = createCore(join(dir, 'bloom.db'), { fetcher });
+  const core = createCore(join(dir, 'bloom.db'), { fetcher, directory: dir });
   return {
-    core,
+    core, dir,
     async cleanup() {
       await core.close();
       rmSync(dir, { recursive: true, force: true });
@@ -42,7 +42,7 @@ test('SEC-05: sanitizeErrorText, sanitizeComfyError, sanitizeSwapError strip pat
 });
 
 test('SEC-03: mediaUseWallpaper enforces room/shared ownership and raster magic bytes', async () => {
-  const { core, cleanup } = makeCore();
+  const { core, dir, cleanup } = makeCore();
   try {
     const roomA = core.state().rooms[0].id;
     const added = await core.action('room', { name: 'Room B' });
@@ -62,13 +62,12 @@ test('SEC-03: mediaUseWallpaper enforces room/shared ownership and raster magic 
     const ok = await core.action('mediaUseWallpaper', { room: roomB, view: 'desktop', id: assetA });
     assert.equal(ok.ok, true);
 
-    // Forged PNG (HTML bytes with image/png mime) is rejected
-    const forgedId = core.uploadMedia(
-      roomA,
-      'evil.png',
-      Buffer.from('<html><script>alert(1)</script></html>'),
-      'image/png',
-    ).id;
+    const invalid = Buffer.from('not an image');
+    assert.throws(() => core.uploadMedia(roomA, 'bad.png', invalid, 'image/png'), /unsupported media type/i);
+
+    // Older Gallery files can also become invalid after a successful upload.
+    const forgedId = core.uploadMedia(roomA, 'original.png', PNG_1X1, 'image/png').id;
+    writeFileSync(join(dir, 'media', forgedId + '.png'), invalid);
     await assert.rejects(
       () => core.action('mediaUseWallpaper', { room: roomA, view: 'desktop', id: forgedId }),
       /valid image/i,

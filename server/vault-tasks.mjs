@@ -23,7 +23,7 @@ function samplerValues(tuning) {
 }
 
 export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, resolveModel, checkConnection,
-  fetcher, probe, changed, shutdown}) {
+  fetcher, probe, changed, shutdown, recordCanvasRun}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS vault_tasks(
       id TEXT PRIMARY KEY, app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
@@ -105,9 +105,9 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
     }
     task.done = (async()=>{
       let text='', input=null, output=null;
-      function finish(status,result=null) {
+      function finish(status,result=null,at=Date.now()) {
         run('UPDATE vault_tasks SET status=?,finished=?,input_tokens=?,output_tokens=?,result=? WHERE id=?',
-          status,Date.now(),input,output,result,p.id);
+          status,at,input,output,result,p.id);
       }
       try {
         if (slot.ready) await slot.ready;
@@ -129,7 +129,11 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
         recheck();
         const answer = visibleReply(text);
         requireValue(answer && !result.toolCalls.length,'No display text.');
-        finish('done',answer);
+        transaction(()=>{
+          const at=Date.now();
+          finish('done',answer,at);
+          recordCanvasRun(at);
+        });
       } catch {
         // Provider failures can contain the input or credentials.
         finish(signal.aborted ? signal.reason===shutdown ? 'interrupted' : 'cancelled' : 'failed');

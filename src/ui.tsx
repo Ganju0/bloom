@@ -21,6 +21,13 @@ export function pushEscapeLayer(close: () => void) {
     window.removeEventListener('keydown', escape);
   };
 }
+// A rerender must refresh the callback without moving the panel above a newer one.
+export function useEscapeLayer(close: () => void) {
+  const latest = useRef(close);
+  useLayoutEffect(() => { latest.current = close; }, [close]);
+  useEffect(() => pushEscapeLayer(() => latest.current()), []);
+}
+
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return (
     <svg
@@ -179,7 +186,7 @@ export function Pop({
       document.removeEventListener('pointerdown', outside, true);
     };
   });
-  useEffect(() => pushEscapeLayer(close), [close]);
+  useEscapeLayer(close);
   return createPortal(
     <div
       className={'shade ' + position + (attached ? ' attached' : '')}

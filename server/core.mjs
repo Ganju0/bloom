@@ -333,8 +333,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Message not found in this chat.',
     );
   const viewer = vaultChat({db,one,run,getChat,getRoom,getTurn,tree,checkBranchVersion,history,installedApps});
-  const links = vaultLinks({db,one,all,run,transaction,viewer,changed});
-  const tasks = vaultTasks({db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
+  const recordCanvasRun = at => installedApps.recordRun(BUILTIN_APP_IDS.canvas, at);
+  const links = vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun});
+  const tasks = vaultTasks({recordCanvasRun,db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],

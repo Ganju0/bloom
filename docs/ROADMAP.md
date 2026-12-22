@@ -2,9 +2,20 @@
 
 The [project plan](PROJECT-PLAN.md) is the member of this documentation set displayed in Bloom. Its topics describe what works, why each feature exists and the next check. The [design summary](design/language.md) records the owner’s decisions. The [menu inventory](MENU-PARITY.md) compares the web app. Use the original Bloom blueprint (local `../../bloom/PROJECT.md`) and owner annotations (local `../../bloom/UI_COMMENTS.md`) for rationale.
 
-## Current tasks · 21 December 2026
+## Current tasks · 22 December 2026
 
-This list supersedes the dated milestones below. The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 through `9f16ce5`. The current review includes three subsequent local commits through `903e3b4`. The list describes the checked-out history. A merged PR establishes that code landed. Device checks and the completion conditions below remain separate.
+This list supersedes the dated milestones below. The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 through `9f16ce5`. The December review starts at `4f3e5eb` with room app links and independent model tasks. The list describes the checked-out history. A merged PR establishes that code landed. Device checks and the completion conditions below remain separate.
+
+### December integration review
+
+| PRs | In this checkout | Verify next |
+| --- | --- | --- |
+| #39–41 | Enforced Pause, room-specific diagnostic history and successful Last run times | Pause on one client during a task on another. Verify Stop, reconnect and reload. |
+| #44, #45, #49, #53 | Media validation, llama-swap connection reset, redacted errors, endpoint-bound approvals and Canvas save isolation | Switch rooms, branches and endpoints before confirming a pending action. |
+| #46–48, #51, #52 | Phone menus, Files import and Trash, draft recovery, Escape, per-display wallpaper and fullscreen controls | Rotate with keyboard open, interrupt a stream and reopen an edited file. |
+| #50, #54, #56 | Context, comparison, Canvas, queue, timer, CHARX, ComfyUI and build fixes | Check long conversations, Stop during model loading, nested workflows and the packaged client. |
+
+Held for separate decisions · #55 needs room-specific permission for sending data to community workers, independent of local Studio access. #57 removes both turn limits. Keep four rounds and eight calls until a replacement is chosen. #58 combines waiting for ComfyUI with access to media routes. Separate the wait feature and limit embedded media to approved room assets before enabling it.
 
 ### Repair queue
 
@@ -74,7 +85,7 @@ Owner exploration · Could a user describe a different approach to character mem
 
 Owner goal · 21 December. A character can change the Bloom environment as part of the interaction. A player might spend a session moving between built-in and generated apps or stay inside one fullscreen HTML app. Reuse the same model setup throughout. This extends the blueprint’s persistent apps and transforming views.
 
-22 December · Owner moved single-file launch, wallpaper and owner-reviewed chat ahead of wider automation. Canvas Pause is enforced on the new bridge. Built-in tool Pause remains open.
+22 December · Owner moved single-file launch, wallpaper and owner-reviewed chat ahead of wider automation. Canvas Pause is enforced on the new bridge. The same Pause control now covers all six built-ins.
 
 1. **Launch an app directly.** Implemented for room Vault apps. Chat → Install app and Set wallpaper use reviewed HTML. Existing complete HTML documents can be opened even if the model forgot the Markdown fences. Phone Home, Recents, a desktop window, maximize, reopen and display-specific reset passed in Firefox. Check two physical devices, broken app recovery and rollback during active use.
 2. **Show one reply in two interfaces.** Implemented for one selected generated answer. The app receives display snapshots without an additional inference. Two simulated viewers, a live mid-reply switch, buffered output, revocation and server restart are covered. Verify a physical phone lock and laptop reconnect.

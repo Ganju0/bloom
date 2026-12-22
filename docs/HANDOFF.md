@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**22 December · Integration review** · The [roadmap](ROADMAP.md#december-integration-review) lists the 15 combined PRs and the three proposals outside this build. The base was `4f3e5eb`. Run `npm run check`, `npm run build`, `npm test` and `bash tests/publish.sh`. Run browser checks individually, starting with LINKS, CANVAS_VAULT, APPS, THEME and DIAGNOSTICS. Pause a task from another device, reconnect and compare Last run. Restart the server and refresh both clients together.
+
 **22 December · App links** · Read [the event contract](APPLICATION-CONTROLS.md#app-links). Run `node --test tests/vault-links.test.mjs` and `CHECK_LINKS=1 npm run test:browser`. The letter and map in `tests/vault-links.mjs` demonstrate separate approvals for sharing a location and asking the character about it. Restart the server and refresh both clients for the new bridge. Live provider and device checks remain due.
 
 **22 December · App recovery and publishing** · Run `node --test tests/vault-chat.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser` for conversation recovery after app removal. For [independent model tasks](APPLICATION-CONTROLS.md#independent-model-tasks), check `server/vault-tasks.mjs`, `src/vault-task.tsx` and `node --test tests/vault-tasks.test.mjs tests/swap-queue.test.mjs`. Restart the server for the task table and refresh the client for the new bridge. The publisher reports the accepted commit after Git succeeds. Use `bash tests/publish.sh` to exercise it against a disposable local remote.
@@ -8,11 +10,11 @@
 
 **22 December · HTML recovery** · A shared reader in `server/canvas-html.mjs` handles fenced documents and complete raw HTML in existing replies. No migration or regeneration is needed. Restart the Node server and refresh the client together. Test with `node --test tests/canvas-html.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`.
 
-**22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This handles one owner-approved reply on the primary chat and reviewed sends. Pause covers this bridge. Assignment A remains open for other tools. Test LAN reconnect and real models before extending access.
+**22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This handles one owner-approved reply on the primary chat and reviewed sends. Pause covers this bridge. Assignment A now covers all six built-ins. Test LAN reconnect and real models before extending access.
 
 **22 December · HTML apps and wallpapers** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
 
-**22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 (backups), F-08 (CHARX), F-06 (Live view phone test), and F-02 (built-in Pause enforcement) are repaired in this checkout. Diagnostics (D: F-09/F-10) and Last run activity (E: F-11) remain next. Check the current source before relying on older status notes.
+**22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 (backups), F-08 (CHARX), F-06 (Live view phone test), and F-02 (built-in Pause enforcement) are repaired in this checkout. Diagnostics (D, F-09/F-10) and Last run activity (E, F-11) are also repaired. Check the current source before relying on older status notes.
 
 **Start with the [current repair queue](ROADMAP.md#current-tasks--21-december-2026).** The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 at `9f16ce5`. Reuse the [audit brief](INTEGRATION-AUDIT.md) to reproduce findings. Later changes through `903e3b4` supersede parts of the report. The publisher is repaired locally and Ask has moved clear of phone Hard Stop. Verify Pause enforcement first. Use explicit grant revocation until that works.
 
@@ -28,7 +30,7 @@ Keep standard chat readable after a custom interface disappears. See [rooms, app
 
 ## Start here
 
-Read the [chat extension review](CHAT-EXTENSIONS.md) before changing prompt assembly or comparison storage. One mock model with two temperature variants already works. Arbitrary context variants and per-run extension execution remain proposals. Preserve old comparison snapshots and fix Pause before adding new execution paths.
+Read the [chat extension review](CHAT-EXTENSIONS.md) before changing prompt assembly or comparison storage. One mock model with two temperature variants already works. Arbitrary context variants and per-run extension execution remain proposals. Preserve old comparison snapshots and verify Pause for every new execution path.
 
 New group members see events from arrival by default. Apply per-participant visibility before assembling prompts or retrieving earlier events. The [character consistency experiment](ROADMAP.md#character-consistency-experiment) is exploratory. Keep the existing model-directed memory behavior during the experiment.
 
@@ -51,7 +53,7 @@ Tap the view title → **Update with a helper**. Choose a tool-capable base mode
 
 ## Next proposed change
 
-Reproduce F-02 with the Notes probe. Enforce Pause across provider preview, execution and final writes. Check the new Canvas history restore regression in `tests/backup.test.mjs` when changing recovery. Follow up on the physical phone and laptop with tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
+Verify Pause across devices during a queued and a running model task. Confirm that a cancelled task leaves Last run unchanged, then resume and run once. Check the new Canvas history restore regression in `tests/backup.test.mjs` when changing recovery. Follow up on the physical phone and laptop with tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
 
 ## Implementation backlog
 
@@ -59,7 +61,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 
 | Area | Already in the checkout | Remaining work |
 | --- | --- | --- |
-| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity, enforced built-in Pause across devices (F-02), the one-time helper with local state, and opt-in single-job diagnostics (`server/diagnostics.mjs`) | Fix diagnostics parameters, disclosure scope and Last run. Extend per-job cancellation and scoped file edits. |
+| Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity, enforced built-in Pause across devices (F-02), the one-time helper with local state, and opt-in single-job diagnostics (`server/diagnostics.mjs`) | Verify diagnostic disclosure scope and Last run on two devices. Extend per-job cancellation and scoped file edits. |
 | Canvas and reusable apps | Inline and expanded HTML, versioned per-turn saves with undo/restore/clear, branch-isolated save history, room-wide picker, download, soft delete/Trash, Save to Apps (single-file HTML Vault with versions and rollback), installed tools manager, durable event rules and a reviewed result bridge | Verify restored Canvas histories on both devices, connect approved app events, then add multi-file bundles, package import/export and background execution. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search, deletion and stale edit protection, lightweight Popup Assistant | Sakura onboarding, assistant history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, remembered descendants, independent split-view branch cursors, versions separate from swipes, context-only edits (including pinning, reordering, role changes and conditional context rules), transcript import preview, selected path text export, summaries, inspector, backups with on-demand preview and persistent run statistics | Finer token counts and large-history performance. |

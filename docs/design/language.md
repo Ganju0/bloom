@@ -2,6 +2,12 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Review of PRs 39–58
+
+Implementation review · Combine #39–41, #44–54 and #56 with app links and independent tasks. Canvas Last run includes completed model tasks and one-time app shares. Ignore previews, retries with the same action ID, failures, Undo and cancellation. Pause must still stop active app tasks. Escape dismisses the most recently opened review even after a refresh. Check both upload validation and wallpaper use of older Gallery files. Verify phone layout, drafts, activity, diagnostics, backups and publishing together. #55, #57 and #58 are separate proposals pending decisions about external workers, tool budgets and app access to Gallery media.
+
+Verification · The production build, type check and 58 server test files passed. Firefox passed 22 scenarios in the combined checkout, including the 320 px app task and link flows, Pause controls, wallpaper framing after reopening the picker, recovery, comparison, Files and Plan. The test for malformed media checks both upload rejection and an invalid file discovered later at wallpaper selection. The Pause stream test uses an in-process transport if the OS denies a test listener. The three separate proposals passed their individual test suites. The AI Horde browser check used a simulated service. Physical phone and laptop, LAN reconnect and live providers still need verification.
+
 ## 22 December · App links
 
 Owner goal · Let a user change one installed app through another in the same character room. Implemented for one reviewed event, one receiving version and an optional launcher icon. Keep changes separate from private saves. Review and undo belong to Bloom. A character can respond through a second, editable App chat confirmation. No background model calls. The receiving Links panel keeps the latest value per name and can undo changes in reverse order. Updating or removing an app retires its links.

@@ -53,6 +53,8 @@ export async function checkThemeWallpaper(page, core, shot) {
   assert.equal(overflowWall, false, 'Wallpaper popup must not overflow at 320px');
 
   await pickBtn.click();
+  await page.locator('.pop').waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: 'Wallpaper', exact: true }).first().click();
   await page.waitForFunction(() => document.body.innerText.includes('Phone · Custom image'));
 
   // Adjust Phone Fit to Contain and custom X/Y/Zoom

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fixture } from './app-fixture.mjs';
 
+const lastRun = f => f.core().state().installedApps.find(app=>app.id==='builtin-canvas').lastRunAt;
+
 async function setup(t) {
   const f = await fixture(t);
   const {app} = await f.act('vaultSaveApp',{room:f.room,title:'Map',html:'<p>Private island</p>'});
@@ -35,6 +37,8 @@ test('task sends exactly one reviewed message and safe sampler values, keeps cha
   f.script(()=>({content:'<think>HIDDEN</think>Silver shore'}));
   await Promise.all([f.run({tools:['notes_read'],system:'INJECT'}),f.run()]);
   const task=await f.wait('done');
+  assert.ok(task.finished);
+  assert.equal(lastRun(f),task.finished);
   assert.equal(f.requests.length,2);
   const body=f.requests.at(-1);
   assert.deepEqual(body.messages,[{role:'user',content:f.request.text}]);
@@ -52,6 +56,7 @@ test('task sends exactly one reviewed message and safe sampler values, keeps cha
   await assert.rejects(f.run({text:'Different text'}),/approval/);
   await assert.rejects(f.read({room:f.other}),/unavailable/);
   await f.restart();
+  assert.equal(lastRun(f),task.finished);
   await f.run();
   assert.equal(f.requests.length,2);
   assert.equal((await f.read()).text,'Silver shore');
@@ -76,6 +81,7 @@ test('Stop, Pause, removal and shutdown cancel tasks independently without autom
   await assert.rejects(f.run({id:crypto.randomUUID()}),/already running/);
   await f.act('vaultTaskStop',f.request);
   await f.wait('cancelled');
+  assert.equal(lastRun(f),null);
   await f.run({id:crypto.randomUUID()});
   await f.act('appPause',{id:'builtin-canvas',paused:true});
   await f.wait('cancelled');
