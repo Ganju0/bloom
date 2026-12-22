@@ -2758,15 +2758,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'eventRuleTick') {
       result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
+      const chatRow = p.chat ? one('SELECT id FROM chats WHERE id=?', p.chat) : null;
       result = answerAssistantQuestion({
         question: p.question,
         activeApp: p.activeApp || 'home',
         config: getAssistantConfig(),
         settingsSummary: {
           connections: all('SELECT id FROM connections').length,
-          rooms: all('SELECT id FROM rooms').length,
+          rooms: all('SELECT id FROM rooms WHERE id NOT IN (SELECT room FROM room_trash)').length,
         },
         recentActions,
+        chatActivity: chatRow ? history.recent(chatRow.id) : [],
       });
     } else if (type === 'assistantConfig') {
       const next = normalizeAssistantConfig(p);

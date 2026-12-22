@@ -238,7 +238,7 @@ Next • Keep delegation manual until the owner decides otherwise. Check a real 
 <!-- popup-assistant | Planned | Owner decision • Help and actions throughout Bloom -->
 Start with a fresh, anonymous assistant that answers directly. Let the user customize its instructions and personality. On first launch, Sakura should use interactive HTML examples to explain how Bloom works and offer to become the side assistant. Only switch after the user accepts. Keep help separate from the story. Load an app’s skill and relevant information as needed. The active character can use the same tools under its own permissions.
 
-Today • Ask opens from the desktop tray, phone chat grip or Recents, and via Alt+K. It matches local help topics and can summarize recent action labels without loading the conversation. The saved name appears in the interface. Changing instructions does not steer a model. Model-powered assistance, history access and applying edits remain planned.
+Today • Ask opens from the desktop tray, phone chat grip or Recents, and via Alt+K. It is clearly labeled as local help (no model calls), matches local help topics, refuses chat-history requests honestly, summarizes recent actions with readable labels instead of raw UUIDs, and includes per-chat redacted Activity for the active chat. Saved instructions are stored and clearly marked for future model help. Model-powered assistance, settings actions, Sakura onboarding and reviewed edits remain planned.
 
 Next • Verify Hard Stop and the keyboard on phone after moving Ask. Clarify help scope and recent action labels. Then test approved recent history reads, opening settings and proposing a branch summary with review, undo and stale-edit protection.
 
