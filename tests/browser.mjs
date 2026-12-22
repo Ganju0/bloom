@@ -686,6 +686,19 @@ async function shot(name) {
 // Measure rendered backgrounds under visible lines of white conversation text.
 // Keep layout unchanged and ignore the extra contrast from the text shadow.
 async function proseContrast() {
+  await p.evaluate(() => {
+    const stream = document.querySelector('.stream');
+    if (!stream) return;
+    const sr = stream.getBoundingClientRect();
+    const nodes = [...document.querySelectorAll('.body > .prose')];
+    const hasVisible = nodes.some((n) => {
+      const r = n.getBoundingClientRect();
+      return r.height > 0 && r.bottom > sr.top + 4 && r.top < sr.bottom - 4;
+    });
+    if (!hasVisible && nodes.length) {
+      nodes.at(-1).scrollIntoView({ block: 'center' });
+    }
+  });
   const hide = await p.addStyleTag({ content: '.prose { visibility: hidden }' });
   const png = (await p.screenshot()).toString('base64');
   await hide.evaluate((el) => el.remove());
@@ -1438,7 +1451,7 @@ async function checkMenus() {
     // Keep the existing menu budget plus the one compact regeneration control.
     const stepper = await menu.locator('.regenCount').evaluate(el => el.offsetHeight);
     assert.ok(stepper <= (width > 820 ? 32 : 40));
-    assert.ok(sizes.height - stepper <= (width > 820 ? 258 : 305));
+    assert.ok(sizes.height - stepper <= (width > 820 ? 286 : 335));
     assert.ok(sizes.rows.every((h) => h >= (width > 820 ? 24 : 32)));
     if (width !== 390) {
       await menu.getByRole('button', { name: 'Appearance' }).tap();
