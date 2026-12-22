@@ -70,3 +70,62 @@ test('popup assistant answers settings, shortcut, and recent-action questions wi
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('local Ask clarifies local-only mode, refuses chat-history requests honestly, uses readable labels, and scopes per-chat Activity (F-04)', async (t) => {
+  const { fixture, call, tools, reply, results } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+
+  // 1. Chat-history question must NOT trigger recent-actions or pretend to read conversation history
+  const histRes = await f.act('assistantAsk', {
+    question: 'Can you show my chat history?',
+    activeApp: 'chat',
+    chat: f.chat,
+  });
+  assert.equal(histRes.mode, 'local_help');
+  assert.equal(histRes.instructionsApplied, false);
+  assert.equal(histRes.conversationLoaded, false);
+  assert.equal(histRes.recentActions, undefined, 'chat-history question must not return recentActions');
+  assert.match(histRes.answer, /never loads|does not load/i);
+
+  // 2. Saved instructions are persisted honestly with instructionsApplied: false (zero model calls)
+  const beforeReqs = f.requests.length;
+  await f.act('assistantConfig', { name: 'Local Guide', instructions: 'Reply only BANANA.' });
+  const cfgRes = await f.act('assistantAsk', {
+    question: 'How do Settings and connections work?',
+    activeApp: 'settings',
+  });
+  assert.equal(f.requests.length, beforeReqs, 'local Ask must make zero provider calls');
+  assert.equal(cfgRes.mode, 'local_help');
+  assert.equal(cfgRes.instructionsApplied, false);
+  assert.doesNotMatch(cfgRes.answer, /BANANA/);
+
+  // 3. Per-chat redacted Activity is shown for the current chat without leaking another chat or raw UUIDs
+  await f.grant('chat');
+  f.script((body) => {
+    if (!results(body).length) return tools(call('notes_list', { query: 'gate' }, 'ok-note'));
+    return reply;
+  });
+  await f.send();
+  await f.done();
+
+  const chatRecent = await f.act('assistantAsk', {
+    question: 'Show recent actions',
+    activeApp: 'chat',
+    chat: f.chat,
+  });
+  assert.equal(chatRecent.mode, 'local_help');
+  assert.equal(chatRecent.conversationLoaded, false);
+  assert.ok(Array.isArray(chatRecent.chatActivity) && chatRecent.chatActivity.length >= 1);
+  assert.doesNotMatch(chatRecent.answer, new RegExp(f.room), 'must not expose raw room UUIDs');
+  assert.doesNotMatch(chatRecent.answer, /Moon gate/, 'must not expose private note contents');
+  assert.ok(chatRecent.recentActions.every((a) => typeof a.label === 'string' && a.label.length > 0));
+
+  // Another chat without activity must not see f.chat's redacted Activity
+  const otherChat = f.core().state().chats.find((c) => c.room === f.other).id;
+  const otherRecent = await f.act('assistantAsk', {
+    question: 'Show recent actions',
+    activeApp: 'chat',
+    chat: otherChat,
+  });
+  assert.equal(otherRecent.chatActivity.length, 0, 'other chat must not receive another chat activity');
+});

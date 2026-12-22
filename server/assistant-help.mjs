@@ -3,11 +3,50 @@ const DEFAULT_CONFIG = {
   instructions: 'Answer concisely and directly about Bloom settings, apps, and workflows.',
 };
 
+const ACTION_LABELS = {
+  note: 'Saved room note',
+  deleteNote: 'Deleted room note',
+  generate: 'Sent chat request',
+  stop: 'Stopped generation',
+  edit: 'Edited message',
+  newChat: 'Started new chat',
+  connect: 'Added API connection',
+  editConnection: 'Updated API connection',
+  notesAccess: 'Updated Notes access',
+  memoryProfile: 'Updated Memory settings',
+  characterAccess: 'Updated character edit access',
+  viewAccess: 'Updated Live view access',
+  comfyGrant: 'Updated Media Studio access',
+  comfyConfig: 'Updated Media Studio config',
+  appPause: 'Toggled installed tool pause',
+  appInstall: 'Installed tool entry',
+  appRemove: 'Removed tool entry',
+  eventRuleCreate: 'Created automated rule',
+  eventRuleUpdate: 'Updated automated rule',
+  eventRulePause: 'Toggled automated rule pause',
+  eventRuleResetBudget: 'Reset rule budget',
+  eventRuleDelete: 'Deleted automated rule',
+  shareCanvas: 'Shared Canvas result',
+  canvasResult: 'Offered Canvas result',
+  canvasDismiss: 'Dismissed Canvas result',
+  assistantConfig: 'Saved Ask preferences',
+};
+
+function labelForAction(type) {
+  const key = String(type || '').trim();
+  if (!key) return 'Session action';
+  if (Object.hasOwn(ACTION_LABELS, key)) return ACTION_LABELS[key];
+  return key
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .replace(/^./, (c) => c.toUpperCase());
+}
+
 const HELP_TOPICS = [
   {
     keys: ['shortcut', 'shortcuts', 'hotkey', 'keyboard', 'alt+k'],
     answer:
-      'Keyboard shortcuts: press Alt+K to open or close the Popup Assistant from any app, Escape to close dialogs or popups, and use the composer controls to send, stop, or inspect prompts.',
+      'Keyboard shortcuts: press Alt+K to open or close Ask from any app, Escape to close dialogs or popups, and use the composer controls to send, stop, or inspect prompts.',
   },
   {
     keys: ['setting', 'settings', 'connection', 'api', 'provider', 'model', 'sampler'],
@@ -61,33 +100,77 @@ export function answerAssistantQuestion({
   config = DEFAULT_CONFIG,
   settingsSummary = {},
   recentActions = [],
+  chatActivity = [],
 }) {
   const q = String(question ?? '').trim();
   if (!q) throw new Error('Ask a question first.');
   const lower = q.toLowerCase();
   const normalizedConfig = normalizeAssistantConfig(config);
+  const base = {
+    mode: 'local_help',
+    instructionsApplied: false,
+    activeApp: String(activeApp || 'home'),
+    conversationLoaded: false,
+    operatorPrivileges: false,
+    assistantName: normalizedConfig.name,
+    instructions: normalizedConfig.instructions,
+  };
+
+  const wantsChatHistory =
+    lower.includes('chat history') ||
+    lower.includes('conversation history') ||
+    lower.includes('message history') ||
+    lower.includes('transcript') ||
+    /\bhistory\b/.test(lower);
+
+  if (wantsChatHistory && !lower.includes('recent action') && !lower.includes('recent activity')) {
+    return {
+      ...base,
+      answer:
+        'Local Ask never loads your conversation or chat history and makes no model calls. Open Chats or Inspect to review turns in a conversation, or ask for "recent actions" to see redacted app activity and session action types.',
+    };
+  }
 
   const wantsRecent =
     lower.includes('recent action') ||
     lower.includes('recent activity') ||
-    lower.includes('what did i just do') ||
-    lower.includes('history');
+    lower.includes('what did i just do');
 
   if (wantsRecent) {
-    const items = recentActions.slice(0, 8);
-    const summary = items.length
-      ? 'Recent Bloom actions (no chat text loaded): ' +
-        items.map((a) => `${a.type}${a.scope ? ` (${a.scope})` : ''}`).join(', ') +
-        '.'
-      : 'No recent Bloom actions recorded yet in this session.';
+    const items = recentActions.slice(0, 8).map((a) => ({
+      type: a.type,
+      label: labelForAction(a.type),
+      at: a.at,
+    }));
+    const activityItems = Array.isArray(chatActivity)
+      ? chatActivity.slice(0, 8).map((a) => ({
+          tool: a.tool,
+          summary: a.summary,
+          status: a.status,
+          at: a.at,
+        }))
+      : [];
+    const parts = [];
+    if (activityItems.length) {
+      parts.push(
+        'Recent redacted activity in this chat: ' +
+          activityItems.map((a) => `${a.summary} (${a.status})`).join(', ') +
+          '.',
+      );
+    }
+    if (items.length) {
+      parts.push(
+        'Recent session action types (no chat text loaded): ' +
+          items.map((a) => a.label).join(', ') +
+          '.',
+      );
+    }
+    const summary = parts.length ? parts.join(' ') : 'No recent Bloom actions recorded yet in this session.';
     return {
+      ...base,
       answer: summary,
-      activeApp,
-      conversationLoaded: false,
-      operatorPrivileges: false,
-      assistantName: normalizedConfig.name,
-      instructions: normalizedConfig.instructions,
       recentActions: items,
+      chatActivity: activityItems,
     };
   }
 
@@ -103,17 +186,13 @@ export function answerAssistantQuestion({
     }
   } else {
     answer =
-      `You are currently in ${activeApp || 'Bloom'}. ` +
-      `I can help with Settings (${connCount} ${connCount === 1 ? 'connection' : 'connections'}), ` +
-      `Prompt Inspector & context limits, permissions, Notes/Files, Canvas/Live Views, shortcuts (Alt+K), or recent actions — without loading your active character conversation.`;
+      `Local keyword help (${activeApp || 'Bloom'}, no model calls): ` +
+      `I can answer basic questions about Settings (${connCount} ${connCount === 1 ? 'connection' : 'connections'}), ` +
+      `Prompt Inspector & context limits, permissions, Notes/Files, Canvas/Live Views, shortcuts (Alt+K), or recent actions — without loading your active conversation.`;
   }
 
   return {
+    ...base,
     answer,
-    activeApp: String(activeApp || 'home'),
-    conversationLoaded: false,
-    operatorPrivileges: false,
-    assistantName: normalizedConfig.name,
-    instructions: normalizedConfig.instructions,
   };
 }

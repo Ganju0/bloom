@@ -11,6 +11,7 @@ type Reply = {
 
 type Props = {
   activeApp: string;
+  chatId?: string;
   config?: { name: string; instructions: string };
   onConfigSaved?: (cfg: { name: string; instructions: string }) => void;
   open?: boolean;
@@ -27,6 +28,7 @@ const QUICK_QUESTIONS = [
 
 export function PopupAssistant({
   activeApp,
+  chatId,
   config,
   onConfigSaved,
   open: controlledOpen,
@@ -85,6 +87,7 @@ export function PopupAssistant({
       const res = (await api('assistantAsk', {
         question: trimmed,
         activeApp,
+        chat: chatId,
       })) as {
         answer: string;
         conversationLoaded: boolean;
@@ -148,7 +151,7 @@ export function PopupAssistant({
             <div className="popupAssistantTitle">
               <strong>{name}</strong>
               <small>
-                {activeApp || 'Bloom'} · Conversation not loaded · No operator privileges
+                {activeApp || 'Bloom'} · Local help (no model calls) · Conversation not loaded · No operator privileges
               </small>
             </div>
             <div className="popupAssistantActions">
@@ -168,12 +171,15 @@ export function PopupAssistant({
                 <input value={name} onChange={(e) => setName(e.target.value)} />
               </label>
               <label>
-                Instructions
+                Saved instructions (for future model help)
                 <textarea
                   rows={3}
                   value={instructions}
                   onChange={(e) => setInstructions(e.target.value)}
                 />
+                <small>
+                  Stored for future model-powered help. Local keyword answers do not run a model or follow custom instructions.
+                </small>
               </label>
               <button type="button" className="primary" disabled={busy} onClick={saveConfig}>
                 Save assistant settings
@@ -192,8 +198,8 @@ export function PopupAssistant({
               <div className="popupAssistantFeed">
                 {replies.length === 0 ? (
                   <p className="popupAssistantEmpty">
-                    Ask about Bloom settings, shortcuts, permissions, or recent actions. Your active
-                    character chat is never loaded.
+                    Local keyword help for Bloom settings, shortcuts, permissions, or recent actions.
+                    No model is called and your active character chat is never loaded.
                   </p>
                 ) : (
                   replies.map((r, i) => (

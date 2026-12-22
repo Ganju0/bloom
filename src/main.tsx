@@ -1682,6 +1682,7 @@ function Bloom() {
       )}
       <PopupAssistant
         activeApp={view || 'home'}
+        chatId={chat?.id}
         config={data.assistantConfig}
         open={askOpen}
         onOpenChange={setAskOpen}
