@@ -143,6 +143,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return one('SELECT * FROM notes WHERE id=?', id);
     },
   });
+  const timerTick = setInterval(() => {
+    try {
+      const res = eventRules.tickTimers();
+      if (res.matched.length) changed();
+    } catch {}
+  }, 15000);
+  timerTick.unref?.();
   const recentActions = [];
   function recordRecentAction(type, scope = null) {
     if (type === 'assistantAsk' || type === 'inspect') return;
@@ -1320,6 +1327,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
       const share = vaultRequest ? viewer.grant(getChat(chat.id),vaultRequest,job) : undefined;
       if (vaultRequest) history.record(chat.id,job,id,'vault_send','shared');
+      if (mode === 'send' && !canvasResult && !vaultRequest) {
+        eventRules.onSend({
+          trigger: 'phrase_match', room: chat.room, chat: chat.id,
+          text: clean(options.text), eventId: `send:${chat.id}:${id}`,
+        });
+      }
       return { ...prepared, job, share };
     });
     const { answer, job, messages, prior } = info;
@@ -2742,6 +2755,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = eventRules.remove(p.id);
     } else if (type === 'eventRuleFire') {
       result = eventRules.fire(p);
+    } else if (type === 'eventRuleTick') {
+      result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
       result = answerAssistantQuestion({
         question: p.question,
@@ -3244,6 +3259,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     readRawFile: (name) => files.readRaw(name),
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
+      clearInterval(timerTick);
       await cancel([...live.values()], shutdown);
       await media.close();
       probes.clear();

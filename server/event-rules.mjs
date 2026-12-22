@@ -32,7 +32,8 @@ CREATE TABLE IF NOT EXISTS event_rule_runs(
   reason TEXT NOT NULL,
   model_calls INTEGER NOT NULL,
   output_json TEXT,
-  at INTEGER NOT NULL
+  at INTEGER NOT NULL,
+  event_id TEXT
 );
 CREATE INDEX IF NOT EXISTS event_rule_runs_rule ON event_rule_runs(rule_id, at);
 `;
@@ -167,10 +168,18 @@ function parseRunRow(row) {
     modelCalls: row.model_calls,
     output: row.output_json ? JSON.parse(row.output_json) : null,
     at: row.at,
+    eventId: row.event_id ?? null,
   };
 }
 
 export function createEventRules({ one, all, run, transaction, onAddNote }) {
+  // Existing databases predate event IDs. Add the column before indexing it.
+  transaction(() => {
+    if (!one("SELECT 1 FROM pragma_table_info('event_rule_runs') WHERE name='event_id'"))
+      run('ALTER TABLE event_rule_runs ADD COLUMN event_id TEXT');
+    run("CREATE UNIQUE INDEX IF NOT EXISTS event_rule_runs_dedupe ON event_rule_runs(rule_id,event_id) WHERE event_id IS NOT NULL AND status='executed'");
+  });
+
   function list(room = undefined) {
     const rows =
       room === undefined
@@ -359,9 +368,10 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
 
   function recordRun(rule, event, status, reason, output, at) {
     const runId = 'err_' + crypto.randomUUID().slice(0, 12);
+    const eventId = event.eventId ? String(event.eventId).slice(0, 160) : null;
     run(
-      `INSERT INTO event_rule_runs(id, rule_id, room, chat, trigger_type, status, reason, model_calls, output_json, at)
-       VALUES(?,?,?,?,?,?,?,0,?,?)`,
+      `INSERT INTO event_rule_runs(id, rule_id, room, chat, trigger_type, status, reason, model_calls, output_json, at, event_id)
+       VALUES(?,?,?,?,?,?,?,0,?,?,?)`,
       runId,
       rule.id,
       event.room ?? rule.room ?? null,
@@ -371,6 +381,7 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       reason,
       output ? JSON.stringify(output) : null,
       at,
+      eventId,
     );
     return {
       id: runId,
@@ -381,90 +392,135 @@ export function createEventRules({ one, all, run, transaction, onAddNote }) {
       modelCalls: 0,
       output,
       at,
+      eventId,
     };
   }
 
-  function fire(event = {}) {
+  function fire(event = {}, scheduledRule) {
     const trigger = String(event.trigger || '');
     ensure(VALID_TRIGGERS.has(trigger), 'Unsupported trigger type.');
     const now = Number(event.now ?? Date.now());
     const room = event.room ?? null;
-    const candidates = list(room ?? undefined).filter(
+    const candidates = scheduledRule ? [scheduledRule] : list(room ?? undefined).filter(
       (r) => r.trigger === trigger && (r.room === null || r.room === room),
     );
+    const eventId = event.eventId ? String(event.eventId).slice(0, 160) : null;
     const matched = [];
     const skipped = [];
 
-    transaction(() => {
-      for (const rule of candidates) {
-        if (rule.paused) {
-          skipped.push(recordRun(rule, event, 'skipped', 'Rule is paused', null, now));
-          continue;
-        }
-        const check = matchesTrigger(rule, { ...event, now });
-        if (!check.hit) {
-          skipped.push({
-            ruleId: rule.id,
-            ruleName: rule.name,
-            status: 'not_matched',
-            reason: check.reason,
-            modelCalls: 0,
-          });
-          continue;
-        }
-        if (rule.cooldownMs > 0 && rule.lastTriggeredAt != null && now - rule.lastTriggeredAt < rule.cooldownMs) {
-          const remainingMs = rule.cooldownMs - (now - rule.lastTriggeredAt);
-          skipped.push(
-            recordRun(rule, event, 'skipped', `Cooldown active (${remainingMs} ms remaining)`, null, now),
-          );
-          continue;
-        }
-        if (rule.callBudget > 0 && rule.callsUsed >= rule.callBudget) {
-          skipped.push(
-            recordRun(rule, event, 'skipped', `Call budget exhausted (${rule.callsUsed}/${rule.callBudget})`, null, now),
-          );
-          continue;
-        }
-        if (rule.effect === 'queue_notice' && rule.maxReplies > 0 && rule.repliesUsed >= rule.maxReplies) {
-          skipped.push(
-            recordRun(rule, event, 'skipped', `Reply limit reached (${rule.repliesUsed}/${rule.maxReplies})`, null, now),
-          );
-          continue;
-        }
-
-        let output = null;
-        if (rule.effect === 'add_note') {
-          const targetRoom = room ?? rule.room;
-          if (!targetRoom) {
-            skipped.push(recordRun(rule, event, 'skipped', 'No room available for add_note effect', null, now));
-            continue;
-          }
-          const note = onAddNote({
-            room: targetRoom,
-            title: rule.effectConfig.title,
-            body: rule.effectConfig.body,
-          });
-          output = { effect: 'add_note', noteId: note.id, title: note.title };
-        } else {
-          output = { effect: 'queue_notice', notice: rule.effectConfig.notice };
-        }
-
-        const nextCalls = rule.callsUsed + 1;
-        const nextReplies = rule.effect === 'queue_notice' ? rule.repliesUsed + 1 : rule.repliesUsed;
-        run(
-          'UPDATE event_rules SET calls_used=?, replies_used=?, last_triggered_at=?, updated_at=? WHERE id=?',
-          nextCalls,
-          nextReplies,
-          now,
-          now,
-          rule.id,
-        );
-        matched.push(recordRun(rule, event, 'executed', check.reason, output, now));
+    for (const rule of candidates) {
+      if (rule.paused) {
+        skipped.push(recordRun(rule, event, 'skipped', 'Rule is paused', null, now));
+        continue;
       }
-    });
+      if (
+        eventId &&
+        one("SELECT 1 FROM event_rule_runs WHERE rule_id=? AND event_id=? AND status='executed'", rule.id, eventId)
+      ) {
+        skipped.push(recordRun(rule, event, 'skipped', 'Duplicate event already processed', null, now));
+        continue;
+      }
+      const check = matchesTrigger(rule, { ...event, now });
+      if (!check.hit) {
+        skipped.push({
+          ruleId: rule.id,
+          ruleName: rule.name,
+          status: 'not_matched',
+          reason: check.reason,
+          modelCalls: 0,
+        });
+        continue;
+      }
+      if (rule.cooldownMs > 0 && rule.lastTriggeredAt != null && now - rule.lastTriggeredAt < rule.cooldownMs) {
+        const remainingMs = rule.cooldownMs - (now - rule.lastTriggeredAt);
+        skipped.push(
+          recordRun(rule, event, 'skipped', `Cooldown active (${remainingMs} ms remaining)`, null, now),
+        );
+        continue;
+      }
+      if (rule.callBudget > 0 && rule.callsUsed >= rule.callBudget) {
+        skipped.push(
+          recordRun(rule, event, 'skipped', `Call budget exhausted (${rule.callsUsed}/${rule.callBudget})`, null, now),
+        );
+        continue;
+      }
+      if (rule.effect === 'queue_notice' && rule.maxReplies > 0 && rule.repliesUsed >= rule.maxReplies) {
+        skipped.push(
+          recordRun(rule, event, 'skipped', `Reply limit reached (${rule.repliesUsed}/${rule.maxReplies})`, null, now),
+        );
+        continue;
+      }
+
+      let output = null;
+      if (rule.effect === 'add_note') {
+        const targetRoom = room ?? rule.room;
+        if (!targetRoom) {
+          skipped.push(recordRun(rule, event, 'skipped', 'No room available for add_note effect', null, now));
+          continue;
+        }
+        const note = onAddNote({
+          room: targetRoom,
+          title: rule.effectConfig.title,
+          body: rule.effectConfig.body,
+        });
+        output = { effect: 'add_note', noteId: note.id, title: note.title };
+      } else {
+        output = { effect: 'queue_notice', notice: rule.effectConfig.notice };
+      }
+
+      const nextCalls = rule.callsUsed + 1;
+      const nextReplies = rule.effect === 'queue_notice' ? rule.repliesUsed + 1 : rule.repliesUsed;
+      run(
+        'UPDATE event_rules SET calls_used=?, replies_used=?, last_triggered_at=?, updated_at=? WHERE id=?',
+        nextCalls,
+        nextReplies,
+        now,
+        now,
+        rule.id,
+      );
+      matched.push(recordRun(rule, event, 'executed', check.reason, output, now));
+    }
+
 
     return { matched, skipped, modelCalls: 0 };
   }
 
-  return { list, listRuns, get, create, update, setPaused, resetBudget, remove, fire };
+  function tickTimers(now = Date.now()) {
+    const ts = Number(now ?? Date.now());
+    const timerRules = all("SELECT * FROM event_rules WHERE trigger='timer' AND paused=0 ORDER BY created_at DESC").map(
+      parseRuleRow,
+    );
+    const matched = [];
+    const skipped = [];
+    for (const rule of timerRules) {
+      // A scheduled tick belongs to one rule. Avoid repeatedly logging an
+      // exhausted budget every 15 seconds until the owner resets it.
+      if (rule.callBudget && rule.callsUsed >= rule.callBudget) continue;
+      if (rule.effect === 'queue_notice' && rule.maxReplies && rule.repliesUsed >= rule.maxReplies) continue;
+      if (rule.condition.intervalMs != null && ts - (rule.lastTriggeredAt ?? rule.createdAt) < rule.condition.intervalMs) continue;
+      if (rule.lastTriggeredAt != null && ts - rule.lastTriggeredAt < rule.cooldownMs) continue;
+      const check = matchesTrigger(rule, { trigger: 'timer', now: ts });
+      if (!check.hit) continue;
+      const slot =
+        rule.condition.dueAt != null
+          ? `due:${rule.condition.dueAt}`
+          : `slot:${Math.floor(ts / rule.condition.intervalMs)}`;
+      const res = fire({
+        trigger: 'timer',
+        room: rule.room,
+        now: ts,
+        eventId: `timer:${rule.id}:${slot}`,
+      }, rule);
+      matched.push(...res.matched);
+      skipped.push(...res.skipped);
+    }
+    return { matched, skipped, modelCalls: 0 };
+  }
+
+  return {
+    list, listRuns, get, create, update, setPaused, resetBudget, remove,
+    fire: event => transaction(() => fire(event)),
+    onSend: event => fire(event), // Part of the chat commit in core.
+    tickTimers: now => transaction(() => tickTimers(now)),
+  };
 }

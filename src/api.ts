@@ -556,6 +556,42 @@ export type InstalledApp = {
   updatedAt: number;
 };
 
+export type EventRule = {
+  id: string;
+  room: string | null;
+  name: string;
+  author: string;
+  trigger: 'phrase_match' | 'timer' | 'app_event';
+  pattern: string;
+  condition: Record<string, unknown>;
+  effect: 'add_note' | 'queue_notice';
+  effectConfig: { title?: string; body?: string; notice?: string };
+  cooldownMs: number;
+  maxReplies: number;
+  callBudget: number;
+  callsUsed: number;
+  repliesUsed: number;
+  paused: boolean;
+  lastTriggeredAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  disclosure: { startsBy: string; leavesBloom: string; canChange: string };
+};
+
+export type EventRuleRun = {
+  id: string;
+  ruleId: string;
+  room: string | null;
+  chat: string | null;
+  triggerType: string;
+  status: string;
+  reason: string;
+  modelCalls: number;
+  output: { effect?: string; noteId?: string; title?: string; notice?: string } | null;
+  at: number;
+  eventId?: string | null;
+};
+
 export type Data = {
   assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
   fonts?: CustomFont[];
@@ -581,6 +617,8 @@ export type Data = {
   jobs: Job[];
   filesRevision: string;
   installedApps?: InstalledApp[];
+  eventRules?: EventRule[];
+  eventRuleRuns?: EventRuleRun[];
   notes: Note[];
   lorebooks?: BookInfo[];
 };

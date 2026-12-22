@@ -278,9 +278,9 @@ Next • After the permission and recovery checks, compare direct generation, Pi
 <!-- app-boundaries | In progress | Owner question • Proposed access rules -->
 Let users and characters invent rules. Choose an event, an optional condition and an effect. A game can report when the party runs out of food. A timer can expire while the app is closed. A phrase in chat can add a note before the next reply. Bloom can often check the condition itself without sending private data to app code. A basic HTML app starts with its own interface, interactions and saved data.
 
-Today • Canvas keeps saves out of model input. A reviewed result can start one reply. The server stores phrase, timer and app-event rules and supports manual dispatch of local note and notice effects with budgets and cooldowns. The audit found no automatic event sources or working connection to the rules displayed in Installed tools.
+Today • Canvas keeps saves out of model input. A reviewed result can start one reply. In Settings → Apps, create room rules for sent phrases or timers. They can append a note or record a notice without calling a model. The server checks timers every 15 seconds while running. Each interval starts at creation or the previous run. Budgets, pause and receipts survive restart. Tool descriptions and app events still require separate wiring.
 
-Next • Connect owner-visible rule creation and real event sources. Test one local note for a matching sent phrase without an extra model call. Verify preview, retry, duplicate events, edits, branches, pause, two devices, Stop and restart before allowing automatic replies.
+Next • Check receipts across two devices, including branches and offline time. Connect approved app events separately. Keep automatic model replies off until their permissions and limits are verified.
 
 ### Notes and files
 <!-- files | In progress | Blueprint §1, §6.3 -->
