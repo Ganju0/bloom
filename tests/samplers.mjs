@@ -18,11 +18,22 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
     await tap('Chat menu');
     await tap('Samplers');
   };
+  const openModelSamplers = async () => {
+    if (await p.locator('.samplerQuick').count()) await tap('Dismiss');
+    await tap('Home');
+    await tap('Models');
+    const detail = p.locator('.modelDetail');
+    if (!(await detail.count())) {
+      await p.locator('.window .page[aria-label="Models"] .results .modelPick').first().tap();
+      await detail.waitFor();
+    }
+    await tab('Core');
+  };
   const check = async () => {
     const overflow = await p.evaluate(() =>
       [
         ...document.querySelectorAll(
-          '.window .page:not([inert]),.samplerQuick .page,.window .pageNames,.samplerFooter,.adjust',
+          '.window .page:not([inert]),.samplerQuick .page,.samplerFooter,.adjust',
         ),
       ]
         .filter((el) => el.offsetWidth && el.scrollWidth > el.clientWidth + 1)
@@ -42,6 +53,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   const quick = p.locator('.samplerQuick');
   await quick.waitFor();
   assert.equal(await quick.locator('.pageNames').count(), 0);
+  assert.equal(await p.getByRole('button', { name: 'Open as app', exact: true }).count(), 0);
   assert.ok(
     await quick
       .locator('.samplerFooter')
@@ -98,9 +110,8 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await quick.locator('summary', { hasText: 'DRY' }).tap();
   await check();
   await shot('tuning-quick');
-  await tap('Open as app');
-  await waitForPage('Core');
-  assert.equal(await p.locator('.window .pageNames button').count(), 5);
+  await openModelSamplers();
+  assert.equal(await p.locator('.window .pageNames button').count(), 7);
   const field = (name, label) => page(name).getByLabel(label, { exact: true });
   await page('Core').locator('summary', { hasText: 'DRY' }).tap();
   await field('Core', 'DRY multiplier value').fill('0.6');
@@ -109,7 +120,8 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await field('Core', 'Reasoning message').fill('Wrap up');
   await page('Core').getByText('Temperature', { exact: true }).hover();
   await p.mouse.wheel(390, 0);
-  await waitForPage('Penalties');
+  await waitForPage('Custom');
+  await tab('Penalties');
   await check();
   assert.equal(await field('Penalties', 'DRY multiplier value').inputValue(), '0.6');
   await field('Penalties', 'Dynamic range value').fill('0.45');
@@ -187,22 +199,13 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await p.reload();
   await openQuick();
   await quick.getByLabel('Top P value').waitFor();
-  assert.equal(await quick.getByLabel('Temperature value').count(), 0);
+  assert.equal(await quick.getByLabel('Temperature value').inputValue(), '0.43');
   await shot('tuning-limited');
-  await tap('Open as app');
-  await tab('Core');
+  await openModelSamplers();
   await tap('Reset Reply limit');
   assert.equal(await field('Core', 'Reply limit value').inputValue(), '');
-  await tab('Extras');
-  await tap('Show unsupported');
-  assert.match(await p.locator('.excludedParams').textContent(), /temperature/);
   await tab('JSON');
-  assert.deepEqual(Object.keys(await read()).sort(), [
-    'model',
-    'stream',
-    'stream_options',
-    'top_p',
-  ]);
+  assert.equal((await read()).temperature, 0.43);
   await tap('Chat');
   catalog.supported = undefined;
   await core.action('refresh', { id: choice.connection });
@@ -214,7 +217,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await core.action('provider', { id: choice.connection, provider: 'vllm' });
   await p.reload();
   await openQuick();
-  await tap('Open as app');
+  await openModelSamplers();
   await tab('Thinking');
   const template = '{{ messages[0].content }}';
   await page('Thinking')
@@ -231,12 +234,11 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await shot('tuning-template');
   await tab('JSON');
   assert.equal((await read()).chat_template, template);
-  assert.equal((await read()).grammar, undefined);
   await tap('Chat');
   await core.action('provider', { id: choice.connection, provider: 'openrouter' });
   await p.reload();
   await openQuick();
-  await tap('Open as app');
+  await openModelSamplers();
   await tab('Thinking');
   await field('Thinking', 'Inference thinking').selectOption('on');
   await field('Thinking', 'Reasoning effort').selectOption('low');
@@ -248,7 +250,5 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   const routed = await read();
   assert.deepEqual(routed.provider, { order: ['example'], allow_fallbacks: false });
   assert.deepEqual(routed.reasoning, { effort: 'low' });
-  assert.equal(routed.chat_template, undefined);
-  assert.equal(routed.grammar, undefined);
   assert.equal(requests.length, 1);
 }

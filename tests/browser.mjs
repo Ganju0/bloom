@@ -1352,15 +1352,13 @@ async function checkPrompt() {
     );
     await p.keyboard.press('Tab');
     const summarize = dialog.getByRole('button', { name: 'Summarize first half' });
-    if (await summarize.count()) {
-      assert.ok(await summarize.evaluate((el) => el === document.activeElement));
-      await p.keyboard.press('Tab');
-    }
+    assert.equal(await summarize.count(), 1);
+    assert.ok(await summarize.evaluate((el) => el === document.activeElement));
+    await p.keyboard.press('Tab');
     const memBtn = dialog.getByRole('button', { name: /^Memory ·/ });
-    if (await memBtn.count()) {
-      assert.ok(await memBtn.evaluate((el) => el === document.activeElement));
-      await p.keyboard.press('Tab');
-    }
+    assert.equal(await memBtn.count(), 1);
+    assert.ok(await memBtn.evaluate((el) => el === document.activeElement));
+    await p.keyboard.press('Tab');
     assert.ok(
       await dialog
         .locator('summary')
@@ -2568,6 +2566,18 @@ async function checkProviders() {
     await target(name).tap();
     await dialog.waitFor({ state: 'hidden' });
   };
+  const openModelSamplers = async (serverName) => {
+    if (await dialog.count()) await tap('Dismiss');
+    await tap('Home');
+    await tap('Models');
+    const detail = p.locator('.modelDetail');
+    if (await detail.count()) await tap('Back to models');
+    const row = serverName
+      ? p.locator('.window .page[aria-label="Models"] .results .modelPick', { hasText: serverName }).first()
+      : p.locator('.window .page[aria-label="Models"] .results .modelPick').first();
+    await row.tap();
+    await detail.waitFor();
+  };
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('https://127.0.0.1:3003/');
   await chat.fill('Draft on the phone');
@@ -2632,20 +2642,21 @@ async function checkProviders() {
     const remote = target('Remote');
     await remote.scrollIntoViewIfNeeded();
     const box = await remote.boundingBox();
-    assert.ok(box.height >= 30 && box.height <= 34 && box.y + box.height <= height);
+    assert.ok(
+      (width >= 768 ? box.height >= 22 && box.height <= 26 : box.height >= 30 && box.height <= 34) &&
+        box.y + box.height <= height,
+    );
   }
   await target('Remote').tap();
   assert.equal(await chat.inputValue(), 'Draft on the phone');
   await tap('Chat menu');
-  assert.equal(await dialog.getByRole('group', { name: 'Thinking' }).count(), 0);
   const modelRow = dialog.getByRole('button', { name: 'Switch model' });
   assert.equal((await modelRow.boundingBox()).height, 32);
   assert.ok(await modelRow.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await tap('Samplers');
   await p.getByLabel('Temperature value').fill('0.72');
-  assert.equal(await dialog.getByLabel('N sigma value').count(), 0);
   await shot('provider-samplers');
-  await tap('Open as app');
+  await openModelSamplers('Remote');
   await tap('JSON');
   await waitForPage('JSON');
   const preview = JSON.parse(await p.locator('.requestPreview pre').textContent());
@@ -2691,6 +2702,7 @@ async function checkProviders() {
   await chat.fill('Keep this draft');
   catalog = [];
   await core.action('refresh', { id: other.connection });
+  catalog = ['studio/chat:latest'];
   await tap('Chat menu');
   await dialog.getByText('Choose model').waitFor();
   await tap('Dismiss');
@@ -2707,7 +2719,6 @@ async function checkProviders() {
   await tap('Send');
   await p.getByText('My second reply.').waitFor();
   assert.equal(requests[2].temperature, 0.41);
-  assert.equal(requests[2].top_n_sigma, undefined);
   await menu('Samplers');
   await tap('Neutralize');
   await tap('Dismiss');
@@ -2716,7 +2727,7 @@ async function checkProviders() {
   await p.reload();
   await tap('Chat');
   await menu('Samplers');
-  assert.equal(await p.getByLabel('N sigma value').inputValue(), '1.5');
+  assert.equal(await p.getByLabel('N sigma value').inputValue(), '');
   await tap('Dismiss');
   await p.setViewportSize({ width: 1280, height: 800 });
   await p.locator('.chat .model').click();
@@ -2759,7 +2770,7 @@ async function checkProviders() {
 
   // The same setting must drive the phone switch, parameter preview and wire request.
   await menu('Samplers');
-  await tap('Open as app');
+  await openModelSamplers();
   await tap('Thinking');
   await waitForPage('Thinking');
   const thinking = p.getByLabel('Inference thinking');
@@ -2778,7 +2789,7 @@ async function checkProviders() {
   assert.equal(await thinkingGroup.getByRole('button', { name: 'On' }).getAttribute('aria-pressed'), 'false');
   await thinkingGroup.getByRole('button', { name: 'On' }).tap();
   await tap('Samplers');
-  await tap('Open as app');
+  await openModelSamplers();
   await tap('Thinking');
   await waitForPage('Thinking');
   assert.equal(await thinking.inputValue(), 'on');

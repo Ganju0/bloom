@@ -22,7 +22,7 @@ const result = await build({
 const files = new Set([
   'build.mjs', 'tsconfig.json', 'package.json', 'plan-html.mjs', 'server/plan.mjs',
   'docs/PROJECT-PLAN.md', 'public/project-plan.html',
-  ...Object.keys(result.metafile.inputs).filter(path => !path.startsWith('node_modules/') && !path.startsWith('<')),
+  ...Object.keys(result.metafile.inputs).filter(path => !path.startsWith('node_modules/') && !path.includes('/node_modules/') && !path.startsWith('..') && !path.startsWith('<')),
   ...Object.keys(result.metafile.outputs),
 ]);
 const hashes = [...files].sort().map(path => [

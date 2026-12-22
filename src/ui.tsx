@@ -98,7 +98,6 @@ export function Pop({
   close,
   children,
   position = '',
-  expand,
   focusOnOpen,
 }: {
   owner?: string;
@@ -106,7 +105,6 @@ export function Pop({
   close: () => void;
   children: ReactNode;
   position?: string;
-  expand?: () => void;
   focusOnOpen?: boolean;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -191,7 +189,6 @@ export function Pop({
         <header>
           <strong>{title}</strong>
           <i />
-          {expand && <Btn icon="ArrowUpRight" label="Open as app" run={expand} />}
           <Btn icon="X" label="Dismiss" run={close} />
         </header>
         <div className="interior">{children}</div>

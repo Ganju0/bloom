@@ -32,7 +32,7 @@ command -v git >/dev/null || fail 'Install Git first.'
 if ! command -v node >/dev/null; then
   export PATH="$HOME/.local/share/pi-node/current/bin:$PATH"
 fi
-command -v node >/dev/null || fail 'Install Node.js 22.13 or newer first.'
+command -v node >/dev/null && node -e 'const [M,m]=process.versions.node.split(".").map(Number); if (M<22||(M===22&&m<13)) process.exit(1);' 2>/dev/null || fail 'Install Node.js 22.13 or newer first.'
 
 # First release and later updates share the same release paths.
 files=(
@@ -221,7 +221,7 @@ const escape = (term) => term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const names = [...terms].map((term) =>
   new RegExp('(?<![\\p{L}\\p{N}])' + escape(term) + '(?![\\p{L}\\p{N}])', 'iu'),
 );
-const absolute = /(?:^|[\s"'`(=])\/(?:home|Users|mnt)\/[^\s"'`)]+/;
+const absolute = /(?<![A-Za-z0-9_.-])\/(?:home|Users|mnt)\/[^\s"'`),:]+/;
 for (const entry of readFileSync(stage + '/entries', 'utf8').split('\n')) {
   if (!entry) continue;
   const [metadata, file] = entry.split('\t');

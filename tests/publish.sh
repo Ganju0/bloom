@@ -66,6 +66,28 @@ if "$tmp/publish-github.sh" --dry-run >/dev/null 2>&1; then
   echo 'An absolute home path was accepted.' >&2
   exit 1
 fi
+for leak in "file://$(printf '%s%s/%s' / home private)" "a,$(printf '%s%s/%s' / home private)" "a:$(printf '%s%s/%s' / Users private)"; do
+  cp -p -- README.md "$tmp/README.md"
+  printf '\n%s\n' "$leak" >>"$tmp/README.md"
+  if "$tmp/publish-github.sh" --dry-run >/dev/null 2>&1; then
+    echo "An absolute path variant was accepted: $leak" >&2
+    exit 1
+  fi
+done
+mkdir -p "$tmp/old-node"
+cat > "$tmp/old-node/node" <<'MOCKNODE'
+#!/usr/bin/env bash
+exit 1
+MOCKNODE
+chmod +x "$tmp/old-node/node"
+if PATH="$tmp/old-node:/usr/bin:/bin" "$tmp/publish-github.sh" --dry-run >/dev/null 2>&1; then
+  echo 'publish-github.sh accepted an unsupported Node version.' >&2
+  exit 1
+fi
+if PATH="$tmp/old-node:/usr/bin:/bin" "$tmp/start.sh" --help >/dev/null 2>&1; then
+  echo 'start.sh accepted an unsupported Node version.' >&2
+  exit 1
+fi
 
 cp -p -- README.md "$tmp/README.md"
 cd "$tmp"
