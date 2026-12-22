@@ -58,7 +58,7 @@ On supported profiles, **Thinking** accepts a local Jinja file or pasted templat
 
 Use **Models → APIs → Refresh models** once for existing connections and after changing the provider or local model allocation. Bloom saves the last reported capacity per API and model. Discovery reads model metadata, including [OpenRouter’s catalog](https://openrouter.ai/docs/api/api-reference/models/get-models). For a direct `/v1` endpoint Bloom also checks [llama.cpp server properties](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md#readme) for a single model or [Ollama’s running models](https://docs.ollama.com/api/ps) when the corresponding provider is selected.
 
-Open **Chat menu → Samplers → Token limits** or **Samplers app → Core → Generation** to check the source. Auto falls back to **16,384 tokens** when the API gives no usable size. Clear Auto to use the slider or type an exact value. A manual limit changes Bloom’s prompt budget. It cannot resize a running model. Older saved limits other than 16,384 remain manual.
+Open **Chat menu → Samplers → Token limits** or **Models → select a model → Core → Generation** to check the source. Auto falls back to **16,384 tokens** when the API gives no usable size. Clear Auto to use the slider or type an exact value. A manual limit changes Bloom’s prompt budget. It cannot resize a running model. Older saved limits other than 16,384 remain manual.
 
 While composing, the header estimates the input plus the reserved reply. Bloom calculates this locally. At 85% a warning appears above the draft. **Prompt** sends the draft to the Bloom host for prompt inspection. **Limits** opens the context and reply controls. Older messages may drop out of a request and remain in the chat. If the required input and reply still exceed the estimate, shorten the draft or adjust the limits to enable Send.
 
@@ -175,6 +175,19 @@ The browser client uses React and TypeScript. The backend uses Node HTTP and nod
 For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and a simulated Ovis bridge. It uses a disposable database.
 
 `npm run test:reconnect` uses two Firefox sessions, a temporary LAN HTTPS port, a disposable database and a simulated model. It exercises native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Test screen lock and wake on the physical phone separately.
+
+### Environment variables and browser test flags
+
+Optional runtime environment variables:
+
+- `BLOOM_A_DATA`: override the default `~/.bloom-a` data directory.
+- `BLOOM_LAN_IP`: override the LAN/Tailscale IP printed in startup URLs and placed on the self-signed TLS certificate.
+- `STABILITY_MATRIX_DATA`: path to a Stability Matrix Data folder for ComfyUI workflow/LoRA metadata sync.
+- `VLLM_PROMPT`: override the prompt-format hint used by vLLM connections.
+- `OVIS_CONFIG_DIR`, `OVIS_ENV_FILE`, `OVIS_URL`, `OVIS_TOKEN`: configure the local Ovis bridge directory, env file, URL, and token.
+- `HERDR_PLUGIN_CONFIG_DIR`, `HERDR_SOCKET`, `HERDR_SOCKET_PATH`: configure the Herdr plugin config directory and Unix socket path.
+
+Targeted Playwright browser suites can be run individually with `CHECK_<NAME>=1 npm run test:browser`, including `CHECK_ATMOSPHERE`, `CHECK_CODEX`, `CHECK_CONNECTIONS`, `CHECK_FILES`, `CHECK_GRID`, `CHECK_LORE`, `CHECK_PERSONAS`, `CHECK_POPUP`, `CHECK_REGEN`, and `CHECK_THEME` (in addition to the flags referenced in feature sections above).
 
 ### Optional coding tools
 
