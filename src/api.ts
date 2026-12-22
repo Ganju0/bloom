@@ -206,6 +206,7 @@ export interface Room {
   original?: Original;
   memory?: MemoryProfile;
   comfy?: ComfyGrant;
+  diagnosticDisclosures?: DiagnosticDisclosure[];
   id: string;
   art: number;
   png?: number;

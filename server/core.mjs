@@ -641,6 +641,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         noteGrants: access.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
         comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id) },
+        diagnosticDisclosures: diagnostics.listDisclosures(30, r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
       comfy: {
@@ -2539,10 +2540,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'comfyClearDraft') {
       result = media.clearStudioDraft(p.room, p.id);
     } else if (type === 'diagnosticSettings') {
+      if (p.room != null && p.room !== '') getRoom(p.room);
       result = {
         diagnostics: {
           ...diagnostics.setEnabled(!!p.enabled, p.expectedRevision),
-          disclosures: diagnostics.listDisclosures(30),
+          disclosures: diagnostics.listDisclosures(30, p.room || null),
         },
       };
     } else if (type === 'diagnosticPreview') {
@@ -2600,7 +2602,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         await complete(
           fetcher,
           conn,
-          { model: claimed.modelId, maxTokens: 450, temperature: 0.2 },
+          { model: claimed.modelId, params: { max_tokens: 450, temperature: 0.2 } },
           messages,
           false,
           controller.signal,

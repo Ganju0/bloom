@@ -42,6 +42,8 @@ Verification · Build, TypeScript and all 48 test files passed. Two-room isolati
 
 Contributor work · Owner deferred PRs. Local fixes preserve the CHARX default icon without a portrait (F-08) and stabilize phone focus before checking Live view scroll retention (F-06).
 
+Audit repair F-09 & F-10 · Job diagnostics (`server/core.mjs`, `server/diagnostics.mjs`, `src/notes-access.tsx`, `src/activity.tsx`). The approved diagnostic explanation request now sends `params: { max_tokens: 450, temperature: 0.2 }` with no tools and redacted system/report messages. Disclosure history is scoped to the requested room before applying the 30-row limit and rejects stale/unknown room IDs, while Activity labels and filters `job_diagnostic` entries as **Job diagnostics**. Unit tests (including two-room overflow and stale room rejection) and Firefox `CHECK_DIAGNOSTICS`, `CHECK_ACTIVITY`, and `CHECK_PLAN` checks passed. Physical phone, laptop, and live provider/ComfyUI checks remain due.
+
 ## 22 December · Recovery and contributor handoff
 
 Audit repair F-07 · New local tree backups preserve each inline Canvas save version, including clears, undo, branch order and hidden library status. Restore assigns independent IDs. The preview still returns counts only. Old backups can only recover the current save they recorded. This work covers tree recovery within a room. Session cloning and branching standalone Vault apps remain planned.
