@@ -8,8 +8,10 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 
 ### Repair queue
 
+22 December · Use [the PR guide](PR-GUIDE.md) to split the remaining repairs. It includes a prompt for fresh agents, test commands and merge order.
+
 - [ ] **First, enforce Pause (F-02, #7, #21).** A paused catalog entry can still use a Notes grant. Revoke access explicitly in the meantime. Check the same state during preview, tool selection, dispatch and final writes for each built-in. Test queued and in-flight requests, a restart and two clients. Resume must respect a later revoke.
-- [ ] **Protect saved work (F-07, #10, #33).** Preserve the ordered Canvas versions on tree restore, remap turn IDs and verify sibling histories and undo. Keep restored grants off. Until verified, keep a separate data-directory backup.
+- [x] **Protect saved work (F-07, #10, #33).** New tree backups retain ordered Canvas saves and hidden status with independent restored IDs. Repeated restore, sibling isolation, clear and Undo tested after restart. Older backups lack earlier versions. Verify real phone and laptop recovery separately.
 - [ ] **Correct diagnostics and activity (F-09, F-10, F-11, #7, #9, #21).** Capture the actual explanation request and assert its intended token limit and temperature. Scope disclosure history by room, identify job diagnostics in Activity and record real last-run times for each built-in.
 - [ ] **Finish event wiring (F-03, #21, #28).** Connect the catalog and rule editor to real event producers. Start with one local note from one sent phrase, no additional inference. Prove that preview, replay, edits and duplicate delivery cannot repeat the action. Check budgets, pause, Stop and timers before enabling wider automation.
 - [ ] **Clarify Ask (F-04, #29).** Make local answers, stored instructions and recent-action labels accurate. Keep scoped, model-powered help, settings actions, Sakura onboarding and reviewed history edits as later work.
@@ -30,6 +32,66 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 | #31, #32, #33, #35, #36 | Import preview, memory conflict guards, backup preview, selected-path export and tab-local Notes drafts | Test stale edits on two devices, draft isolation, import cancellation and branch-only export. |
 
 **After the PRs** · `2367b9f` added [vLLM diagnostics](VLLM-DEBUG.md) and `05d8923` addressed buffered stream display. Check the real provider through the owner's network path. `903e3b4` moved comparison setup into replies, restored single-model switching, added staged variants and custom author’s notes, retired standalone Samplers, updated the phone layout and added direct file uploads. Check waiting for Start, per-round seeds, focused-reply continuation, long-bubble swipes, GPU swaps, game performance and multi-file uploads. Older checkbox and bottom-half launcher milestones record superseded decisions.
+
+## Chat extensions
+
+Owner direction · Support experiments with context, sampling and programmatic randomness. Give each extension a clear explanation and a way to turn it off. See the [integration review](CHAT-EXTENSIONS.md) for the existing code, the comparison probe and the proposed design.
+
+Proposed sequence after repairs · Share request preparation across existing paths. Compare one randomized temperature range against a fixed baseline in ordinary chat. Next, test a single dialogue example added to just one variant and recover the exact inputs after restart. Reassess before implementing custom execution or multiple simultaneous changes. The first two tests can use one character and one model.
+
+## Group chat
+
+Owner decision · Create an independent room for a group, starting fresh or cloning a session. Let the user change its cast later without replacing the room or modifying the original character rooms. This is planned work. The current repair queue remains first.
+
+Proposed first test · Start a fresh group with two cards and the same model. Ask one character a question, then select the other to respond to what the first said. No extra user turn is needed. In the prompt inspector, verify the correct active card and clearly attributed dialogue. Check that the second speaker can answer without receiving the first speaker’s private instructions.
+
+Keep a stable participant identity on each reply independently of model and provider role. Regenerating the second reply should give that speaker another take. Switching paths, reopening on the phone and restoring a backup should preserve authorship. Existing single-character chats and comparisons must still work.
+
+Proposed isolation test · Add a third character and remove the first. Reopen the same group on the other device. Old dialogue still identifies the first speaker. Their original room retains its chats, memories, desktop and saves. Repeat after cloning a session and verify changes in either room stay local.
+
+Owner decision · Clone session defaults to the active conversation, branches, settings, memories, relevant apps, desktop appearance and game state. Allow optional changes to the selection and let the user adjust the independent room after creation.
+
+Proposed check · Clone with defaults, then change a memory, remove an app and advance the game in the copy. Verify the source stays intact and unrelated chats stayed behind. Repeat with memories excluded. Check the first model request for unintended disclosures.
+
+Implementation note · Tree restore already remaps turn and context IDs but creates a chat in the source room. Review copied prompts, lorebook links and media before using that machinery across rooms. Choose the scope of a session copy separately from what a newcomer can read. Automatic turn order and per-character models remain open.
+
+Owner decision · Newcomers see group events from their arrival onward by default. Allow a per-participant override. Check the actual model input after joining, cloning, switching branches and generating summaries. A later retelling can give a newcomer a new account of an event without giving them the original scene.
+
+### Character consistency experiment
+
+Owner direction · People can often explain a change more easily than they can assemble the prompt that produces it. Give the user a way to try their own theory in one ongoing conversation. Voice, beliefs and relationships can change independently. Fixed, evolving and layered personalities are examples along a spectrum. Avoid turning them into a selector or a single slider.
+
+Proposed first test · In an existing chat, ask “She trusts me now. Keep her dry humor, but stop making her suspicious of everything I say.” Have the assistant suggest one adjustment using an existing control. Explain which parts of the prompt will change and show the exact text in Inspect. Try a reply at the same turn, refine the request in plain language and discard or keep the adjustment on that branch. Verify that reopening the chat preserves the chosen behavior and that discarding the trial leaves the active path, original card, saved memories and other branches unchanged. Start with one character. This test needs no group scheduler, generated app or embedding service.
+
+Owner exploration · Could a user describe a different approach to character memory and have Bloom build it as an app? Use [Kazusa](https://github.com/f1yingbanana/kazusa) as a reference for the experiment. Its [context assembly](https://raw.githubusercontent.com/f1yingbanana/kazusa/main/apps/kazusa/plugins/kazusa/src/context-engine/context-engine.ts) budgets dialogue separately and can repeat a card-derived voice cue near generation. Its [retrieval](https://raw.githubusercontent.com/f1yingbanana/kazusa/refs/heads/main/apps/kazusa/plugins/kazusa/src/memory/retrieve.ts) and [reflection](https://raw.githubusercontent.com/f1yingbanana/kazusa/refs/heads/main/apps/kazusa/plugins/kazusa/src/memory/sleep.ts) suggest ways of bringing back older events and revising a character’s perspective. No simulator dependency is proposed.
+
+1. **Establish a baseline.** Replay a long conversation with two different voices. Fix cards, visible history, model, settings and seed where supported. Include a private fact, a promise and a genuine change in a relationship. Keep one model loaded and choose each speaker manually.
+2. **Change one input at a time.** Test a brief voice reminder, a bounded recent exchange, then relevant older events. Preserve authored traits separately from changing beliefs. Keep the full transcript available. Record each actual prompt, latency, token use, promise recall, leaks and blind judgments of voice and believable growth.
+3. **Try the same experiment through a generated app.** First give it only fictional test data and compare its proposed context with the baseline in a preview. Require separate permission to use a proposal on a live turn. Test with text search before comparing [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) as an optional embedding provider. Keep the experiment independent of autonomous scheduling and the built-in memory defaults.
+
+## Living desktop and shared models
+
+Owner goal · 21 December. A character can change the Bloom environment as part of the interaction. A player might spend a session moving between built-in and generated apps or stay inside one fullscreen HTML app. Reuse the same model setup throughout. This extends the blueprint’s persistent apps and transforming views.
+
+Proposed sequence after Pause, save recovery and phone Stop checks. Test with a small hand-written Vault app first so the choice of coding tool can proceed independently.
+
+1. **Launch an app directly.** Give a saved app its own icon and window alongside built-ins. Test Home, Recents, a laptop window, fullscreen, minimize, restart and rollback. Keep state when changing presentation. Confirm a broken app cannot strand the user.
+2. **Show one reply in two interfaces.** Grant a selected app read access to the visible reply. Switch between the app and native chat mid-stream. Lock and reconnect the phone while watching on the laptop. Verify one provider request and one saved reply, with the same branch, model, settings and usage. Test buffered output too. Revoke access mid-stream.
+3. **Let the user talk through the app.** Send one turn through the same conversation service. Retain ordinary history, regeneration and inspection when returning to native chat. Separately request an app-only task with an approved saved model. Verify local queue order, independent context, cancellation and accounting. See [application controls](APPLICATION-CONTROLS.md#model-access-for-html-apps).
+4. **Test a changing desktop.** Use two generated apps, for example a letter and a map. Opening the letter reveals a location on the map and changes its launcher icon. Let a character respond to that event and update the scene without rebuilding either app. Test denied access, duplicate events, offline recovery, undo and leaving the experience. Repeat with a different interaction using the same facilities.
+5. **Recover the conversation without the app.** Make a choice in a custom interface, receive a reply, then remove the app. Read the choice and full reply in standard chat and continue on the right branch. Repeat with built-in layout and styling controls alone. Keep unrelated inference jobs out of the transcript.
+
+### Rooms, apps and world saves
+
+Owner direction · Separate the character’s desktop, the conversation, the installed app and the saved world. Keep character-created HTML local by default. Let the user make an app available across desktops once, deliberately share a simulation or develop independent versions. A world can outlive a chat. Preserve the common case of resuming one long-running chat.
+
+Proposed test · Open the same simple garden app in two rooms. The app only knows how to load and save a garden. Plant a tree in one room, switch chats and return after a restart. The tree should still be there. The second room starts empty. Link the two rooms to one garden by choice and verify changes from both devices. Copy that save and let one character change the app’s code independently. Verify that neither the original code nor the shared garden changes. Check stale writes before permitting simultaneous edits.
+
+Owner decision · Only participating apps follow a story branch. Keep inline Canvas snapshots tied to their turns. Leave unrelated desktop activity, files, settings and model profiles alone.
+
+Proposed first test · Use one private app save linked to a conversation. Save before and after finding a key. Branch from before the key using the existing action. Confirm that only the original path has the key and that a note written later remains available on both. Make a different change on the new path and switch back after a restart. Require no app selection at branch time. Defer coordinated saves across several apps until this works.
+
+Open decisions · How should a branch interact with a live world shared with others? Which desktop effects can belong to the story? Should reset open a new save and preserve the old one?
 
 ## App builder with interchangeable coding tools
 

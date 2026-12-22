@@ -16,6 +16,11 @@ CREATE TABLE IF NOT EXISTS summary_previews(leaf TEXT PRIMARY KEY REFERENCES tur
 CREATE TABLE IF NOT EXISTS tree_backups(id TEXT PRIMARY KEY, chat TEXT REFERENCES chats, at INTEGER, size INTEGER, data TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS backups_by_chat ON tree_backups(chat,at);
 CREATE TABLE IF NOT EXISTS backup_images(backup TEXT REFERENCES tree_backups ON DELETE CASCADE, turn TEXT, mime TEXT, bytes BLOB, PRIMARY KEY(backup,turn));
+CREATE TABLE IF NOT EXISTS backup_canvas_versions(
+  backup TEXT NOT NULL REFERENCES tree_backups ON DELETE CASCADE,
+  turn TEXT NOT NULL, position INTEGER NOT NULL, state TEXT, summary TEXT NOT NULL,
+  kind TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY(backup,turn,position)
+);
 CREATE TABLE IF NOT EXISTS restored_runs(chat TEXT REFERENCES chats, id TEXT, target TEXT REFERENCES turns ON DELETE SET NULL, data TEXT NOT NULL, PRIMARY KEY(chat,id));
 CREATE TABLE IF NOT EXISTS branch_descendants(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, leaf TEXT NOT NULL REFERENCES turns ON DELETE CASCADE);
 `;
@@ -306,11 +311,12 @@ export function trees({ one, all, run, tests }) {
     return all('SELECT id,at,size FROM tree_backups WHERE chat=? ORDER BY at DESC,rowid DESC', chat);
   }
 
-  // Local, server-created recovery points only. Images stay binary and outside the JSON tree.
+  // Keep images and potentially large save histories outside the JSON parsed by preview.
   function backup(chat) {
     const id = uid();
     const turns = all(
       `SELECT t.id,t.parent,t.role,t.content,t.model,t.thought,t.stats,t.at,g.state,c.revision,
+      (SELECT hidden_at FROM canvas_hidden WHERE turn=t.id) AS canvasHiddenAt,
       (SELECT document FROM live_views WHERE turn=t.id) AS liveView,
       (SELECT json_group_array(document) FROM view_updates WHERE turn=t.id) AS viewUpdates,
       (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents FROM turns t LEFT JOIN games g ON t.id=g.turn
@@ -351,6 +357,15 @@ export function trees({ one, all, run, tests }) {
     run(
       `INSERT INTO backup_images SELECT ?,p.turn,p.mime,p.bytes FROM pictures p
       JOIN turns t ON p.turn=t.id WHERE t.chat=?`,
+      id,
+      chat.id,
+    );
+    // Save order within the same millisecond follows the source rowid. The source
+    // turn can disappear later, so these rows belong only to the backup.
+    run(
+      `INSERT INTO backup_canvas_versions(backup,turn,position,state,summary,kind,created_at)
+       SELECT ?,v.turn,v.rowid,v.state,v.summary,v.kind,v.created_at FROM turns t
+       JOIN canvas_save_versions v ON v.turn=t.id WHERE t.chat=?`,
       id,
       chat.id,
     );
@@ -476,12 +491,28 @@ export function trees({ one, all, run, tests }) {
         run('INSERT INTO view_updates VALUES(?,?,?)',id,JSON.parse(document).revision,document);
       if (t.loreEvents) run('INSERT INTO lore_events VALUES(?,?)', id, t.loreEvents);
       if (t.state != null) run('INSERT INTO games VALUES(?,?)', id, t.state);
+      if (t.canvasHiddenAt != null)
+        run('INSERT INTO canvas_hidden(turn,chat,hidden_at) VALUES(?,?,?)', id, chat, t.canvasHiddenAt);
       run(
         'INSERT INTO pictures SELECT ?,mime,bytes FROM backup_images WHERE backup=? AND turn=?',
         id,
         backup,
         t.id,
       );
+    }
+    // Read one canvas at a time, including cleared games. Legacy backups have no version rows.
+    for (const { turn } of all('SELECT DISTINCT turn FROM backup_canvas_versions WHERE backup=?', backup)) {
+      const versions = all(
+        `SELECT state,summary,kind,created_at FROM backup_canvas_versions
+         WHERE backup=? AND turn=? ORDER BY position`,
+        backup,
+        turn,
+      );
+      for (const v of versions)
+        run(
+          'INSERT INTO canvas_save_versions(id,chat,turn,state,summary,kind,created_at) VALUES(?,?,?,?,?,?,?)',
+          uid(), chat, mapped(turn), v.state, v.summary, v.kind, v.created_at,
+        );
     }
     for (const [turn, values] of Object.entries(savedLabels)) label(mapped(turn), values);
     for (const { turn, leaf } of savedDescendants) {

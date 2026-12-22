@@ -18,6 +18,30 @@ The Character or Assistant toggle selects permission defaults. Built-in memory i
 
 Check the caller’s memory grant and storage scope on each write. The prompt guides selection and cannot expand those permissions. Assistants save quietly by default. Optional notifications acknowledge a successful save. The owner can review, correct and delete saved entries. Keep memory management separate from permission to rewrite the conversation.
 
+### Group chat participants
+
+Owner decision · New participants start with group events from their arrival onward. Let the user configure earlier access individually. Keep the full transcript available to the owner. Apply the same visibility rules to summaries, app events and recall. A participant can hear a later retelling without learning details that were omitted.
+
+Owner decision · The group has its own room and editable cast. Joining, leaving and playing in that room preserve each character’s original room. A group can start fresh or from a configurable session clone. The default includes memories and relevant app saves. The user can adjust the new room afterward.
+
+Proposed boundary · Keep subsequent memory writes and app saves in the group. Do not inherit tool permissions from a cloned session. Review what crosses into the group separately from what can enter each participant’s prompt. Removing a character should preserve their past replies and stop new work as that character.
+
+Proposed first test · Give each speaker their own card and the shared dialogue. Keep other participants’ private instructions, personal memories, notes and tool grants out of the request. Use a group with tools off first. Check with a distinctive private note in each room and inspect the actual requests in both directions. Group membership alone should grant no access to another room or its desktop.
+
+Before enabling tools, decide which participants can recall copied memories and how grants work within the group. Account for what becomes visible to everyone when a speaker mentions a memory or tool result in shared dialogue. A change of speaker must never elevate privileges.
+
+### Trying a context change in conversation
+
+Proposed · The assistant can explain and draft a change to the inputs Bloom already supports, including examples, lore and conditional instructions. Show what it inferred, which source would change and how long the change would last. Preview the actual assembled prompt without sending it. Let the owner request one trial and revise it in ordinary language. Keep trial output separate from the active history until chosen. Saving an approach for future turns is a separate choice from selecting a good reply.
+
+Use the speaker’s allowed inputs. A trial should leave persistent memory, tools with side effects and the original character card untouched. If the idea needs additional access, an extra model call or a new capability, explain that before trying it. A generated app is one possible implementation for more complex strategies.
+
+### Experiments with app-provided context
+
+Proposed · Let an approved app suggest a speaker or propose material for one turn. Bloom selects the permitted inputs for that speaker and branch before search or delivery. Keep each speaker’s private data separate, including app storage and summaries derived from it. A shared app with unrestricted access to everyone's history could leak information through its output. Test first with separate instances using only the selected speaker’s inputs.
+
+Show the proposed additions and their sources in Inspect. Keep rendering, proposing context, starting generation and saving changes separately grantable. Reject stale proposals after a branch or speaker change. Keep card edits under review. Optional semantic search should respect deletions, visibility and embedding provider disclosure. Retain text search if no embedding model is configured.
+
 ### Studio and runtime boundaries
 
 Model capability detection can narrow tool exposure. It grants no character permissions. Launch commands stay on the server during discovery. Only engine identifiers and validated model metadata are needed in sampler state.
@@ -98,7 +122,46 @@ A character can iterate on a disposable canvas. For a larger web app, a proposed
 
 A window can run local logic while open. A rule that must survive closing the window needs a host subscription. Start with limited event filters, storage, schedules and named actions. If custom code is needed, run it in an isolated worker with bounded time and memory, separate from the Bloom server process. Expose only granted inputs and actions. No shell, installation credentials, host filesystem or unrestricted network. The harness cannot deploy changes to Bloom itself.
 
+## App availability and saved data
+
+Owner direction · A character’s HTML creations stay in the room by default. A reusable web app can be available across rooms. Treat these as distribution choices so a local creation can grow into a reusable tool. A character can influence how an app looks or works without changing every other character’s copy.
+
+Proposed host behavior · Open an app with access to the save Bloom selected for the room or world. Ordinary load and save calls work without the author knowing anything about rooms. The server checks the active grant and save revision. A stale window cannot write into the next room after a switch. An app can request a shared save, subject to the user’s decision.
+
+| User intent | Effect |
+| --- | --- |
+| Use this app in other rooms | Make the code available. Give each room independent data by default. |
+| Copy this save | Start from the selected snapshot. Later changes stay separate. |
+| Share this world | Let approved participants work on the same live data. Show who can read or change it. |
+| Develop a version here | Fork the app code. Keep changes local and ask before migrating any shared data. |
+
+Sharing a save grants no access to other chats, prompts, tools or files. Keep the current room and its active save implicit during everyday use. Explain the scope when someone shares, forks or resets. Verify that an app with no room logic gets consistent storage on phone and laptop.
+
+## Model access for HTML apps
+
+Owner goal · Reuse the installation’s model connections and custom models across interfaces. Today Vault accepts state saves. The inline Canvas result review is a separate feature. Neither provides a live model stream to an app.
+
+Owner decision · Bloom keeps the readable conversation available in standard chat. A choice that sends a turn needs a durable text label so the transcript still makes sense if the interface disappears. Store replies through the same conversation service. Local animation, private simulation state and independent model jobs stay separate.
+
+Proposed contract · Bind each operation to the approved app version, room and intended conversation or task. Keep provider credentials, private instructions and the raw server event feed inside Bloom. Show what is shared and which actions can spend tokens. Check access again on resume, dispatch and delivery.
+
+| Grant | Effect | First check |
+| --- | --- | --- |
+| Follow a reply | Receive the permitted display text and status of one turn, including a current snapshot on reconnect. Respect buffered delivery. | Discard stale updates on branch change or revocation. A second viewer consumes no extra inference. |
+| Send to this conversation | Submit a user action through the normal turn and prompt builder. Use the conversation’s model and tuning. | Retrying the same submission creates one turn. Reading history and starting unattended turns need their own grants. |
+| Run an independent task | Resolve a saved model on the server. Use only the task input, approved profile settings and explicitly shared app data. | Show model, cost or usage and Stop. Verify that the task inherits no chat history or tools and writes no dialogue into the main chat. |
+
+Use Bloom’s queue and job records for both kinds of generation. Keep a record of the settings actually used. Distinguish closing a viewer from cancelling a job. A character’s permission to update an app grants the app no authority to call a model.
+
+## Desktop actions and observation
+
+Owner goal · Let the character direct the virtual Bloom desktop and chosen apps. Proposed starting point · Let the user choose events a character can see and actions it can send, per app. An opened letter can report its identifier without sharing other documents, raw keystrokes or the entire display. A change to a map marker, icon or wallpaper can be a small reversible state update. Keep animation, input and simulation local. Send meaningful events to the model at agreed points. A code update follows the separate version and review path.
+
+Keep approval prompts, recovery, Stop and access settings in the trusted shell, including when HTML fills the screen. A return to native chat should work even if the app fails. Desktop access here covers Bloom only. It gives no access to Ovis, the underlying PC or another room.
+
 ## Installed apps and rules
+
+Proposed [chat extensions](CHAT-EXTENSIONS.md) · Give each extension a host-controlled page even when it runs without a window. Offer a sandboxed HTML editor for richer controls. Enabling a change for one comparison candidate must leave the other candidates and saved model presets intact. Applying the change to later turns takes a separate choice. Resolve the effect once per intended run and record what changed. Recheck Pause and grants at dispatch. If access changed, stop the affected work and explain why.
 
 **Proposal.** Put a searchable Installed list on the existing **Settings → Apps** page. Include every installed tool, including those without windows, those hidden from Home and those paused. Filter by character or background operation. Show the name, scope, status and last run. Tapping a row opens Bloom’s own details page with author, version, active rules in plain language, data retained, permissions and recent runs. Offer pause, revoke, rollback and uninstall. Show the option to delete retained data separately. Hiding a shortcut or closing a window changes no grants. An uninstalled tool loses subscriptions and queued work.
 
@@ -184,7 +247,9 @@ The model can propose a small view tree of approved components, including text, 
 
 When components are insufficient, the model can create its own sandboxed HTML canvas with drawing and interaction logic. Version the document, its state schema and supported actions. The frame can request a bounded state save or report an event through a validated bridge tied to the specific window and turn. Keep host access behind the dispatcher. Throttle event feedback and require a user gesture or explicit subscription before an event can start another model turn.
 
-An RPG can consist of a character, narrative history, a map and inventory drawn on canvas, and saved world state. A branch forks the exact document and state at that turn. Replaying a prior choice restores its own snapshot without overwriting a sibling. Changing layouts never changes permissions or forces a chat mode.
+For a game drawn inside an inline Canvas, a branch forks the document and state at that turn. Replaying a prior choice restores its own snapshot without overwriting a sibling. Changing layouts never changes permissions or forces a chat mode.
+
+Owner decision · Only participating apps follow a story branch. Proposed first implementation · Bind one private app save to the story at setup. At a fork, start the new path from the saved version at the selected turn. Keep later writes on their own path, including delayed saves from another window. Leave ordinary room saves alone. Participation in a private story gives no authority to rewind a live shared world. Shared world behavior remains open.
 
 ## Delivery order and release checks
 

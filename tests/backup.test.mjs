@@ -32,6 +32,56 @@ test('preview returns only counts for the saved tree after live branches change 
   assert.deepEqual(thread(),before);
 });
 
+test('tree backups preserve independent Canvas histories, including cleared and hidden turns', async t => {
+  const f = await fixture(t);
+  const { act, chat, thread } = f;
+  f.script(() => ({ content:'```html\n<p>Game</p>\n```' }));
+  await f.send();
+  await f.done();
+  const original = { chat, turn: thread().chat.leaf };
+  const list = scope => act('canvasSaveVersions', scope);
+  const save = (scope, level) => act('game', { ...scope, state: { level } });
+  const history = async scope => {
+    const { currentState, versions } = await list(scope);
+    return { currentState, versions: versions.map(({ id, ...version }) => version) };
+  };
+  await save(original, 1);
+  await save(original, 2);
+  await act('branch', original);
+  const fork = { chat, turn: thread().chat.leaf };
+  await save(fork, 3);
+  await act('canvasClearSave', fork);
+  await act('canvasHide', original);
+  const first = await history(original);
+  const second = await history(fork);
+  assert.deepEqual(second.versions.map(v => v.kind), ['clear', 'save', 'save', 'save']);
+  const { id } = await act('backupTree', { chat });
+  await save(fork, 4);
+  await act('remove', original);
+  await f.restart();
+
+  const seen = new Set((await list(fork)).versions.map(v => v.id));
+  for (let i = 0; i < 2; i++) {
+    const { chat: copy } = await act('restoreTree', { chat, id });
+    const cleared = { chat: copy, turn: thread(copy).chat.leaf };
+    assert.deepEqual(await history(cleared), second);
+    const hidden = f.core().canvasLibrary(f.room, copy).hiddenCanvases;
+    assert.equal(hidden.length, 1);
+    const sibling = { chat: copy, turn: hidden[0].turnId };
+    assert.deepEqual(await history(sibling), first);
+    for (const scope of [cleared, sibling]) {
+      for (const version of (await list(scope)).versions) {
+        assert.ok(!seen.has(version.id));
+        seen.add(version.id);
+      }
+    }
+    await act('canvasRestoreSave', cleared);
+    assert.deepEqual(JSON.parse((await list(cleared)).currentState), { level: 3 });
+    assert.deepEqual(await history(sibling), first);
+    assert.deepEqual(JSON.parse((await list(fork)).currentState), { level: 4 });
+  }
+});
+
 test('preview rejects missing, foreign and removed snapshots', async t => {
   const f = await fixture(t);
   const {act, chat} = f;

@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 is repaired for new backups. Pause (F-02) remains open. Check the current source before relying on older status notes.
+
 **Start with the [current repair queue](ROADMAP.md#current-tasks--21-december-2026).** The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 at `9f16ce5`. Reuse the [audit brief](INTEGRATION-AUDIT.md) to reproduce findings. Later changes through `903e3b4` supersede parts of the report. The publisher is repaired locally and Ask has moved clear of phone Hard Stop. Verify Pause enforcement first. Use explicit grant revocation until that works.
 
 **21 December update** · The latest flow starts comparisons on an assistant reply. Stage a variant, then tap Start. Switch model is single-select. Use the model detail pages for full sampler controls. Also check buffered streaming, per-model author’s notes and direct uploads. The [Pi and Aider evaluation](ROADMAP.md#app-builder-with-interchangeable-coding-tools) is planned after app access and backup repairs. Neither tool is required to develop Bloom.
@@ -8,7 +10,17 @@
 
 Bloom is a single-owner browser desktop for character and game conversations, local model testing and creative tools. Prioritize real phone use, with laptop support throughout. Keep the full-width taskbar, the phone launcher under the raised chat and desktop menus attached to their chat window. Preserve native chat, drafts, permission controls and Stop when a character changes the interface.
 
+**Owner direction · 21 December** · See [Living desktop and shared models](ROADMAP.md#living-desktop-and-shared-models). Independent HTML apps, reversible desktop changes and shared model access are planned. Verify the runtime with a small saved app before judging how well a model can build one. The repair queue still comes first.
+
+Keep standard chat readable after a custom interface disappears. See [rooms, apps and world saves](ROADMAP.md#rooms-apps-and-world-saves) before changing Vault storage. App availability and save sharing are separate choices. Only participating apps should follow a story branch. The first proposed test uses one private save. Reset and live shared worlds remain open.
+
 ## Start here
+
+Read the [chat extension review](CHAT-EXTENSIONS.md) before changing prompt assembly or comparison storage. One mock model with two temperature variants already works. Arbitrary context variants and per-run extension execution remain proposals. Preserve old comparison snapshots and fix Pause before adding new execution paths.
+
+New group members see events from arrival by default. Apply per-participant visibility before assembling prompts or retrieving earlier events. The [character consistency experiment](ROADMAP.md#character-consistency-experiment) is exploratory. Keep the existing model-directed memory behavior during the experiment.
+
+For [group chat](ROADMAP.md#group-chat), preserve the original rooms when creating an independent group or changing its cast. Review how `server/core.mjs` resolves the room card and how `server/prompt.mjs` attributes earlier dialogue. Configurable session cloning is planned. Default to copying the current experience and let the user fine-tune the new room afterward. The existing restore path in `server/trees.mjs` stays in the original room.
 
 1. Read [AGENTS.md](../AGENTS.md), the [living design](design/language.md) and the [plan](PROJECT-PLAN.md). The plan's **Today** and **Next** paragraphs distinguish shipped behavior and goals. Historical test counts and old parity notes describe individual milestones. See [menu placement](MENU-PARITY.md) and [application permissions](APPLICATION-CONTROLS.md) when touching either.
 2. Run `npm run plan:comments` on the installation you are working on. A fresh clone has no owner feedback. Preserve topic IDs. Update the design, plan and relevant companion docs when decisions change, then regenerate the client and printable plan.
@@ -27,7 +39,7 @@ Tap the view title → **Update with a helper**. Choose a tool-capable base mode
 
 ## Next proposed change
 
-Reproduce F-02 with the Notes probe. Enforce Pause across provider preview, execution and final writes, then protect Canvas version history on tree restore (F-07). Follow up on the physical phone and laptop with tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
+Reproduce F-02 with the Notes probe. Enforce Pause across provider preview, execution and final writes. Check the new Canvas history restore regression in `tests/backup.test.mjs` when changing recovery. Follow up on the physical phone and laptop with tool-capable provider calls and helper updates, large video playback and seeks, restart and Trash recovery, and the newer rule and diagnostics surfaces. Record model, devices and remaining gaps before proposing more automatic behavior.
 
 ## Implementation backlog
 
@@ -36,7 +48,7 @@ The order below is a recommendation. The [roadmap](ROADMAP.md) keeps the origina
 | Area | Already in the checkout | Remaining work |
 | --- | --- | --- |
 | Views and app access | Scoped Notes reads, reviewed card and artwork proposals, one reviewed Canvas result, host-rendered views, unified permissions and redacted activity, the one-time helper with local state, and opt-in single-job diagnostics (`server/diagnostics.mjs`) | Enforce Pause and fix diagnostics parameters, disclosure scope and Last run. Extend per-job cancellation and scoped file edits. |
-| Canvas and reusable apps | Inline and expanded HTML, versioned per-turn saves with undo/restore/clear, branch-isolated save history, room-wide picker, download, soft delete/Trash, Save to Apps (single-file HTML Vault with versions and rollback), installed tools manager, durable event rules and a reviewed result bridge | Preserve Canvas save history on tree restore, wire rule dispatch, then add multi-file bundles, package import/export and background execution. |
+| Canvas and reusable apps | Inline and expanded HTML, versioned per-turn saves with undo/restore/clear, branch-isolated save history, room-wide picker, download, soft delete/Trash, Save to Apps (single-file HTML Vault with versions and rollback), installed tools manager, durable event rules and a reviewed result bridge | Verify restored Canvas histories on both devices, wire rule dispatch, then add multi-file bundles, package import/export and background execution. |
 | Assistant and memory | Character and Assistant presets, editable prompts, per-character cross-chat memories, search, deletion and stale edit protection, lightweight Popup Assistant | Sakura onboarding, assistant history lookups, previewable edits, optional custom memory providers. Evaluate chunked summaries for oversized prompts. |
 | Chat and prompt | Branch tree, remembered descendants, independent split-view branch cursors, versions separate from swipes, context-only edits (including pinning, reordering, role changes and conditional context rules), transcript import preview, selected path text export, summaries, inspector, backups with on-demand preview and persistent run statistics | Finer token counts and large-history performance. |
 | Cards and lore | V2/V3 editing, CHARX import/export, V3 asset metadata editor, portraits and separate wallpapers, history, personas, card lore, standalone books and character Trash | Preserve the default main icon on CHARX export. Add visual artwork comparisons. Check imported lore placement and round trips. |
