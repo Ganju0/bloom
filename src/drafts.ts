@@ -145,8 +145,14 @@ export function useDrafts(first?: string, second?: string) {
   function accepted(chat: string, sent: Draft) {
     // The sender might already be writing the next message when the host replies.
     const current = latest.current[chat];
+    const nextText =
+      current.text === sent.text
+        ? ''
+        : sent.text && current.text.startsWith(sent.text)
+          ? current.text.slice(sent.text.length)
+          : current.text;
     update(chat, {
-      text: current.text === sent.text ? '' : current.text,
+      text: nextText,
       image: current.image === sent.image ? undefined : current.image,
     });
   }

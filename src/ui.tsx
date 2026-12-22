@@ -3,7 +3,24 @@ import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 're
 import { appList, type AppId } from './api';
 import { isPhoneViewport } from './viewport';
 
-const popStack: (() => void)[] = [];
+const escapeStack: (() => void)[] = [];
+
+export function pushEscapeLayer(close: () => void) {
+  const closeRef = () => close();
+  escapeStack.push(closeRef);
+  const escape = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && escapeStack[escapeStack.length - 1] === closeRef) {
+      e.stopImmediatePropagation();
+      closeRef();
+    }
+  };
+  window.addEventListener('keydown', escape);
+  return () => {
+    const idx = escapeStack.lastIndexOf(closeRef);
+    if (idx >= 0) escapeStack.splice(idx, 1);
+    window.removeEventListener('keydown', escape);
+  };
+}
 export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   return (
     <svg
@@ -162,22 +179,7 @@ export function Pop({
       document.removeEventListener('pointerdown', outside, true);
     };
   });
-  useEffect(() => {
-    const closeRef = () => close();
-    popStack.push(closeRef);
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && popStack[popStack.length - 1] === closeRef) {
-        e.stopImmediatePropagation();
-        closeRef();
-      }
-    };
-    window.addEventListener('keydown', escape);
-    return () => {
-      const idx = popStack.lastIndexOf(closeRef);
-      if (idx >= 0) popStack.splice(idx, 1);
-      window.removeEventListener('keydown', escape);
-    };
-  }, [close]);
+  useEffect(() => pushEscapeLayer(close), [close]);
   return createPortal(
     <div
       className={'shade ' + position + (attached ? ' attached' : '')}

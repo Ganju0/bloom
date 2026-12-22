@@ -102,7 +102,7 @@ export type ChatProps = {
     item: import('./api').Candidate,
     mode: 'chat' | 'custom',
     name?: string,
-  ) => Promise<void>;
+  ) => Promise<boolean>;
   useModel: (id: string, adjust?: boolean) => void;
   send: (
     mode: string,

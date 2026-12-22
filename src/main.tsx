@@ -104,6 +104,7 @@ function Bloom() {
   const [split, setSplit] = useState('');
   const [splitLeaf, setSplitLeaf] = useState('');
   const [splitThread, setSplitThread] = useState<Thread>();
+  const splitRead = useRef(0);
   const [chatOpen, setChatOpen] = useState(true);
   const [askOpen, setAskOpen] = useState(false);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
@@ -318,8 +319,13 @@ function Bloom() {
       const thread = withCheckpoint(result, read.patch);
       if (reads.current.get(key) === read) setThreads((prev) => ({ ...prev, [key]: thread }));
       if (key === views.current.id && views.current.splitLeaf) {
-        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(views.current.splitLeaf))
-          .then((t) => setSplitThread(t))
+        const leaf = views.current.splitLeaf;
+        const token = ++splitRead.current;
+        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf))
+          .then((t) => {
+            if (splitRead.current === token && views.current.id === key && views.current.splitLeaf === leaf)
+              setSplitThread(t);
+          })
           .catch(() => {});
       }
       return thread;
@@ -395,7 +401,9 @@ function Bloom() {
     attachTo('');
     assign({});
     setSplit('');
+    splitRead.current++;
     setSplitLeaf('');
+    setSplitThread(undefined);
     setSplitThread(undefined);
     setSheet('full');
     setChatOpen(true);
@@ -407,11 +415,13 @@ function Bloom() {
     setChatOpen(true);
     setSplit(chatId);
     setSplitLeaf(leafId);
+    setSplitThread(undefined);
+    const token = ++splitRead.current;
     try {
       const t = await api<Thread>('thread?id=' + chatId + '&leaf=' + encodeURIComponent(leafId));
-      setSplitThread(t);
+      if (splitRead.current === token) setSplitThread(t);
     } catch (e) {
-      errorOf(e);
+      if (splitRead.current === token) errorOf(e);
     }
   };
   useEffect(() => {
@@ -956,7 +966,9 @@ function Bloom() {
     if (other) {
       if (owner === 'second') popup('');
       setSplit('');
-      setSplitLeaf('');
+      splitRead.current++;
+    setSplitLeaf('');
+    setSplitThread(undefined);
       setSplitThread(undefined);
       return;
     }
@@ -1069,19 +1081,27 @@ function Bloom() {
             ? tuningFor(base.provider, { ...tuningOf(base), ...(item.tuning || {}) }, base.capacity)
             : tuningFor('compatible', item.tuning as Tuning);
           if (mode === 'chat') {
-            if (base) {
-              pickChatModel(base.id);
-              if (item.tuning && !base.custom) saveTuning(effectiveTuning, base);
+            if (!base) {
+              alert('Reconnect this model to apply its settings.');
+              return false;
             }
-          } else if (item.connection && item.model && name) {
+            pickChatModel(base.id);
+            if (item.tuning && !base.custom) saveTuning(effectiveTuning, base);
+            return true;
+          }
+          if (item.connection && item.model && name) {
             const res = await act('saveCustomModel', {
               name,
               connection: item.connection,
               model: item.model,
               tuning: effectiveTuning,
             });
-            if (res?.customModel) pickChatModel('custom:' + res.customModel.id);
+            if (res?.customModel) {
+              pickChatModel('custom:' + res.customModel.id);
+              return true;
+            }
           }
+          return false;
         }}
         useModel={(ref, adjust) => {
           if (!choices.some((c) => c.id === ref)) {

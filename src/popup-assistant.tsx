@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { pushEscapeLayer } from './ui';
 import { isPhoneViewport } from './viewport';
 
 type Reply = {
@@ -52,6 +53,7 @@ export function PopupAssistant({
     config?.instructions || 'Answer concisely and directly about Bloom settings, apps, and workflows.',
   );
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const openerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (config?.name) setName(config.name);
@@ -63,19 +65,24 @@ export function PopupAssistant({
       if (e.altKey && (e.key === 'k' || e.key === 'K')) {
         e.preventDefault();
         setOpen((v) => !v);
-      } else if (e.key === 'Escape' && open) {
-        setOpen(false);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+  }, []);
 
-  // Only auto-focus on desktop so opening Ask on a phone never pops up the keyboard unexpectedly.
   useEffect(() => {
-    if (open && !isPhoneViewport()) {
-      setTimeout(() => inputRef.current?.focus(), 0);
-    }
+    if (!open) return;
+    openerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const unreg = pushEscapeLayer(() => setOpen(false));
+    const timer = !isPhoneViewport() ? window.setTimeout(() => inputRef.current?.focus(), 0) : undefined;
+    return () => {
+      unreg();
+      if (timer !== undefined) clearTimeout(timer);
+      const opener = openerRef.current;
+      openerRef.current = null;
+      if (opener && opener.isConnected) opener.focus({ preventScroll: true });
+    };
   }, [open]);
 
   async function ask(text: string) {

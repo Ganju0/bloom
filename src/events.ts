@@ -51,6 +51,9 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   let memoryChanged = false;
   let changes = new Map<string, string>();
   let lastEventAt = Date.now();
+  let lastPollAt = 0;
+  let seenMessage = false;
+  let idleDelay = 4000;
   let polling = false;
 
   // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
@@ -82,11 +85,14 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
     };
+    seenMessage = false;
     stream.onopen = () => {
       lastEventAt = Date.now();
       connected(true);
     };
     stream.onmessage = (e) => {
+      seenMessage = true;
+      idleDelay = 4000;
       lastEventAt = Date.now();
       if (e.lastEventId) lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
@@ -120,13 +126,21 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   const focus = () => {
     if (stream.readyState !== EventSource.CONNECTING) wake();
   };
-  // A proxy can keep the SSE socket open while buffering every frame. When a job
-  // is active, poll snapshots if the stream has gone quiet so the reply still
-  // appears without pressing Stop.
+  // A proxy can keep the SSE socket open while buffering every frame. Poll
+  // snapshots if the stream goes quiet during a local job, never delivers its
+  // initial frame, or misses server keepalive pings (10s) so remote-started
+  // generations still appear and settle.
   const watchdog = window.setInterval(() => {
-    if (disposed || polling || document.hidden || !busy?.() || Date.now() - lastEventAt < 4000) return;
+    if (disposed || polling || document.hidden) return;
+    const now = Date.now();
+    const quiet = now - lastEventAt;
+    const isBusy = !!busy?.();
+    const silentLimit = isBusy ? 4000 : seenMessage ? 15000 : 4000;
+    const pollGap = isBusy ? 4000 : idleDelay;
+    if (quiet < silentLimit || now - lastPollAt < pollGap) return;
     polling = true;
-    lastEventAt = Date.now();
+    lastPollAt = now;
+    if (!isBusy) idleDelay = Math.min(idleDelay * 2, 15000);
     void update().catch(recover).finally(() => {
       polling = false;
     });

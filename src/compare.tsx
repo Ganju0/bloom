@@ -387,7 +387,7 @@ type ReaderProps = {
   busy: boolean;
   add: () => void;
   tweak: (item: Candidate) => void;
-  saveSetup?: (item: Candidate, mode: 'chat' | 'custom', name?: string) => Promise<void>;
+  saveSetup?: (item: Candidate, mode: 'chat' | 'custom', name?: string) => Promise<boolean>;
   keep: (entry: Entry) => void;
   onFocus?: (focused: FocusedComparison) => void;
   regens: number;
@@ -797,9 +797,12 @@ export function ComparisonReplies({
               disabled={saveBusy}
               onClick={async () => {
                 setSaveBusy(true);
-                await saveSetup(savingLane, 'chat');
-                setSaveBusy(false);
-                setSaveDone('Applied to this chat.');
+                setSaveDone('');
+                try {
+                  if (await saveSetup(savingLane, 'chat')) setSaveDone('Applied to this chat.');
+                } finally {
+                  setSaveBusy(false);
+                }
               }}
             >
               Apply model &amp; settings to this chat
@@ -820,9 +823,13 @@ export function ComparisonReplies({
               disabled={saveBusy || !customName.trim()}
               onClick={async () => {
                 setSaveBusy(true);
-                await saveSetup(savingLane, 'custom', customName.trim());
-                setSaveBusy(false);
-                setSaveDone('Saved as custom model “' + customName.trim() + '”.');
+                setSaveDone('');
+                try {
+                  if (await saveSetup(savingLane, 'custom', customName.trim()))
+                    setSaveDone('Saved as custom model “' + customName.trim() + '”.');
+                } finally {
+                  setSaveBusy(false);
+                }
               }}
             >
               {saveBusy ? 'Saving…' : 'Save as custom model'}
