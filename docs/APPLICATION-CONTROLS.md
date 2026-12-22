@@ -172,9 +172,20 @@ Proposed contract · Bind each operation to the approved app version, room and i
 
 Use Bloom’s queue and job records for both kinds of generation. Keep a record of the settings actually used. Distinguish closing a viewer from cancelling a job. A character’s permission to update an app grants the app no authority to call a model.
 
-### Proposed first independent task
+### Independent model tasks
 
-An installed app can suggest a short text task, for example naming three locations on a map. Bloom shows a separate review sheet with the complete editable input, chosen saved model, provider, output cap and any known price. Make the absence of a price clear. Default to one request. Cancelling the sheet costs nothing. Keep this separate from Send & share reply.
+Implemented · In a standalone app open **Model task** or use a button inside the app to suggest a request. The owner can edit the text, choose a base or custom model and set an output cap of 1–4,096 tokens. **Run once** authorizes one task. Review shows the connection and flags unknown pricing. The task uses provider defaults for base models and saved numeric sampler and thinking controls for custom models. The task cap takes precedence over the preset. No shared prompts or chat tools apply.
+
+```js
+window.addEventListener('bloom:task', ({detail}) => {
+  result.textContent = detail.text;
+});
+nameIsland.onclick = () => window.bloom?.proposeTask?.('Name this island');
+```
+
+Suggestions accept up to 8,000 characters. Keep controls usable when the bridge is absent, including in a preview. The private channel emits one final answer with status `done`. Bloom shows errors and usage in its own panel. No request runs when the owner declines. Closing the panel ends automatic delivery. **Share result** explicitly sends the answer again without another model call. The app can keep text it receives.
+
+Each app runs one task at a time. A new task replaces the previous result. The server keeps task IDs, input fingerprints, model settings, timestamps and reported usage, with only the latest result available to reshare. Changing versions clears retained answers. Permanent app deletion removes its records.
 
 - The host binds confirmation to the room, installed app version, selected model revision and final input. Repeated taps and reconnects reuse the same task ID. A changed model or app requires new approval.
 - The server sends only the reviewed input, with validated sampler settings. Exclude character and preset prompts, chat history, memories, app saves and tools. Reuse the existing model queue and cancellation path. Keep the task independent of chat turns and branch changes.
@@ -188,6 +199,33 @@ First check · Compare the captured request with the reviewed input. Put distinc
 Owner goal · Let the character direct the virtual Bloom desktop and chosen apps. Proposed starting point · Let the user choose events a character can see and actions it can send, per app. An opened letter can report its identifier without sharing other documents, raw keystrokes or the entire display. A change to a map marker, icon or wallpaper can be a small reversible state update. Keep animation, input and simulation local. Send meaningful events to the model at agreed points. A code update follows the separate version and review path.
 
 Keep approval prompts, recovery, Stop and access settings in the trusted shell, including when HTML fills the screen. A return to native chat should work even if the app fails. Desktop access here covers Bloom only. It gives no access to Ovis, the underlying PC or another room.
+
+### App links
+
+Implemented · A standalone HTML app can propose a single named value. **Review event** shows its source and complete data. Choose another installed app in the same room, optionally choose an emoji for its launcher, then tap **Share once**. No event is sent on Cancel. The recipient can keep a copy. An app that does not handle events still has a host-owned Links panel.
+
+Use a stable ID per logical action. Reuse it for retries and choose a fresh one for a new action. The optional emoji is a suggestion. The receiving app cannot select the sender’s private data.
+
+```js
+// Sending app
+openLetter.onclick = () => window.bloom?.proposeEvent?.(
+  'letter-1', 'location', 'Silver harbor', '📍'
+);
+```
+
+```js
+// Receiving app
+function draw() {
+  place.textContent = window.bloom?.links?.location ?? 'No meeting place';
+}
+window.addEventListener('bloom:links', draw);
+draw();
+```
+
+- Use an action ID of 1–96 ASCII letters, digits, dots, underscores, colons or hyphens beginning with a letter or digit. Use a name of 1–48 ASCII letters, digits, dots, underscores or hyphens beginning with a letter. The JSON value is limited to 2,048 characters. Neither an event name nor its contents can invoke host tools or rules.
+- Bloom binds the sender to its sandbox port and validates both installations, versions, room, Pause and the selected revision. Only current named values reach the receiving frame. Redraw from this snapshot after opening, reconnect, Undo and Pause. Do not increment counters or replay side effects from snapshots.
+- Up to 32 active changes per recipient. The newest value wins for each name. The latest approved icon remains until undone or cleared. **Undo latest** restores the previous values and icon. **Clear all changes** asks for confirmation. Both leave app saves and chat untouched. Changing an app version or moving it to Trash retires its links. Canvas Pause temporarily hides changes and blocks new shares.
+- **Ask character** prepares a separate, editable message containing the latest event. **Send & share reply** spends one ordinary App chat turn and delivers reply snapshots to this receiving app via `bloom:reply`. The original sender has no access to that answer. No character, model task or automation runs on share alone.
 
 ## Installed apps and rules
 

@@ -1,11 +1,15 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { api, type Chat, type VaultApp } from './api';
+import { LinkPanel, useReceived, type Proposal } from './vault-links';
+import { api, type Chat, type VaultLauncher } from './api';
+import { TaskPanel, type TaskProps } from './vault-task';
 import { VaultFrame } from './canvas';
 import { Icon } from './ui';
 import type { PromptProfile } from './inspector';
 
-type Props = {
-  app: Pick<VaultApp, 'id' | 'version' | 'title' | 'room'>;
+type Props = TaskProps & {
+  app: VaultLauncher;
+  apps: VaultLauncher[];
+  launch: (id:string)=>void;
   chat: Chat;
   paused: boolean;
   canFollow: boolean;
@@ -21,14 +25,20 @@ const revoke = (ticket:string) => void api('vaultRevoke',{ticket}).catch(()=>{})
 
 export function StandaloneApp(props: Props) {
   const [port, connect] = useState<MessagePort | null>(null);
+  const inbox=useReceived(props.app,port,props.paused);
   return <div className="standaloneHtml">
     {props.paused ? <small>Chat sharing paused in Settings → Apps</small> :
-      port && <ChatBar key={props.chat.id} {...props} port={port}/>}
+      port && <ChatBar key={props.chat.id} {...props} inbox={inbox} port={port}/>}
     <VaultFrame roomId={props.app.room} app={props.app} reloadKey={0} onPort={connect}/>
   </div>;
 }
 
-function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:Props & {port:MessagePort}) {
+function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing,choices,preferred,connections,
+  apps,launch,inbox}:Props & {port:MessagePort;inbox:ReturnType<typeof useReceived>}) {
+  const [proposal,proposeEvent]=useState<Proposal>();
+  const [links,showLinks]=useState(false);
+  const [taskDraft, openTask] = useState<string>();
+  const taskBusy = app.task?.status === 'running' || app.task?.status === 'queued';
   const [review, show] = useState(false);
   const [draft, edit] = useState('');
   const [message, report] = useState('');
@@ -47,8 +57,16 @@ function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:P
 
   useLayoutEffect(()=>{
     function propose({data}: MessageEvent) {
-      if (review || pending || active || data?.type !== 'propose' || typeof data.text !== 'string' ||
+      if (taskDraft !== undefined || review || pending || active || links || proposal) return;
+      if (data?.type==='event') {
+        if (typeof data.action!=='string' || typeof data.name!=='string' || typeof data.json!=='string' ||
+          data.json.length>2048 || data.action.length>96 || data.name.length>48) return;
+        proposeEvent({action:data.action,name:data.name,json:data.json,icon:typeof data.icon==='string'?data.icon:''});
+        return;
+      }
+      if (!['task','propose'].includes(data?.type) || typeof data.text !== 'string' ||
           !data.text.trim() || data.text.length > 8000) return;
+      if (data.type==='task') { if (!taskBusy) openTask(data.text); return; }
       select(cursor);
       edit(data.text);
       report('');
@@ -57,7 +75,7 @@ function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:P
     port.addEventListener('message',propose);
     port.start();
     return ()=>port.removeEventListener('message',propose);
-  },[port,review,pending,active,chat.leaf,chat.contextId]);
+  },[port,review,pending,active,links,proposal,taskDraft,taskBusy,chat.leaf,chat.contextId]);
 
   // Fetch only this authorized reply. Polling also covers a buffered event stream
   // and resumes from the latest saved checkpoint when a phone comes back.
@@ -77,7 +95,7 @@ function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:P
           last = snapshot.text;
         }
         if (snapshot.status !== 'running') {
-          report(snapshot.status === 'done' ? 'Reply shared' : 'Reply '+snapshot.status);
+          report(snapshot.status === 'done' ? 'Reply shared with '+app.title : 'Reply '+snapshot.status);
           follow(undefined);
           void sync().catch(()=>{});
           return;
@@ -136,8 +154,15 @@ function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:P
     } catch(error) { report((error as Error).message); }
   }
 
+  if (links) return <LinkPanel app={app} apps={apps} proposal={proposal} inbox={inbox}
+    close={()=>{showLinks(false);proposeEvent(undefined);}} launch={launch} sync={sync}
+    ask={text=>{showLinks(false);select(cursor);edit(text);report('');show(true);}}/>;
+
+  if (taskDraft !== undefined) return <TaskPanel app={app} port={port} initial={taskDraft}
+    choices={choices} preferred={preferred} connections={connections} close={()=>openTask(undefined)} sync={sync}/>;
+
   return <div className="vaultChat">
-    <div className="row">
+    <div className="row appActions">
       {active ? <>
         <span role="status">{message || 'Connecting…'}</span><i/>
         <button onClick={()=>{follow(undefined);report('Sharing ended');}}>End sharing</button>
@@ -146,9 +171,14 @@ function ChatBar({app,chat,model,busy,canFollow,profile,port,sync,onFollowing}:P
         <button disabled={pending} aria-expanded={review} onClick={()=>{
           select(cursor);show(!review);edit('');report('');
         }}><Icon name={review?'X':'MessageCircle'} size={14}/>{review?'Cancel':'App chat'}</button>
-        <span role="status">{message || chat.title}</span>
+        {review && <span role="status">{message || chat.title}</span>}
+        {!review && <button className={proposal?'primary':''} onClick={()=>showLinks(true)}>
+          {proposal?'Review event':inbox.error?'Retry links':app.linkCount?'Links ('+app.linkCount+')':'Links'}
+        </button>}
+        {!review && <button onClick={()=>openTask('')}>{taskBusy ? (app.task?.status==='queued'?'Task queued':'Task running') : 'Model task'}</button>}
       </>}
     </div>
+    {!active && !review && message && <div role="status">{message}</div>}
     {review && <>
       <div>Share one reply from <strong>{chat.title}</strong> with {app.title}. The app can save it.</div>
       {stale ? <div role="alert">Chat changed. Cancel and review again.</div> : <>

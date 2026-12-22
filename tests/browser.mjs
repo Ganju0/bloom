@@ -455,6 +455,10 @@ const service = app({
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     if (process.env.CHECK_VIEWS) return viewReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_CANVAS) return canvasReply(JSON.parse(options.body),requests);
+    if (process.env.CHECK_LINKS) {
+      requests.push(JSON.parse(options.body));
+      return Response.json({choices:[{message:{content:'The ferry is waiting.'}}]});
+    }
     if (process.env.CHECK_CANVAS_VAULT) return canvasVaultReply(JSON.parse(options.body));
     if (process.env.CHECK_CHARACTER) return characterReply(JSON.parse(options.body));
     if (process.env.CHECK_ACTIVITY) return activityReply(JSON.parse(options.body),requests,options.signal);
@@ -549,7 +553,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
-    (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
+    (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_LINKS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
     process.env.CHECK_ACTIVITY ||
     process.env.CHECK_MEMORY ||
     process.env.CHECK_PERSONAS ||
@@ -2827,6 +2831,7 @@ try {
   else if (process.env.CHECK_PERSONAS) await (await import('./personas.mjs')).checkPersonas(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_VIEWS) await checkViews(p,service.core,shot,requests);
   else if (process.env.CHECK_CANVAS) await checkCanvas(p,service.core,shot,requests);
+  else if (process.env.CHECK_LINKS) await (await import('./vault-links.mjs')).checkLinks(p,service.core,shot,requests);
   else if (process.env.CHECK_CANVAS_VAULT) await checkCanvasVault(p,service.core,shot);
   else if (process.env.CHECK_CHARACTER) await checkCharacter(p,service.core,shot,fixture);
   else if (process.env.CHECK_ACTIVITY) await checkActivity(p,service.core,shot,requests);

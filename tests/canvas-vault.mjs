@@ -7,8 +7,13 @@ const counterCanvasHtml = `<!doctype html>
   <div id="val">Count: 0</div>
   <button id="inc" type="button">Add 1</button>
   <button id="ask" onclick="window.bloom.propose('Turn the lantern on')">Ask</button>
+  <button id="task" onclick="window.bloom.proposeTask('Name the port')">Name port</button>
+  <div id="port">Unnamed</div>
   <div id="scene">Idle</div>
   <script>
+    window.addEventListener('bloom:task',({detail})=>{
+      document.querySelector('#port').textContent=detail.text;
+    });
     window.addEventListener('bloom:reply',({detail})=>{
       document.querySelector('#scene').textContent=detail.status+' '+detail.text;
     });
@@ -25,8 +30,19 @@ const counterCanvasHtml = `<!doctype html>
 </body>
 </html>`;
 
-let finish, requests = 0;
+let finish, requests = 0, taskCalls = 0;
 export function canvasVaultReply(request) {
+  if (request.messages.at(-1).content==='A slow task') return new Promise(()=>{});
+  if (request.messages.at(-1).content==='A failed task')
+    return new Response('Private failure text',{status:500});
+  if (request.messages.at(-1).content === 'Name the island') {
+    taskCalls++;
+    assert.deepEqual(request.messages,[{role:'user',content:'Name the island'}]);
+    assert.equal(request.max_tokens,64);
+    assert.equal(request.tools,undefined);
+    return Response.json({choices:[{message:{content:'<think>private</think>Driftwood'}}],
+      usage:{prompt_tokens:9,completion_tokens:4}});
+  }
   if (request.messages.at(-1).content === 'Light the lantern') {
     requests++;
     return new Response(new ReadableStream({
@@ -176,6 +192,33 @@ export async function checkCanvasVault(p, core, shot) {
   await shot('standalone-html-phone');
   const host = p.locator('.window:visible .vaultChat');
   const viewer = p.frameLocator('.standaloneHtml iframe[title="Lantern Counter"]');
+  const panel = p.locator('.window:visible .taskPanel');
+  await viewer.locator('#task').tap();
+  await panel.getByLabel('Task input').waitFor();
+  assert.equal(await panel.getByLabel('Task input').inputValue(),'Name the port');
+  await panel.getByRole('button',{name:'Cancel'}).tap();
+  assert.equal(taskCalls,0);
+  await viewer.locator('#task').tap();
+  await panel.getByLabel('Task input').fill('Name the island');
+  await panel.getByLabel('Output limit (tokens)').fill('64');
+  await p.setViewportSize({width:320,height:568});
+  for(const width of [360,768,1280,1920,320]){
+    await p.setViewportSize({width,height:width<=360?568:900});
+    await panel.getByRole('button',{name:'Run once'}).waitFor();
+    await shot('task-review-'+width);
+    assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    assert.equal(await panel.locator('button.primary').count(),1);
+  }
+  assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+  await panel.getByRole('button',{name:'Run once'}).tap();
+  await viewer.getByText('Driftwood',{exact:true}).waitFor();
+  await panel.getByText(/9 input · 4 output tokens/).waitFor();
+  await panel.getByText('Driftwood',{exact:true}).waitFor();
+  await shot('task-done-320');
+  await panel.getByRole('button',{name:'Back to app'}).tap();
+  assert.equal(taskCalls,1);
+  await viewer.getByText('Idle',{exact:true}).waitFor();
+  await p.setViewportSize({width:390,height:844});
   await viewer.locator('#ask').tap();
   const draft = host.getByLabel('Message from app');
   await draft.waitFor();
@@ -225,6 +268,14 @@ export async function checkCanvasVault(p, core, shot) {
   await standalone.waitFor();
   await button('Maximize Lantern Counter').click();
   await button('Restore Lantern Counter').click();
+  await viewer.getByText('Unnamed',{exact:true}).waitFor();
+  await host.getByText('Model task').click();
+  await panel.getByRole('button',{name:'Share result'}).click();
+  await viewer.getByText('Driftwood',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'New task'}).click();
+  await shot('task-desktop');
+  await panel.getByRole('button',{name:'Cancel'}).click();
+  assert.equal(taskCalls,1);
   await viewer.locator('#ask').click();
   await draft.waitFor();
   await shot('standalone-html-desktop');
@@ -242,6 +293,28 @@ export async function checkCanvasVault(p, core, shot) {
   await wall.waitFor({state:'detached'});
   await p.setViewportSize({width:320,height:568});
   await p.locator('iframe.wall[src*="view=mobile"]').waitFor();
+
+  await button('Home').tap();
+  await button('Lantern Counter').tap();
+  await host.getByText('Model task').tap();
+  await panel.getByText('Driftwood',{exact:true}).waitFor();
+  await panel.getByRole('button',{name:'New task'}).tap();
+  await panel.getByLabel('Task input').fill('A slow task');
+  await panel.getByRole('button',{name:'Run once'}).tap();
+  await panel.getByText('Running',{exact:true}).waitFor();
+  await shot('task-running-320');
+  await panel.getByRole('button',{name:'Back to app'}).tap();
+  await host.getByText('Task running').tap();
+  await panel.getByRole('button',{name:'Stop'}).tap();
+  await panel.getByText('Cancelled',{exact:true}).waitFor();
+  await shot('task-cancelled-320');
+  await panel.getByRole('button',{name:'New task'}).tap();
+  await panel.getByLabel('Task input').fill('A failed task');
+  await panel.getByRole('button',{name:'Run once'}).tap();
+  await panel.getByText(/No result/).waitFor();
+  assert.doesNotMatch(await panel.innerText(),/Private failure text/);
+  await shot('task-failed-320');
+  await panel.getByRole('button',{name:'Back to app'}).tap();
 
   // Removing the interface on another device leaves its reviewed conversation intact.
   const removed = core.state().rooms.flatMap(r=>r.vaultApps).find(a=>a.title==='Lantern Counter');

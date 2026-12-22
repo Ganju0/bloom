@@ -387,3 +387,50 @@ test('Canvas Pause removes a queued app message before model dispatch even after
   assert.equal((await done()).status,'done');
   assert.ok(!calls.some(call=>call[1]===0.9));
 });
+
+test('a separate app task can release the local model for waiting chat without cancelling chat',async t=>{
+  const started=Promise.withResolvers();
+  const {core,chat,calls,variant}=await router(t,ready,async(body,signal)=>{
+    if(body.messages.at(-1).content!=='Name an island') return 'Chat answer';
+    started.resolve();
+    await new Promise(resolve=>signal.addEventListener('abort',resolve,{once:true}));
+  });
+  const {room}=core.thread(chat).chat;
+  const {app}=await core.action('vaultSaveApp',{room,title:'Map',html:'<p>Map</p>'});
+  const profile=await variant('hot',0.3);
+  const request={room,appId:app.id,version:app.version,id:crypto.randomUUID(),url:'http://router.invalid/v1',
+    ...profile,text:'Name an island',limit:64};
+  await core.action('vaultTaskRun',request);
+  await started.promise;
+  const {job}=await core.action('generate',{...branch(core,chat),profile:await variant('cold',0.6),text:'Talk'});
+  assert.equal(core.state().jobs.find(j=>j.id===job).queue.waiting,true);
+  assert.equal(calls.length,1);
+  await core.action('vaultTaskStop',request);
+  for(let i=0;i<150 && core.state().jobs.some(j=>j.status==='running');i++) await sleep(10);
+  assert.equal(core.state().jobs.find(j=>j.id===job).status,'done');
+  assert.deepEqual(calls.map(c=>c[0]),['hot','load','cold']);
+  assert.equal(core.thread(chat).runs.length,1);
+});
+
+test('a queued app whose version changes cannot dispatch or disturb a running chat',async t=>{
+  const started=Promise.withResolvers(),hold=Promise.withResolvers();
+  const {core,chat,calls,variant}=await router(t,ready,async()=>{
+    started.resolve();
+    await hold.promise;
+    return 'Chat answer';
+  });
+  const {room}=core.thread(chat).chat;
+  const {app}=await core.action('vaultSaveApp',{room,title:'Map',html:'<p>Map</p>'});
+  await core.action('generate',{...branch(core,chat),profile:await variant('hot',0.2),text:'Talk'});
+  await started.promise;
+  const request={room,appId:app.id,version:app.version,id:crypto.randomUUID(),url:'http://router.invalid/v1',
+    ...await variant('cold',0.6),text:'Name an island',limit:64};
+  try {
+    await core.action('vaultTaskRun',request);
+    assert.equal(core.state().rooms.find(r=>r.id===room).vaultApps[0].task.status,'queued');
+    await core.action('vaultSaveApp',{room,appId:app.id,title:'Map 2',expectedVersion:app.version,html:'<p>New map</p>'});
+  } finally {hold.resolve();}
+  for(let i=0;i<150 && core.state().jobs.some(j=>j.status==='running');i++) await sleep(10);
+  assert.equal(calls.length,1);
+  assert.equal(core.state().jobs.find(j=>j.chat===chat).status,'done');
+});

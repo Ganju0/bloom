@@ -1,0 +1,175 @@
+import { createHash } from 'node:crypto';
+import { complete } from './inference.mjs';
+import { awaitBase } from './swap-queue.mjs';
+import { visibleReply } from './transcript.mjs';
+
+function requireValue(ok, message) {
+  if (!ok) throw Error(message);
+}
+
+// Only numeric sampler settings and explicit thinking controls can cross from a
+// saved preset. Free text, templates, instructions and tools have no path here.
+function samplerValues(tuning) {
+  const values = {};
+  for (const [key, value] of Object.entries(tuning)) {
+    if (typeof value === 'number' || (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))))
+      values[key] = Number(value);
+  }
+  if (['on','off'].includes(tuning.thinking))
+    values.chat_template_kwargs = {enable_thinking:tuning.thinking === 'on'};
+  if (['low','medium','high'].includes(tuning.reasoning_effort))
+    values.reasoning_effort = tuning.reasoning_effort;
+  return values;
+}
+
+export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, resolveModel, checkConnection,
+  fetcher, probe, changed, shutdown}) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS vault_tasks(
+      id TEXT PRIMARY KEY, app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+      version INTEGER NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
+      connection TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, settings TEXT NOT NULL,
+      created INTEGER NOT NULL, finished INTEGER, input_tokens INTEGER, output_tokens INTEGER, result TEXT
+    );
+    CREATE INDEX IF NOT EXISTS vault_tasks_app ON vault_tasks(app,version);
+    UPDATE vault_tasks SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('queued','running');
+    CREATE TRIGGER IF NOT EXISTS clear_old_task_results AFTER UPDATE OF version ON vault_apps
+      BEGIN UPDATE vault_tasks SET result=NULL WHERE app=NEW.id; END;
+  `);
+  const active = new Map();
+
+  // One indexed lookup per launcher within one statement. Never send input,
+  // output or the connection profile on the state feed.
+  function launchers() {
+    return all(`SELECT a.id,a.room,a.title,a.version,a.source_turn AS sourceTurn,
+      t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
+      t.output_tokens AS outputTokens,t.result IS NOT NULL AS available
+      FROM vault_apps a LEFT JOIN vault_tasks t ON t.rowid=(
+        SELECT rowid FROM vault_tasks WHERE app=a.id AND version=a.version ORDER BY rowid DESC LIMIT 1
+      ) WHERE a.deleted_at IS NULL ORDER BY a.created_at,a.id`).map(
+      ({id,room,title,version,sourceTurn,taskId,...metadata})=>({
+        id,room,title,version,sourceTurn,...(taskId && {task:{id:taskId,...metadata}}),
+      }),
+    );
+  }
+
+  function resolve(p) {
+    const preset = p.preset ? one('SELECT * FROM custom_models WHERE id=?',p.preset) : null;
+    if (p.preset) requireValue(preset && preset.updated===p.updated && preset.connection===p.connection &&
+      preset.model===p.model,'Saved model changed. Choose it again.');
+    const resolved = resolveModel({
+      connection:p.connection, model:p.model, provider:p.provider, preset:p.preset,
+      params:preset ? samplerValues(JSON.parse(preset.tuning)) : {}, reserve:p.limit,
+    },'task');
+    requireValue(resolved.conn.url===p.url,'Connection changed. Choose the model again.');
+    const params = resolved.profile.params;
+    requireValue((params.max_tokens ?? params.max_completion_tokens)===p.limit,'Model cannot enforce this output limit.');
+    const capacity = JSON.parse(resolved.conn.limits || '{}')[p.model];
+    requireValue(!capacity || Math.ceil(p.text.length/3)+p.limit+8<=capacity,'Shorten the task or lower the output limit.');
+    return {...resolved,label:(preset?.name || p.model)+' · '+resolved.conn.name};
+  }
+
+  function start(p) {
+    viewer.checkApp(p);
+    requireValue(typeof p.id==='string' && /^[a-f0-9-]{36}$/i.test(p.id),'Review this task again.');
+    requireValue(typeof p.text==='string' && p.text.trim() && p.text.length<=8000,'Enter up to 8,000 characters.');
+    requireValue(Number.isInteger(p.limit) && p.limit>0 && p.limit<=4096,'Choose 1 to 4,096 output tokens.');
+    const fingerprint = createHash('sha256').update(JSON.stringify([p.appId,p.version,p.room,p.text,
+      p.connection,p.url,p.model,p.provider,p.preset,p.updated,p.limit])).digest('hex');
+    const existing = one('SELECT fingerprint FROM vault_tasks WHERE id=?',p.id);
+    if (existing) {
+      requireValue(existing.fingerprint===fingerprint,'This approval was already used. Review the new task.');
+      return {id:p.id};
+    }
+    requireValue(!active.has(p.appId),'A task is already running in this app.');
+    const resolved = resolve(p);
+    const {conn,profile,label} = resolved;
+    const settings = JSON.stringify(profile.params);
+    transaction(()=>{
+      run(`INSERT INTO vault_tasks(id,app,version,fingerprint,status,connection,model,label,settings,created)
+        VALUES(?,?,?,?,'queued',?,?,?,?,?)`,p.id,p.appId,p.version,fingerprint,conn.id,p.model,label,settings,Date.now());
+      // The host can reshare just the last result. Keep older usage receipts for replay protection.
+      run('UPDATE vault_tasks SET result=NULL WHERE app=? AND id<>? AND result IS NOT NULL',p.appId,p.id);
+    });
+    const controller = new AbortController();
+    const {signal} = controller;
+    const task = {controller,p};
+    active.set(p.appId,task);
+    const slot = modelQueue.acquire([{resolved}],signal,modelQueue.ticket(),conn.router!=='llama-swap');
+    function recheck() {
+      signal.throwIfAborted();
+      viewer.checkApp(p);
+      checkConnection(conn,p.model);
+      const current = resolve(p);
+      requireValue(JSON.stringify(current.profile.params)===settings,'Model settings changed.');
+    }
+    task.done = (async()=>{
+      let text='', input=null, output=null;
+      function finish(status,result=null) {
+        run('UPDATE vault_tasks SET status=?,finished=?,input_tokens=?,output_tokens=?,result=? WHERE id=?',
+          status,Date.now(),input,output,result,p.id);
+      }
+      try {
+        if (slot.ready) await slot.ready;
+        recheck();
+        if (conn.router==='llama-swap') {
+          await awaitBase(fetcher,conn,p.model,signal);
+          recheck();
+          await probe(conn.id,p.model);
+          recheck();
+        }
+        run("UPDATE vault_tasks SET status='running' WHERE id=?",p.id);
+        changed();
+        const result = await complete(fetcher,conn,profile,[{role:'user',content:p.text}],false,signal,
+          (chunk,_,usage)=>{
+            if (typeof chunk==='string') text+=chunk;
+            if (Number.isSafeInteger(usage?.prompt_tokens)) input=usage.prompt_tokens;
+            if (Number.isSafeInteger(usage?.completion_tokens)) output=usage.completion_tokens;
+          });
+        recheck();
+        const answer = visibleReply(text);
+        requireValue(answer && !result.toolCalls.length,'No display text.');
+        finish('done',answer);
+      } catch {
+        // Provider failures can contain the input or credentials.
+        finish(signal.aborted ? signal.reason===shutdown ? 'interrupted' : 'cancelled' : 'failed');
+      } finally {
+        if (slot.entry) slot.release();
+        active.delete(p.appId);
+        changed();
+      }
+    })();
+    if (slot.ready) changed();
+    return {id:p.id};
+  }
+
+  async function stop(p) {
+    viewer.checkApp(p);
+    const task = active.get(p.appId);
+    requireValue(task && task.p.id===p.id,'This task has ended.');
+    task.controller.abort();
+    await task.done;
+    return {};
+  }
+
+  function result(p) {
+    viewer.checkApp(p);
+    const row = one("SELECT result FROM vault_tasks WHERE id=? AND app=? AND version=? AND status='done'",
+      p.id,p.appId,p.version);
+    requireValue(row?.result,'Result unavailable. Check the latest task.');
+    return {text:row.result,status:'done'};
+  }
+
+  function revokeInvalid() {
+    for (const {controller,p} of active.values()) {
+      try { viewer.checkApp(p); } catch { controller.abort(); }
+    }
+  }
+
+  async function close() {
+    const tasks = [...active.values()];
+    for (const task of tasks) task.controller.abort(shutdown);
+    await Promise.all(tasks.map(task=>task.done));
+  }
+  return {start,stop,result,launchers,revokeInvalid,close};
+}

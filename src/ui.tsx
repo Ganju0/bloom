@@ -74,7 +74,7 @@ export function Btn({
     </button>
   );
 }
-export function Badge({ id, title, large = false }: { id: AppId; title?: string; large?: boolean }) {
+export function Badge({ id, title, mark, large = false }: { id: AppId; title?: string; mark?: string; large?: boolean }) {
   if (id.startsWith('vault-')) {
     const colors = ['#75e2ce','#ffb799','#aeccff','#eeafff','#ffe48d','#adafff'];
     const hash = Array.from(id).reduce((n,c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
@@ -82,7 +82,7 @@ export function Badge({ id, title, large = false }: { id: AppId; title?: string;
     const initials = (title || 'HTML').split(/\s+/).slice(0,2).map(word => Array.from(word)[0]).join('');
     return <span className={large ? 'badge' : 'glyph'} aria-hidden="true"
       style={{color, borderColor:color+'60', fontSize:large ? 17 : 12, fontWeight:700}}>
-      {initials.toUpperCase()}
+      {mark || initials.toUpperCase()}
     </span>;
   }
   const [, icon, color] = appList[id as keyof typeof appList];
@@ -204,6 +204,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect };
 export function Window({
   win,
+  mark,
   title,
   children,
   patch,
@@ -214,6 +215,7 @@ export function Window({
   headerExtra,
 }: {
   win: Win;
+  mark?: string;
   title: string;
   children: ReactNode;
   patch: (change: Partial<Win>) => void;
@@ -300,7 +302,7 @@ export function Window({
             if (!mobile && !(e.target as Element).closest('button')) maximize();
           }}
         >
-          <Badge id={win.id} title={title} />
+          <Badge id={win.id} title={title} mark={mark} />
           <strong>{title}</strong>
           <i />
           {headerExtra}

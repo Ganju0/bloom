@@ -1,6 +1,8 @@
 # Continuing Bloom
 
-**22 December · App recovery and publishing** · Run `node --test tests/vault-chat.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser` for conversation recovery after app removal. The [independent task proposal](APPLICATION-CONTROLS.md#proposed-first-independent-task) remains separate. The publisher reports the accepted commit after Git succeeds. Use `bash tests/publish.sh` to exercise it against a disposable local remote.
+**22 December · App links** · Read [the event contract](APPLICATION-CONTROLS.md#app-links). Run `node --test tests/vault-links.test.mjs` and `CHECK_LINKS=1 npm run test:browser`. The letter and map in `tests/vault-links.mjs` demonstrate separate approvals for sharing a location and asking the character about it. Restart the server and refresh both clients for the new bridge. Live provider and device checks remain due.
+
+**22 December · App recovery and publishing** · Run `node --test tests/vault-chat.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser` for conversation recovery after app removal. For [independent model tasks](APPLICATION-CONTROLS.md#independent-model-tasks), check `server/vault-tasks.mjs`, `src/vault-task.tsx` and `node --test tests/vault-tasks.test.mjs tests/swap-queue.test.mjs`. Restart the server for the task table and refresh the client for the new bridge. The publisher reports the accepted commit after Git succeeds. Use `bash tests/publish.sh` to exercise it against a disposable local remote.
 
 **22 December · Local rules and Ask** · PRs #42 and #43 add sent phrases, timer checks and redacted chat activity in local help. Run `node --test tests/reactive-event-rules.test.mjs tests/popup-assistant.test.mjs` and the Apps and Popup browser checks. Older rule receipts have no event ID. Upgrade adds that column before creating the deduplication index. Keep catalog descriptions separate from executable rules.
 

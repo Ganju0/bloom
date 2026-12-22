@@ -1,3 +1,5 @@
+import { vaultLinks } from './vault-links.mjs';
+import { vaultTasks } from './vault-tasks.mjs';
 import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
 import { liveViews, viewSchema } from './views.mjs';
@@ -327,6 +329,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Message not found in this chat.',
     );
   const viewer = vaultChat({db,one,run,getChat,getRoom,getTurn,tree,checkBranchVersion,history,installedApps});
+  const links = vaultLinks({db,one,all,run,transaction,viewer,changed});
+  const tasks = vaultTasks({db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],
@@ -601,8 +605,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   function state() {
     const wallpapers=all("SELECT room,view,revision,mime='text/html' AS live FROM wallpapers");
     const launchers = new Map();
-    for (const app of all(`SELECT id,room,title,version,source_turn AS sourceTurn
-        FROM vault_apps WHERE deleted_at IS NULL ORDER BY created_at,id`)) {
+    for (const app of links.decorate(tasks.launchers())) {
       if (!launchers.has(app.room)) launchers.set(app.room, []);
       launchers.get(app.room).push(app);
     }
@@ -2127,6 +2130,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type === 'vaultLinkRead') return links.read(p);
+    if (type === 'vaultLinkShare') return links.share(p);
+    if (type === 'vaultLinkUndo') return links.undo(p);
+    if (type === 'vaultLinkClear') return links.clear(p);
+    if (type === 'vaultTaskRun') return tasks.start(p);
+    if (type === 'vaultTaskStop') return tasks.stop(p);
+    if (type === 'vaultTaskResult') return tasks.result(p);
     if (type === 'vaultReply') return viewer.snapshot(p);
     if (type === 'vaultRevoke') return viewer.revoke(p.ticket);
     if (type === 'vaultFollow') return transaction(() => viewer.follow(p));
@@ -2156,6 +2166,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'Finish or stop this character’s pending jobs first.');
         run('INSERT INTO room_trash VALUES(?,?,?)', p.room, uid(), Date.now());
       });
+      tasks.revokeInvalid();
       changed('', 'sync');
       return {};
     }
@@ -2679,6 +2690,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           initialState,
         }),
       );
+      tasks.revokeInvalid();
       changed(sourceChat || '');
       return { app };
     } else if (type === 'vaultAppVersions') {
@@ -2687,6 +2699,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'vaultRollbackApp') {
       getRoom(p.room);
       const app = transaction(() => canvas.rollbackVaultApp(p.room, p.appId, p.versionId));
+      tasks.revokeInvalid();
       changed();
       return { app };
     } else if (type === 'vaultSaveState') {
@@ -2695,6 +2708,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'vaultDeleteApp') {
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
+      tasks.revokeInvalid();
       changed();
       return res;
     } else if (type === 'vaultRestoreApp') {
@@ -2708,6 +2722,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = installedApps.install(p);
     } else if (type === 'appPause') {
       result = installedApps.setPaused(p.id, Boolean(p.paused));
+      tasks.revokeInvalid();
       if (p.id === 'builtin-canvas' && p.paused)
         await cancel([...live.values()].filter(task => task.vaultWaiting));
     } else if (type === 'appRemove') {
@@ -3262,7 +3277,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       clearInterval(timerTick);
-      await cancel([...live.values()], shutdown);
+      await Promise.all([cancel([...live.values()], shutdown),tasks.close()]);
       await media.close();
       probes.clear();
       refreshes.clear();

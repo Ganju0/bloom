@@ -292,3 +292,40 @@ main.phone .floatingCanvasWin {
 }
 .phone .vaultChat button { min-height: 40px; }
 .vaultChat textarea { resize: vertical; }
+
+.vaultChat.taskPanel {
+  grid-template-columns: minmax(0,1fr);
+  max-height: 80%;
+  padding: 8px 12px;
+  gap: 8px;
+  overscroll-behavior: contain;
+}
+.taskPanel :is(select,textarea) { width:100%; min-width:0; }
+.taskPanel label { display:flex; gap:8px; align-items:center; font-size:12px; }
+.taskPanel input { width:5.5em; }
+.taskPanel .row { flex-wrap:wrap; }
+.taskInfo { overflow-wrap:anywhere; }
+.phone .standaloneHtml .vaultChat :is(button,input,select) { min-height:44px; }
+
+.taskPanel .taskAnswer {
+  padding: 8px;
+  border-left: 2px solid var(--accent);
+  white-space: pre-wrap;
+  font-size: 14px;
+  max-height: 10em;
+  overflow: auto;
+}
+.taskPanel > .row:first-child { gap: 12px; }
+
+.linkPanel pre {
+  margin: 0;
+  padding: 8px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 2px solid var(--accent);
+  max-height: 10em;
+  overflow: auto;
+}
+.linkPanel label { display:grid; grid-template-columns:auto minmax(0,1fr); }
+.linkPanel summary { padding:12px 0; cursor:pointer; }
+.vaultChat .appActions { flex-wrap:wrap; gap:4px; }

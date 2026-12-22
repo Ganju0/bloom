@@ -95,7 +95,30 @@ export function viewerBridge(version) {
       if(typeof text==='string' && text.trim() && text.length<=8000)
         port1.postMessage({type:'propose',text});
     };
+    window.bloom.proposeTask=text=>{
+      if(typeof text==='string' && text.trim() && text.length<=8000)
+        port1.postMessage({type:'task',text});
+    };
+    window.bloom.links={};
+    window.bloom.proposeEvent=(action,name,value,icon)=>{
+      try {
+        const json=JSON.stringify(value);
+        if(typeof action!=='string'||action.length>96||typeof name!=='string'||name.length>48||
+           !json||json.length>2048)return false;
+        port1.postMessage({type:'event',action,name,json,icon:typeof icon==='string'?icon.slice(0,4):''});
+        return true;
+      } catch {return false;}
+    };
     port1.onmessage=({data})=>{
+      if(data.type==='links'){
+        window.bloom.links=data.values;
+        dispatchEvent(new CustomEvent('bloom:links',{detail:data.values}));
+        return;
+      }
+      if(data.type==='task'){
+        dispatchEvent(new CustomEvent('bloom:task',{detail:{text:data.text,status:data.status}}));
+        return;
+      }
       window.bloom.reply=data;
       dispatchEvent(new CustomEvent('bloom:reply',{detail:data}));
     };

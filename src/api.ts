@@ -197,8 +197,13 @@ export type NoteGrant = {
 };
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
+export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn' | 'task'> & {
+  linkIcon?: string;
+  linkRevision?: string;
+  linkCount?: number;
+};
 export interface Room {
-  vaultApps?: Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn'>[];
+  vaultApps?: VaultLauncher[];
   editRevision?:string;
   backgrounds?:Partial<Record<string,string | null>>;
   characterGrant?:{enabled:boolean;images:boolean;revision:string}|null;
@@ -915,7 +920,18 @@ export type CanvasSaveVersion = {
   current: boolean;
 };
 
+export type VaultTask = {
+  id: string;
+  status: 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'interrupted';
+  label: string;
+  created: number;
+  finished: number | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+  available: number;
+};
 export type VaultApp = {
+  task?: VaultTask;
   id: string;
   room: string;
   title: string;

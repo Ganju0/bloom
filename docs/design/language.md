@@ -2,11 +2,23 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · App links
+
+Owner goal · Let a user change one installed app through another in the same character room. Implemented for one reviewed event, one receiving version and an optional launcher icon. Keep changes separate from private saves. Review and undo belong to Bloom. A character can respond through a second, editable App chat confirmation. No background model calls. The receiving Links panel keeps the latest value per name and can undo changes in reverse order. Updating or removing an app retires its links.
+
+Verification · TypeScript, build, all 52 test files and the publication dry run passed. Firefox checked the letter and map from 320 to 1920 px, cancellation, icon changes, a reviewed character reply, Undo and live reset. The HTML Vault and Plan checks passed. Server tests also covered a bookshelf and lamp, replay, stale versions, Pause, room isolation and restart. Shortened the model guide to preserve pinned history under the original small context test. The local Project Plan report includes the app sources. Physical LAN handoff, lock, reconnect and real provider behavior remain due.
+
+## 22 December · Independent model tasks
+
+Owner goal · Run one task in an installed app using an existing model. In the trusted App chat bar, review editable text, choose a saved model and output cap, then run once. Reuse the queue with separate Stop, usage and final text delivery. Keep chat messages, private instructions and tools out. Implemented for standalone windows. Input is limited to 8,000 characters and output to 1–4,096 tokens. Only the latest result is available for sharing. Saved numeric samplers and thinking controls apply to custom models. Keep free-text settings, chat prompts and tools out. Provider pricing remains unknown. Local design variants are in `data/mockups/task`.
+
+Verification · Build, TypeScript, all 51 test files, release dry run and Firefox Plan and HTML Vault passed. Browser widths covered 320, 360, 768, 1280 and 1920 px. Tested editing, cancellation, usage, error redaction, reload and explicit sharing. The queue tests cover a waiting chat after Stop and replacement of an app while queued. A local screenshot walkthrough is in Project Plan. The sandbox blocked Herdr and LAN discovery. Verify a real provider, cross-device Stop, phone lock and reconnect on physical devices.
+
 ## 22 December · Publishing feedback and app recovery
 
 Owner report · The result of publishing was unclear. Report the exact commit accepted by origin/main, distinguish a repeat run, and keep offline previews and rejected pushes separate. Verify against a disposable Git remote.
 
-Owner goal · Keep the conversation usable after a standalone HTML app disappears. Verify that removing the app ends reply access and the same branch can continue in chat after restart. Independent app tasks remain a proposal with separate approval and accounting.
+Owner goal · Keep the conversation usable after a standalone HTML app disappears. Verify that removing the app ends reply access and the same branch can continue in chat after restart. The independent task implementation above keeps separate approval and accounting.
 
 Verification · Build, TypeScript and all 50 test files passed. Firefox passed Project Plan and HTML Vault, including conversation recovery at 320 px. Disposable Git remote checks passed for publishing, repeat runs, rejection, retry and divergence. The release dry run passed. Real phone and laptop recovery remains due.
 
@@ -28,7 +40,7 @@ Owner direction · Connect standalone HTML apps to the same conversation and mod
 
 Implemented · App chat targets the selected primary conversation. The owner may share the current reply or review and send a separate text draft, including an app suggestion. Bloom runs the ordinary chat job with model tools off and forwards display snapshots for that one answer. Switching interfaces preserves the job. Each viewer has independent access tied to its app version, room, branch and turn. Pause ends these grants and cancels app messages waiting for dispatch. End sharing detaches only this window. Stop cancels the chat job. A visible app receiving the reply no longer gets a duplicate toast over its controls. Other reply notifications strip hidden reasoning and HTML.
 
-Scope · No attachments, transcript reads, direct provider requests, independent jobs or automatic sending. A granted app can retain shared text. A browser reload requires a fresh share. The broader built-in Pause repair is still open.
+App chat scope · No attachments, transcript reads, direct provider requests or automatic sending. Model task handles separate jobs. A granted app can retain shared text. A browser reload requires a fresh share. The broader built-in Pause repair is still open.
 
 Verification · The build, TypeScript, 49 test files and publication dry run passed. Firefox simulated a 320 px phone review, editing an app proposal, switching mid-stream to native chat and back, receiving the completed reply and sharing it again with one provider request. Desktop cancel, Pause from another client, Settings → Apps and Project Plan passed. Server checks covered two viewers, buffered completion, saved usage, revocation, Stop, restart, branch and version invalidation, and Pause while queued for a local model. A tight-context regression led to a shorter Canvas prompt. Canvas activity no longer advances the Notes timestamp. Repeat on a physical phone and laptop with a real model, a network interruption and a phone lock.
 

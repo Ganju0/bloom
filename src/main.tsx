@@ -785,6 +785,8 @@ function Bloom() {
     const savedApp = key !== 'appearance' && vault.get(key);
     if (savedApp) return <StandaloneApp key={savedApp.id+':'+savedApp.version}
       onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
+      choices={choices} preferred={choice?.id} connections={data.connections}
+      apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
       app={savedApp} chat={thread.chat} profile={requestProfile} model={modelName}
       paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
       busy={data.jobs.some(j=>j.chat===id && j.status==='running')}
@@ -1183,7 +1185,7 @@ function Bloom() {
         .map((k) => (
           <div key={k}>
             <button className="shortcut" onClick={() => open(k)}>
-              <Badge id={k} title={appTitle(k)} large />
+              <Badge id={k} mark={vault.get(k)?.linkIcon} title={appTitle(k)} large />
               {appTitle(k)}
             </button>
             {launcher && !mobile && (
@@ -1314,6 +1316,7 @@ function Bloom() {
           <Window
             key={w.id}
             title={appTitle(w.id)}
+            mark={vault.get(w.id)?.linkIcon}
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
@@ -1407,7 +1410,7 @@ function Bloom() {
                       : open(key)
                   }
                 >
-                  <Badge id={key} title={appTitle(key)} />
+                  <Badge id={key} mark={vault.get(key)?.linkIcon} title={appTitle(key)} />
                 </button>
               );
             })}
@@ -1477,7 +1480,7 @@ function Bloom() {
               .map((w) => (
                 <div className="row" key={w.id}>
                   <button className="line" onClick={() => open(w.id)}>
-                    <Badge id={w.id} title={appTitle(w.id)} />
+                    <Badge id={w.id} mark={vault.get(w.id)?.linkIcon} title={appTitle(w.id)} />
                     {appTitle(w.id)}
                   </button>
                   <Btn icon="X" label={'Quit ' + appTitle(w.id)} run={() => close(w.id)} />
