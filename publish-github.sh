@@ -77,7 +77,7 @@ if [[ -e .git || -L .git ]]; then
   destination=$(git remote get-url --push --all origin) || fail 'Configure origin before publishing.'
   [[ $destination != *$'\n'* ]] || fail 'Expected one push destination for origin.'
   [[ $(git config --bool --get remote.origin.mirror || true) != true ]] || fail 'Refusing a mirror push.'
-  printf 'Push main to origin (%s)\n' "$(git rev-parse --short "$head")"
+  printf 'Checking local main (%s) for publication to origin/main\n' "$(git rev-parse --short "$head")"
   if $committed_only; then
     echo 'Uncommitted changes stay local. Only existing commits will be pushed.'
   fi
@@ -89,8 +89,6 @@ if [[ -e .git || -L .git ]]; then
   if [[ -s $stage/trees ]]; then
     printf 'Outgoing commits: %s\n' "$(wc -l < "$stage/trees")"
     git log --oneline "$range"
-  else
-    echo 'No new commits yet relative to the last known origin/main.'
   fi
   if ! $committed_only; then
     # Collect exact names only. Never stage the whole working directory.
@@ -120,6 +118,9 @@ if [[ -e .git || -L .git ]]; then
       git diff --cached --stat "$head"
       unset GIT_INDEX_FILE
     fi
+  fi
+  if [[ ! -s $stage/trees ]]; then
+    echo 'No new commits or release changes selected since the last known origin/main.'
   fi
 else
   if $committed_only; then fail '--committed-only needs an existing checkout.'; fi
@@ -263,7 +264,19 @@ if $existing; then
     head=$updated
   fi
   # Pin the exact commit checked above, even if another process moves the branch.
-  git push --no-follow-tags origin "$head:refs/heads/main"
+  short=$(git rev-parse --short "$head")
+  if ! git push --porcelain --no-follow-tags origin "$head:refs/heads/main" > "$stage/push"; then
+    cat "$stage/push" >&2
+    fail "Push failed. Commit $short is saved locally. Check the Git error above before retrying."
+  fi
+  if grep -q $'^=\t' "$stage/push"; then
+    printf 'Already up to date. origin/main is at %s.\n' "$short"
+  else
+    printf 'Published %s to origin/main.\n' "$short"
+  fi
+  if [[ $destination =~ ^(https://github\.com/|git@github\.com:)([a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+)$ ]]; then
+    printf 'https://github.com/%s/commit/%s\n' "${BASH_REMATCH[2]%.git}" "$head"
+  fi
   exit 0
 fi
 

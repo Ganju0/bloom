@@ -2,6 +2,14 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Publishing feedback and app recovery
+
+Owner report · The result of publishing was unclear. Report the exact commit accepted by origin/main, distinguish a repeat run, and keep offline previews and rejected pushes separate. Verify against a disposable Git remote.
+
+Owner goal · Keep the conversation usable after a standalone HTML app disappears. Verify that removing the app ends reply access and the same branch can continue in chat after restart. Independent app tasks remain a proposal with separate approval and accounting.
+
+Verification · Build, TypeScript and all 50 test files passed. Firefox passed Project Plan and HTML Vault, including conversation recovery at 320 px. Disposable Git remote checks passed for publishing, repeat runs, rejection, retry and divergence. The release dry run passed. Real phone and laptop recovery remains due.
+
 ## 22 December · Local rules and Ask
 
 Owner goal · Let the owner inspect and control automation. PRs #42 and #43 add room rules and explain the scope of local help. Sent phrases run in the chat transaction. The server checks timers every 15 seconds and waits one interval before the first recurring run. Each due rule has its own event ID. Upgrade preserves earlier receipts. Changing chats clears Ask answers and drafts. Recent session labels can span rooms, while redacted Activity belongs to the selected chat.

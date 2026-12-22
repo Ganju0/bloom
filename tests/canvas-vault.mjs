@@ -242,4 +242,17 @@ export async function checkCanvasVault(p, core, shot) {
   await wall.waitFor({state:'detached'});
   await p.setViewportSize({width:320,height:568});
   await p.locator('iframe.wall[src*="view=mobile"]').waitFor();
+
+  // Removing the interface on another device leaves its reviewed conversation intact.
+  const removed = core.state().rooms.flatMap(r=>r.vaultApps).find(a=>a.title==='Lantern Counter');
+  assert.ok(removed);
+  await core.action('vaultDeleteApp',{room:removed.room,appId:removed.id});
+  await button('Home').tap();
+  await button('Lantern Counter').waitFor({state:'detached'});
+  await button('Chat').tap();
+  const transcript = p.locator('.stream');
+  await transcript.getByText('Light the lantern',{exact:true}).waitFor();
+  await transcript.getByText('The lantern glows.',{exact:true}).waitFor();
+  assert.equal(requests,1);
+  await shot('app-chat-recovered-320');
 }

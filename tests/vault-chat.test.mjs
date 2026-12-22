@@ -101,3 +101,28 @@ test('Pause detaches an in-flight viewer and Stop independently cancels the chat
   assert.equal(installed.find(a=>a.id==='builtin-notes-tools').lastRunAt,null);
   assert.ok(installed.find(a=>a.id==='builtin-canvas').lastRunAt);
 });
+
+test('removing an app ends sharing and preserves a playable chat branch across restart',async t=>{
+  const f = await setup(t);
+  f.script(()=>({content:'Behind the door is a lantern.'}));
+  const share = await f.sendApp();
+  await f.done();
+  const {appId,room} = f.target;
+  await f.act('vaultDeleteApp',{appId,room});
+  await f.act('vaultRestoreApp',{appId,room});
+  await assert.rejects(f.read(share),/ended/);
+  const restored = await f.follow();
+  await f.act('vaultDeleteApp',{appId,room,permanent:true});
+  await assert.rejects(f.read(restored),/ended/);
+  await f.restart();
+  assert.equal(f.thread().chat.leaf,share.leaf);
+  assert.equal(f.thread().runs.filter(r=>r.id===share.job).length,1);
+  await f.send({text:'Pick up the lantern'});
+  await f.done();
+  assert.deepEqual(f.requests.at(-1).messages.slice(-3).map(m=>[m.role,m.content]),[
+    ['user','Open the door'],
+    ['assistant','Behind the door is a lantern.'],
+    ['user','Pick up the lantern'],
+  ]);
+  assert.equal(f.requests.length,2);
+});

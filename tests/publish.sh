@@ -129,6 +129,9 @@ grep -q 'Uncommitted changes stay local' <<<"$out"
 [[ $(remote_head) == "$first" ]]
 ./publish-github.sh --committed-only > push.log 2>&1 || { cat push.log; exit 1; }
 [[ $(remote_head) == "$second" && $(git write-tree) == "$index" ]]
+grep -Fq "Published $(git rev-parse --short HEAD) to origin/main." push.log
+# Git rewrites this fixture to a file URL. Only real GitHub destinations get commit links.
+if grep -q '^https://github.com/' push.log; then exit 1; fi
 grep -q 'Still editing' README.md
 [[ $(git rev-parse HEAD^) == "$first" ]]
 git restore --staged --worktree -- README.md
@@ -150,6 +153,7 @@ echo 'export const layout = {};' > src/new-layout.mjs
 rm tests/compare.mjs
 index=$(git write-tree)
 out=$(./publish-github.sh --dry-run)
+if grep -q 'No new commits' <<<"$out"; then exit 1; fi
 grep -q 'src/new-layout.mjs' <<<"$out"
 grep -q 'server/new-file.mjs' <<<"$out"
 grep -q 'tests/compare.mjs' <<<"$out"
@@ -175,6 +179,7 @@ for path in src/new-layout.mjs tests/diagnostics.test.mjs; do
 done
 git restore --staged -- scratch.txt
 ./publish-github.sh > push.log 2>&1
+grep -Fq "Already up to date. origin/main is at $(git rev-parse --short HEAD)." push.log
 [[ $(git rev-parse HEAD) == "$second" && $(remote_head) == "$second" ]]
 
 # A failed push leaves the checked commit ready for a retry.
@@ -182,6 +187,8 @@ printf '#!/bin/sh\nexit 1\n' > "$TEST_REMOTE/hooks/pre-receive"
 chmod +x "$TEST_REMOTE/hooks/pre-receive"
 echo 'Retry fixture' >> README.md
 if ./publish-github.sh > rejected.log 2>&1; then exit 1; fi
+grep -Fq "Push failed. Commit $(git rev-parse --short HEAD) is saved locally." rejected.log
+if grep -q '^Published ' rejected.log; then exit 1; fi
 retry=$(git rev-parse HEAD)
 [[ $(git rev-parse HEAD^) == "$second" && $(remote_head) == "$second" ]]
 rm "$TEST_REMOTE/hooks/pre-receive"

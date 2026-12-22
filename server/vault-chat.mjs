@@ -13,6 +13,8 @@ export function vaultChat({db, one, run, getChat, getRoom, getTurn, tree, checkB
     WHEN NEW.id='builtin-canvas' AND NEW.paused=1 BEGIN DELETE FROM vault_viewers; END;
     CREATE TEMP TRIGGER vault_change AFTER UPDATE OF version,deleted_at ON main.vault_apps
     BEGIN DELETE FROM vault_viewers WHERE app=NEW.id; END;
+    CREATE TEMP TRIGGER vault_remove AFTER DELETE ON main.vault_apps
+    BEGIN DELETE FROM vault_viewers WHERE app=OLD.id; END;
     CREATE TEMP TRIGGER vault_leave AFTER UPDATE OF leaf ON main.chats
     WHEN NEW.leaf IS NOT OLD.leaf BEGIN DELETE FROM vault_viewers WHERE chat=NEW.id; END;
     CREATE TEMP TRIGGER vault_trash AFTER INSERT ON main.room_trash

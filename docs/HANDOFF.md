@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**22 December · App recovery and publishing** · Run `node --test tests/vault-chat.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser` for conversation recovery after app removal. The [independent task proposal](APPLICATION-CONTROLS.md#proposed-first-independent-task) remains separate. The publisher reports the accepted commit after Git succeeds. Use `bash tests/publish.sh` to exercise it against a disposable local remote.
+
 **22 December · Local rules and Ask** · PRs #42 and #43 add sent phrases, timer checks and redacted chat activity in local help. Run `node --test tests/reactive-event-rules.test.mjs tests/popup-assistant.test.mjs` and the Apps and Popup browser checks. Older rule receipts have no event ID. Upgrade adds that column before creating the deduplication index. Keep catalog descriptions separate from executable rules.
 
 **22 December · HTML recovery** · A shared reader in `server/canvas-html.mjs` handles fenced documents and complete raw HTML in existing replies. No migration or regeneration is needed. Restart the Node server and refresh the client together. Test with `node --test tests/canvas-html.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`.

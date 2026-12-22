@@ -158,7 +158,7 @@ window.addEventListener('bloom:reply', ({detail}) => {
 choice.onclick = () => window.bloom?.propose?.('Open the door');
 ```
 
-The host checks the opaque frame source and version, then delivers through a private MessagePort. A temporary server ticket binds the saved app version, room, chat, branch context, reply and job for up to 30 minutes. The host refreshes saved checkpoints while visible. It releases the ticket on completion, close, chat switch or End sharing. Pause cancels waiting app submissions and cuts off delivery to every viewer. Resume never revives a ticket. To cancel active inference use Stop. Reload or server restart requires fresh approval. A recipient may keep earlier text. No raw provider events, model credentials or other chat messages are shared.
+The host checks the opaque frame source and version, then delivers through a private MessagePort. A temporary server ticket binds the saved app version, room, chat, branch context, reply and job for up to 30 minutes. The host refreshes saved checkpoints while visible. It releases the ticket on completion, close, chat switch or End sharing. Moving the app to Trash or permanently deleting it revokes its tickets immediately. Restoring the app requires a new approval and leaves the original chat intact. Pause cancels waiting app submissions and cuts off delivery to every viewer. Resume never revives a ticket. To cancel active inference use Stop. Reload or server restart requires fresh approval. A recipient may keep earlier text. No raw provider events, model credentials or other chat messages are shared.
 
 Owner decision · Bloom keeps the readable conversation available in standard chat. A choice that sends a turn needs a durable text label so the transcript still makes sense if the interface disappears. Store replies through the same conversation service. Local animation, private simulation state and independent model jobs stay separate.
 
@@ -171,6 +171,17 @@ Proposed contract · Bind each operation to the approved app version, room and i
 | Run an independent task | Resolve a saved model on the server. Use only the task input, approved profile settings and explicitly shared app data. | Show model, cost or usage and Stop. Verify that the task inherits no chat history or tools and writes no dialogue into the main chat. |
 
 Use Bloom’s queue and job records for both kinds of generation. Keep a record of the settings actually used. Distinguish closing a viewer from cancelling a job. A character’s permission to update an app grants the app no authority to call a model.
+
+### Proposed first independent task
+
+An installed app can suggest a short text task, for example naming three locations on a map. Bloom shows a separate review sheet with the complete editable input, chosen saved model, provider, output cap and any known price. Make the absence of a price clear. Default to one request. Cancelling the sheet costs nothing. Keep this separate from Send & share reply.
+
+- The host binds confirmation to the room, installed app version, selected model revision and final input. Repeated taps and reconnects reuse the same task ID. A changed model or app requires new approval.
+- The server sends only the reviewed input, with validated sampler settings. Exclude character and preset prompts, chat history, memories, app saves and tools. Reuse the existing model queue and cancellation path. Keep the task independent of chat turns and branch changes.
+- The host tracks queued, running, completed, cancelled, interrupted and failed tasks with model, settings, usage and Stop. Closing the window detaches the viewer. Pause or removal cancels pending work, requests cancellation of active work and ends delivery. Provider usage may already have accrued.
+- Deliver only the final display text and status to the approved instance. Reopening requires explicit approval to share any retained result. Never replay a paid request automatically after restart.
+
+First check · Compare the captured request with the reviewed input. Put distinct test strings in the card, chat, preset prompt and private save. Verify absence from the provider request. Queue a normal chat behind the task, stop the task from a second client, then check that chat proceeds unchanged. Repeat with an app update while waiting and verify that no obsolete request starts.
 
 ## Desktop actions and observation
 
