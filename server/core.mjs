@@ -2129,6 +2129,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         transaction(() => {
           recheck();
           commit(result);
+          installedApps.recordRun('builtin-live-views');
           finish('done');
         });
       } catch {

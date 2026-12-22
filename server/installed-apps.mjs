@@ -204,13 +204,44 @@ export function installedAppsStore({ one, all, run }) {
     };
   }
 
+  function builtinLastRuns() {
+    return {
+      'builtin-notes-tools':
+        one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('notes_read','notes_list') AND status='ok'")?.at || null,
+      'builtin-memory':
+        one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('memory_search','memory_save','memory_update','memory_delete') AND status='ok'")?.at || null,
+      'builtin-character-edit':
+        one(`SELECT MAX(a.at) AS at
+          FROM app_activity a
+          LEFT JOIN jobs j ON j.id=a.job AND j.chat=a.chat
+          LEFT JOIN character_drafts d ON d.job=a.job AND d.chat=a.chat
+          WHERE (a.tool IN ('character_read','character_images') AND a.status='ok')
+             OR (a.tool='character_propose' AND (
+               a.status IN ('applied','undone')
+               OR (a.status='staged' AND d.status='pending' AND j.status='done')
+             ))`)?.at || null,
+      'builtin-live-views':
+        one("SELECT MAX(at) AS at FROM app_activity WHERE (tool='view_read' AND status='ok') OR (tool IN ('view_create','view_patch') AND status='saved')")?.at || null,
+      'builtin-media-studio':
+        one(`SELECT MAX(a.at) AS at
+          FROM app_activity a
+          LEFT JOIN comfy_jobs m ON a.tool='comfy_generate' AND m.id=json_extract(a.sources,'$.media')
+            AND m.chat=a.chat AND m.turn=a.turn
+          WHERE (a.tool IN ('comfy_list_workflows','comfy_inspect_workflow','comfy_import_workflow','comfy_configure_ui','comfy_list_models','comfy_list_media','comfy_send_to_studio','comfy_set_wallpaper') AND a.status='ok')
+             OR (a.tool='comfy_generate' AND m.status='done')`)?.at || null,
+      'builtin-canvas':
+        one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('canvas_share','vault_follow','vault_send') AND status='shared'")?.at || null,
+    };
+  }
+
   function list() {
-    // Also surface latest activity timestamp for builtin-notes-tools if recorded in app_activity
-    const lastNotes = one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('notes_read','notes_list')")?.at || null;
+    // Surface latest successful activity timestamp for every built-in app from redacted app_activity.
+    const latest = builtinLastRuns();
     return all('SELECT * FROM installed_apps ORDER BY builtin ASC, paused ASC, name COLLATE NOCASE ASC').map((row) => {
       const item = format(row);
-      if (item.id === 'builtin-notes-tools' && lastNotes && (!item.lastRunAt || lastNotes > item.lastRunAt)) {
-        item.lastRunAt = lastNotes;
+      const activityAt = latest[item.id] ?? null;
+      if (activityAt && (!item.lastRunAt || activityAt > item.lastRunAt)) {
+        item.lastRunAt = activityAt;
       }
       return item;
     });

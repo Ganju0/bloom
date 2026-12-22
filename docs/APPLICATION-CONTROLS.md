@@ -12,7 +12,7 @@ Saved apps use the room’s Vault and run scripts in sandboxed frames. The host 
 
 The [coding tool roadmap](ROADMAP.md#app-builder-with-interchangeable-coding-tools) proposes Pi first and an optional Aider comparison. Treat a coding request as a proposal for one versioned app. Only an approved job can receive a limited copy of its source, a task and selected diagnostics. A repository map is additional model input. Exclude other apps, credentials, conversation history and host files. Keep the worker isolated independently of prompt instructions, CLI settings and Git. Review the patch and preview before applying a version. Recheck scope, cancellation and revision at publication. Record the result in Activity. A character cannot select a host workspace, invoke a shell or elevate its role by choosing a coding backend.
 
-**Current limits** · Pause covers all six built-ins at preview, dispatch and commit. It cannot recall data already sent. Approved job explanations use a 450-token cap and temperature 0.2. Disclosure history follows the selected room. Ask provides local help. Ovis remains under human control.
+**Current limits** · Pause covers all six built-ins at preview, dispatch and commit. It cannot recall data already sent. Approved job explanations use a 450-token cap and temperature 0.2. Disclosure history follows the selected room. Last run reflects successful built-in activity. Ask provides local help. Ovis remains under human control.
 
 ## Profile boundary
 
