@@ -1,3 +1,4 @@
+import { sanitizeErrorText } from './sanitize-error.mjs';
 const UI_ONLY_TYPES = new Set([
   'Note',
   'MarkdownNote',
@@ -956,10 +957,7 @@ function coerceValue(val, type, current, options) {
 
 export function sanitizeComfyError(err) {
   const raw = typeof err === 'string' ? err : err?.exception_message || err?.message || 'Generation failed.';
-  const clean = String(raw)
-    .replace(/\/(?:home|Users|mnt|tmp|var|etc)\/[^\s"':]+/g, '[path]')
-    .replace(/https?:\/\/[^\s"']+/g, '[url]')
-    .slice(0, 320);
+  const clean = sanitizeErrorText(raw, 320);
   if (err && typeof err === 'object' && err.node_type) {
     return `${err.node_type} (#${err.node_id || '?'}): ${err.exception_type ? err.exception_type + ' — ' : ''}${clean}`;
   }

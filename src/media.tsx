@@ -1668,18 +1668,22 @@ export function MediaStudio({
             <div className="row mediaActions">
               {inspectAsset.kind === 'image' && (
                 <>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      act('mediaUseWallpaper', {
-                        id: inspectAsset.id,
-                        room: room.id,
-                        view: isPhoneViewport() ? 'mobile' : 'desktop',
-                      })
-                    }
-                  >
-                    Use as wallpaper
-                  </button>
+                  {(inspectAsset.room === room.id || inspectAsset.sharedGlobal) &&
+                    ['image/png', 'image/jpeg', 'image/webp'].includes(inspectAsset.mime) &&
+                    inspectAsset.sizeBytes <= 8 * 1024 * 1024 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          act('mediaUseWallpaper', {
+                            id: inspectAsset.id,
+                            room: room.id,
+                            view: isPhoneViewport() ? 'mobile' : 'desktop',
+                          })
+                        }
+                      >
+                        Use as wallpaper
+                      </button>
+                    )}
                   {(inspectAsset.room === room.id || inspectAsset.sharedGlobal) && workflow?.bindings.some((b) => b.slot === 'image' || b.type === 'image') && (
                     <button
                       type="button"

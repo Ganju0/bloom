@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS diagnostic_approvals(
   model_id TEXT NOT NULL,
   destination_remote INTEGER NOT NULL,
   destination_label TEXT NOT NULL,
+  destination_url TEXT NOT NULL DEFAULT '',
   payload_json TEXT NOT NULL,
   status TEXT NOT NULL,
   explanation TEXT,
@@ -250,6 +251,22 @@ export function buildDiagnosticReport(job, meta = null, workflowKind = 'image') 
 }
 
 export function createDiagnosticsSystem({ one, all, run, transaction }) {
+  try {
+    const cols = all('PRAGMA table_info(diagnostic_approvals)');
+    if (cols.length && !cols.some((c) => c.name === 'destination_url')) {
+      run("ALTER TABLE diagnostic_approvals ADD COLUMN destination_url TEXT NOT NULL DEFAULT ''");
+    }
+  } catch {}
+  function endpointFingerprint(url) {
+    const raw = String(url || '').trim();
+    if (!raw) return '';
+    try {
+      const u = new URL(raw);
+      return sha256(`${u.protocol.toLowerCase()}//${u.host.toLowerCase()}${u.pathname.replace(/\/+$/, '')}`);
+    } catch {
+      return sha256(raw);
+    }
+  }
   function ensureSettingsRow() {
     let row = one('SELECT enabled, revision, updated_at FROM diagnostic_settings WHERE id=1');
     if (!row) {
@@ -336,6 +353,7 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
     const report = buildDiagnosticReport(job, meta, wf?.kind || 'image');
     const jobRevision = computeJobRevision(job, meta);
     const remote = isRemoteEndpoint(connection.url);
+    const destUrl = endpointFingerprint(connection.url);
     const destLabel = destinationLabelFor(connection, cleanModel);
     const approvalId = randomUUID();
     const now = Date.now();
@@ -345,8 +363,8 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
     run(
       `INSERT INTO diagnostic_approvals(
         id, room, job_id, job_revision, settings_revision, connection_id, model_id,
-        destination_remote, destination_label, payload_json, status, explanation, created_at, expires_at
-      ) VALUES(?,?,?,?,?,?,?,?,?,?,'preview',NULL,?,?)`,
+        destination_remote, destination_label, destination_url, payload_json, status, explanation, created_at, expires_at
+      ) VALUES(?,?,?,?,?,?,?,?,?,?,?,'preview',NULL,?,?)`,
       approvalId,
       room,
       job.id,
@@ -356,6 +374,7 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
       cleanModel,
       remote ? 1 : 0,
       destLabel,
+      destUrl,
       payloadJson,
       now,
       expiresAt,
@@ -379,7 +398,7 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
     };
   }
 
-  function claimApproval({ approvalId, room, jobId, connectionId, modelId }) {
+  function claimApproval({ approvalId, room, jobId, connectionId, modelId, connectionUrl }) {
     return transaction(() => {
       const settings = ensureSettingsRow();
       ensure(settings.enabled, 'Job diagnostics were turned off. Re-enable and preview again.');
@@ -400,6 +419,18 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
         approval.connection_id === connectionId && approval.model_id === modelId,
         'Destination model or provider changed. Preview again before sending.',
       );
+      if (connectionUrl !== undefined) {
+        ensure(
+          isRemoteEndpoint(connectionUrl) === Boolean(approval.destination_remote),
+          'The connection endpoint changed between local and remote. Preview again.',
+        );
+        if (approval.destination_url) {
+          ensure(
+            endpointFingerprint(connectionUrl) === approval.destination_url,
+            'The connection endpoint URL changed after preview. Preview again before sending.',
+          );
+        }
+      }
 
       const job = ensure(one('SELECT * FROM comfy_jobs WHERE id=?', jobId), 'Job not found.');
       ensure(job.room === room, 'This job belongs to another room.');

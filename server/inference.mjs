@@ -1,3 +1,4 @@
+import { sanitizeErrorText } from './sanitize-error.mjs';
 import { commandEngine } from './engines.mjs';
 
 export function endpoint(input) {
@@ -358,10 +359,10 @@ async function receive(
     }
     break;
   }
-  if (!response.ok)
-    throw Error(
-      'Model returned HTTP ' + response.status + ': ' + (await response.text()).slice(0, 220),
-    );
+  if (!response.ok) {
+    const detail = sanitizeErrorText(await response.text(), 220);
+    throw Error('Model returned HTTP ' + response.status + (detail ? ': ' + detail : ''));
+  }
   const calls = new Map();
   let finishReason = null;
   function collectCalls(list) {
@@ -385,7 +386,7 @@ async function receive(
   }
   function consume(data) {
     signal.throwIfAborted();
-    if (data.error) throw Error(data.error.message || 'Generation failed');
+    if (data.error) throw Error(sanitizeErrorText(data.error.message, 260) || 'Generation failed');
     const choice = data.choices?.[0],
       delta = choice?.delta || choice?.message;
     collectCalls(delta?.tool_calls);
