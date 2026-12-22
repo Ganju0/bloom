@@ -532,8 +532,8 @@ main .top .pop:has(.pages) {
   flex: 1;
 }
 .phone .grip button {
-  height: 24px;
-  min-height: 24px;
+  height: 22px;
+  min-height: 22px;
 }
 .phone .grip {
   overflow: hidden;
@@ -554,7 +554,7 @@ main[data-reduced='true'] * {
     white-space: normal;
   }
   .phone .bottom .pop {
-    max-height: calc(var(--phone-height, 100dvh) - 96px);
+    max-height: calc(var(--phone-height, 100dvh) - 112px);
   }
   .settingRow {
     font-size: calc(14px * var(--ui, 1));
@@ -883,9 +883,11 @@ main.desktop[data-glass='room'] .panes .chat:after {
 }
 .phone .bottom {
   justify-items: start;
+  padding-top: 28px;
 }
 .phone .bottom .pop {
   width: min(286px, 100%);
+  max-height: calc(var(--phone-height, 100dvh) - 112px);
 }
 /* Only the composer menu uses compact rows. Keep the entire row tappable. */
 .pop .interior .menuRows button.settingRow:not(.pin, .cover, .primary) {
@@ -1499,8 +1501,8 @@ main :is(.shade.samplerSheet, .shade.attached.samplerSheet) .pop:has(.samplerQui
   height:auto;
   max-height:min(82dvh,calc(var(--phone-height,100dvh) - 72px));
 }
-.samplerQuick .page {flex:1 1 auto}
-.samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto}
+.samplerQuick .page {flex:1 1 auto; min-height:0}
+.samplerSheet .pop:has(.samplerQuick) :is(.interior, .samplerQuick) {flex:1 1 auto; min-height:0}
 
 .memoryPanel {
   min-width: 0;
