@@ -19,7 +19,7 @@ type Props = {
 
 const names: Record<string,string> = {
   notes:'Notes', character:'Character', view:'Live view', memory:'Memory',
-  comfy:'Media Studio', canvas:'Canvas', unknown:'Other',
+  comfy:'Media Studio', canvas:'Canvas', job:'Job diagnostics', unknown:'Other',
 };
 
 function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {

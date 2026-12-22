@@ -2,7 +2,7 @@ import { AppActivity } from './activity';
 import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
 import { notesGrant } from '../server/app-tools.mjs';
-import { api, type Chat, type DiagnosticState, type InstalledApp, type Note, type NoteGrant, type Room, type Thread } from './api';
+import { api, type Chat, type DiagnosticDisclosure, type DiagnosticState, type InstalledApp, type Note, type NoteGrant, type Room, type Thread } from './api';
 import { LinkRow, Switch, usePage } from './menus';
 import { Btn, Icon } from './ui';
 
@@ -36,8 +36,10 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   const elsewhere=!active && access.character.noteGrants?.length;
   const comfy=access.character.comfy||{enabled:true,confirm:false,active:false};
   const diag=access.diagnostics;
+  const diagDisclosures=access.character.diagnosticDisclosures
+    ?? (diag?.disclosures||[]).filter((d)=>d.room===access.character.id);
   const diagDetail=diag?.enabled
-    ? (diag.disclosures.length ? `On · ${diag.disclosures.length} ${diag.disclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
+    ? (diagDisclosures.length ? `On · ${diagDisclosures.length} ${diagDisclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
     : 'Off';
   async function updateComfy(patch:{enabled?:boolean;confirm?:boolean}) {
     setComfyBusy(true);
@@ -52,7 +54,7 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   }
   if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
   if(editing==='notes') return <NotesAccess {...access} close={text=>{tell(text);show('');}}/>;
-  if(editing==='diagnostics') return <JobDiagnosticsSettings diagnostics={diag} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
+  if(editing==='diagnostics') return <JobDiagnosticsSettings room={access.character.id} diagnostics={diag} disclosures={diagDisclosures} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
   return <div>
     <h3>AI access · {access.character.card.name}</h3>
     <div className="group">
@@ -86,15 +88,14 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   </div>;
 }
 
-function JobDiagnosticsSettings({diagnostics,refresh,close}:{diagnostics?:DiagnosticState;refresh:()=>Promise<void>;close:(text:string)=>void}) {
+function JobDiagnosticsSettings({room,diagnostics,disclosures,refresh,close}:{room:string;diagnostics?:DiagnosticState;disclosures:DiagnosticDisclosure[];refresh:()=>Promise<void>;close:(text:string)=>void}) {
   const [busy,setBusy]=useState(false);
   const [err,setErr]=useState('');
   const enabled=!!diagnostics?.enabled;
-  const disclosures=diagnostics?.disclosures||[];
   async function toggle(next:boolean){
     setBusy(true);setErr('');
     try{
-      await api('diagnosticSettings',{enabled:next,expectedRevision:diagnostics?.revision});
+      await api('diagnosticSettings',{room,enabled:next,expectedRevision:diagnostics?.revision});
       await refresh();
     }catch(e){
       setErr(e instanceof Error?e.message:'Could not update job diagnostics.');

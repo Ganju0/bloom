@@ -506,12 +506,19 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
     };
   }
 
-  function listDisclosures(limit = 30) {
+  function listDisclosures(limit = 30, room = null) {
     const bounded = Math.max(1, Math.min(50, Number(limit) || 30));
-    return all(
-      'SELECT * FROM diagnostic_disclosures ORDER BY created_at DESC, rowid DESC LIMIT ?',
-      bounded,
-    ).map((row) => ({
+    const rows = room
+      ? all(
+          'SELECT * FROM diagnostic_disclosures WHERE room=? ORDER BY created_at DESC, rowid DESC LIMIT ?',
+          room,
+          bounded,
+        )
+      : all(
+          'SELECT * FROM diagnostic_disclosures ORDER BY created_at DESC, rowid DESC LIMIT ?',
+          bounded,
+        );
+    return rows.map((row) => ({
       id: row.id,
       room: row.room,
       chat: row.chat || null,

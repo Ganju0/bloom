@@ -58,6 +58,8 @@ export function diagnosticsFetch(url, options) {
 
   if (u.endsWith('/chat/completions')) {
     const body = JSON.parse(options.body || '{}');
+    assert.equal(body.max_tokens, 450, 'diagnostic LLM request must cap max_tokens at 450');
+    assert.equal(body.temperature, 0.2, 'diagnostic LLM request must send temperature 0.2');
     assert.equal(body.tools, undefined, 'diagnostic LLM request must not advertise tools');
     assert.equal(body.messages.length, 2, 'diagnostic LLM request must only send system + redacted report');
     const serialized = JSON.stringify(body);

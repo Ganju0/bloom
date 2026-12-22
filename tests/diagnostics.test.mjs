@@ -529,3 +529,115 @@ test('execution OOM and unknown errors map to bounded allowlisted reports withou
     rmSync(dir2, { recursive: true, force: true });
   }
 });
+
+test('diagnosticExplain sends max_tokens 450 and temperature 0.2, and disclosures scope per room before limit (F-09, F-10)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-diag-f09-f10-'));
+  try {
+    const { core, llmCalls } = makeCoreWithMocks(dir);
+    const roomA = core.state().rooms[0].id;
+    const roomB = (await core.action('room', { name: 'Room B Isolated' })).room;
+    const chatA = core.state().chats.find((c) => c.room === roomA).id;
+
+    await core.action('connect', {
+      name: 'Local Llama',
+      url: 'http://127.0.0.1:8080/v1',
+      key: 'sk-local-secret-9999',
+      models: ['local-diag-model'],
+    });
+    const conn = core.state().connections.find((c) => c.name === 'Local Llama');
+    await core.action('comfyConfig', { url: 'http://127.0.0.1:8188' });
+    const wfA = (await core.action('comfyImport', { name: 'RoomA Workflow', workflowJson: JSON.stringify(apiWorkflow) })).workflow;
+    const wfB = (await core.action('comfyImport', { name: 'RoomB Workflow', workflowJson: JSON.stringify(apiWorkflow) })).workflow;
+
+    await core.action('diagnosticSettings', { enabled: true, room: roomA });
+
+    // Create 1 failed job in roomA and explain it
+    const jobA = await waitForJobTerminal(
+      core,
+      (await core.action('comfyRun', { room: roomA, chat: chatA, workflowId: wfA.id, values: { '1.text': 'SECRET_A' } })).job.id,
+    );
+    const prevA = await core.action('diagnosticPreview', {
+      room: roomA,
+      jobId: jobA.id,
+      connectionId: conn.id,
+      modelId: 'local-diag-model',
+    });
+    await core.action('diagnosticExplain', {
+      room: roomA,
+      jobId: jobA.id,
+      approvalId: prevA.approvalId,
+      connectionId: conn.id,
+      modelId: 'local-diag-model',
+    });
+
+    // F-09: Verify exact wire payload parameters, message count, no tools, and redaction
+    assert.equal(llmCalls.length, 1);
+    const req = llmCalls[0].payload;
+    assert.equal(req.max_tokens, 450, 'diagnostic request must send max_tokens: 450');
+    assert.equal(req.temperature, 0.2, 'diagnostic request must send temperature: 0.2');
+    assert.equal(req.tools, undefined, 'diagnostic request must not send tools');
+    assert.equal(req.messages.length, 2, 'diagnostic request must send system + report messages');
+    assert.equal(req.messages[0].role, 'system');
+    assert.equal(req.messages[1].role, 'user');
+    const serialized = JSON.stringify(req);
+    assert.equal(serialized.includes('sk-local-secret-9999'), false);
+    assert.equal(serialized.includes('SECRET_A'), false);
+    assert.equal(serialized.includes(`${linuxHome}/`), false);
+
+    // F-10: Create 32 disclosures in roomB so roomB would crowd out roomA if LIMIT were applied globally
+    const jobB = await waitForJobTerminal(
+      core,
+      (await core.action('comfyRun', { room: roomB, workflowId: wfB.id, values: { '1.text': 'SECRET_B' } })).job.id,
+    );
+    for (let i = 0; i < 32; i++) {
+      const prevB = await core.action('diagnosticPreview', {
+        room: roomB,
+        jobId: jobB.id,
+        connectionId: conn.id,
+        modelId: 'local-diag-model',
+      });
+      await core.action('diagnosticExplain', {
+        room: roomB,
+        jobId: jobB.id,
+        approvalId: prevB.approvalId,
+        connectionId: conn.id,
+        modelId: 'local-diag-model',
+      });
+    }
+
+    // Room A settings and state must return only Room A's disclosure, not crowded out by Room B's 32
+    const settingsA = await core.action('diagnosticSettings', { enabled: true, room: roomA });
+    assert.equal(settingsA.diagnostics.disclosures.length, 1);
+    assert.equal(settingsA.diagnostics.disclosures[0].room, roomA);
+    assert.equal(settingsA.diagnostics.disclosures[0].workflowName, 'RoomA Workflow');
+
+    const settingsB = await core.action('diagnosticSettings', { enabled: true, room: roomB });
+    assert.equal(settingsB.diagnostics.disclosures.length, 30);
+    assert.ok(settingsB.diagnostics.disclosures.every((d) => d.room === roomB));
+
+    const st = core.state();
+    const stateRoomA = st.rooms.find((r) => r.id === roomA);
+    const stateRoomB = st.rooms.find((r) => r.id === roomB);
+    assert.equal(stateRoomA.diagnosticDisclosures.length, 1);
+    assert.equal(stateRoomA.diagnosticDisclosures[0].room, roomA);
+    assert.equal(stateRoomB.diagnosticDisclosures.length, 30);
+    assert.ok(stateRoomB.diagnosticDisclosures.every((d) => d.room === roomB));
+
+    // Stale/deleted room selection must be rejected
+    await assert.rejects(
+      () => core.action('diagnosticSettings', { enabled: true, room: 'nonexistent-room-id' }),
+      /not found/i,
+    );
+
+    // Activity in chatA includes the redacted job_diagnostic entry
+    const threadA = core.thread(chatA);
+    const diagActions = (threadA.recentActions || []).filter((a) => a.tool === 'job_diagnostic');
+    assert.equal(diagActions.length, 1);
+    assert.equal(diagActions[0].status, 'ok');
+    assert.equal(JSON.stringify(diagActions[0]).includes('SECRET_A'), false);
+
+    core.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

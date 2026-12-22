@@ -15,7 +15,7 @@ Copy the paragraph below and replace **A** with one assignment letter. Give each
 | A · F-02 | Make Pause effective for built-in tools | Fixed in this checkout. Verify the regression and browser checks on the target branch. |
 | B · F-08 | Preserve a CHARX main icon | Fixed in this checkout. Verify the regression on the target branch before assigning. |
 | C · F-06 | Stabilize the Live view phone regression | Fixed in this checkout. Verify touch and mouse coverage before assigning. |
-| D · F-09 and F-10 | Correct diagnostic requests and disclosure scope | Start after A merges. Both edit the server dispatcher. |
+| D · F-09 and F-10 | Correct diagnostic requests and disclosure scope | Fixed in this checkout. Verify diagnostics and activity regressions on the target branch. |
 | E · F-11 | Report actual tool activity | Follow A and D. Reuse the runtime checks from A. |
 
 If only one agent is available, start with A. Merge ready independent fixes individually. Rebase the remaining branches and regenerate the build after resolving source conflicts. All branches may touch shared plan documents and generated files. Preserve unrelated edits and stable plan IDs. Do not accept an entire generated bundle from one side of a conflict.
