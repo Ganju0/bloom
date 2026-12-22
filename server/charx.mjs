@@ -142,7 +142,7 @@ export function writeCharx(original, portrait, attachments) {
   data.assets = assets.filter(a => {
     check(typeof a?.uri === 'string');
     const path = embedded(a.uri);
-    if (mainIcon(a) && (portrait || path || a.uri === 'ccdefault:')) return false;
+    if (mainIcon(a) && (portrait || path)) return false;
     if (path) {
       check(attachments.has(path), 'Missing embedded CHARX asset.');
       files.set(path, attachments.get(path));

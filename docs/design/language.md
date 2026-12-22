@@ -2,6 +2,16 @@
 
 Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
+## 22 December · Room apps and live wallpaper
+
+Owner direction · Let a character make single-file HTML apps and live wallpaper in normal chat. The user previews the reply and chooses Install app or Set wallpaper. The suggestion changes which action appears first. It grants no permission. The server checks the reviewed HTML against the assistant turn in this room.
+
+Implemented · Launch room Vault apps from phone Home or desktop Apps in ordinary windows. Keep saves across launches and source chats, with versions and Trash in Canvas. Wallpaper uses a separate noninteractive frame without the app bridge. Phone and desktop choices persist independently. Reset removes the custom scene for the current layout, returning to the room default. Coded apps still have no general model, chat or desktop access.
+
+Verification · Build, TypeScript and all 48 test files passed. Two-room isolation, stale previews, restart, Trash and app version checks used disposable databases. The sandbox denied loopback binding, so the Vault test exercised HTTP handlers in process, including wallpaper restrictions. Firefox with simulated replies passed phone preview, install, Recents, save and reopen, Canvas management, desktop maximize, per-display reset, inline Canvas, Theme, Character and Project Plan checks. Physical phone, laptop and real model verification remain due.
+
+Contributor work · Owner deferred PRs. Local fixes preserve the CHARX default icon without a portrait (F-08) and stabilize phone focus before checking Live view scroll retention (F-06).
+
 ## 22 December · Recovery and contributor handoff
 
 Audit repair F-07 · New local tree backups preserve each inline Canvas save version, including clears, undo, branch order and hidden library status. Restore assigns independent IDs. The preview still returns counts only. Old backups can only recover the current save they recorded. This work covers tree recovery within a room. Session cloning and branching standalone Vault apps remain planned.
@@ -40,7 +50,7 @@ Owner direction · Bloom can become the setting of a game. A character can resha
 
 Design rule · Configure models once. A new interface should be able to reuse the conversation, or request its own bounded task using a saved model. Preserve the standard chat for everyday use, inspection and recovery. Keep inline HTML, native Live views above the composer and independent apps as complementary choices. Use game examples and themes to test what users can invent. Avoid a separate mode or fixed palette for every example.
 
-Status · Planned. Vault apps currently expand within Canvas and save state. Independent launching, observing app activity, coordinating multiple props, streaming to HTML and requesting inference from HTML are open. See [Project Plan](../PROJECT-PLAN.md) topics `living-desktop` and `app-models`. The proposed test order and unresolved save boundaries are in the [roadmap](../ROADMAP.md#living-desktop-and-shared-models).
+Status · In progress. Vault apps launch independently and save state. Observing app activity, coordinating multiple props, streaming to HTML and requesting inference from HTML are open. See [Project Plan](../PROJECT-PLAN.md) topics `living-desktop` and `app-models`. The proposed test order and unresolved save boundaries are in the [roadmap](../ROADMAP.md#living-desktop-and-shared-models).
 
 Plan verification · Build, TypeScript and Project Plan browser checks passed at 320–1920 px. All 39 prior topics survived. The HTML edition contains the new chat extensions topic for 40 total. A disposable mock comparison verified six requests, matched seeds and recovery of settings and prompts. No extension, drift benchmark or embedding trial ran. The existing inline Canvas fork test passed. Standalone app branching and group chat remain planned. 46 of 47 test files passed. The remaining Vault HTTP test could not bind loopback in this sandbox (EPERM). Physical phone and laptop checks and live model trials remain outstanding. This update changes planning and generated documentation only.
 

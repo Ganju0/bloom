@@ -20,13 +20,18 @@ const counterCanvasHtml = `<!doctype html>
 </body>
 </html>`;
 
-export function canvasVaultReply() {
+export function canvasVaultReply(request) {
+  const wallpaper = request.messages.at(-1).content === 'Set a live wallpaper';
+  const html = wallpaper ? `<!-- bloom:wallpaper --><title>Night sky</title>
+    <style>body{background:linear-gradient(140deg,#251443,#054256);color:white}</style>
+    <body><script>document.body.textContent = window.bloom ? 'Preview' : 'Night sky'</script></body>`
+    : '<!-- bloom:app -->' + counterCanvasHtml;
   return Response.json({
     choices: [
       {
         message: {
           role: 'assistant',
-          content: 'Here is your interactive counter:\n```html\n' + counterCanvasHtml + '\n```',
+          content: '```html\n' + html + '\n```',
         },
         finish_reason: 'stop',
       },
@@ -115,4 +120,60 @@ export async function checkCanvasVault(p, core, shot) {
   await canvasApp.getByText(/Restored "Saved Lantern" from Vault Trash/i).waitFor();
   await vaultFrame.getByText('Count: 1').waitFor();
   await shot('canvas-vault-restored-390');
+
+  const button = name => p.getByRole('button', { name, exact:true });
+  await button('Home').tap();
+  await button('Saved Lantern').tap();
+  const launched = p.frameLocator('.standaloneHtml iframe[title="Saved Lantern"]');
+  await launched.getByText('Count: 1').waitFor();
+  await launched.locator('#inc').click();
+  await launched.getByText('Count: 2').waitFor();
+  await button('Home').tap();
+  await button('Recents').tap();
+  await p.locator('.pop').getByRole('button',{name:'Saved Lantern',exact:true}).tap();
+  await launched.getByText('Count: 2').waitFor();
+  await button('Close app').tap();
+  await button('Home').tap();
+  await button('Saved Lantern').tap();
+  await launched.getByText('Count: 2').waitFor();
+  await button('Chat').tap();
+  await p.locator('.composer textarea').fill('Make a standalone app');
+  await button('Send').tap();
+  await button('Install app').tap();
+  await button('Open app').nth(1).tap();
+  const standalone = p.locator('.standaloneHtml iframe[title="Lantern Counter"]');
+  await standalone.waitFor();
+  assert.equal(await standalone.getAttribute('sandbox'), 'allow-scripts');
+  await shot('standalone-html-phone');
+  await button('Manage Lantern Counter in Canvas').tap();
+  await canvasApp.locator('iframe[title="Lantern Counter"]').waitFor();
+  await button('Chat').tap();
+  await p.locator('.composer textarea').fill('Set a live wallpaper');
+  await button('Send').tap();
+  await button('Night sky').tap();
+  await p.frameLocator('.game iframe').getByText('Preview').waitFor();
+  await button('Night sky').tap();
+  await p.locator('.htmlActions button.suggested').filter({hasText:'Set wallpaper'}).tap();
+  await shot('wallpaper-action-390');
+  await button('Both').tap();
+  const wall = p.locator('iframe.wall');
+  await wall.waitFor();
+  assert.equal(await wall.getAttribute('sandbox'), 'allow-scripts');
+  assert.equal(await wall.evaluate(el => getComputedStyle(el).pointerEvents), 'none');
+  await p.frameLocator('iframe.wall').getByText('Night sky').waitFor();
+  await p.reload();
+  await wall.waitFor();
+  await p.setViewportSize({width:1280,height:800});
+  await p.locator('iframe.wall[src*="view=desktop"]').waitFor();
+  await button('Apps').click();
+  await p.locator('.pop .shortcut').filter({hasText:'Lantern Counter'}).click();
+  await standalone.waitFor();
+  await button('Maximize Lantern Counter').click();
+  await button('Restore Lantern Counter').click();
+  await shot('standalone-html-desktop');
+  await button('Wallpaper').click();
+  await button('Reset wallpaper').click();
+  await wall.waitFor({state:'detached'});
+  await p.setViewportSize({width:320,height:568});
+  await p.locator('iframe.wall[src*="view=mobile"]').waitFor();
 }

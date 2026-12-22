@@ -538,9 +538,10 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
   }
 
-  function saveVaultState(roomId, appId, stateObj) {
-    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+  function saveVaultState(roomId, appId, stateObj, version) {
+    const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
+    check(version === undefined || version === app.version, 'App changed. Reopen it before saving.');
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'App save too large.');
     run('UPDATE vault_apps SET state=?, updated_at=? WHERE id=?', encoded, Date.now(), app.id);

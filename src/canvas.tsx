@@ -6,6 +6,7 @@ import {
   type Action,
   type CanvasLibrary,
   type CanvasSaveVersion,
+  type Room,
   type Thread,
   type Turn,
   type VaultApp,
@@ -16,6 +17,61 @@ import { Btn, Icon } from './ui';
 import './canvas.css';
 
 export const htmlOf = (text: string) => text.match(/\x60{3}html\s*\n([\s\S]*?)\x60{3}/i)?.[1];
+
+export function htmlProposal(text: string) {
+  const html = htmlOf(text);
+  if (!html) return;
+  const intent = html.match(/<!--\s*bloom:(wallpaper|app)\s*-->/i)?.[1].toLowerCase();
+  const title = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1].replace(/\s+/g,' ').trim().slice(0,80);
+  return {html, intent, title};
+}
+
+// A model can suggest a destination. Only a click in the host can publish the document.
+export function HtmlActions({ turn, room, mobile, act, open, proposal }: {
+  turn: Turn; room: Room; mobile: boolean; act: Action; open: (key: string) => void;
+  proposal: NonNullable<ReturnType<typeof htmlProposal>>;
+}) {
+  const {html, intent, title} = proposal;
+  const installed = room.vaultApps?.find(app => app.sourceTurn === turn.id);
+  const [choosing, choose] = useState(false);
+  const [applied, appliedTo] = useState('');
+  const [busy, setBusy] = useState(false);
+  const source = { room:room.id, chat:turn.chat, turn:turn.id, reviewedHtml:html };
+  async function publish(view?: string) {
+    setBusy(true);
+    try {
+      if (view) {
+        if (await act('htmlWallpaper', {...source, view})) {
+          appliedTo(view === 'both' ? 'Phone and desktop' : view === 'mobile' ? 'Phone' : 'Desktop');
+          choose(false);
+        }
+      } else {
+        await act('vaultSaveApp', {...source, title:title || 'HTML app', install:true});
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <div className="htmlActions">
+    {choosing ? <>
+      <small>Set wallpaper in {room.card.name}’s room</small>
+      {((mobile ? ['mobile','desktop'] : ['desktop','mobile']).concat('both')).map(view =>
+        <button key={view} disabled={busy} onClick={()=>void publish(view)}>
+          {view==='mobile' ? 'Phone' : view==='desktop' ? 'Desktop' : 'Both'}
+        </button>)}
+      <button disabled={busy} onClick={()=>choose(false)}>Cancel</button>
+    </> : <>
+      <button disabled={busy} className={intent==='app' ? 'suggested' : ''}
+        onClick={()=>installed ? open('vault-'+installed.id) : void publish()}>
+        <Icon name={installed ? 'Play' : 'Plus'} size={14}/>{installed ? 'Open app' : 'Install app'}
+      </button>
+      <button disabled={busy} className={intent==='wallpaper' ? 'suggested' : ''} onClick={()=>choose(true)}>
+        <Icon name="Image" size={14}/>Set wallpaper
+      </button>
+      {applied && <small role="status">Wallpaper applied · {applied}</small>}
+    </>}
+  </div>;
+}
 
 type Props = {
   thread: Thread;
@@ -208,14 +264,14 @@ export function Game({
   );
 }
 
-function VaultFrame({
+export function VaultFrame({
   roomId,
   app,
   reloadKey,
   onSaved,
 }: {
   roomId: string;
-  app: VaultApp;
+  app: Pick<VaultApp,'id'|'title'|'version'>;
   reloadKey: number;
   onSaved?: () => void;
 }) {
@@ -230,7 +286,7 @@ function VaultFrame({
       try {
         const encoded = JSON.stringify(e.data.state);
         if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
-        await api('vaultSaveState', { room: roomId, appId: app.id, state: JSON.parse(encoded) });
+        await api('vaultSaveState', { room: roomId, appId: app.id, version: app.version, state: JSON.parse(encoded) });
         if (!stopped) {
           setError('');
           onSaved?.();
@@ -244,7 +300,7 @@ function VaultFrame({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, onSaved]);
+  }, [roomId, app.id, app.version, onSaved]);
 
   return (
     <>
@@ -340,8 +396,9 @@ export function FloatingHtmlWindow({
 export function Canvas({
   roomId,
   selected,
+  libraryRevision,
   ...props
-}: Props & { roomId?: string; selected: string }) {
+}: Props & { roomId?: string; selected: string; libraryRevision?: string }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -350,7 +407,8 @@ export function Canvas({
   );
 
   const [library, setLibrary] = useState<CanvasLibrary | null>(null);
-  const [selection, setSelection] = useState<string>(selected ? `turn:${selected}` : '');
+  const initial = selected.startsWith('vault-') ? 'vault:' + selected.slice(6) : selected ? 'turn:' + selected : '';
+  const [selection, setSelection] = useState(initial);
   const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
   const [fullscreen, setFullscreen] = useState(false);
   const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
@@ -387,11 +445,11 @@ export function Canvas({
 
   useEffect(() => {
     void loadLibrary();
-  }, [loadLibrary, props.thread.turns.length, props.thread.chat.leaf]);
+  }, [loadLibrary, libraryRevision, props.thread.turns.length, props.thread.chat.leaf]);
 
   useEffect(() => {
-    if (selected) setSelection(`turn:${selected}`);
-  }, [selected]);
+    if (initial) setSelection(initial);
+  }, [initial]);
 
   const hiddenIds = useMemo(
     () => new Set((library?.hiddenCanvases || []).map((h) => h.turnId)),

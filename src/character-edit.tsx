@@ -13,6 +13,7 @@ function Preview({room,slot,images={}}:{room?:Room;slot:Slot;images?:Images}) {
   const id=images[slot];
   const portrait=images.portrait ? (images.portrait==='reset'?'':mediaUrl(images.portrait)) : room && art(room);
   const background=room?.backgrounds?.[slot];
+  if (!id && background === null) return <span className="artEmpty">Live</span>;
   const live=slot!=='portrait' && room?.original?.live && !room.original[slot];
   const url=id && id!=='reset'?mediaUrl(id):slot==='portrait'?portrait:
     !id && background?'/api/background?id='+room?.id+'&view='+slot+'&v='+background:

@@ -19,9 +19,9 @@ import { createRoot } from 'react-dom/client';
 import { availableFields } from '../server/providers.mjs';
 import {
   api,
-  appList,
+  appList as builtins,
   art,
-  ids,
+  ids as builtinIds,
   lookDefaults,
   profile,
   tuningFor,
@@ -44,6 +44,7 @@ import { MediaStudio } from './media';
 import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
+import { VaultFrame } from './canvas';
 import { Badge, Btn, Pop, Window, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
@@ -106,7 +107,7 @@ function Bloom() {
   const [askOpen, setAskOpen] = useState(false);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
-  const [wins, windows] = useState<Win[]>([]);
+  const [allWindows, windows] = useState<Win[]>([]);
   const [pop, popup] = useState(''),
     [compareSeed, setCompareSeed] = useState<CompareTarget['seed']>(),
     [error, alert] = useState(''),
@@ -126,6 +127,16 @@ function Bloom() {
   } | null>(null);
   const [online, connected] = useState(true);
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
+  const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
+    [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
+  const ids: AppId[] = [...builtinIds, ...vault.keys()];
+  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id);
+  const appTitle = (id: AppId) => vault.get(id)?.title ?? builtins[id as keyof typeof builtins][0];
+  const wins = allWindows.filter(w => installed(w.id));
+  useEffect(() => {
+    if (room && wins.length !== allWindows.length)
+      windows(prev => prev.filter(w => installed(w.id)));
+  }, [vault, allWindows]);
   const chats = data?.chats.filter((c) => c.room === room?.id) || [];
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
@@ -171,7 +182,7 @@ function Bloom() {
   };
   const view = mobile ? 'mobile' : 'desktop';
   const custom = data?.wallpapers?.find((w) => w.room === rid && w.view === view);
-  const live = !custom && original?.live && !original[view];
+  const live = custom ? !!custom.live : original?.live && !original[view];
   const wallpaper =
     !room || live
       ? ''
@@ -637,7 +648,7 @@ function Bloom() {
     popup('');
     const [name, selected] = value.split(':'),
       key = name as AppId;
-    if (!Object.hasOwn(appList, key)) return;
+    if (!installed(key)) return;
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (selected) setCanvas(selected);
@@ -765,6 +776,10 @@ function Bloom() {
     post: prefs.post,
   };
   const app = (key: AppId | 'appearance', sheetMode = '') => {
+    const savedApp = key !== 'appearance' && vault.get(key);
+    if (savedApp) return <div className="standaloneHtml">
+      <VaultFrame roomId={rid} app={savedApp} reloadKey={0} />
+    </div>;
     switch (key) {
       case 'rooms':
         return (
@@ -853,7 +868,8 @@ function Bloom() {
           />
         );
       case 'canvas':
-        return <Canvas roomId={room.id} selected={canvas} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
+        return <Canvas roomId={room.id} selected={canvas}
+          libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
@@ -1155,12 +1171,12 @@ function Bloom() {
         .map((k) => (
           <div key={k}>
             <button className="shortcut" onClick={() => open(k)}>
-              <Badge id={k} large />
-              {appList[k][0]}
+              <Badge id={k} title={appTitle(k)} large />
+              {appTitle(k)}
             </button>
             {launcher && !mobile && (
               <Btn
-                label={(pins.includes(k) ? 'Unpin ' : 'Pin ') + appList[k][0]}
+                label={(pins.includes(k) ? 'Unpin ' : 'Pin ') + appTitle(k)}
                 icon={pins.includes(k) ? 'PinOff' : 'Pin'}
                 cls="pin"
                 size={12}
@@ -1220,7 +1236,7 @@ function Bloom() {
     '--pop-blur': theme.popBlur + 'px',
     '--fit': wallFit,
     '--position': wallX + '% ' + wallY + '%',
-    '--zoom': wallZoom / 100,
+    '--zoom': custom?.live ? 1 : wallZoom / 100,
     '--blur': look.blur + 'px',
     '--frost': look.frost + 'px',
     '--size': look.size + 'px',
@@ -1251,12 +1267,13 @@ function Bloom() {
       {live ? (
         <iframe
           className="wall"
-          key={rid}
+          key={custom?.revision || rid}
           title="Room wallpaper"
           tabIndex={-1}
           aria-hidden="true"
+          inert
           sandbox="allow-scripts"
-          src={'/api/wallpaper?id=' + rid}
+          src={'/api/wallpaper?id=' + rid + (custom ? '&view='+view+'&v='+custom.revision : '')}
         />
       ) : (
         <div className="wall" />
@@ -1284,6 +1301,7 @@ function Bloom() {
         {wins.map((w) => (
           <Window
             key={w.id}
+            title={appTitle(w.id)}
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
@@ -1293,7 +1311,10 @@ function Bloom() {
             close={() => close(w.id)}
             patch={(v) => patch(w.id, v)}
             headerExtra={
-              w.id === 'ovis' &&
+              vault.has(w.id) ? (
+                <Btn label={'Manage ' + appTitle(w.id) + ' in Canvas'} icon="PanelsTopLeft"
+                  run={() => open('canvas:' + w.id)} />
+              ) : w.id === 'ovis' &&
               ovisQuota &&
               (ovisQuota.weekly !== null || ovisQuota.fiveHour !== null) ? (
                 <span className="ovisHeaderQuota" aria-label="Antigravity usage">
@@ -1346,7 +1367,7 @@ function Bloom() {
           <div className="pins">
             {Array.from(
               new Set([
-                ...pins.filter((k) => Object.hasOwn(appList, k) && !hidden.includes(k)),
+                ...pins.filter((k) => installed(k) && !hidden.includes(k)),
                 ...wins.map((w) => w.id),
               ]),
             ).map((key) => {
@@ -1354,8 +1375,8 @@ function Bloom() {
               return (
                 <button
                   key={key}
-                  title={appList[key][0]}
-                  aria-label={appList[key][0]}
+                  title={appTitle(key)}
+                  aria-label={appTitle(key)}
                   className={win ? 'running' : ''}
                   aria-pressed={!!win && !win.hidden}
                   draggable={pins.includes(key)}
@@ -1374,7 +1395,7 @@ function Bloom() {
                       : open(key)
                   }
                 >
-                  <Badge id={key} />
+                  <Badge id={key} title={appTitle(key)} />
                 </button>
               );
             })}
@@ -1444,10 +1465,10 @@ function Bloom() {
               .map((w) => (
                 <div className="row" key={w.id}>
                   <button className="line" onClick={() => open(w.id)}>
-                    <Badge id={w.id} />
-                    {appList[w.id][0]}
+                    <Badge id={w.id} title={appTitle(w.id)} />
+                    {appTitle(w.id)}
                   </button>
-                  <Btn icon="X" label={'Quit ' + appList[w.id][0]} run={() => close(w.id)} />
+                  <Btn icon="X" label={'Quit ' + appTitle(w.id)} run={() => close(w.id)} />
                 </div>
               ))}
           </div>
@@ -1561,6 +1582,7 @@ function Bloom() {
             room={rid}
             view={frameView}
             custom={!!custom}
+            live={!!custom?.live}
             frame={{ x: wallX, y: wallY, zoom: wallZoom, fit: wallFit }}
             updateFrame={updateFrame}
             act={act}

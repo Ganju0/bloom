@@ -1,5 +1,11 @@
 # How characters should operate Bloom
 
+## 22 December · Room HTML from chat
+
+Implemented by owner request. The model returns one fenced HTML document with a title. Optional `<!-- bloom:app -->` or `<!-- bloom:wallpaper -->` hints prioritize an action. Only the owner can use Install app or Set wallpaper. A stale or cross-room preview fails. These actions work without granting Studio, character editing or model tools.
+
+Saved apps use the room’s Vault and run scripts in sandboxed frames. The host accepts a JSON save from the matching app frame for the current app version. Use `window.bloom.state` and `window.bloom.save(value)`. Only an inline Canvas can offer a result for the owner to send. A standalone app has no chat or inference grant. A wallpaper has no bridge, no input and no access to app state. Both formats are single-file and capped at 512 KiB. Keep resources inline. A display override replaces the previous custom wallpaper and Reset returns to the default scene.
+
 **Proposal for the next stages.** A character can work with the user in any app, compose a temporary interface for the task, and report what the app actually did. A user can inspect, limit, stop and reverse changes. A new kind of roleplay should work with the same tools as a writing session. There is no separate RPG mode.
 
 ## App-building jobs · proposed 21 December

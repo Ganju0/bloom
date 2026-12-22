@@ -34,7 +34,8 @@ export async function checkCharacter(p,core,shot,fixture) {
   await tap('Home');await tap('Characters');await tap('Edit Sakura');
   await tap('Change Phone wallpaper');
   await p.locator('.artPicker input').setInputFiles({name:'sakura.jpg',mimeType:'image/jpeg',buffer:Buffer.from(fixture.portrait,'base64')});
-  await p.getByText('Phone wallpaper · New').waitFor();
+  // First media upload can include a synchronous thumbnail conversion (10 s timeout).
+  await p.getByText('Phone wallpaper · New').waitFor({timeout:15000});
   await tap('Change Desktop wallpaper');
   await p.locator('.artChoices button').first().waitFor();
   await capture('gallery','.characterArt');

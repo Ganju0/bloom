@@ -240,6 +240,7 @@ export function Theme({
 type GalleryPage = { items: MediaAsset[]; next: string | null };
 export function Wallpaper({
   room,
+  live,
   view,
   act,
   reset,
@@ -253,6 +254,7 @@ export function Wallpaper({
   act: Action;
   reset: (restore: boolean) => void;
   custom: boolean;
+  live: boolean;
   frame: { x: number; y: number; zoom: number; fit: 'cover' | 'contain' };
   updateFrame: (patch: Partial<{ x: number; y: number; zoom: number; fit: WallFit }>) => void;
   close: () => void;
@@ -310,7 +312,7 @@ export function Wallpaper({
   return (
     <div className="stack">
       <small>
-        {view === 'mobile' ? 'Phone' : 'Desktop'} · {custom ? 'Custom image' : 'Original scene'}
+        {view === 'mobile' ? 'Phone' : 'Desktop'} · {live ? 'HTML wallpaper' : custom ? 'Custom image' : 'Original scene'}
       </small>
       <div className="wallActions">
         <label className="button">
@@ -382,7 +384,7 @@ export function Wallpaper({
           )}
         </div>
       )}
-      <div className="stack compact wallGallery">
+      {!live && <div className="stack compact wallGallery">
         <small>Fit & framing ({view === 'mobile' ? 'Phone' : 'Desktop'})</small>
         <div className="wallFit" role="group" aria-label="Wallpaper fit">
           {(['cover', 'contain'] as const).map((mode) => (
@@ -435,7 +437,7 @@ export function Wallpaper({
         <button type="button" onClick={() => reset(!custom)}>
           Reset framing
         </button>
-      </div>
+      </div>}
       {error && <small role="alert">{error}</small>}
     </div>
   );

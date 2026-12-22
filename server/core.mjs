@@ -590,11 +590,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
   }
   function state() {
-    const wallpapers=all('SELECT room,view,revision FROM wallpapers');
+    const wallpapers=all("SELECT room,view,revision,mime='text/html' AS live FROM wallpapers");
+    const launchers = new Map();
+    for (const app of all(`SELECT id,room,title,version,source_turn AS sourceTurn
+        FROM vault_apps WHERE deleted_at IS NULL ORDER BY created_at,id`)) {
+      if (!launchers.has(app.room)) launchers.set(app.room, []);
+      launchers.get(app.room).push(app);
+    }
     const backgrounds=new Map();
-    for (const {room,view,revision} of wallpapers) {
+    for (const {room,view,revision,live} of wallpapers) {
       if (!backgrounds.has(room)) backgrounds.set(room,{});
-      backgrounds.get(room)[view]=revision;
+      // Image-only pickers show a Live label instead of requesting an HTML file as an image.
+      backgrounds.get(room)[view]=live ? null : revision;
     }
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
@@ -618,6 +625,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
          ORDER BY rooms.rowid`,
       ).map((r) => ({
         ...getRoom(r.id),
+        vaultApps: launchers.get(r.id) || [],
         characterGrant: r.grantRevision ? {enabled:true,revision:r.grantRevision,images:r.selection==='images'} : null,
         editRevision: r.editRevision || 'initial',
         backgrounds: backgrounds.get(r.id) || {},
@@ -2084,6 +2092,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     ensure(!one('SELECT 1 FROM room_trash WHERE room=?', room), 'Restore this character from Trash first.');
   }
 
+  function reviewedCanvas(p) {
+    const chat = getChat(p.chat);
+    ensure(chat.room === p.room, 'Canvas belongs to another room.');
+    const turn = tree.resolve(scopeFor(chat, p.turn), getTurn(chat.id, p.turn));
+    ensure(turn.role === 'assistant', 'Select an assistant canvas.');
+    const html = extractCanvasHtml(turn.content);
+    ensure(html, 'No HTML found in this canvas.');
+    ensure(p.reviewedHtml === undefined || p.reviewedHtml === html, 'Canvas changed. Review it again.');
+    return html;
+  }
+
   async function action(type, p = {}) {
     recordRecentAction(type, p?.room || p?.activeApp || null);
     if (type==='compareCard') return edits.compare(p);
@@ -2342,7 +2361,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           image: null,
         }),
       );
-    else if (type === 'wallpaper') {
+    else if (type === 'htmlWallpaper') {
+      getRoom(p.room);
+      ensure(['desktop','mobile','both'].includes(p.view), 'Unknown display.');
+      ensure(typeof p.reviewedHtml === 'string', 'Review the wallpaper first.');
+      const bytes = Buffer.from(reviewedCanvas(p));
+      ensure(bytes.length <= 512 * 1024, 'Keep HTML wallpapers under 512 KB.');
+      transaction(() => {
+        for (const view of p.view === 'both' ? ['desktop','mobile'] : [p.view])
+          run("INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,'text/html',?)",p.room,view,uid(),bytes);
+      });
+    } else if (type === 'wallpaper') {
       getRoom(p.room);
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
       if (p.image === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', p.room, p.view);
@@ -2594,21 +2623,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
     } else if (type === 'vaultSaveApp') {
       getRoom(p.room);
+      if (p.install) ensure(p.chat && p.turn && typeof p.reviewedHtml === 'string', 'Review the app first.');
       let html = typeof p.html === 'string' ? p.html : '';
       let initialState = null;
       let sourceChat = null;
       let sourceTurn = null;
       if (p.chat && p.turn) {
-        const srcChat = getChat(p.chat);
-        ensure(srcChat.room === p.room, 'Canvas belongs to another room.');
-        const srcTurn = tree.resolve(scopeFor(srcChat, p.turn), getTurn(srcChat.id, p.turn));
-        ensure(srcTurn.role === 'assistant', 'Select an assistant canvas.');
-        html = extractCanvasHtml(srcTurn.content);
-        ensure(html, 'No HTML found in this canvas.');
-        sourceChat = srcChat.id;
-        sourceTurn = srcTurn.id;
+        html = reviewedCanvas(p);
+        sourceChat = p.chat;
+        sourceTurn = p.turn;
+        if (p.install && !p.appId)
+          ensure(!one('SELECT 1 FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL',
+            p.room, p.turn), 'Already installed. Manage versions in Canvas.');
         if (p.includeState !== false) {
-          initialState = one('SELECT state FROM games WHERE turn=?', srcTurn.id)?.state ?? null;
+          initialState = one('SELECT state FROM games WHERE turn=?', sourceTurn)?.state ?? null;
         }
       }
       const app = transaction(() =>
@@ -2637,7 +2665,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state));
+      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version));
     } else if (type === 'vaultDeleteApp') {
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
@@ -3171,8 +3199,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }),
     importProfiles,
     background: (id, view) =>
-      one('SELECT mime,bytes FROM wallpapers WHERE room=? AND view=?', id, view),
-    wallpaper: (id) => one('SELECT live FROM openbloom WHERE room=?', id)?.live,
+      one("SELECT mime,bytes FROM wallpapers WHERE room=? AND view=? AND mime LIKE 'image/%'", id, view),
+    wallpaper: (id, view) => view
+      ? one("SELECT bytes FROM wallpapers WHERE room=? AND view=? AND mime='text/html'",id,view)?.bytes
+      : one('SELECT live FROM openbloom WHERE room=?', id)?.live,
     art: (id, view) => {
       if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;
       if (view === 'desktop') return one('SELECT desktop FROM openbloom WHERE room=?', id)?.desktop;

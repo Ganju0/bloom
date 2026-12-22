@@ -227,7 +227,7 @@ export function app({
       }
       if (path === '/api/card') return json(JSON.parse(core.exportCard(id)));
       if (path === '/api/wallpaper') {
-        const scene = core.wallpaper(id);
+        const scene = core.wallpaper(id, url.searchParams.get('view'));
         if (!scene) return json({ error: 'No live wallpaper.' }, 404);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',

@@ -164,7 +164,23 @@ export async function checkViews(p,core,shot,requests) {
   await p.getByRole('button',{name:'Stop view update'}).waitFor();
   await field.focus();
   const scroll=pane.locator('.viewScroll');
-  const position=await scroll.evaluate(el=>{el.scrollTop=80;return el.scrollTop;});
+  // Firefox can scroll the focused input into view after focus() resolves.
+  // Establish the test position only once layout and focus scrolling settle.
+  const position=await scroll.evaluate(async el=>{
+    let previous, stable=0;
+    for(let frame=0;frame<120;frame++) {
+      await new Promise(resolve=>requestAnimationFrame(resolve));
+      const layout=[el.scrollTop,el.clientHeight,el.scrollHeight,el.getBoundingClientRect().top].join(',');
+      stable=layout===previous ? stable+1 : 0;
+      previous=layout;
+      if(stable>=3) {
+        el.scrollTop=80;
+        return el.scrollTop;
+      }
+    }
+    throw Error('Focus scrolling did not settle before the helper response');
+  });
+  assert.equal(position,80);
   applyUpdate.resolve();
   await pane.getByText('19 coins').waitFor();
   assert.ok(await field.evaluate(el=>document.activeElement===el));

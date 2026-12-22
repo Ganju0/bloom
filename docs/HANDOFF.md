@@ -1,5 +1,7 @@
 # Continuing Bloom
 
+**22 December · HTML apps and wallpapers** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
+
 **22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 is repaired for new backups. Pause (F-02) remains open. Check the current source before relying on older status notes.
 
 **Start with the [current repair queue](ROADMAP.md#current-tasks--21-december-2026).** The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 at `9f16ce5`. Reuse the [audit brief](INTEGRATION-AUDIT.md) to reproduce findings. Later changes through `903e3b4` supersede parts of the report. The publisher is repaired locally and Ask has moved clear of phone Hard Stop. Verify Pause enforcement first. Use explicit grant revocation until that works.

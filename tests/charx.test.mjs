@@ -38,6 +38,20 @@ test('CHARX stores only declared assets and exports the current card across rest
   assert.ok(!f.core().state().rooms.find(r=>r.id===room).characterGrant);
 });
 
+test('CHARX preserves the default main icon until a portrait replaces it', () => {
+  const main = {type:'icon', name:'main', uri:'ccdefault:', ext:'png', extra:'keep'};
+  const remote = card.data.assets[2];
+  const original = {...card, data:{...card.data, assets:[main, remote]}};
+  const exported = readCharx(writeCharx(original, null, new Map()));
+  assert.deepEqual(exported.card.data.assets, [main, remote]);
+  assert.equal(exported.image, null);
+  const replaced = readCharx(writeCharx(exported.card, icon, exported.attachments));
+  assert.deepEqual(replaced.card.data.assets, [
+    {...main, uri:'embeded://assets/icon/main.png'}, remote,
+  ]);
+  assert.deepEqual(replaced.image, icon);
+});
+
 test('CHARX accepts a deflated card and converts legacy data without modifying the original', () => {
   const original = {name:'Example'};
   const raw = writeCharx(original,null,new Map());

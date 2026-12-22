@@ -198,8 +198,9 @@ export type NoteGrant = {
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
 export interface Room {
+  vaultApps?: Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn'>[];
   editRevision?:string;
-  backgrounds?:Record<string,string>;
+  backgrounds?:Partial<Record<string,string | null>>;
   characterGrant?:{enabled:boolean;images:boolean;revision:string}|null;
   noteGrants?: NoteGrant[];
   original?: Original;
@@ -558,7 +559,7 @@ export type InstalledApp = {
 export type Data = {
   assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
   fonts?: CustomFont[];
-  wallpapers?: { room: string; view: string; revision: string }[];
+  wallpapers?: { room: string; view: string; revision: string; live?: number }[];
   modelStats?: ModelStats[];
   personas?: Persona[];
   comfy?: {
@@ -824,8 +825,8 @@ export const appList = {
   plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
   settings: ['Settings', 'Settings', '#ff9aba'],
 } as const;
-export type AppId = keyof typeof appList;
-export const ids = Object.keys(appList) as AppId[];
+export type AppId = keyof typeof appList | `vault-${string}`;
+export const ids = Object.keys(appList) as (keyof typeof appList)[];
 export type WallFit = '' | 'cover' | 'contain';
 export type WallFrame = {
   x: number;

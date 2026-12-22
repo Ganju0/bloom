@@ -74,8 +74,18 @@ export function Btn({
     </button>
   );
 }
-export function Badge({ id, large = false }: { id: AppId; large?: boolean }) {
-  const [, icon, color] = appList[id];
+export function Badge({ id, title, large = false }: { id: AppId; title?: string; large?: boolean }) {
+  if (id.startsWith('vault-')) {
+    const colors = ['#75e2ce','#ffb799','#aeccff','#eeafff','#ffe48d','#adafff'];
+    const hash = Array.from(id).reduce((n,c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
+    const color = colors[hash % colors.length];
+    const initials = (title || 'HTML').split(/\s+/).slice(0,2).map(word => Array.from(word)[0]).join('');
+    return <span className={large ? 'badge' : 'glyph'} aria-hidden="true"
+      style={{color, borderColor:color+'60', fontSize:large ? 17 : 12, fontWeight:700}}>
+      {initials.toUpperCase()}
+    </span>;
+  }
+  const [, icon, color] = appList[id as keyof typeof appList];
   return (
     <span className={large ? 'badge' : 'glyph'} style={{ color, borderColor: color + '60' }}>
       <Icon name={icon} size={large ? 22 : 16} />
@@ -194,6 +204,7 @@ export type Rect = { x: number; y: number; w: number; h: number };
 export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect };
 export function Window({
   win,
+  title,
   children,
   patch,
   focus,
@@ -203,6 +214,7 @@ export function Window({
   headerExtra,
 }: {
   win: Win;
+  title: string;
   children: ReactNode;
   patch: (change: Partial<Win>) => void;
   focus: () => void;
@@ -257,8 +269,7 @@ export function Window({
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   }
-  const { x, y, w, h } = win.rect,
-    title = appList[win.id][0];
+  const { x, y, w, h } = win.rect;
   const maximize = () =>
     patch(
       win.restore
@@ -289,7 +300,7 @@ export function Window({
             if (!mobile && !(e.target as Element).closest('button')) maximize();
           }}
         >
-          <Badge id={win.id} />
+          <Badge id={win.id} title={title} />
           <strong>{title}</strong>
           <i />
           {headerExtra}

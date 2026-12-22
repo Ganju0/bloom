@@ -37,7 +37,7 @@ import {
 import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
-import { FloatingHtmlWindow, Game, htmlOf } from './canvas';
+import { FloatingHtmlWindow, Game, HtmlActions, htmlProposal } from './canvas';
 import './chat-mobile.css';
 export { Canvas, htmlOf } from './canvas';
 
@@ -328,6 +328,7 @@ function Message({
     else void change('select', { turn: choice.id, follow: true });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
+  const html = !user && !pending ? htmlProposal(turn.content) : undefined;
   const recovery = turn.id === chat.leaf && job && thread.recovery === job.id ? job : undefined;
   const edit = chat.edits?.[turn.id];
   const annotation = [
@@ -494,12 +495,13 @@ function Message({
         )}
         {text && <div className="prose">{prose(text)}</div>}
         {pending && !text && !thought && <small>Waiting for the model…</small>}
-        {!user && htmlOf(turn.content) && !pending && (
+        {html && (
           <div className="game">
             <div className="row">
-              <button className="line" onClick={() => setInline(!inline)}>
-                <Icon name="Gamepad2" />
-                <span>{turn.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'Play inline'}</span>
+              <button className="line" aria-expanded={inline} onClick={() => setInline(!inline)}>
+                <Icon name={html.intent==='wallpaper' ? 'Image' : html.intent==='app' ? 'PanelsTopLeft' : 'Gamepad2'} />
+                <span>{html.title || (html.intent ? 'HTML' : 'Play inline')}</span>
+                {html.intent && <small aria-hidden="true">{inline ? 'Hide' : 'Preview'}</small>}
               </button>
               <Btn
                 icon="Maximize2"
@@ -511,6 +513,7 @@ function Message({
               />
             </div>
             {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} />}
+            <HtmlActions proposal={html} key={turn.revision || turn.id} turn={turn} room={room} mobile={p.mobile} act={act} open={p.open}/>
             {floatingHtml && (
               <FloatingHtmlWindow
                 title={turn.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'HTML view'}

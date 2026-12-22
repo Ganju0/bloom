@@ -149,7 +149,7 @@ test('versioned canvas saves, reversible undo, clear, cap at 50, and branch isol
   }
 });
 
-test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/trash, HTTP endpoints, and zero prompt leakage', async () => {
+test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/trash, HTTP endpoints, and zero prompt leakage', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-'));
   try {
     let replyNum = 0;
@@ -269,32 +269,60 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     await core.action('vaultRestoreApp', { room: roomA, appId: savedV1.id });
     assert.ok(core.vaultApp(savedV1.id));
 
-    // Verify HTTP /vault-app, /api/canvas-library, /api/canvas-download, /api/vault-download
-    const srv = await new Promise((resolve) => {
-      const s = createHttpServer(service.handle).listen(0, '127.0.0.1', () => resolve(s));
-    });
+    // Exercise the same routes in restricted test environments where Node cannot listen.
+    const server = createHttpServer(service.handle);
+    let get;
     try {
-      const port = srv.address().port;
-      const base = `http://127.0.0.1:${port}`;
-      const vaultRes = await fetch(`${base}/vault-app?id=${encodeURIComponent(savedV1.id)}`);
-      assert.equal(vaultRes.status, 200);
-      assert.match(vaultRes.headers.get('content-security-policy') || '', /sandbox allow-scripts/);
-      const vaultBody = await vaultRes.text();
-      assert.ok(vaultBody.includes('Dice v1'));
-      assert.ok(vaultBody.includes('VAULT_PRIVATE_STATE_DO_NOT_LEAK'));
-
-      const dlRes = await fetch(`${base}/api/vault-download?id=${encodeURIComponent(savedV1.id)}`);
-      assert.equal(dlRes.status, 200);
-      assert.match(dlRes.headers.get('content-disposition') || '', /attachment; filename="Dice-Roller\.html"/);
-      assert.equal((await dlRes.text()).trim(), diceHtmlV1);
-
-      const libRes = await fetch(`${base}/api/canvas-library?room=${encodeURIComponent(roomA)}&chat=${encodeURIComponent(chat2)}`);
-      assert.equal(libRes.status, 200);
-      const libJson = await libRes.json();
-      assert.equal(libJson.vaultApps.length, 1);
-    } finally {
-      srv.close();
+      await new Promise((resolve, reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve));
+      t.after(() => server.close());
+      const base = 'http://127.0.0.1:' + server.address().port;
+      get = path => fetch(base + path);
+    } catch (err) {
+      if (err.code !== 'EPERM') throw err;
+      t.diagnostic('Loopback socket denied. Exercising the HTTP handler in process.');
+      get = async url => {
+        const headers = new Headers();
+        let status, body;
+        await service.handle({method:'GET',url}, {
+          setHeader: (name,value) => headers.set(name,value),
+          writeHead(code, fields) {
+            status = code;
+            for (const [key,val] of Object.entries(fields)) headers.set(key,val);
+          },
+          end(data) { body = data; },
+        });
+        return new Response(body, {headers,status});
+      };
     }
+
+    await core.action('htmlWallpaper', {
+      room:roomA, chat:chat1, turn:turn1.id, view:'mobile', reviewedHtml:diceHtmlV1+'\n',
+    });
+    const target = '?id=' + encodeURIComponent(roomA) + '&view=mobile';
+    const live = await get('/api/wallpaper' + target);
+    assert.equal(live.status, 200);
+    const policy = live.headers.get('content-security-policy');
+    assert.match(policy, /sandbox allow-scripts;/);
+    assert.match(policy, /default-src 'none'/);
+    assert.equal((await live.text()).trim(), diceHtmlV1);
+    assert.equal((await get('/api/background' + target)).status, 404);
+
+    const vaultRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}`);
+    assert.equal(vaultRes.status, 200);
+    assert.match(vaultRes.headers.get('content-security-policy') || '', /sandbox allow-scripts/);
+    const vaultBody = await vaultRes.text();
+    assert.ok(vaultBody.includes('Dice v1'));
+    assert.ok(vaultBody.includes('VAULT_PRIVATE_STATE_DO_NOT_LEAK'));
+
+    const dlRes = await get(`/api/vault-download?id=${encodeURIComponent(savedV1.id)}`);
+    assert.equal(dlRes.status, 200);
+    assert.match(dlRes.headers.get('content-disposition') || '', /attachment; filename="Dice-Roller\.html"/);
+    assert.equal((await dlRes.text()).trim(), diceHtmlV1);
+
+    const libRes = await get(`/api/canvas-library?room=${encodeURIComponent(roomA)}&chat=${encodeURIComponent(chat2)}`);
+    assert.equal(libRes.status, 200);
+    const libJson = await libRes.json();
+    assert.equal(libJson.vaultApps.length, 1);
 
     // Persistence across DB reopen
     await core.close();

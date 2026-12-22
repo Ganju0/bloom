@@ -455,7 +455,7 @@ const service = app({
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     if (process.env.CHECK_VIEWS) return viewReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_CANVAS) return canvasReply(JSON.parse(options.body),requests);
-    if (process.env.CHECK_CANVAS_VAULT) return canvasVaultReply();
+    if (process.env.CHECK_CANVAS_VAULT) return canvasVaultReply(JSON.parse(options.body));
     if (process.env.CHECK_CHARACTER) return characterReply(JSON.parse(options.body));
     if (process.env.CHECK_ACTIVITY) return activityReply(JSON.parse(options.body),requests,options.signal);
     if (process.env.CHECK_ACCESS) return notesReply(JSON.parse(options.body));
