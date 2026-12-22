@@ -1,19 +1,45 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { llamaSwapBase, sanitizeSwapError } from './llamaswap.mjs';
 
-function request(fetcher, conn, path, signal) {
-  return fetcher(llamaSwapBase(conn.url) + path, {
-    headers: conn.key ? { Authorization: 'Bearer ' + conn.key } : {},
-    redirect: 'error',
-    signal,
+function raceAbort(promise, signal) {
+  if (!signal) return promise;
+  const abortedError = () =>
+    signal.reason instanceof Error
+      ? signal.reason
+      : Object.assign(new Error(String(signal.reason || 'Aborted')), { name: 'AbortError' });
+  if (signal.aborted) return Promise.reject(abortedError());
+  return new Promise((resolve, reject) => {
+    const onAbort = () => reject(abortedError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      (val) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(val);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      },
+    );
   });
 }
 
+function request(fetcher, conn, path, signal) {
+  return raceAbort(
+    fetcher(llamaSwapBase(conn.url) + path, {
+      headers: conn.key ? { Authorization: 'Bearer ' + conn.key } : {},
+      redirect: 'error',
+      signal,
+    }),
+    signal,
+  );
+}
+
 async function running(fetcher, conn, signal) {
-  const res = await request(fetcher, conn, '/running',
-    AbortSignal.any([signal, AbortSignal.timeout(4000)]));
+  const reqSignal = AbortSignal.any([signal, AbortSignal.timeout(4000)]);
+  const res = await request(fetcher, conn, '/running', reqSignal);
   if (!res.ok) throw Error('llama-swap status returned HTTP ' + res.status);
-  const data = await res.json();
+  const data = await raceAbort(res.json(), reqSignal);
   if (!Array.isArray(data.running)) throw Error('Missing llama-swap status.');
   return new Map(data.running.map((m) => [m.model, m.state || 'ready']));
 }
@@ -76,7 +102,7 @@ export async function awaitBase(fetcher, conn, model, signal, { poll = 500, time
           await res.body?.cancel();
           reason = '';
         } else {
-          reason = sanitizeSwapError(await res.text()) || 'HTTP ' + res.status;
+          reason = sanitizeSwapError(await raceAbort(res.text(), deadline)) || 'HTTP ' + res.status;
           if ([401, 403].includes(res.status)) attempts = 2;
         }
       } catch (err) {
