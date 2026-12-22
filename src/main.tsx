@@ -926,6 +926,7 @@ function Bloom() {
         return (
           <Appearance
             mobile={mobile}
+            frameView={view as 'desktop' | 'mobile'}
             look={look}
             accent={glass.accent}
             fonts={data.fonts || []}

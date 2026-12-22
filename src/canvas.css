@@ -292,3 +292,16 @@ main.phone .floatingCanvasWin {
 }
 .phone .vaultChat button { min-height: 40px; }
 .vaultChat textarea { resize: vertical; }
+
+@media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
+  .floatingCanvasBar {
+    min-height: 48px;
+    gap: 8px;
+    padding: 4px 8px 4px 12px;
+  }
+  .floatingCanvasBar button {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 8px;
+  }
+}

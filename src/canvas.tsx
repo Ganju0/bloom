@@ -516,8 +516,13 @@ export function Canvas({
           ? `room:${resolved.entry.chatId}:${resolved.entry.turnId}`
           : '';
 
+  const [versionsState, setVersionsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [versionsError, setVersionsError] = useState('');
+
   const loadVersions = useCallback(async () => {
     if (!resolved) return;
+    setVersionsState('loading');
+    setVersionsError('');
     try {
       if (resolved.kind === 'chat') {
         const res = await api<{ versions: CanvasSaveVersion[] }>('canvasSaveVersions', {
@@ -534,8 +539,10 @@ export function Canvas({
       } else {
         setSaveVersions([]);
       }
+      setVersionsState('ready');
     } catch {
-      // ignore
+      setVersionsState('error');
+      setVersionsError('Could not load saved versions.');
     }
   }, [resolved, chatId, effectiveRoom]);
 
@@ -891,9 +898,19 @@ export function Canvas({
               Clear save
             </button>
           </div>
-          {!saveVersions.length ? (
+          {versionsError && (
+            <div className="row" role="alert">
+              <small>{versionsError}</small>
+              <button type="button" onClick={() => void loadVersions()}>
+                Retry
+              </button>
+            </div>
+          )}
+          {versionsState === 'loading' && !saveVersions.length ? (
+            <small>Loading saved versions…</small>
+          ) : versionsState === 'ready' && !saveVersions.length ? (
             <small>No saved state snapshots yet for this canvas.</small>
-          ) : (
+          ) : !saveVersions.length ? null : (
             <div className="stack compact canvasVersionList">
               {saveVersions.map((v) => (
                 <div className="row canvasVersionRow" key={v.id}>

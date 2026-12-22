@@ -383,27 +383,37 @@ export function CardEditor({
   const [format, setFormat] = useState(0),
     [initialFormat, setInitialFormat] = useState(0),
     [issue, warn] = useState(''),
+    [loadFailed, setLoadFailed] = useState(false),
+    [loadAttempt, setLoadAttempt] = useState(0),
     [saving, save] = useState(false);
   useEffect(() => {
     let active = true;
+    setLoadFailed(false);
     if (!room) {
       setFormat(3);
       setInitialFormat(3);
       return;
     }
+    warn('');
     api<{ spec?: string }>('card?id=' + room.id)
       .then((c) => {
         if (active) {
           const next = c.spec === 'chara_card_v2' ? 2 : 3;
           setFormat(next);
           setInitialFormat(next);
+          setLoadFailed(false);
         }
       })
-      .catch(() => warn('Cannot load the original card.'));
+      .catch(() => {
+        if (active) {
+          setLoadFailed(true);
+          warn('Cannot load the original card.');
+        }
+      });
     return () => {
       active = false;
     };
-  }, [room?.id]);
+  }, [room?.id, loadAttempt]);
   const [original]=useState(room);
   const [images,setImages]=useState<Images>({});
   const stale=original?.editRevision!==room?.editRevision;
@@ -499,7 +509,16 @@ export function CardEditor({
         </button>
       </div>
       {stale && <p role="alert">Character or artwork changed elsewhere. Copy any unsaved text and reopen this editor.</p>}
-      {issue && <p role="alert">{issue}</p>}
+      {issue && (
+        <div className="row" role="alert">
+          <p style={{ margin: 0 }}>{issue}</p>
+          {loadFailed && (
+            <button type="button" onClick={() => setLoadAttempt((n) => n + 1)}>
+              Retry
+            </button>
+          )}
+        </div>
+      )}
       <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
           <Artwork room={room} images={images} update={setImages}/>
@@ -541,8 +560,8 @@ export function CardEditor({
         <div className="stack">
           <label>
             Card format
-            <select aria-label="Card format" value={format} onChange={(e) => setFormat(+e.target.value)}>
-              {!format && <option value={0}>Loading…</option>}
+            <select aria-label="Card format" value={format} disabled={!format} onChange={(e) => setFormat(+e.target.value)}>
+              {!format && <option value={0}>{loadFailed ? 'Load failed' : 'Loading…'}</option>}
               <option value={2}>Card V2</option>
               <option value={3}>Card V3</option>
             </select>
