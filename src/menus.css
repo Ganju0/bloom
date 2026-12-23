@@ -1965,5 +1965,5 @@ label.personaChoice:not(.button) {
 .chatExtensions .extCompareRow select { width: 100%; }
 .phone .chatExtensions :is(button, select, input) { min-height: 44px; min-width: 44px; }
 @media (pointer: coarse) {
-  .chatExtensions :is(button, select, input) { min-height: 44px; min-width: 44px; }
+  .chatExtensions :is(button, button.quiet, button:has(> svg:only-child), select, input) { min-height: 44px; min-width: 44px; }
 }
