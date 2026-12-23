@@ -1959,3 +1959,11 @@ label.personaChoice:not(.button) {
 .transcriptImport .findList { min-height: 195px; }
 .transcriptMessage { padding-block: 8px; border-bottom: 1px solid var(--hairline); }
 .transcriptMessage div { white-space: pre-wrap; }
+
+.chatExtensions .extCompareRow { flex-wrap: wrap; align-items: flex-end; }
+.chatExtensions .extCompareRow label { flex: 1 1 160px; min-width: 0; }
+.chatExtensions .extCompareRow select { width: 100%; }
+.phone .chatExtensions :is(button, select, input) { min-height: 44px; min-width: 44px; }
+@media (pointer: coarse) {
+  .chatExtensions :is(button, select, input) { min-height: 44px; min-width: 44px; }
+}

@@ -83,6 +83,10 @@ export function prepareTurnRequest({
     return { profile, extensionEffects: [] };
   }
 
+  if (paused) {
+    return { profile, extensionEffects: [] };
+  }
+
   // Replaying an already-drawn run (e.g., staged comparison execution or Inspect)
   if (Array.isArray(precomputedEffects) && precomputedEffects.length > 0) {
     const nextParams = { ...(profile.params || {}) };

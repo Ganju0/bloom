@@ -209,3 +209,17 @@ test('Randomized temperature extension works on branch/chat turns, Pause, Inspec
     assert.equal(inspectedComp.extensionEffects?.[0]?.value, drawnVal);
   }
 });
+
+test('prepareTurnRequest honors paused=true even when precomputedEffects are present', () => {
+  const base = { model: 'm', params: { temperature: 0.7 } };
+  const out = prepareTurnRequest({
+    profile: base,
+    engine: 'compatible',
+    supported: ['temperature'],
+    mode: 'send',
+    paused: true,
+    precomputedEffects: [{ id: 'random-temperature', name: 'Randomized temperature', field: 'temperature', value: 0.9 }],
+  });
+  assert.deepEqual(out.extensionEffects, []);
+  assert.equal(out.profile.params.temperature, 0.7);
+});

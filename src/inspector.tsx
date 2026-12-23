@@ -131,7 +131,8 @@ export function PromptInspector({
   const cardContent = useMemo(() => card && JSON.stringify(card), [card]);
   const memoryKey = useMemo(() => room?.memory && JSON.stringify(room.memory), [room?.memory]);
   const accessKey = JSON.stringify([room?.noteGrants,room?.characterGrant,thread?.liveView?.revision,installedApps?.map(a=>[a.id,a.paused])]);
-  const { connection, model, context, contextSource, reserve, pre, system, post } = profile || {};
+  const { connection, model, context, contextSource, reserve, pre, system, post, params } = profile || {};
+  const paramsKey = useMemo(() => params && JSON.stringify(params), [params]);
   useEffect(() => {
     let active = true;
     setResult(undefined);
@@ -142,7 +143,7 @@ export function PromptInspector({
           leaf,
           text,
           image,
-          profile: { connection, model, context, contextSource, reserve, pre, system, post },
+          profile: { connection, model, context, contextSource, reserve, pre, system, post, params },
         };
     api<Inspection>('inspect', input).then(
       (data) => active && setResult(data),

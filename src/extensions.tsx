@@ -95,15 +95,8 @@ export function ChatExtensions({
     setComparing(true);
     try {
       const baseProfile = {
-        connection: profile.connection,
-        provider: profile.provider,
-        model: profile.model,
-        context: profile.context,
-        autoContext: profile.autoContext,
-        reserve: profile.reserve,
+        ...profile,
         params: { ...(profile.params || {}) },
-        ...(profile.preset ? { preset: profile.preset } : {}),
-        ...(profile.updated != null ? { updated: profile.updated } : {}),
       };
       const res = await act('compare', {
         chat: thread.chat.id,
@@ -135,10 +128,10 @@ export function ChatExtensions({
   };
 
   return (
-    <div className="stack">
+    <div className="stack chatExtensions">
       <div className="row">
         <Btn icon="ArrowLeft" label="Back" run={back} />
-        <strong>Extensions</strong>
+        <small>Chat menu</small>
       </div>
       {paused && (
         <p role="alert">
@@ -150,7 +143,7 @@ export function ChatExtensions({
           <div className="row">
             <strong>{tempExt.name}</strong>
             <i />
-            <small>v{tempExt.version} · {tempExt.active && !paused ? 'Active' : 'Off'}</small>
+            <small>v{tempExt.version} · {paused ? 'Paused' : tempExt.active ? 'Active' : 'Off'}</small>
           </div>
           <small>{tempExt.description}</small>
           <div className="row" role="group" aria-label="Randomized temperature scope">
@@ -243,7 +236,7 @@ export function ChatExtensions({
               replies on {model || profile.model || 'selected model'} (Baseline vs. Random{' '}
               {validRange ? `${minN}–${maxN}` : 'range'}). Nothing runs until you start.
             </small>
-            <div className="row">
+            <div className="row extCompareRow">
               <label>
                 Rounds
                 <select
