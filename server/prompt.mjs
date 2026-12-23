@@ -393,15 +393,16 @@ export function assemble(
   const user = chat.persona || 'You';
   const omissions = [];
   let effectiveChat = chat;
-  if (group?.speaker?.arrivalTurn && !group.speaker.allowEarlierHistory) {
-    const idx = path.findIndex((t) => t.id === group.speaker.arrivalTurn);
-    if (idx >= 0) {
-      path = path.slice(idx + 1);
-      omissions.push(`Earlier messages omitted · ${card.name} joined later.`);
-    } else {
-      path = [];
-      omissions.push(`Earlier messages omitted · ${card.name} had not joined on this branch.`);
-    }
+  if (group?.speaker && !group.speaker.allowEarlierHistory &&
+      (group.speaker.arrivalChat || group.speaker.arrivalTurn)) {
+    const { arrivalTurn, joinedAt } = group.speaker;
+    const idx = path.findIndex((t) => t.id === arrivalTurn);
+    const before = path.length;
+    // On a different branch or chat the last turn may still predate the speaker.
+    path = idx >= 0
+      ? path.slice(idx + 1)
+      : path.filter((t) => t.id === 'draft' || (joinedAt > 0 && t.at >= joinedAt));
+    if (path.length < before) omissions.push(`Earlier messages omitted · ${card.name} joined later.`);
     if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
   }
   const recordedRolls = [];

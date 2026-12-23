@@ -2008,48 +2008,71 @@ label.personaChoice:not(.button) {
   width: 100%;
 }
 .groupCreator, .groupCast { min-width: 0; }
-.groupPickGrid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 6px;
-}
-.groupPickItem {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--hairline);
-  border-radius: 10px;
-  cursor: pointer;
-}
-.groupPickItem img, .groupMemberRow img {
+.groupMiniArt {
   width: 28px;
   height: 28px;
+  min-width: 28px;
+  min-height: 28px;
   border-radius: 50%;
   object-fit: cover;
   flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface);
+  border: 1px solid var(--hairline);
 }
-.groupMemberRow {
+label.groupCheckRow {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--hairline);
+  cursor: pointer;
+  min-height: 44px;
+  padding: 4px 6px;
+  margin: 0;
 }
-.groupMemberMeta {
-  flex: 1 1 140px;
+label.groupCheckRow input[type='checkbox'] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+label.groupCheckRow > span {
+  flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
 }
-.phone :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input, label.groupPickItem) {
+.groupCreator :is(img, .groupMiniArt),
+.groupCast :is(img, .groupMiniArt) {
+  max-width: 100%;
+}
+.phone :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input:not([type='checkbox']), label.groupCheckRow) {
+  min-height: 44px;
+  min-width: 44px;
+}
+.phone .pop:has(.groupCast) > header {
+  height: auto;
+  min-height: 44px;
+}
+.phone .pop:has(.groupCast) > header button {
   min-height: 44px;
   min-width: 44px;
 }
 @media (pointer: coarse) {
-  .interior :is(.groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input),
-  :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input) {
+  .interior :is(.groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input:not([type='checkbox'])),
+  :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input:not([type='checkbox'])) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .pop:has(.groupCast) > header {
+    height: auto;
+    min-height: 44px;
+  }
+  .pop:has(.groupCast) > header button {
     min-height: 44px;
     min-width: 44px;
   }
