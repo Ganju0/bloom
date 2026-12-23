@@ -3073,10 +3073,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const refinement = p.refinement ? normalizeRequestText(p.refinement, 'refinement') : '';
         if (refinement) ensure(existing, 'No active consistency trial on this branch.');
         const request = refinement ? existing.request : normalizeRequestText(p.request);
-        const { conn, profile } = resolveModel(p.profile, 'summary');
-        if (profile.values && Number.isFinite(profile.values.max_tokens) && profile.values.max_tokens < 1024) {
-          profile.values = { ...profile.values, max_tokens: 1024 };
-        }
+        const suggestSelection =
+          p.profile && Number.isSafeInteger(p.profile.reserve) && p.profile.reserve > 0 && p.profile.reserve < 1024
+            ? { ...p.profile, reserve: 1024 }
+            : p.profile;
+        const { conn, profile } = resolveModel(suggestSelection, 'summary');
         const path = pathTo(chat.id, chat.leaf, chat);
         const card = getRoom(chat.room).card;
         const messages = buildSuggestionMessages({
