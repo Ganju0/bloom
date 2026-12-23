@@ -11,7 +11,7 @@ import {
 } from './compare';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
-import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
@@ -105,7 +105,7 @@ export type ChatProps = {
   regens: number;
   setRegens: (value: number) => void;
   models?: string[];
-  testModels: (entries: CompareDraftEntry[], add?: Comparison, repeats?: number) => Promise<boolean>;
+  testModels: (entries: CompareDraftEntry[], add?: Comparison, repeats?: number, speakerId?: string) => Promise<boolean>;
   tweakComparison?: (group: Comparison, item: import('./api').Candidate) => void;
   saveComparisonSetup?: (
     item: import('./api').Candidate,
@@ -1086,8 +1086,8 @@ export function ChatPane(p: ChatProps) {
     )
       return;
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false }
-      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps));
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id));
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1100,6 +1100,7 @@ export function ChatPane(p: ChatProps) {
       grants.notes,
       grants.character,
       grants.view,
+      grants.files,
       room.group && activeSpeaker ? { speaker: activeSpeaker, members: groupMembers } : null,
     );
     return { ...budgetStatus(report), input: report.input };
@@ -1119,6 +1120,8 @@ export function ChatPane(p: ChatProps) {
     room.memory,
     room.comfy,
     room.noteGrants,
+    room.fileGrants,
+    p.installedApps,
     room.characterGrant,
     thread.liveView,
     p.supported,
@@ -1170,7 +1173,7 @@ export function ChatPane(p: ChatProps) {
       const focusedRef = focused?.item ? modelRef(focused.item) : '';
       if (keep && focusedRef) p.useModel(focusedRef);
       if (p.models) {
-        await p.testModels(p.models.map((choiceId) => ({ choiceId })));
+        await p.testModels(p.models.map((choiceId) => ({ choiceId })), undefined, 1, activeSpeaker?.id);
       } else {
         await p.send(
           'send',

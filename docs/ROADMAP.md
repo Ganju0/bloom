@@ -2,7 +2,7 @@
 
 The [project plan](PROJECT-PLAN.md) is the member of this documentation set displayed in Bloom. Its topics describe what works, why each feature exists and the next check. The [design summary](design/language.md) records the owner’s decisions. The [menu inventory](MENU-PARITY.md) compares the web app. Use the original Bloom blueprint (local `../../bloom/PROJECT.md`) and owner annotations (local `../../bloom/UI_COMMENTS.md`) for rationale.
 
-## Current tasks · 22 December 2026
+## Current tasks · 23 December 2026
 
 This list supersedes the dated milestones below. The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 through `9f16ce5`. The December review starts at `4f3e5eb` with room app links and independent model tasks. The list describes the checked-out history. A merged PR establishes that code landed. Device checks and the completion conditions below remain separate.
 
@@ -10,6 +10,9 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 
 | PRs | In this checkout | Verify next |
 | --- | --- | --- |
+| #59–61 | Artwork comparison, AI Horde studio updates and thinking levels | Try a card restore preview, a queued Horde job and an explicit provider probe. |
+| #62–64 | Rolling summaries, job cancellation, file grants and paged chats | Stop a chunk or one of two jobs, check file scope and search an older branch. |
+| #65–67 | Randomized temperature, solo voice trials and manual group rooms | Verify frozen comparisons, newcomer visibility and isolation from original rooms on both devices. |
 | #39–41 | Enforced Pause, room-specific diagnostic history and successful Last run times | Pause on one client during a task on another. Verify Stop, reconnect and reload. |
 | #44, #45, #49, #53 | Media validation, llama-swap connection reset, redacted errors, endpoint-bound approvals and Canvas save isolation | Switch rooms, branches and endpoints before confirming a pending action. |
 | #46–48, #51, #52 | Phone menus, Files import and Trash, draft recovery, Escape, per-display wallpaper and fullscreen controls | Rotate with keyboard open, interrupt a stream and reopen an edited file. |
@@ -50,11 +53,11 @@ Integrated safeguards · Keep the existing four rounds and eight calls unless th
 
 Owner direction · Support experiments with context, sampling and programmatic randomness. Give each extension a clear explanation and a way to turn it off. See the [integration review](CHAT-EXTENSIONS.md) for the existing code, the comparison probe and the proposed design.
 
-Proposed sequence after repairs · Share request preparation across existing paths. Compare one randomized temperature range against a fixed baseline in ordinary chat. Next, test a single dialogue example added to just one variant and recover the exact inputs after restart. Reassess before implementing custom execution or multiple simultaneous changes. The first two tests can use one character and one model.
+The first shared turn preparation supports randomized temperature. Compare it against a fixed baseline in ordinary chat. Next, test a single dialogue example added to just one variant and recover the exact inputs after restart. Reassess before implementing custom execution or multiple simultaneous changes. The first two tests can use one character and one model.
 
 ## Group chat
 
-Owner decision · Create an independent room for a group, starting fresh or cloning a session. Let the user change its cast later without replacing the room or modifying the original character rooms. This is planned work. The current repair queue remains first.
+Owner decision · Create an independent room for a group, starting fresh or cloning a session. Let the user change its cast later without replacing the room or modifying the original character rooms. The first implementation supports manual speakers. Group tools remain off.
 
 Proposed first test · Start a fresh group with two cards and the same model. Ask one character a question, then select the other to respond to what the first said. No extra user turn is needed. In the prompt inspector, verify the correct active card and clearly attributed dialogue. Check that the second speaker can answer without receiving the first speaker’s private instructions.
 
@@ -71,6 +74,8 @@ Implementation note · Tree restore already remaps turn and context IDs but crea
 Owner decision · Newcomers see group events from their arrival onward by default. Allow a per-participant override. Check the actual model input after joining, cloning, switching branches and generating summaries. A later retelling can give a newcomer a new account of an event without giving them the original scene.
 
 ### Character consistency experiment
+
+The first trial is available through Prompt inspector → Voice & continuity in solo chats. A group needs a way to choose which member receives an adjustment before trials can target individuals.
 
 Owner direction · People can often explain a change more easily than they can assemble the prompt that produces it. Give the user a way to try their own theory in one ongoing conversation. Voice, beliefs and relationships can change independently. Fixed, evolving and layered personalities are examples along a spectrum. Avoid turning them into a selector or a single slider.
 

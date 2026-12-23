@@ -185,7 +185,7 @@ export function PromptInspector({
     attempt,
   ]);
 
-  if (!job && showConsistency && thread && act && profile)
+  if (!job && !room?.group && showConsistency && thread && act && profile)
     return (
       <ConsistencyPanel
         thread={thread}
@@ -237,7 +237,7 @@ export function PromptInspector({
       edit={!job && thread && act && profile ? edit : undefined}
       openMemory={!job && room && act ? () => setShowMemory(true) : undefined}
       memoryLabel={room?.memory?.enabled ? 'Memory · On' : 'Memory · Off'}
-      openConsistency={!job && thread && act && profile ? () => setShowConsistency(true) : undefined}
+      openConsistency={!job && !room?.group && thread && act && profile ? () => setShowConsistency(true) : undefined}
       consistencyLabel={thread?.consistencyTrial ? 'Voice · Trial' : 'Voice & continuity'}
       summaryActions={summaryActions}
       changes={Object.keys(chat.edits || {}).length}

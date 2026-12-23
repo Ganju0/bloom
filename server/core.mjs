@@ -880,6 +880,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const chat = tree.context(base);
     const labels = tree.labels(chat.id);
     const groups = tests.list(id);
+    const runs = tree.runs(id, { compact });
     const preview = summaryPreview(chat);
     const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
     const recovery = one(
@@ -902,16 +903,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(consistencyTrial && { consistencyTrial }),
       comparisons: groups,
       comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
-      runs: tree.runs(id, { compact }),
+      runs,
       ...(compact && { pagedSettings: true, pagedBodies: true, pageSize: clampPageSize(pageSize) }),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
       turns: (() => {
         if (!compact) return tree.transcript(chat);
         const keepIds = new Set();
+        const targets = new Map(runs.map((r) => [r.id, r.target]));
         for (const g of groups) {
           if (g.parent) keepIds.add(g.parent);
-          for (const c of g.candidates || []) if (c.turn) keepIds.add(c.turn);
+          for (const c of g.candidates || []) {
+            const target = c.turn || targets.get(c.job);
+            if (target) keepIds.add(target);
+          }
         }
         const activeLive = live.get(id);
         if (activeLive?.target) keepIds.add(activeLive.target);
@@ -1151,6 +1156,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const path = old?.frozen ? null : pathTo(chat.id, parent, scope);
       const card = getRoom(chat.room).card;
       let frozen = old?.frozen;
+      let groupContext = null;
+      if (groups.isGroup(chat.room)) {
+        const members = groups.listMembers(chat.room, { includeInactive: true });
+        const speakerId = frozen?.report?.speaker?.id ||
+          (promoting && groups.getTurnSpeaker(promoting.id)?.speakerId) || input.speakerId;
+        const speaker = members.find((m) => m.active && (!speakerId || m.id === speakerId));
+        ensure(speaker, 'Choose an active character for this comparison.');
+        groupContext = { speaker, members };
+      }
       const plans = profiles.map((selection) => {
         const resolved = resolveModel(selection, 'compare');
         const { conn, profile } = resolved;
@@ -1180,11 +1194,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         // Find the narrowest common window without holding a separate copy
         // of a long prompt (or a base64 attachment) for every queued model.
         if (!old?.frozen) {
-          const report = assemble(card, scope, path, profile, 'compare');
+          const report = assemble(card, scope, path, profile, 'compare', undefined,
+            null, null, 0, null, null, null, null, groupContext);
           if (!frozen || report.trimmed > frozen.report.trimmed)
             frozen = {
               report,
-              character: card.name,
+              character: groupContext?.speaker.name || card.name,
               user: scope.persona || 'You',
               depth: scope.depth,
             };
@@ -1198,7 +1213,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 config: normalizeExtensionConfig(selection.extension.id, selection.extension.config || selection.extension),
               }
             : undefined;
-        return { resolved, parent, scope, name, variantId, savedTuning, extension };
+        return { resolved, parent, scope, name, variantId, savedTuning, extension, speaker: groupContext?.speaker };
       });
       if (!staging) {
         // Starting a previously staged lane replaces its empty placeholder cleanly.
@@ -3787,6 +3802,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(chat.id);
         return { extensions: list };
       }
+      // Trials change the branch prompt for every participant. Keep them scoped
+      // to solo chats until there is an explicit per-member trial target.
+      if (type.startsWith('consistency'))
+        ensure(!groups.isGroup(chat.room), 'Open a solo chat to try voice adjustments.');
       if (type === 'consistencySuggest') {
         checkBranchVersion(chat, p);
         const existing = consistency.get(chat.id, chat.leaf, chat.contextId);
@@ -3846,6 +3865,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           edits.grant(chat.room),
           views.access(chat),
           installedApps.pausedBuiltins(),
+          fileToolsAccess.grant(chat),
         );
         return draftPrompt(
           getRoom(chat.room).card,
@@ -3859,6 +3879,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.notes,
           preview.character,
           preview.view,
+          preview.files,
         );
       }
       if (type === 'consistencyTry') {

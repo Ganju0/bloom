@@ -172,7 +172,7 @@ export function draftPrompt(
   editing = null,
   view = null,
   files = null,
-  group = null,
+  /** @type {any} */ group = null,
 ) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];

@@ -423,3 +423,46 @@ test('groupClone copies defaults independently, never inherits tool permissions,
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('group comparisons, repeat generation and paged bodies preserve newcomer scope and speaker', async () => {
+  const { dir, app, profile, rA, rB, rC, captured } = await setupCoreWithTwoCharacters();
+  try {
+    const { room, chat } = await app.action('groupCreate', { name: 'Radio', members: [rA, rB] });
+    const branch = () => {
+      const { leaf, contextId } = app.thread(chat).chat;
+      return { chat, leaf, contextId };
+    };
+    await app.action('generate', { ...branch(), mode: 'send', text: 'PRIVATE_BEFORE_JOIN', profile });
+    await waitForIdle(app, chat);
+    const { member } = await app.action('groupAddMember', { room, sourceRoom: rC, chatId: chat });
+    captured.length = 0;
+    await app.action('compare', {
+      ...branch(), text: 'AFTER_JOIN', speakerId: member.id,
+      profiles: [{ ...profile, variant: 'plain' }, { ...profile, variant: 'alternate' }],
+    });
+    await waitForIdle(app, chat);
+    assert.equal(captured.length, 2);
+    const candidates = app.thread(chat).comparison.candidates;
+    const turns = await app.action('turnPage', { chat, ids: candidates.map((c) => c.turn || app.thread(chat).runs.find((r) => r.id === c.job)?.target) });
+    assert.equal(turns.length, 2);
+    const compact = app.thread(chat, { compact: true, pageSize: 15 });
+    for (const turn of turns)
+      assert.equal(compact.turns.find((t) => t.id === turn.id)?.content, turn.content);
+    assert.ok(turns.every((t) => t.speakerId === member.id && t.speakerName === member.name));
+    await app.action('select', { ...branch(), turn: turns[0].id });
+    await app.action('generate', { ...branch(), mode: 'regen', turn: turns[0].id, repeats: 2, profile });
+    await waitForIdle(app, chat);
+    assert.equal(captured.length, 4);
+    for (const request of captured) {
+      const messages = JSON.stringify(request.messages);
+      assert.match(messages, /CHARLIE_PRIVATE_DIRECTIVE_55/);
+      assert.match(messages, /AFTER_JOIN/);
+      assert.doesNotMatch(messages, /PRIVATE_BEFORE_JOIN|ALICE_PRIVATE_DIRECTIVE|BOB_PRIVATE_DIRECTIVE/);
+      assert.ok(!request.tools?.length);
+    }
+    await assert.rejects(app.action('consistencySuggest', { ...branch(), profile, request: 'Try a voice' }), /solo chat/);
+  } finally {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

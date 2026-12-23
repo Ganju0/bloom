@@ -1,6 +1,12 @@
 # Bloom A design and current scope
 
-Updated 2026-12-22. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
+Updated 2026-12-23. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
+
+## 23 December · PRs 59–67
+
+Integrated scope · Card history can preview artwork. Media Studio improves AI Horde queue feedback and result handling. Model discovery supports thinking levels, oversized summaries can roll across chunks, and chats can page message bodies and search earlier history. Check job cancellation across chats and test file permissions with disposable Bloom files before enabling direct edits.
+
+Group rooms support a manual cast, fresh starts and session clones. Group replies, repeat runs, model comparisons and paged bodies must preserve speaker identity and newcomer visibility. Group tools stay off in this phase. Voice & continuity trials edit a branch prompt, so this first version targets solo chats. Per-member voice trials remain open. Randomized temperature is the first chat extension and must leave saved presets unchanged.
 
 ## 22 December · Media and tool permissions
 

@@ -814,6 +814,7 @@ function Bloom() {
     target?: CompareTarget,
     repeats = 1,
     stage = false,
+    speakerId?: string,
   ) {
     const { chat } = t;
     const draft = drafts.items[chat.id];
@@ -826,6 +827,7 @@ function Bloom() {
       leaf: chat.leaf,
       contextId: chat.contextId,
       profiles: selected,
+      speakerId,
       ...(stage ? { stage: true } : {}),
       ...(add
         ? { comparison: add.id, count: add.candidates.length, repeats }
@@ -1116,9 +1118,9 @@ function Bloom() {
         models={lineups[key]}
         regens={regens}
         setRegens={(value) => setRegenCounts(prev => ({ ...prev, [key]: value }))}
-        testModels={async (entries, add, count) => {
+        testModels={async (entries, add, count, speakerId) => {
           try {
-            await runModels(t, entries, add ? { comparison: add } : undefined, count ?? (add ? regens : 1));
+            await runModels(t, entries, add ? { comparison: add } : undefined, count ?? (add ? regens : 1), false, speakerId);
             return true;
           } catch (e) {
             errorOf(e);
