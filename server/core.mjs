@@ -1471,8 +1471,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (!auxiliary) changed(chat.id, 'delta', { id: answer, job, content: prior + text, thought });
       }
       let probed = false;
-      const MAX_TOOL_ROUNDS = 4;
-      const MAX_TOOL_CALLS = 8;
+
       const conversation = [...messages];
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
       const recordCall=entry=>{
@@ -1483,9 +1482,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const viewSession=views.session(chat,answer,info.report.viewEnabled ? viewGrant : null,controller.signal,recordCall);
       const memoryCalls = [];
       const comfyCalls = [];
-      let totalCalls = 0;
       let roundTools = activeTools;
-      let round = 0;
       let releaseNotesGrant = false;
       const sumUsage = (base, next) => {
         if (!next) return base;
@@ -1649,7 +1646,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           let mutatedMemory = false;
           for (const call of calls) {
             controller.signal.throwIfAborted();
-            totalCalls++;
             const fn = call.function?.name || '';
             let args = {};
             let parseError = '';
@@ -1668,11 +1664,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             const isCharacterTool=fn.startsWith('character_');
             const isViewTool=fn.startsWith('view_');
             if (isViewTool) {
-              payload=viewSession.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+              payload=viewSession.execute(call,parseError ? null : args,offered);
             } else if (isCharacterTool) {
-              payload=characterSession.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+              payload=characterSession.execute(call,parseError ? null : args,offered);
             } else if (isNotesTool) {
-              payload=apps.execute(call,parseError ? null : args,offered && totalCalls<=MAX_TOOL_CALLS);
+              payload=apps.execute(call,parseError ? null : args,offered);
             } else if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -1691,9 +1687,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } else if (!offered) {
               payload = { error: 'This action was not offered for this reply.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
-            } else if (totalCalls > MAX_TOOL_CALLS) {
-              payload = { error: 'Tool call limit reached for this turn.' };
-              entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+
             } else {
               try {
                 if ((fn==='comfy_set_wallpaper' || ((fn==='comfy_generate' || fn==='horde_generate') && args?.setWallpaper)) &&
@@ -2150,8 +2144,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           for (const notice of notices) changed(chat.id, 'memory', notice);
           if (mutatedMemory) changed('');
           changed(chat.id);
-          round++;
-          if (round >= MAX_TOOL_ROUNDS || totalCalls >= MAX_TOOL_CALLS) roundTools = null;
+
         }
         controller.signal.throwIfAborted();
         ensure(text.trim(), 'No visible answer returned. Check the reasoning and output limits.');
