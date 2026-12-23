@@ -1,4 +1,5 @@
 import { AppActivity } from './activity';
+import { ChatExtensions } from './extensions';
 import { LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
 import {
@@ -1756,7 +1757,7 @@ export function ChatPane(p: ChatProps) {
           title={menu === 'Summarize first half' ? summaryLabel : menu}
           close={closeMenu}
           position={menu === 'Chat' ? 'bottom' : ''}
-          focusOnOpen={menu === 'Chat' || menu === 'Activity' || menu === 'Prompt inspector'}
+          focusOnOpen={menu === 'Chat' || menu === 'Activity' || menu === 'Prompt inspector' || menu === 'Extensions'}
         >
           {summaryOpen ? (
             <Summary
@@ -1832,7 +1833,20 @@ export function ChatPane(p: ChatProps) {
                   )}
                 </div>
               )}
-              <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
+              <div className="viewLinks">
+                <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
+                <LinkRow
+                  icon="Sparkles"
+                  label="Extensions"
+                  detail={
+                    !p.installedApps?.find((a) => a.id === 'builtin-chat-extensions')?.paused &&
+                    thread.extensions?.some((e) => e.active)
+                      ? 'Active'
+                      : undefined
+                  }
+                  run={() => setMenu('Extensions')}
+                />
+              </div>
               <div className="viewLinks inspectionLinks">
                 <LinkRow icon="ScrollText" label="Prompt inspector" run={()=>setMenu('Prompt inspector')}/>
                 <LinkRow icon="Activity" label="Activity" run={()=>setMenu('Activity')}/>
@@ -1868,6 +1882,18 @@ export function ChatPane(p: ChatProps) {
                 <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
               </div>
             </div>
+          ) : menu === 'Extensions' ? (
+            <ChatExtensions
+              key={thread.chat.id}
+              thread={thread}
+              act={act}
+              profile={p.profile}
+              model={model}
+              running={running}
+              installedApps={p.installedApps}
+              back={() => setMenu('Chat')}
+              close={closeMenu}
+            />
           ) : menu === 'Activity' ? (
             <AppActivity key={thread.chat.id} fromChat room={room} thread={thread} back={()=>setMenu('Chat')}
               model={model} supported={p.supported} comparing={!!p.models} installedApps={p.installedApps}

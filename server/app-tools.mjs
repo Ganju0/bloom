@@ -28,6 +28,7 @@ export const BUILTIN_APP_IDS = {
   comfy: 'builtin-media-studio',
   memory: 'builtin-memory',
   files: 'builtin-files-tools',
+  extensions: 'builtin-chat-extensions',
 };
 
 export function pausedBuiltins(apps) {
@@ -40,6 +41,7 @@ export function pausedBuiltins(apps) {
     comfy: paused.has(BUILTIN_APP_IDS.comfy),
     memory: paused.has(BUILTIN_APP_IDS.memory),
     files: paused.has(BUILTIN_APP_IDS.files),
+    extensions: paused.has(BUILTIN_APP_IDS.extensions),
   };
 }
 

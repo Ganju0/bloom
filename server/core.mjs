@@ -27,6 +27,7 @@ import {
 } from './diagnostics.mjs';
 import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
+import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -90,6 +91,7 @@ CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
 ${metricsSchema}
 ${treeSchema}
+${extensionsSchema}
 ${eventRulesSchema}
 CREATE TABLE IF NOT EXISTS assistant_settings(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats,job TEXT REFERENCES jobs,turn TEXT REFERENCES turns ON DELETE CASCADE,contextId TEXT);
@@ -177,6 +179,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const withBooks = chat => ({ ...chat, lorebooks: books.active(chat) });
   const tests = comparisons({ one, all, run });
   const tree = trees({ one, all, run, tests });
+  const extensions = chatExtensions({ one, all, run });
   const memory = createMemoryStore({ one, all, run });
   const diagnostics = createDiagnosticsSystem({ one, all, run, transaction });
   db.exec(`CREATE TABLE IF NOT EXISTS room_tool_options(
@@ -901,6 +904,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (activeLive?.target) keepIds.add(activeLive.target);
         return tree.transcript(chat, { compact: true, pageSize, keepIds });
       })(),
+      extensions: extensions.list(chat, pathTo(id, chat.leaf, chat).map((t) => t.id)),
     };
   }
 
@@ -1007,7 +1011,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   async function compare(chat, input) {
     checkBranchVersion(chat, input);
     const repeats = regenCount(input.repeats);
-    ensure(input.comparison || repeats === 1, 'Choose an existing test to regenerate.');
+    ensure(input.comparison || input.turn || repeats === 1, 'Choose an existing test to regenerate.');
     const staging = !!input.stage;
     let { profiles } = input;
     const routers = new Map();
@@ -1138,7 +1142,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
         const savedTuning =
           selection.tuning && typeof selection.tuning === 'object' ? selection.tuning : undefined;
-        return { resolved, parent, scope, name, variantId, savedTuning };
+        const extension =
+          selection.extension && typeof selection.extension === 'object' && typeof selection.extension.id === 'string'
+            ? {
+                id: selection.extension.id,
+                config: normalizeExtensionConfig(selection.extension.id, selection.extension.config || selection.extension),
+              }
+            : undefined;
+        return { resolved, parent, scope, name, variantId, savedTuning, extension };
       });
       if (!staging) {
         // Starting a previously staged lane replaces its empty placeholder cleanly.
@@ -1156,9 +1167,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
       }
       const rounds = staging ? [{ round: 1 }] : comparisonRounds(candidates, plans, repeats);
+      const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
       for (const plan of plans) {
-        const { conn, profile } = plan.resolved;
-        for (const round of rounds)
+        const { conn, profile, engine, supported } = plan.resolved;
+        for (const round of rounds) {
+          let extensionEffects;
+          if (plan.extension && !staging && !extPaused) {
+            const prepped = prepareTurnRequest({
+              profile,
+              engine,
+              supported,
+              mode: 'compare',
+              activeExtensions: [{ id: plan.extension.id, scope: 'compare', config: plan.extension.config }],
+              paused: false,
+            });
+            if (prepped.extensionEffects.length) extensionEffects = prepped.extensionEffects;
+          }
           candidates.push({
             name: plan.name,
             model: profile.model,
@@ -1167,9 +1191,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             preset: profile.preset,
             ...(plan.variantId ? { variant: plan.variantId } : {}),
             ...(plan.savedTuning ? { tuning: plan.savedTuning } : {}),
+            ...(plan.extension ? { extension: plan.extension } : {}),
+            ...(extensionEffects ? { extensionEffects } : {}),
             ...(staging ? { staged: true } : {}),
             ...round,
           });
+        }
         plan.variant = comparisonVariant(frozen, plan.resolved.profile);
         plan.report = comparisonReport(frozen, plan.variant);
         ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
@@ -1296,10 +1323,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const { conn, engine, supported } = resolved;
     const candidate = comparing ? batch.task.candidates[batch.task.index] : null;
     // Repeats share a plan, but never mutate the preset or a previous run.
-    const profile = candidate
+    const baseProfile = candidate
       ? { ...resolved.profile, params: { ...resolved.profile.params } }
       : resolved.profile;
-    if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
+    if (candidate && availableFields(engine,supported).seed) baseProfile.params.seed = candidate.seed;
+    const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
+    const activeExts =
+      !comparing && !auxiliary
+        ? extensions.activeForPath(chat, pathTo(chat.id, chat.leaf, chat).map((t) => t.id))
+        : [];
+    const preparedTurn = prepareTurnRequest({
+      profile: baseProfile,
+      engine,
+      supported,
+      mode,
+      activeExtensions: activeExts,
+      paused: extPaused,
+      precomputedEffects: candidate?.extensionEffects || null,
+    });
+    const profile = preparedTurn.profile;
+    const extensionEffects = preparedTurn.extensionEffects;
     const appTools = !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
     const comfyGrant = appTools ? studioGrant(chat.room) : null;
@@ -1520,8 +1563,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           contextSource: profile.contextSource,
           reserve,
           params,
+          ...(extensionEffects.length ? { extensionEffects } : {}),
         }),
       );
+      if (extensionEffects.length) {
+        prepared.report.extensionEffects = extensionEffects;
+        extensions.recordEffects(chat.id, extensionEffects, job, mode);
+      }
       if (fork) run('INSERT INTO continuation_forks VALUES(?,?,?)', job, id, before);
       if (!continuing && !auxiliary)
         run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
@@ -3315,19 +3363,23 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
         const path = pathTo(chat.id, chat.leaf, chat);
         if (p.job) {
+          const gsRow = one('SELECT data FROM generation_settings WHERE job=?', p.job);
+          const gs = gsRow ? JSON.parse(gsRow.data) : null;
+          const withExt = (rep) =>
+            rep && gs?.extensionEffects?.length ? { ...rep, extensionEffects: gs.extensionEffects } : rep;
           const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
             JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
           if (saved) {
             const group = tests.get(chat.id, saved.test);
-            return comparisonReport(group.frozen, JSON.parse(saved.data));
+            return withExt(comparisonReport(group.frozen, JSON.parse(saved.data)));
           }
           const job = one('SELECT target,mode FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
-          if (job?.mode === 'compare' && job.target) return prompts.get(p.job);
+          if (job?.mode === 'compare' && job.target) return withExt(prompts.get(p.job));
           ensure(
             path.some((turn) => turn.id === job?.target),
             'Choose a reply on the selected branch.',
           );
-          return prompts.get(p.job);
+          return withExt(prompts.get(p.job));
         }
         if (p.edits !== undefined) {
           const edits = validateEdits(chat, path, p);
@@ -3342,7 +3394,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), cg.active ? cg : null,
           Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins(), fileToolsAccess.grant(chat));
-        return draftPrompt(
+        const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
           path,
@@ -3356,6 +3408,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.view,
           preview.files,
         );
+        const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
+        const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
+        if (!extPaused && activeExts.length && p.profile) {
+          const previewTurn = prepareTurnRequest({
+            profile: p.profile,
+            engine: selected?.provider || 'compatible',
+            supported: Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
+            mode: 'send',
+            activeExtensions: activeExts,
+            paused: false,
+            previewOnly: true,
+          });
+          if (previewTurn.extensionEffects.length) draftReport.extensionEffects = previewTurn.extensionEffects;
+        }
+        return draftReport;
+      }
+      if (type === 'chatExtension') {
+        const list = transaction(() => extensions.configure(chat, p));
+        changed(chat.id);
+        return { extensions: list };
       }
       if (type==='viewAccess') {
         transaction(()=>views.configure(chat,p));

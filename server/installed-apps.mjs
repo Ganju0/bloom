@@ -107,6 +107,22 @@ const BUILTIN_APPS = [
     access: ['Local ComfyUI server or AI Horde', 'Room Gallery & optional wallpaper'],
   },
   {
+    id: 'builtin-chat-extensions',
+    name: 'Chat Extensions',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Applies scoped per-run prompt and sampler extensions (such as randomized temperature ranges) and records exact values in Prompt & settings.',
+    rules: [
+      {
+        trigger: 'Before reply or comparison dispatch',
+        condition: 'Extension enabled on branch, chat, or comparison variant',
+        effect: 'Draws validated parameter value once per run and records it in Prompt & settings',
+      },
+    ],
+    access: ['Generation parameters (validated copy)', 'Prompt & settings run log'],
+  },
+  {
     id: 'builtin-memory',
     name: 'Character Memory',
     kind: 'background',
@@ -224,6 +240,8 @@ export function installedAppsStore({ one, all, run }) {
     return {
       'builtin-notes-tools':
         one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('notes_read','notes_list') AND status='ok'")?.at || null,
+      'builtin-chat-extensions':
+        one('SELECT MAX(updated) AS at FROM chat_extensions WHERE last_effect IS NOT NULL')?.at || null,
       'builtin-memory':
         one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('memory_search','memory_save','memory_update','memory_delete') AND status='ok'")?.at || null,
       'builtin-character-edit':

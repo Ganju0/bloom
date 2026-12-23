@@ -103,6 +103,12 @@ export function RunInfo({ run: r }: { run: Run }) {
             </dd>
             <dt>Reply limit</dt>
             <dd>{r.settings.reserve ? r.settings.reserve.toLocaleString() : 'Auto'}</dd>
+            {!!r.settings.extensionEffects?.length && (
+              <>
+                <dt>Extensions</dt>
+                <dd>{r.settings.extensionEffects.map((e) => e.reason).join('; ')}</dd>
+              </>
+            )}
           </dl>
           <pre>{JSON.stringify(r.settings.params, null, 2)}</pre>
         </details>
