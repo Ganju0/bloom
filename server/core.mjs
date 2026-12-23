@@ -29,6 +29,7 @@ import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
 import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
 import { consistencySchema, createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
+import { groupSchema, createGroupStore, cardName } from './groups.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -115,6 +116,7 @@ CREATE TABLE IF NOT EXISTS custom_models(
 );
 ${memorySchema}
 ${consistencySchema}
+${groupSchema}
 ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
@@ -139,6 +141,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const files = fileStore(directory, { one, all, run });
   const fileToolsAccess = fileAccess({ one, all, run, files, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.files) });
   const consistency = createConsistencyStore({ one, run });
+  const groups = createGroupStore({ one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
   const eventRules = createEventRules({
@@ -396,7 +399,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(!seen.has(id), 'Invalid branch.');
       seen.add(id);
       const turn = getTurn(chat, id);
-      path.push(scope ? tree.resolve(scope, turn) : turn);
+      const sp = turn.role === 'assistant' ? groups.getTurnSpeaker(turn.id) : null;
+      const baseTurn = sp ? { ...turn, speakerId: sp.speakerId, speakerName: sp.speakerName } : turn;
+      path.push(scope ? tree.resolve(scope, baseTurn) : baseTurn);
       id = turn.parent;
     }
     return path.reverse();
@@ -512,6 +517,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   function copyTurn(chat, turn) {
     const id = append(chat.id, turn.parent, turn.role, turn.content, turn.model, chat.leaf, turn.id);
+    const sp = groups.getTurnSpeaker(turn.id);
+    if (sp) groups.setTurnSpeaker(id, sp.speakerId, sp.speakerName);
     run('UPDATE turns SET thought=?,stats=? WHERE id=?', turn.thought, turn.stats, id);
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
     run('INSERT INTO live_views SELECT ?,document FROM live_views WHERE turn=?',id,turn.id);
@@ -720,6 +727,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
         diagnosticDisclosures: diagnostics.listDisclosures(30, r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
+        group: groups.infoForRoom(r.id) || undefined,
       })),
       comfy: {
         url: media.getConfig().url,
@@ -1004,10 +1012,46 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Choose an assistant reply on the selected branch.');
     const resolved = resolveModel(input.profile, 'regen');
     const path = pathTo(chat.id, target.parent, chat);
-    const report = assemble(getRoom(chat.room).card, withBooks(chat), path, resolved.profile, 'regen');
+    let groupContext = null;
+    if (groups.isGroup(chat.room)) {
+      const allMembers = groups.listMembers(chat.room, { includeInactive: true });
+      const activeMembers = allMembers.filter((m) => m.active);
+      ensure(activeMembers.length > 0, 'Add at least one active character to this group.');
+      const prevSp = groups.getTurnSpeaker(target.id);
+      let speaker = input.speakerId
+        ? allMembers.find((m) => m.id === input.speakerId)
+        : prevSp
+          ? allMembers.find((m) => m.id === prevSp.speakerId)
+          : activeMembers[0];
+      ensure(speaker && speaker.active, 'That character is no longer active in this group.');
+      groupContext = { speaker, members: allMembers };
+    }
+    const report = assemble(
+      getRoom(chat.room).card,
+      withBooks(chat),
+      path,
+      resolved.profile,
+      'regen',
+      undefined,
+      null,
+      null,
+      0,
+      null,
+      null,
+      null,
+      null,
+      groupContext,
+    );
     ensure(report.input + Math.max(1, report.reserve) <= report.context,
       'Increase context or reduce the reply limit.');
-    const plan = { resolved, scope: chat, parent: target.parent, source: chat.leaf, report };
+    const plan = {
+      resolved,
+      scope: chat,
+      parent: target.parent,
+      source: chat.leaf,
+      report,
+      ...(groupContext?.speaker && { speaker: groupContext.speaker }),
+    };
     const candidates = Array.from({ length: repeats }, () => ({}));
     const resume = target.id === chat.leaf ? null : chat.leaf;
     return runQueue(chat, [plan], { candidates, resume, repeats });
@@ -1321,7 +1365,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const naming = mode === 'title';
     const auxiliary = summarizing || naming;
     ensure(
-      batch || ['send', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
+      batch || ['send', 'speak', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
       'Unknown action.',
     );
     const resolved = batch?.plan.resolved ?? resolveModel(selection, mode);
@@ -1348,7 +1392,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
     const profile = preparedTurn.profile;
     const extensionEffects = preparedTurn.extensionEffects;
-    const appTools = !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
+    const isGroupRoom = groups.isGroup(chat.room);
+    const appTools = !isGroupRoom && !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
     const comfyGrant = appTools ? studioGrant(chat.room) : null;
     const comfyActive = comfyGrant?.active;
@@ -1370,6 +1415,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const { parent, report } = batch.plan;
         const messages = providerMessages(report, picture);
         const answer = append(chat.id, parent, 'assistant', '', profile.model, batch.plan.source ?? parent);
+        if (batch.plan.speaker) groups.setTurnSpeaker(answer, batch.plan.speaker.id, batch.plan.speaker.name);
         if (batch.task.resume) select(chat.id, batch.task.resume);
         return { answer, id: parent, report, messages, prior: '', priorThought: '' };
       }
@@ -1476,23 +1522,53 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
       }
-      const target = getTurn(chat.id, id);
-      if (mode === 'correct' || mode === 'guided') clean(options.instruction);
-      if (mode === 'send' || mode === 'retry') ensure(target.role === 'user', 'Choose a user message.');
-      else
+      if (mode === 'speak') {
+        ensure(isGroupRoom, 'Consecutive speaker turns require a group room.');
         ensure(
-          target.role === 'assistant' && (continuing || target.parent),
+          before === options.leaf,
+          'This conversation changed on another device. Review it before sending.',
+        );
+      }
+      const target = id ? getTurn(chat.id, id) : null;
+      if (mode === 'correct' || mode === 'guided') clean(options.instruction);
+      if (mode === 'speak') {
+        // Any turn (user, assistant, or empty group start) is valid for a chosen speaker to reply.
+      } else if (mode === 'send' || mode === 'retry') {
+        ensure(target && target.role === 'user', 'Choose a user message.');
+      } else {
+        ensure(
+          target && target.role === 'assistant' && (continuing || target.parent),
           'Choose an assistant reply.',
         );
+      }
+      let groupContext = null;
+      if (isGroupRoom) {
+        const allMembers = groups.listMembers(chat.room, { includeInactive: true });
+        const activeMembers = allMembers.filter((m) => m.active);
+        ensure(activeMembers.length > 0, 'Add at least one active character to this group.');
+        let speaker = null;
+        if (options.speakerId) {
+          speaker = allMembers.find((m) => m.id === options.speakerId);
+          ensure(speaker && speaker.active, 'That character is no longer active in this group.');
+        } else if (target && ['regen', 'correct', 'guided', 'continue'].includes(mode)) {
+          const prevSp = groups.getTurnSpeaker(target.id);
+          if (prevSp) {
+            speaker = allMembers.find((m) => m.id === prevSp.speakerId);
+            ensure(speaker && speaker.active, `${prevSp.speakerName} has left this group and cannot generate new replies.`);
+          }
+        }
+        if (!speaker) speaker = activeMembers[0];
+        groupContext = { speaker, members: allMembers };
+      }
       const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
-      const scope = mode === 'send' ? chat : scopeFor(chat, id);
-      const path = pathTo(chat.id, mode === 'correct' ? id : base, scope);
+      const scope = mode === 'send' || mode === 'speak' ? chat : scopeFor(chat, id);
+      const path = base ? pathTo(chat.id, mode === 'correct' ? id : base, scope) : [];
       const report = assemble(
         card,
         withBooks(scope),
         path,
         profile,
-        mode,
+        mode === 'speak' ? 'send' : mode,
         options.instruction,
         memoryForPrompt,
         comfyForPrompt,
@@ -1501,6 +1577,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         characterForPrompt,
         viewForPrompt,
         filesForPrompt,
+        groupContext,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1512,7 +1589,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ? fork
           ? copyTurn(scope, target)
           : id
-        : append(chat.id, base, 'assistant', '', profile.model, mode === 'send' ? base : scope.leaf);
+        : append(chat.id, base, 'assistant', '', profile.model, (mode === 'send' || mode === 'speak') ? base : scope.leaf);
+      if (groupContext?.speaker) {
+        groups.setTurnSpeaker(answer, groupContext.speaker.id, groupContext.speaker.name);
+      }
       if (continuing && !fork) {
         // The ID survives an in-place continuation. Invalidate any edit preview
         // built against the old text even when the branch cursor does not move.
@@ -2934,6 +3014,268 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         edits.save(created.room,null,p,true);
         return created;
       });
+    } else if (type === 'groupCreate') {
+      const name = clean(p.name, 120);
+      const memberIds = Array.isArray(p.members) ? [...new Set(p.members.filter((x) => typeof x === 'string' && x.trim()))] : [];
+      ensure(memberIds.length >= 2, 'Choose at least 2 characters for a group.');
+      result = transaction(() => {
+        const sourceRows = memberIds.map((rid) => {
+          const row = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', rid), 'Unknown character.');
+          ensure(!groups.isGroup(rid), 'Choose individual characters, not another group.');
+          return row;
+        });
+        const groupId = uid();
+        const groupCard = {
+          spec: 'chara_card_v3',
+          spec_version: '3.0',
+          data: { name, description: 'Group conversation', first_mes: '' },
+        };
+        run('INSERT INTO rooms VALUES(?,?,?)', groupId, JSON.stringify(groupCard), sourceRows[0].image || null);
+        groups.createGroup(groupId);
+        const createdMembers = sourceRows.map((sr) =>
+          groups.addMember(groupId, {
+            sourceRoomId: sr.id,
+            card: sr.card,
+            image: sr.image,
+            arrivalChat: null,
+            arrivalTurn: null,
+            allowEarlierHistory: true,
+          }),
+        );
+        const chatId = uid();
+        const now = Date.now();
+        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', chatId, groupId, name, null, '', 'You', now);
+        let firstGreeting = '';
+        let greetingSpeaker = null;
+        for (const m of createdMembers) {
+          const gg = m.card?.data?.group_only_greetings;
+          if (Array.isArray(gg) && gg.find((g) => typeof g === 'string' && g.trim())) {
+            firstGreeting = gg.find((g) => typeof g === 'string' && g.trim());
+            greetingSpeaker = m;
+            break;
+          }
+        }
+        if (firstGreeting && greetingSpeaker) {
+          const tid = append(chatId, null, 'assistant', firstGreeting);
+          groups.setTurnSpeaker(tid, greetingSpeaker.id, greetingSpeaker.name);
+        }
+        return { room: groupId, chat: chatId, members: createdMembers };
+      });
+    } else if (type === 'groupClone') {
+      const sourceRoomId = clean(p.sourceRoom, 120);
+      const sourceChatId = clean(p.sourceChat, 120);
+      const opts = {
+        conversation: p.options?.conversation !== false,
+        memories: p.options?.memories !== false,
+        appearance: p.options?.appearance !== false,
+        apps: p.options?.apps !== false,
+      };
+      const extraIds = Array.isArray(p.extraMembers)
+        ? [...new Set(p.extraMembers.filter((x) => typeof x === 'string' && x.trim() && x !== sourceRoomId))]
+        : [];
+      result = transaction(() => {
+        const srcRoom = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown source room.');
+        const srcChat = ensure(one('SELECT * FROM chats WHERE id=? AND room=?', sourceChatId, sourceRoomId), 'Unknown source chat.');
+        const extraRows = extraIds.map((rid) => {
+          const row = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', rid), 'Unknown character.');
+          ensure(!groups.isGroup(rid), 'Choose individual characters, not another group.');
+          return row;
+        });
+        const groupName = typeof p.name === 'string' && p.name.trim()
+          ? clean(p.name, 120)
+          : `${cardName(srcRoom.card)} (Group)`;
+        const groupId = uid();
+        const groupCard = {
+          spec: 'chara_card_v3',
+          spec_version: '3.0',
+          data: { name: groupName, description: 'Cloned group session', first_mes: '' },
+        };
+        run('INSERT INTO rooms VALUES(?,?,?)', groupId, JSON.stringify(groupCard), srcRoom.image || null);
+        groups.createGroup(groupId);
+
+        const memberIdMap = new Map();
+        let primaryFoundingMember = null;
+        if (groups.isGroup(sourceRoomId)) {
+          for (const m of groups.listMembers(sourceRoomId, { includeInactive: true })) {
+            const img = groups.getMemberImage(m.id);
+            const cloned = groups.addMember(groupId, {
+              sourceRoomId: m.sourceRoom,
+              card: m.card,
+              image: img,
+              arrivalChat: null,
+              arrivalTurn: null,
+              allowEarlierHistory: m.allowEarlierHistory,
+            });
+            if (!m.active) run('UPDATE group_members SET active=0 WHERE id=?', cloned.id);
+            memberIdMap.set(m.id, cloned);
+            if (!primaryFoundingMember && m.active) primaryFoundingMember = cloned;
+          }
+        } else {
+          primaryFoundingMember = groups.addMember(groupId, {
+            sourceRoomId: srcRoom.id,
+            card: srcRoom.card,
+            image: srcRoom.image,
+            arrivalChat: null,
+            arrivalTurn: null,
+            allowEarlierHistory: true,
+          });
+        }
+
+        const newChatId = uid();
+        const now = Date.now();
+        let newLeaf = null;
+        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', newChatId, groupId, srcChat.title || groupName, null, srcChat.note || '', srcChat.persona || 'You', now);
+
+        const srcInstr = one('SELECT system,depth FROM instructions WHERE chat=?', sourceChatId);
+        if (srcInstr) run('INSERT OR REPLACE INTO instructions VALUES(?,?,?)', newChatId, srcInstr.system, srcInstr.depth);
+        const srcPersona = one('SELECT description FROM persona_details WHERE chat=?', sourceChatId);
+        if (srcPersona) run('INSERT OR REPLACE INTO persona_details VALUES(?,?)', newChatId, srcPersona.description);
+
+        if (opts.conversation) {
+          const turnMap = new Map();
+          const revMap = new Map();
+          const ctxMap = new Map();
+          const mapId = (map, oldId) => {
+            if (!oldId) return null;
+            if (!map.has(oldId)) map.set(oldId, uid());
+            return map.get(oldId);
+          };
+
+          const srcRevs = all('SELECT * FROM message_revisions WHERE chat=? ORDER BY rowid', sourceChatId);
+          for (const r of srcRevs) {
+            run(
+              'INSERT INTO message_revisions VALUES(?,?,?,?,?,?)',
+              mapId(revMap, r.id),
+              newChatId,
+              mapId(revMap, r.previous),
+              r.content,
+              r.thought,
+              r.at,
+            );
+          }
+          const srcCtxs = all('SELECT id,data FROM context_versions WHERE chat=? ORDER BY rowid', sourceChatId);
+          for (const c of srcCtxs) {
+            const parsed = JSON.parse(c.data || '{}');
+            if (parsed.revisions) {
+              parsed.revisions = Object.fromEntries(
+                Object.entries(parsed.revisions).map(([tid, rid]) => [mapId(turnMap, tid), mapId(revMap, rid)]),
+              );
+            }
+            if (parsed.edits) {
+              parsed.edits = Object.fromEntries(
+                Object.entries(parsed.edits).map(([tid, ed]) => [mapId(turnMap, tid), ed]),
+              );
+            }
+            run('INSERT INTO context_versions VALUES(?,?,?)', mapId(ctxMap, c.id), newChatId, JSON.stringify(parsed));
+          }
+
+          const srcTurns = all('SELECT * FROM turns WHERE chat=? ORDER BY rowid', sourceChatId);
+          for (const t of srcTurns) {
+            const newTid = mapId(turnMap, t.id);
+            run(
+              'INSERT INTO turns(id,chat,parent,role,content,thought,model,stats,at) VALUES(?,?,?,?,?,?,?,?,?)',
+              newTid,
+              newChatId,
+              mapId(turnMap, t.parent),
+              t.role,
+              t.content,
+              t.thought,
+              t.model,
+              t.stats,
+              t.at,
+            );
+            const tc = one('SELECT revision FROM turn_context WHERE turn=?', t.id);
+            if (tc) run('INSERT INTO turn_context VALUES(?,?)', newTid, mapId(ctxMap, tc.revision));
+            const pic = one('SELECT mime,bytes FROM pictures WHERE turn=?', t.id);
+            if (pic) run('INSERT INTO pictures VALUES(?,?,?)', newTid, pic.mime, pic.bytes);
+            const lbl = one('SELECT name,starred FROM branch_labels WHERE turn=?', t.id);
+            if (lbl) run('INSERT INTO branch_labels VALUES(?,?,?)', newTid, lbl.name, lbl.starred);
+            if (t.role === 'assistant') {
+              const oldSp = groups.getTurnSpeaker(t.id);
+              if (oldSp && memberIdMap.has(oldSp.speakerId)) {
+                const cm = memberIdMap.get(oldSp.speakerId);
+                groups.setTurnSpeaker(newTid, cm.id, oldSp.speakerName);
+              } else if (primaryFoundingMember) {
+                groups.setTurnSpeaker(newTid, primaryFoundingMember.id, primaryFoundingMember.name);
+              }
+            }
+            if (opts.apps) {
+              const gm = one('SELECT state FROM games WHERE turn=?', t.id);
+              if (gm) run('INSERT INTO games VALUES(?,?)', newTid, gm.state);
+              const lv = one('SELECT document FROM live_views WHERE turn=?', t.id);
+              if (lv) run('INSERT INTO live_views VALUES(?,?)', newTid, lv.document);
+            }
+          }
+          newLeaf = mapId(turnMap, srcChat.leaf);
+          run('UPDATE chats SET leaf=? WHERE id=?', newLeaf, newChatId);
+        }
+
+        if (opts.memories) {
+          const srcMems = all('SELECT content,source_title,created_at,updated_at FROM memories WHERE room=?', sourceRoomId);
+          for (const m of srcMems) {
+            const mid = uid();
+            run(
+              'INSERT INTO memories(id,room,content,source_chat,source_title,source_available,created_at,updated_at) VALUES(?,?,?,?,?,1,?,?)',
+              mid,
+              groupId,
+              m.content,
+              newChatId,
+              m.source_title || srcChat.title || groupName,
+              m.created_at,
+              m.updated_at,
+            );
+            run('INSERT INTO memories_fts(content,memory_id,room) VALUES(?,?,?)', m.content, mid, groupId);
+          }
+        }
+
+        if (opts.appearance) {
+          const wps = all('SELECT view,revision,mime,bytes FROM wallpapers WHERE room=?', sourceRoomId);
+          for (const w of wps) {
+            run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', groupId, w.view, w.revision, w.mime, w.bytes);
+          }
+        }
+
+        for (const er of extraRows) {
+          groups.addMember(groupId, {
+            sourceRoomId: er.id,
+            card: er.card,
+            image: er.image,
+            arrivalChat: newChatId,
+            arrivalTurn: newLeaf,
+            allowEarlierHistory: false,
+          });
+        }
+
+        return { room: groupId, chat: newChatId };
+      });
+    } else if (type === 'groupAddMember') {
+      const roomId = clean(p.room, 120);
+      const sourceRoomId = clean(p.sourceRoom, 120);
+      ensure(groups.isGroup(roomId), 'Choose a group room.');
+      ensure(!groups.isGroup(sourceRoomId), 'Choose an individual character.');
+      const src = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown character.');
+      const activeChat = p.chat ? one('SELECT id,leaf FROM chats WHERE id=? AND room=?', p.chat, roomId) : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
+      const member = groups.addMember(roomId, {
+        sourceRoomId: src.id,
+        card: src.card,
+        image: src.image,
+        arrivalChat: activeChat?.id || null,
+        arrivalTurn: activeChat?.leaf || null,
+        allowEarlierHistory: !!p.allowEarlierHistory,
+      });
+      result = { member };
+    } else if (type === 'groupRemoveMember') {
+      const roomId = clean(p.room, 120);
+      const memberId = clean(p.memberId, 120);
+      ensure(groups.isGroup(roomId), 'Choose a group room.');
+      const member = groups.removeMember(roomId, memberId);
+      result = { member };
+    } else if (type === 'groupUpdateMember') {
+      const roomId = clean(p.room, 120);
+      const memberId = clean(p.memberId, 120);
+      ensure(groups.isGroup(roomId), 'Choose a group room.');
+      const member = groups.updateMember(roomId, memberId, p);
+      result = { member };
     } else if (type === 'room')
       result = transaction(() =>
         addRoom({
@@ -3397,8 +3739,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const cg = studioGrant(chat.room);
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
-        const preview = promptTools(memory.profile(chat.room), cg.active ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins(), fileToolsAccess.grant(chat));
+        const isGroupRoom = groups.isGroup(chat.room);
+        let groupContext = null;
+        if (isGroupRoom) {
+          const allMembers = groups.listMembers(chat.room, { includeInactive: true });
+          const activeMembers = allMembers.filter((m) => m.active);
+          const speaker = (p.speakerId && allMembers.find((m) => m.id === p.speakerId && m.active)) || activeMembers[0] || null;
+          if (speaker) groupContext = { speaker, members: allMembers };
+        }
+        const preview = isGroupRoom
+          ? { memory: null, comfy: null, notes: null, character: null, view: null }
+          : promptTools(memory.profile(chat.room), cg.active ? cg : null,
+              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins(), fileToolsAccess.grant(chat));
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -3412,6 +3764,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.character,
           preview.view,
           preview.files,
+          groupContext,
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
@@ -3989,6 +4342,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     wallpaper: (id, view) => view
       ? one("SELECT bytes FROM wallpapers WHERE room=? AND view=? AND mime='text/html'",id,view)?.bytes
       : one('SELECT live FROM openbloom WHERE room=?', id)?.live,
+    groupMemberArt: (id) => groups.getMemberImage(id),
     art: (id, view) => {
       if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;
       if (view === 'desktop') return one('SELECT desktop FROM openbloom WHERE room=?', id)?.desktop;

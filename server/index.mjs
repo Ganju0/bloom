@@ -258,6 +258,16 @@ export function app({
         res.writeHead(200, { 'Content-Type': image.mime });
         return res.end(image.bytes);
       }
+      if (path === '/api/group-member-art') {
+        const art = core.groupMemberArt(id);
+        if (!art) return json({ error: 'No artwork.' }, 404);
+        res.writeHead(200, {
+          'Content-Type': art[0] === 0xff ? 'image/jpeg' : art[0] === 0x52 ? 'image/webp' : 'image/png',
+          'X-Content-Type-Options': 'nosniff',
+          'Cache-Control': 'private,max-age=86400',
+        });
+        return res.end(art);
+      }
       if (path === '/api/art') {
         const art = core.art(id, url.searchParams.get('view'));
         if (!art) return json({ error: 'No artwork.' }, 404);

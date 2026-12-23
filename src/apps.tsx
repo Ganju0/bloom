@@ -1,4 +1,5 @@
 import { CardComparison } from './character-edit';
+import { GroupCreator } from './group';
 import { TranscriptImport } from './transcript-import';
 import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
@@ -73,6 +74,7 @@ export function Characters({
   act: Action;
 }) {
   const [showTrash, viewTrash] = useState(false);
+  const [creatingGroup, setCreatingGroup] = useState(false);
   const [edit, setEdit] = useState(''),
     [query, setQuery] = useState('');
   const [versions, history] = useState<Version[]>();
@@ -104,6 +106,17 @@ export function Characters({
     history(undefined);
     report('');
   }
+  if (creatingGroup)
+    return (
+      <GroupCreator
+        rooms={rooms}
+        activeRoom={rooms.find((r) => r.id === active)}
+        activeChat={chat}
+        act={act}
+        enter={enter}
+        back={() => setCreatingGroup(false)}
+      />
+    );
   if (edit) return <>
     {hasDraft !== undefined && room && (
       <div className="cardHistory">
@@ -220,6 +233,7 @@ export function Characters({
           >
             Favorites
           </button>
+          <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)} />
           <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)} />
           <i />
           <Btn
@@ -241,7 +255,11 @@ export function Characters({
                 )}
                 <span>
                   {r.card.name}
-                  {list && Array.isArray(r.card.tags) && <small>{r.card.tags.join(' · ')}</small>}
+                  {r.group ? (
+                    <small>Group · {r.group.members.filter((m) => m.active).length}</small>
+                  ) : (
+                    list && Array.isArray(r.card.tags) && <small>{r.card.tags.join(' · ')}</small>
+                  )}
                 </span>
               </button>
               <button

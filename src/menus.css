@@ -1981,3 +1981,76 @@ label.personaChoice:not(.button) {
 @media (pointer: coarse) {
   .chatExtensions :is(button, button.quiet, button:has(> svg:only-child), select, input) { min-height: 44px; min-width: 44px; }
 }
+.groupSpeakerBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px 4px;
+  border-top: 1px solid var(--hairline);
+}
+.groupSpeakerPick {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 150px;
+  min-width: 0;
+  margin: 0;
+}
+.groupSpeakerPick span {
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.groupSpeakerPick select {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+}
+.groupCreator, .groupCast { min-width: 0; }
+.groupPickGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 6px;
+}
+.groupPickItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border: 1px solid var(--hairline);
+  border-radius: 10px;
+  cursor: pointer;
+}
+.groupPickItem img, .groupMemberRow img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex: none;
+}
+.groupMemberRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--hairline);
+}
+.groupMemberMeta {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.phone :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input, label.groupPickItem) {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  .interior :is(.groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input),
+  :is(.groupSpeakerBar, .groupCreator, .groupCast) :is(button, button.quiet, button:has(> svg:only-child), select, input) {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

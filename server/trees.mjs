@@ -186,9 +186,11 @@ export function trees({ one, all, run, tests }) {
     const turns = all(
       `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
-      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead
+      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead,
+      ts.speaker_id AS speakerId, ts.speaker_name AS speakerName
       FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
-      LEFT JOIN context_versions v ON v.id=tc.revision WHERE t.chat=? ORDER BY t.rowid`,
+      LEFT JOIN context_versions v ON v.id=tc.revision
+      LEFT JOIN turn_speakers ts ON ts.turn=t.id WHERE t.chat=? ORDER BY t.rowid`,
       chat.id,
     );
     const parents = new Map(turns.map((t) => [t.id, t.parent]));
@@ -236,9 +238,11 @@ export function trees({ one, all, run, tests }) {
     const rows = all(
       `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
-      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead
+      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead,
+      ts.speaker_id AS speakerId, ts.speaker_name AS speakerName
       FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
       LEFT JOIN context_versions v ON v.id=tc.revision
+      LEFT JOIN turn_speakers ts ON ts.turn=t.id
       WHERE t.chat=? AND t.id IN (${placeholders}) ORDER BY t.rowid`,
       chat.id,
       ...unique,
@@ -444,8 +448,11 @@ export function trees({ one, all, run, tests }) {
       (SELECT hidden_at FROM canvas_hidden WHERE turn=t.id) AS canvasHiddenAt,
       (SELECT document FROM live_views WHERE turn=t.id) AS liveView,
       (SELECT json_group_array(document) FROM view_updates WHERE turn=t.id) AS viewUpdates,
-      (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents FROM turns t LEFT JOIN games g ON t.id=g.turn
-      LEFT JOIN turn_context c ON t.id=c.turn WHERE t.chat=? ORDER BY t.rowid`,
+      (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
+      ts.speaker_id AS speakerId, ts.speaker_name AS speakerName
+      FROM turns t LEFT JOIN games g ON t.id=g.turn
+      LEFT JOIN turn_context c ON t.id=c.turn
+      LEFT JOIN turn_speakers ts ON ts.turn=t.id WHERE t.chat=? ORDER BY t.rowid`,
       chat.id,
     );
     const data = {
@@ -611,6 +618,7 @@ export function trees({ one, all, run, tests }) {
         t.at,
       );
       if (t.revision) run('INSERT INTO turn_context VALUES(?,?)', id, mapped(t.revision));
+      if (t.speakerId) run('INSERT INTO turn_speakers VALUES(?,?,?)', id, t.speakerId, t.speakerName || 'Character');
       if (t.liveView) run('INSERT INTO live_views VALUES(?,?)',id,t.liveView);
       for (const document of JSON.parse(t.viewUpdates || '[]'))
         run('INSERT INTO view_updates VALUES(?,?,?)',id,JSON.parse(document).revision,document);

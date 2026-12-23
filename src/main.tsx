@@ -1106,6 +1106,7 @@ function Bloom() {
         frame={desktop.frame(secondary ? 1 : 0)}
         owner={secondary ? 'second' : 'first'}
         room={room!}
+        rooms={data!.rooms}
         thread={t}
         pageSize={prefs.pageSize ?? 50}
         hydrateTurns={(ids) =>
@@ -1231,7 +1232,7 @@ function Bloom() {
         image={draft?.image}
         attach={(image) => drafts.update(key, { image })}
         setDraft={(text) => drafts.update(key, { text })}
-        send={async (mode, turn, text, ref, keepComparison) => {
+        send={async (mode, turn, text, ref, keepComparison, speakerId) => {
           if (!modelName && !ref) {
             open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
             return false;
@@ -1263,6 +1264,7 @@ function Bloom() {
             image,
             profile: specific,
             ...(keepComparison ? { keepComparison } : {}),
+            ...(speakerId ? { speakerId } : {}),
             ...(mode === 'regen' && { repeats: regens }),
           });
           if (res && mode === 'send' && draft) drafts.accepted(key, draft);

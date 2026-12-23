@@ -71,12 +71,12 @@ Next • Test rapid switches while generating. Check kept Notes drafts after rap
 ## Chat, characters and memory
 
 ### Group chat with multiple characters
-<!-- group-chat | Planned | Owner decision • 21 December • First test proposed -->
+<!-- group-chat | In progress | Owner decision • 21 December • Phase 1 implemented -->
 Create a separate room for a group of characters. Start fresh or choose **Clone session**. By default the new room gets an independent copy of the current conversation, its branches and settings, memories, relevant apps, desktop appearance and game state. Choose what to copy or use the defaults and fine-tune the new room afterward. Add or remove characters in that same room. New arrivals only see events from the moment they join by default. Let the user configure access to earlier events for each participant. Keep the original rooms intact as the group develops its own history. Show who said what even when everyone uses one model. Characters can reply to each other without an extra user message.
 
-Today • The V3 card editor supports group greetings. Each chat still uses one room’s character for replies. Comparing models gives alternate answers to the same prompt. It cannot put two different speakers in sequence.
+Today • Characters → **New group** creates an independent group room either from scratch (2+ characters) or via **Clone session** (copying the active conversation, branches, settings, memories, wallpapers, and room app/game state by default with per-item toggles, while never inheriting tool grants). Each group room shows a manual **Next speaker** picker, a **Reply** control for consecutive character-to-character turns with no extra user message, and a **Cast** sheet to add/remove members, customize group-local character copies without touching original rooms, or toggle **Allow earlier history** per participant. New arrivals only see turns and summaries from their arrival onward by default; Prompt Inspector reflects the active speaker with tools off in group rooms for Phase 1.
 
-Next • Try a fresh group with two cards and one model. Pick who replies next. Regenerate a reply, branch, change the cast and reopen the room. Verify that past replies keep their authors and both original rooms are unchanged. Test default and customized clones. Verify a secret from before arrival stays out of the newcomer’s prompt and recall until someone tells them or the user allows earlier history.
+Next • Exercise multi-speaker group chats and cloned sessions on the physical phone and laptop with live models. Later phases can add per-character tool isolation, richer turn-taking policies, and per-speaker memory tools.
 
 ### Keeping a character’s voice over time
 <!-- character-continuity | In progress | Owner direction • Kazusa reference • Phase 1 trial flow -->

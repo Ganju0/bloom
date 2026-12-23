@@ -19,6 +19,7 @@ import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 
 import {
   api,
   art,
+  groupMemberArt,
   portraitUrl,
   branch,
   type Action,
@@ -41,6 +42,7 @@ import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
 import { FloatingHtmlWindow, Game, HtmlActions, htmlProposal } from './canvas';
+import { GroupCastModal } from './group';
 import './chat-mobile.css';
 export { Canvas, htmlOf } from './canvas';
 
@@ -50,6 +52,7 @@ export type ChatProps = {
   owner: string;
 
   room: Room;
+  rooms?: Room[];
   thread: Thread;
   pageSize?: number;
   hydrateTurns?: (ids: string[]) => Promise<void>;
@@ -116,6 +119,7 @@ export type ChatProps = {
     text?: string,
     ref?: string,
     keepComparison?: { comparison: string; turn: string },
+    speakerId?: string,
   ) => Promise<boolean>;
 };
 function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; close: () => void }) {
@@ -317,7 +321,11 @@ function Message({
   const runs = records.get(turn.id) || [];
   const user = turn.role === 'user',
     opening = !turn.parent;
-  const author = user ? chat.persona : room.card.name;
+  const turnMember =
+    !user && room.group && turn.speakerId
+      ? room.group.members.find((m) => m.id === turn.speakerId)
+      : undefined;
+  const author = user ? chat.persona : turn.speakerName || turnMember?.name || room.card.name;
 
   const choices = opening ? openings(room.card, siblings) : siblings;
   const n = choices.length;
@@ -354,7 +362,7 @@ function Message({
   const visible = visibleReply(turn.content);
   const text = user
     ? turn.content
-    : visible.replace(/{{char}}/gi, () => room.card.name).replace(/{{user}}/gi, () => chat.persona);
+    : visible.replace(/{{char}}/gi, () => author).replace(/{{user}}/gi, () => chat.persona);
   const actions = (
     <div className="actions">
       <Btn label="Edit message" icon="Pencil" run={() => show('Edit message')} />
@@ -412,7 +420,7 @@ function Message({
       ? (counts.estimatedOutput ? '~' : '') + counts.output
       : '~' + Math.ceil(turn.content.length / 3);
   const portrait = chat.personaSettings?.portrait;
-  const avatarUrl = user ? portrait && portraitUrl(portrait) : art(room);
+  const avatarUrl = user ? portrait && portraitUrl(portrait) : turnMember?.art ? groupMemberArt(turnMember.id) : art(room);
   const avatar = avatarUrl ? <img src={avatarUrl} alt="" /> : <b>{author[0]}</b>;
   const identityButton = (
     <button
@@ -831,6 +839,19 @@ export function ChatPane(p: ChatProps) {
   }, [mobile]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
+  const groupMembers = room.group?.members || [];
+  const activeMembers = useMemo(() => groupMembers.filter((m) => m.active), [room.group]);
+  const [speakerId, setSpeakerId] = useState<string>(() => activeMembers[0]?.id || '');
+  useEffect(() => {
+    if (!room.group) {
+      if (speakerId) setSpeakerId('');
+      return;
+    }
+    if (!activeMembers.some((m) => m.id === speakerId)) {
+      setSpeakerId(activeMembers[0]?.id || '');
+    }
+  }, [room.id, room.group, activeMembers, speakerId]);
+  const activeSpeaker = activeMembers.find((m) => m.id === speakerId) || activeMembers[0];
   const closeMenu = () => setMenu('');
   const go = (app: string) => {
     closeMenu();
@@ -1064,7 +1085,9 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
-    const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps));
+    const grants = room.group
+      ? { memory: false, comfy: false, notes: false, character: false, view: false }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps));
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1077,6 +1100,7 @@ export function ChatPane(p: ChatProps) {
       grants.notes,
       grants.character,
       grants.view,
+      room.group && activeSpeaker ? { speaker: activeSpeaker, members: groupMembers } : null,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -1098,6 +1122,8 @@ export function ChatPane(p: ChatProps) {
     room.characterGrant,
     thread.liveView,
     p.supported,
+    room.group,
+    activeSpeaker,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
   const summaries = thread.chat.summaries || [];
@@ -1152,8 +1178,18 @@ export function ChatPane(p: ChatProps) {
           draft.trim() ? draft : 'Describe this image.',
           keep && focusedRef ? focusedRef : undefined,
           keep,
+          room.group ? activeSpeaker?.id : undefined,
         );
       }
+    } finally {
+      wait(false);
+    }
+  };
+  const speakNext = async () => {
+    if (!room.group || !activeSpeaker || sending || running || tooLarge) return;
+    wait(true);
+    try {
+      await p.send('speak', undefined, undefined, undefined, undefined, activeSpeaker.id);
     } finally {
       wait(false);
     }
@@ -1688,6 +1724,44 @@ export function ChatPane(p: ChatProps) {
           <button onClick={() => go('limits')}>Limits</button>
         </div>
       )}
+      {room.group && (
+        <div className="groupSpeakerBar" aria-label="Group speaker controls">
+          <label className="groupSpeakerPick">
+            <span>Next speaker</span>
+            <select
+              aria-label="Next speaker"
+              value={activeSpeaker?.id || ''}
+              disabled={!activeMembers.length || running}
+              onChange={(e) => setSpeakerId(e.target.value)}
+            >
+              {activeMembers.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="quiet"
+            disabled={!activeSpeaker || running || sending || tooLarge}
+            onClick={speakNext}
+            title="Have the selected character reply without sending a user message"
+          >
+            Reply
+          </button>
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              p.closePopup();
+              setMenu(menu === 'Group cast' ? '' : 'Group cast');
+            }}
+          >
+            Cast ({activeMembers.length})
+          </button>
+        </div>
+      )}
       <div className="composer">
         <Btn
           label="Chat menu"
@@ -1920,6 +1994,15 @@ export function ChatPane(p: ChatProps) {
               profile={p.profile}
               text={draft}
               image={!!p.image}
+              speakerId={room.group ? activeSpeaker?.id : undefined}
+            />
+          ) : menu === 'Group cast' && room.group ? (
+            <GroupCastModal
+              room={room}
+              rooms={p.rooms || [room]}
+              chatId={thread.chat.id}
+              act={act}
+              close={closeMenu}
             />
           ) : menu === 'Recent chats' ? (
             <>
