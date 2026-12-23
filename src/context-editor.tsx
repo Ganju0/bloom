@@ -75,6 +75,11 @@ function editSummary(entry: ContextEdit | undefined, turnRole: string) {
 export function ContextEditor({ thread, act, initial, draft, close, preview }: Props) {
   const [opened] = useState(thread.chat);
   const [path, setPath] = useState(() => branch(thread));
+  const [index, choose] = useState(() => path.findIndex((t) => t.id === initial));
+  const [onlyChanged, filter] = useState(false);
+  const [proposal, propose] = useState<{ edits: ContextEdits; result: Prompt }>();
+  const [busy, wait] = useState(false);
+  const [error, report] = useState('');
   useEffect(() => {
     if (!path.some((t) => t.bodyDeferred)) return;
     let cancelled = false;
@@ -82,16 +87,13 @@ export function ContextEditor({ thread, act, initial, draft, close, preview }: P
       .then((full) => {
         if (!cancelled) setPath(branch(full));
       })
-      .catch(() => {});
+      .catch(() => {
+        if (!cancelled) report('Could not load full messages.');
+      });
     return () => {
       cancelled = true;
     };
   }, [opened.id, opened.leaf]);
-  const [index, choose] = useState(() => path.findIndex((t) => t.id === initial));
-  const [onlyChanged, filter] = useState(false);
-  const [proposal, propose] = useState<{ edits: ContextEdits; result: Prompt }>();
-  const [busy, wait] = useState(false);
-  const [error, report] = useState('');
   const root = useRef<HTMLDivElement>(null);
   const edits = opened.edits || {};
   const count = Object.keys(edits).length;

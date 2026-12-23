@@ -1959,3 +1959,8 @@ label.personaChoice:not(.button) {
 .transcriptImport .findList { min-height: 195px; }
 .transcriptMessage { padding-block: 8px; border-bottom: 1px solid var(--hairline); }
 .transcriptMessage div { white-space: pre-wrap; }
+
+.phone .pageSizeSetting select { min-height: 44px; }
+@media (pointer: coarse) {
+  .pageSizeSetting select { min-height: 44px; }
+}

@@ -1163,6 +1163,7 @@ function PathExport({ chat, path }: { chat: string; path: Thread['turns'] }) {
   // underneath the reader, even when a shared turn is edited on another device.
   const [preview, review] = useState<string>();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const close = () => review(undefined);
   const save = () => {
     if (!preview) return;
@@ -1177,11 +1178,14 @@ function PathExport({ chat, path }: { chat: string; path: Thread['turns'] }) {
     <>
       <button type="button" aria-label="Export path as text" disabled={!path.length || loading}
         onClick={async () => {
+          setError('');
           if (path.some((t) => t.bodyDeferred)) {
             setLoading(true);
             try {
               const complete = await api<Thread>('thread?id=' + encodeURIComponent(chat));
               review(textTranscript(branch(complete)));
+            } catch (e) {
+              setError(e instanceof Error ? e.message : 'Could not load full messages.');
             } finally {
               setLoading(false);
             }
@@ -1189,6 +1193,7 @@ function PathExport({ chat, path }: { chat: string; path: Thread['turns'] }) {
             review(textTranscript(path));
           }
         }}>{loading ? 'Loading…' : 'Text'}</button>
+      {error && <small className="error" role="alert">{error}</small>}
       {preview && (
         <Pop title="Export path as text" close={close} focusOnOpen>
           <div className="stack pathExport">

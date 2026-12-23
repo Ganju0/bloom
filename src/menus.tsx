@@ -486,7 +486,7 @@ export function Settings({
           <LinkRow icon="Image" label="Wallpaper" run={() => open('wallpaper')} />
           <LinkRow icon="Activity" label="System monitor" run={() => open('system')} />
         </div>
-        <div className="stack compact">
+        <div className="stack compact pageSizeSetting">
           <label>
             Message page size
             <select

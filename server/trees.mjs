@@ -1,6 +1,6 @@
 import { validSummaries } from './context.mjs';
 import { visibleReply } from './transcript.mjs';
-import { extractCanvasHtml } from './canvas-html.mjs';
+import { extractCanvasHtml, replaceCanvasHtml } from './canvas-html.mjs';
 import { randomUUID as uid } from 'node:crypto';
 
 export const DEFAULT_MESSAGE_PAGE_SIZE = 50;
@@ -223,7 +223,7 @@ export function trees({ one, all, run, tests }) {
         loreEvents: null,
         bodyDeferred: true,
         preview: turnPreview(resolved.role, fullContent),
-        bodyChars: fullContent.length,
+        bodyChars: (resolved.role === 'assistant' ? replaceCanvasHtml(fullContent) : fullContent).length,
         ...(hasCanvas && { hasCanvas: true }),
       };
     });
@@ -281,7 +281,7 @@ export function trees({ one, all, run, tests }) {
       if (!matchedText) continue;
       total++;
       if (matches.length < limit) {
-        const source = visible || t.content || labelName || t.thought || '';
+        const source = visible.toLowerCase().includes(needle) ? visible : matchedText;
         const idx = source.toLowerCase().indexOf(needle);
         let snippet;
         if (idx >= 0) {

@@ -77,3 +77,25 @@ test('Compact threads page full message bodies, support custom pageSize, and hyd
   await assert.rejects(f.act('searchTurns', { chat, query: '   ' }), /search term/i);
   await assert.rejects(f.act('searchTurns', { chat, query: 'a'.repeat(201) }), /200/);
 });
+
+test('Deferred assistant canvas turns use canvas-stripped bodyChars and searchTurns snippets reflect matched labels', async t => {
+  const f = await fixture(t);
+  const room = f.core().state().rooms[0].id;
+  const htmlBlock = '```html\n' + '<div>' + 'A'.repeat(600) + '</div>\n```';
+  const messages = Array.from({ length: 30 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: i === 1 ? 'Intro text\n' + htmlBlock : `Turn ${i} body`,
+  }));
+  const { chat } = await f.act('importChat', { room, title: 'Canvas & label chat', messages });
+  const full = f.core().thread(chat);
+  await f.act('label', { chat, turn: full.turns[0].id, name: 'UNIQUE_LABEL_ZEBRA' });
+  const compact10 = f.core().thread(chat, { compact: true, pageSize: 10 });
+  const canvasTurn = compact10.turns[1];
+  assert.equal(canvasTurn.bodyDeferred, true);
+  assert.equal(canvasTurn.hasCanvas, true);
+  assert.ok(canvasTurn.bodyChars < full.turns[1].content.length - 400);
+
+  const labelHit = await f.act('searchTurns', { chat, query: 'UNIQUE_LABEL_ZEBRA' });
+  assert.equal(labelHit.total, 1);
+  assert.match(labelHit.matches[0].snippet, /UNIQUE_LABEL_ZEBRA/);
+});

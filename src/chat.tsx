@@ -769,6 +769,25 @@ export function ChatPane(p: ChatProps) {
   const pageSize = Math.max(10, p.pageSize || thread.pageSize || 50);
   const [start, setStart] = useState(() => Math.max(0, path.length - pageSize));
   const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const prevPageSize = useRef(pageSize);
+  useEffect(() => {
+    if (prevPageSize.current === pageSize) return;
+    prevPageSize.current = pageSize;
+    prepend.current = null;
+    setStart(Math.max(0, path.length - pageSize));
+  }, [pageSize, path.length]);
+  useEffect(() => {
+    if (!p.hydrateTurns) return;
+    const firstIdx = Math.max(0, Math.min(start, path.length));
+    const missing = path.slice(firstIdx).filter((t) => t.bodyDeferred).map((t) => t.id);
+    if (!missing.length) return;
+    let cancelled = false;
+    setLoadingEarlier(true);
+    p.hydrateTurns(missing).catch(() => {}).finally(() => {
+      if (!cancelled) setLoadingEarlier(false);
+    });
+    return () => { cancelled = true; };
+  }, [path, start, p.hydrateTurns]);
   const prepend = useRef<number | null>(null);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
@@ -1401,7 +1420,7 @@ export function ChatPane(p: ChatProps) {
           {first > 0 && (
             <button className="loadEarlier" disabled={loadingEarlier} onClick={async () => {
               const nextStart = Math.max(0, first - pageSize);
-              const missing = path.slice(nextStart, first).filter((t) => t.bodyDeferred).map((t) => t.id);
+              const missing = path.slice(nextStart).filter((t) => t.bodyDeferred).map((t) => t.id);
               if (missing.length && p.hydrateTurns) {
                 setLoadingEarlier(true);
                 try {
