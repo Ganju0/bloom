@@ -54,7 +54,7 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
       'When enabled, the provider receives your memory instructions. The model can search, save, change and delete memories across this character’s chats. Searches can send matching entries to the provider. This grants no transcript access.',
       'Characters → Edit → Memory'],
     ['Media Studio',paused.comfy ? (studio?.enabled ? 'Paused · grant kept' : 'Paused')
-      : !studio?.enabled?'Off':!studio.comfyReady?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
+      : !studio?.enabled?'Off':!studio.active || (studio.horde && !studio.comfyReady)?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
       'When enabled across this character’s chats, the model can inspect and import workflows, configure controls, list models and Gallery media, prepare drafts and request generation. The provider can receive workflow inputs and Gallery prompts. '+
       (card?'Character editing blocks direct Studio wallpaper changes.':'Studio access allows direct wallpaper changes. Approval for generation is separate.'),
       'Settings → Apps → ComfyUI tools'],
