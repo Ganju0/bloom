@@ -151,10 +151,15 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     };
     compareFields(character(current), character(saved), false);
     compareFields(metadata(current), metadata(saved), true);
-    const artwork = all(`SELECT a.slot, CASE
-      WHEN a.bytes IS CASE WHEN a.slot='portrait' THEN r.image ELSE w.bytes END
-        AND a.mime IS w.mime THEN 'Unchanged'
-      WHEN a.bytes IS NULL THEN 'Reset' ELSE 'Restore saved image' END AS effect
+    const artwork = all(`SELECT a.slot,
+      CASE
+        WHEN (a.bytes IS NULL OR length(a.bytes) = 0) THEN 'none'
+        WHEN a.mime='text/html' THEN 'live'
+        ELSE 'image' END AS preview,
+      CASE
+        WHEN a.bytes IS CASE WHEN a.slot='portrait' THEN r.image ELSE w.bytes END
+          AND a.mime IS w.mime THEN 'Unchanged'
+        WHEN (a.bytes IS NULL OR length(a.bytes) = 0) THEN 'Reset' ELSE 'Restore saved image' END AS effect
       FROM version_art a JOIN rooms r ON r.id=?
       LEFT JOIN wallpapers w ON w.room=r.id AND w.view=a.slot WHERE a.version=?`, room, version);
     return {revision:revision(room), fields, artwork};
@@ -286,5 +291,52 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     run("UPDATE character_drafts SET status='applied',patch=NULL,version=?,applied=? WHERE id=?",version,revision(room),id);
     return {};
   }
-  return {revision,grant,configure,session,snapshot,save,compare,restore,list,finish,decide};
+  function versionArt(room, version, slot) {
+    if (typeof room !== 'string' || !Number.isSafeInteger(version) || !slots.includes(slot)) return null;
+    const row = one(
+      `SELECT a.mime, a.bytes FROM version_art a
+       JOIN versions v ON v.rowid=a.version
+       WHERE v.room=? AND a.version=? AND a.slot=?`,
+      room,
+      version,
+      slot,
+    );
+    if (!row?.bytes?.length || row.mime === 'text/html') return null;
+    const bytes = Buffer.from(row.bytes);
+    const mime =
+      row.mime ||
+      (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
+        ? 'image/jpeg'
+        : bytes.length >= 12 &&
+            bytes[0] === 0x52 &&
+            bytes[1] === 0x49 &&
+            bytes[2] === 0x46 &&
+            bytes[3] === 0x46 &&
+            bytes[8] === 0x57 &&
+            bytes[9] === 0x45 &&
+            bytes[10] === 0x42 &&
+            bytes[11] === 0x50
+          ? 'image/webp'
+          : bytes.length >= 8 &&
+              bytes[0] === 0x89 &&
+              bytes[1] === 0x50 &&
+              bytes[2] === 0x4e &&
+              bytes[3] === 0x47 &&
+              bytes[4] === 0x0d &&
+              bytes[5] === 0x0a &&
+              bytes[6] === 0x1a &&
+              bytes[7] === 0x0a
+            ? 'image/png'
+            : bytes.length >= 6 &&
+                bytes[0] === 0x47 &&
+                bytes[1] === 0x49 &&
+                bytes[2] === 0x46 &&
+                bytes[3] === 0x38 &&
+                (bytes[4] === 0x37 || bytes[4] === 0x39) &&
+                bytes[5] === 0x61
+              ? 'image/gif'
+              : 'application/octet-stream');
+    return { mime, bytes };
+  }
+  return {revision,grant,configure,session,snapshot,save,compare,restore,list,finish,decide,versionArt};
 }

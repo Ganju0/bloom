@@ -327,7 +327,7 @@ Verified · 175 automated tests, TypeScript, production build, launcher and publ
 
 ### Compare a saved card before restoring
 
-Card history proposal implemented. Characters → Edit → History → Compare loads only the selected comparison. Read changed fields as text, check affected artwork slots and return without losing the editor draft. Restore requires confirmation and the reviewed revision. Firefox checked widths from 320 to 1920 px, draft retention, long text, cancellation and a remote edit that required another comparison. Check the keyboard, artwork and conflicting edits on a physical phone and laptop.
+Card history proposal implemented. Characters → Edit → History → Compare loads only the selected comparison. Read changed fields as text, compare affected artwork slots visually side-by-side (Current vs. After restore via room-scoped `/api/version-art`) and return without losing the editor draft. Restore requires confirmation and the reviewed revision. Firefox checked widths from 320 to 1920 px, draft retention, long text, cancellation and a remote edit that required another comparison. Check the keyboard, artwork and conflicting edits on a physical phone and laptop.
 
 ### Gallery media streaming
 

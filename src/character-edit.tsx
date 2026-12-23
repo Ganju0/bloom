@@ -7,9 +7,9 @@ const labels={portrait:'Portrait',mobile:'Phone wallpaper',desktop:'Desktop wall
 type Slot=keyof typeof labels;
 export type Images=Partial<Record<Slot,string>>;
 const slots=Object.keys(labels) as Slot[];
-const mediaUrl=(id:string)=>id.startsWith('picture:')?'/api/picture?id='+encodeURIComponent(id.slice(8)):id.startsWith('data:')?id:'/api/media?id='+encodeURIComponent(id);
+const mediaUrl=(id:string)=>id.startsWith('/api/')||id.startsWith('data:')?id:id.startsWith('picture:')?'/api/picture?id='+encodeURIComponent(id.slice(8)):'/api/media?id='+encodeURIComponent(id);
 
-function Preview({room,slot,images={}}:{room?:Room;slot:Slot;images?:Images}) {
+function Preview({room,slot,images={},alt,fallbackName}:{room?:Room;slot:Slot;images?:Images;alt?:string;fallbackName?:string}) {
   const id=images[slot];
   const portrait=images.portrait ? (images.portrait==='reset'?'':mediaUrl(images.portrait)) : room && art(room);
   const background=room?.backgrounds?.[slot];
@@ -18,8 +18,9 @@ function Preview({room,slot,images={}}:{room?:Room;slot:Slot;images?:Images}) {
   const url=id && id!=='reset'?mediaUrl(id):slot==='portrait'?portrait:
     !id && background?'/api/background?id='+room?.id+'&view='+slot+'&v='+background:
     room?.original?.[slot]?'/api/art?id='+room.id+'&view='+slot:live?'':portrait;
-  return url ? <img alt={labels[slot]} src={url} /> :
-    <span className="artEmpty">{slot==='portrait'?room?.card.name.slice(0,1) || '+':live?'Live':'Default'}</span>;
+  const nameText = fallbackName ?? room?.card.name ?? '';
+  return url ? <img alt={alt || labels[slot]} src={url} /> :
+    <span className="artEmpty">{slot==='portrait'?nameText.slice(0,1) || '+':live?'Live':'Default'}</span>;
 }
 
 export function CharacterAccess({room,act,refresh}:{room:Room;act?:Action;refresh?:()=>Promise<void>}) {
@@ -199,9 +200,9 @@ export function CharacterReview({edit,chat,room,owner,act}:{edit:CharacterEdit;c
         {slots.filter(slot=>detail.images[slot]).map(slot=><section key={slot}>
           <strong>{labels[slot]}</strong>
           <div className="artPair">
-            <div><small>Current</small><Preview room={room} slot={slot}/></div>
+            <div><small>Current</small><Preview room={room} slot={slot} alt={'Current ' + labels[slot]}/></div>
             <div><small>{detail.images[slot]==='reset'?(slot==='portrait'?'Remove':'Reset'):'Proposed'}</small>
-              <Preview room={room} slot={slot} images={detail.images}/></div>
+              <Preview room={room} slot={slot} images={detail.images} alt={(detail.images[slot]==='reset'?(slot==='portrait'?'Remove ':'Reset '):'Proposed ') + labels[slot]}/></div>
           </div>
         </section>)}
         {detail.changes.map(({field,before,after})=><section key={field}>
@@ -222,7 +223,7 @@ export function CharacterReview({edit,chat,room,owner,act}:{edit:CharacterEdit;c
 type Comparison = {
   revision: string;
   fields: {key: string; envelope: boolean; before?: unknown; after?: unknown}[];
-  artwork: {slot: Slot; effect: string}[];
+  artwork: {slot: Slot; effect: string; preview: 'image' | 'live' | 'none'}[];
 };
 
 function fieldValue(value: unknown) {
@@ -264,9 +265,39 @@ export function CardComparison({room, version, act, hasDraft, done}: {
       ? <button disabled={busy} onClick={compare}>{diff ? 'Compare again' : 'Compare'}</button>
       : <>
         <small>Compared with the current saved card</small>
-        {diff.artwork.map(({slot,effect})=><section key={slot}>
-          <strong>{labels[slot]}</strong>{effect}
-        </section>)}
+        {diff.artwork.map(({slot,effect,preview})=>{
+          const portraitEntry = diff.artwork.find(a => a.slot === 'portrait');
+          const restoredPortraitUrl = portraitEntry?.preview === 'image'
+            ? `/api/version-art?room=${encodeURIComponent(room.id)}&version=${version}&slot=portrait`
+            : undefined;
+          const resetImages: Images = {
+            [slot]: 'reset',
+            ...(portraitEntry?.preview === 'none'
+              ? {portrait: 'reset'}
+              : restoredPortraitUrl
+                ? {portrait: restoredPortraitUrl}
+                : {}),
+          };
+          const nameField = diff.fields.find(f => !f.envelope && f.key === 'name');
+          const restoredName = typeof nameField?.after === 'string' ? nameField.after : undefined;
+          return <section key={slot}>
+            <div className="artCompareHead">
+              <strong>{labels[slot]}</strong>
+              <small>{effect}</small>
+            </div>
+            <div className="artPair">
+              <div><small>Current</small><Preview room={room} slot={slot} alt={'Current ' + labels[slot]}/></div>
+              <div>
+                <small>After restore</small>
+                {preview === 'image'
+                  ? <img alt={labels[slot] + ' after restore'} src={`/api/version-art?room=${encodeURIComponent(room.id)}&version=${version}&slot=${encodeURIComponent(slot)}`}/>
+                  : preview === 'live'
+                    ? <span className="artEmpty">Live</span>
+                    : <Preview room={room} slot={slot} images={resetImages} alt={labels[slot] + ' after restore'} fallbackName={restoredName}/>}
+              </div>
+            </div>
+          </section>;
+        })}
         {!diff.fields.length && <p>No card fields changed.</p>}
         {diff.fields.map(({key,envelope,before,after})=>
           <section key={String(envelope)+key}>

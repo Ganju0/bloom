@@ -3488,6 +3488,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (view === 'desktop') return one('SELECT desktop FROM openbloom WHERE room=?', id)?.desktop;
       return one('SELECT image FROM rooms WHERE id=?', id)?.image;
     },
+    versionArt: (room, version, slot) => edits.versionArt(room, version, slot),
     exportCharx(id) {
       const row = ensure(one('SELECT card,image FROM rooms WHERE id=?', id), 'Unknown character.');
       const files = all('SELECT path,bytes FROM card_assets WHERE room=?', id);

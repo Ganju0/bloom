@@ -72,3 +72,15 @@
 .phone .cardHistory :is(button, input) { min-width: 44px; min-height: 44px; }
 .cardHistory .snapshot summary { width: 100%; }
 .cardHistory .snapshot + .snapshot { border-top: 1px solid var(--line); }
+
+.artCompareHead {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.cardHistory .snapshot .editReview { color: #fcf9fa; }
+.artCompareHead { white-space: normal; }
+.phone .characterReview .pop > header button { min-width: 44px; min-height: 44px; }
+@media (pointer: coarse) {
+  .cardHistory :is(button, input),
+  .cardHistory button:has(> svg:only-child),
+  .characterReview .pop :is(button, select),
+  .characterReview .pop > header button,
+  .characterReview .pop > header button:has(> svg:only-child) { min-width: 44px; min-height: 44px; }
+}
