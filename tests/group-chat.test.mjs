@@ -524,6 +524,55 @@ test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejec
     });
     const emptyChat = app.state().chats.find((c) => c.id === emptyClone.chat);
     assert.equal(emptyChat.title, 'Fresh Empty Clone');
+
+    // P2-B: server rejects compare in group rooms without creating turns or comparisons
+    const beforeCompareTurns = app.thread(created.chat).turns.length;
+    await assert.rejects(
+      () =>
+        app.action('compare', {
+          chat: created.chat,
+          leaf: app.thread(created.chat).chat.leaf,
+          text: 'COMPARE_IN_GROUP_SHOULD_FAIL',
+          profiles: [profile, profile],
+        }),
+      /Compare is not available in group chats/i,
+    );
+    assert.equal(app.thread(created.chat).turns.length, beforeCompareTurns);
+
+    // P2-A: groupClone remaps valid summary IDs and drops unmappable ones
+    const { DatabaseSync } = await import('node:sqlite');
+    const { join } = await import('node:path');
+    const db = new DatabaseSync(join(dir, 'bloom.db'));
+    try {
+      const validTurnId = app.thread(created.chat).chat.leaf;
+      const ctxData = JSON.stringify({
+        summaries: [
+          { ids: [validTurnId], text: 'VALID_SUMMARY_KEEP' },
+          { ids: ['UNMAPPABLE_TURN_ID_404'], text: 'UNMAPPABLE_SUMMARY_DROP' },
+        ],
+      });
+      db.prepare('INSERT INTO context_versions VALUES(?,?,?)').run('ctx-summary-test', created.chat, ctxData);
+    } finally {
+      db.close();
+    }
+    const summaryClone = await app.action('groupClone', {
+      sourceRoom: created.room,
+      sourceChat: created.chat,
+      name: 'Summary Clone',
+    });
+    const db2 = new DatabaseSync(join(dir, 'bloom.db'));
+    try {
+      const clonedCtxs = db2.prepare('SELECT data FROM context_versions WHERE chat=?').all(summaryClone.chat);
+      const clonedSummaries = clonedCtxs.flatMap((row) => JSON.parse(row.data || '{}').summaries || []);
+      assert.equal(clonedSummaries.length, 1, 'Only mappable summary should survive clone');
+      assert.equal(clonedSummaries[0].text, 'VALID_SUMMARY_KEEP');
+      const clonedTurnIds = new Set(
+        db2.prepare('SELECT id FROM turns WHERE chat=?').all(summaryClone.chat).map((r) => r.id),
+      );
+      assert.ok(clonedTurnIds.has(clonedSummaries[0].ids[0]), 'Mapped summary ID must exist in cloned turns');
+    } finally {
+      db2.close();
+    }
   } finally {
     app.close();
     rmSync(dir, { recursive: true, force: true });

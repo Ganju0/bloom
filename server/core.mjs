@@ -939,6 +939,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function compare(chat, input) {
+    ensure(!groups.isGroup(chat.room), 'Compare is not available in group chats yet.');
     checkBranchVersion(chat, input);
     const repeats = regenCount(input.repeats);
     ensure(input.comparison || repeats === 1, 'Choose an existing test to regenerate.');
@@ -2831,6 +2832,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               r.at,
             );
           }
+          const srcTurns = all('SELECT * FROM turns WHERE chat=? ORDER BY rowid', sourceChatId);
+          for (const t of srcTurns) mapId(turnMap, t.id);
+
           const srcCtxs = all('SELECT id,data FROM context_versions WHERE chat=? ORDER BY rowid', sourceChatId);
           for (const c of srcCtxs) {
             const parsed = JSON.parse(c.data || '{}');
@@ -2847,15 +2851,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (Array.isArray(parsed.summaries)) {
               parsed.summaries = parsed.summaries
                 .map((s) => {
-                  const ids = Array.isArray(s?.ids) ? s.ids.map((tid) => mapId(turnMap, tid)).filter(Boolean) : [];
+                  const ids = Array.isArray(s?.ids)
+                    ? s.ids.filter((tid) => turnMap.has(tid)).map((tid) => turnMap.get(tid))
+                    : [];
                   return ids.length ? { ...s, ids } : null;
                 })
                 .filter(Boolean);
             }
             run('INSERT INTO context_versions VALUES(?,?,?)', mapId(ctxMap, c.id), newChatId, JSON.stringify(parsed));
           }
-
-          const srcTurns = all('SELECT * FROM turns WHERE chat=? ORDER BY rowid', sourceChatId);
           for (const t of srcTurns) {
             const newTid = mapId(turnMap, t.id);
             run(
