@@ -287,7 +287,7 @@ test('discard and refinement without active trial reject cleanly, and keep retur
       provider: 'compatible',
       key: '',
     });
-    const chat = app.state().chats[0];
+    const chat = app.thread(app.state().chats[0].id).chat;
     const profile = {
       connection: conn.connection,
       model: 'mock-model',
