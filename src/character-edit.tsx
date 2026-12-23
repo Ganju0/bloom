@@ -222,7 +222,7 @@ export function CharacterReview({edit,chat,room,owner,act}:{edit:CharacterEdit;c
 type Comparison = {
   revision: string;
   fields: {key: string; envelope: boolean; before?: unknown; after?: unknown}[];
-  artwork: {slot: Slot; effect: string}[];
+  artwork: {slot: Slot; effect: string; preview: 'image' | 'live' | 'none'}[];
 };
 
 function fieldValue(value: unknown) {
@@ -264,9 +264,27 @@ export function CardComparison({room, version, act, hasDraft, done}: {
       ? <button disabled={busy} onClick={compare}>{diff ? 'Compare again' : 'Compare'}</button>
       : <>
         <small>Compared with the current saved card</small>
-        {diff.artwork.map(({slot,effect})=><section key={slot}>
-          <strong>{labels[slot]}</strong>{effect}
-        </section>)}
+        {diff.artwork.map(({slot,effect,preview})=>{
+          const portraitReset = diff.artwork.some(a => a.slot === 'portrait' && a.preview === 'none');
+          const resetImages: Images = {[slot]: 'reset', ...(portraitReset ? {portrait: 'reset'} : {})};
+          return <section key={slot}>
+            <div className="artCompareHead">
+              <strong>{labels[slot]}</strong>
+              <small>{effect}</small>
+            </div>
+            <div className="artPair">
+              <div><small>Current</small><Preview room={room} slot={slot}/></div>
+              <div>
+                <small>After restore</small>
+                {preview === 'image'
+                  ? <img alt={labels[slot] + ' after restore'} src={`/api/version-art?room=${encodeURIComponent(room.id)}&version=${version}&slot=${encodeURIComponent(slot)}`}/>
+                  : preview === 'live'
+                    ? <span className="artEmpty">Live</span>
+                    : <Preview room={room} slot={slot} images={resetImages}/>}
+              </div>
+            </div>
+          </section>;
+        })}
         {!diff.fields.length && <p>No card fields changed.</p>}
         {diff.fields.map(({key,envelope,before,after})=>
           <section key={String(envelope)+key}>

@@ -72,3 +72,5 @@
 .phone .cardHistory :is(button, input) { min-width: 44px; min-height: 44px; }
 .cardHistory .snapshot summary { width: 100%; }
 .cardHistory .snapshot + .snapshot { border-top: 1px solid var(--line); }
+
+.artCompareHead {display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap}

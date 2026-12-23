@@ -224,7 +224,7 @@ test('History compares a single room version without sending, writing or leaking
   assert.deepEqual(review.fields.find(c=>c.key==='description' && !c.envelope),
     {key:'description', envelope:false, before:'New description', after:before.description});
   assert.deepEqual(review.fields.find(c=>c.key==='extensions').before, {value:'<b>only text</b>'});
-  assert.deepEqual(review.artwork.map(row=>({...row})), [{slot:'mobile',effect:'Reset'}]);
+  assert.deepEqual(review.artwork.map(row=>({...row})), [{slot:'mobile', preview:'none', effect:'Reset'}]);
   assert.equal(f.core().versions(room).length, 1);
   assert.deepEqual(f.profileRoom(), current);
   assert.equal(f.requests.length, 0);
@@ -239,8 +239,79 @@ test('History compares a single room version without sending, writing or leaking
   assert.deepEqual(f.profileRoom().card, before);
   const same = await act('compareCard', {room, version});
   assert.deepEqual(same.fields, []);
-  assert.deepEqual(same.artwork.map(row=>({...row})), [{slot:'mobile', effect:'Unchanged'}]);
+  assert.deepEqual(same.artwork.map(row=>({...row})), [{slot:'mobile', preview:'none', effect:'Unchanged'}]);
   const last = f.core().versions(room)[0].id;
   const reverse = await act('compareCard', {room, version:last});
-  assert.deepEqual(reverse.artwork.map(row=>({...row})), [{slot:'mobile', effect:'Restore saved image'}]);
+  assert.deepEqual(reverse.artwork.map(row=>({...row})), [{slot:'mobile', preview:'image', effect:'Restore saved image'}]);
+});
+
+test('/api/version-art serves historical room artwork with safe headers and enforces room isolation', async t => {
+  const { app } = await import('../server/index.mjs');
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const TINY_PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+    'base64',
+  );
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-version-art-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const service = app({ directory: dir, fetcher: async () => new Response('ok') });
+  t.after(() => service.close());
+
+  const { core } = service;
+  const rooms = core.state().rooms;
+  const room = rooms[0].id;
+  const other = rooms[1].id;
+
+  const asset = core.uploadMedia(room, 'old-portrait.png', TINY_PNG, 'image/png');
+  await core.action('saveCard', { room, version: 3, fields: { nickname: 'v1' }, images: { portrait: asset.id, mobile: asset.id } });
+  await core.action('saveCard', { room, version: 3, fields: { nickname: 'v2' }, images: { portrait: 'reset', mobile: 'reset' } });
+
+  // Most recent version in history holds the snapshot taken before v2 (which had the uploaded portrait + mobile wallpaper).
+  const [savedVer] = core.versions(room);
+  const diff = await core.action('compareCard', { room, version: savedVer.id });
+  assert.deepEqual(
+    diff.artwork.map(r => ({ slot: r.slot, preview: r.preview, effect: r.effect })).sort((a, b) => a.slot.localeCompare(b.slot)),
+    [
+      { slot: 'mobile', preview: 'image', effect: 'Restore saved image' },
+      { slot: 'portrait', preview: 'image', effect: 'Restore saved image' },
+    ],
+  );
+
+  async function callGet(url) {
+    const res = {
+      status: 200,
+      headers: {},
+      body: null,
+      setHeader(k, v) { this.headers[k] = v; },
+      writeHead(st, h) { this.status = st; Object.assign(this.headers, h); },
+      end(b) { this.body = b; },
+    };
+    await service.handle({ method: 'GET', url, headers: { host: '127.0.0.1:3003' } }, res);
+    return res;
+  }
+
+  // Portrait (NULL mime in version_art -> magic-byte sniffed to image/png)
+  const pRes = await callGet(`/api/version-art?room=${encodeURIComponent(room)}&version=${savedVer.id}&slot=portrait`);
+  assert.equal(pRes.status, 200);
+  assert.equal(pRes.headers['Content-Type'], 'image/png');
+  assert.equal(pRes.headers['X-Content-Type-Options'], 'nosniff');
+  assert.equal(pRes.headers['Content-Security-Policy'], "default-src 'none'; sandbox");
+  assert.deepEqual(Buffer.from(pRes.body), TINY_PNG);
+
+  // Mobile wallpaper
+  const mRes = await callGet(`/api/version-art?room=${encodeURIComponent(room)}&version=${savedVer.id}&slot=mobile`);
+  assert.equal(mRes.status, 200);
+  assert.equal(mRes.headers['Content-Type'], 'image/png');
+
+  // Cross-room isolation: other room cannot read room's version artwork
+  const cross = await callGet(`/api/version-art?room=${encodeURIComponent(other)}&version=${savedVer.id}&slot=portrait`);
+  assert.equal(cross.status, 404);
+
+  // Invalid slot or missing version -> 404
+  const badSlot = await callGet(`/api/version-art?room=${encodeURIComponent(room)}&version=${savedVer.id}&slot=evil`);
+  assert.equal(badSlot.status, 404);
+  const badVer = await callGet(`/api/version-art?room=${encodeURIComponent(room)}&version=999999&slot=portrait`);
+  assert.equal(badVer.status, 404);
 });

@@ -266,6 +266,19 @@ export function app({
         });
         return res.end(art);
       }
+      if (path === '/api/version-art') {
+        const room = url.searchParams.get('room') || '';
+        const version = Number(url.searchParams.get('version'));
+        const slot = url.searchParams.get('slot') || '';
+        const image = core.versionArt(room, version, slot);
+        if (!image) return json({ error: 'Version artwork unavailable.' }, 404);
+        res.writeHead(200, {
+          ...safeMediaHeaders(image.mime),
+          'Content-Length': String(image.bytes.length),
+          'Cache-Control': 'private,max-age=86400',
+        });
+        return res.end(image.bytes);
+      }
       if (path.startsWith('/fonts/')) {
         const file = path.slice(7);
         if (!/^[\w-]+\.woff2$/.test(file)) return json({ error: 'Not found' }, 404);

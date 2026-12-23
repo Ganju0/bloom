@@ -72,7 +72,7 @@ export async function checkCharacter(p,core,shot,fixture) {
   assert.ok(core.background(room,'mobile'));
   assert.equal(core.state().rooms[0].card.nickname,undefined);
 
-  await core.action('saveCard',{room,version:3,fields:{scenario:'<b>Review only</b>'+'x'.repeat(200)}});
+  await core.action('saveCard',{room,version:3,fields:{scenario:'<b>Review only</b>'+'x'.repeat(200)},images:{mobile:'reset'}});
   await tap('Home');await tap('Characters');await tap('Edit Sakura');
   const description=p.locator('.cardEditor textarea[name="description"]');
   await description.fill('Keep this draft');
@@ -82,6 +82,10 @@ export async function checkCharacter(p,core,shot,fixture) {
   await tap('Compare');
   await first.getByText(/<b>Review only/).first().waitFor();
   assert.equal(await first.locator('b').count(),0);
+  const versionImg=first.locator('.artPair img[src^="/api/version-art"]');
+  await versionImg.first().waitFor();
+  assert.equal(await versionImg.count(),1);
+  assert.ok(await versionImg.first().evaluate(img => img.complete && img.naturalWidth > 0));
   await capture('history','.cardHistory');
   await tap('Back to character');
   assert.equal(await description.inputValue(),'Keep this draft');
