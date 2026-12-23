@@ -236,9 +236,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     else run('DELETE FROM connection_runtime WHERE id=?', id);
   }
   function saveThinking(id, thinking) {
+    if (!one('SELECT 1 FROM connections WHERE id=?', id)) return;
     if (thinking && Object.keys(thinking).length)
       run('INSERT OR REPLACE INTO connection_thinking VALUES(?,?)', id, JSON.stringify(thinking));
     else run('DELETE FROM connection_thinking WHERE id=?', id);
+  }
+  function liveThinkingJson(id) {
+    return one('SELECT thinking FROM connection_thinking WHERE id=?', id)?.thinking || null;
   }
   function mergeThinking(existingJson, discovered = {}, availableModels = null, keepProbed = true) {
     const merged = {};
@@ -2428,7 +2432,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               : {};
           const nextLimits = { ...retain(c.limits), ...limits };
           const nextRuntime = { ...(engine === 'auto' ? retain(c.runtime) : {}), ...runtime };
-          const nextThinking = mergeThinking(c.thinking, thinkingLevels, available, true);
+          const nextThinking = mergeThinking(liveThinkingJson(c.id), thinkingLevels, available, true);
           const nextModelsJson = JSON.stringify(models);
           const nextLimitsJson = Object.keys(nextLimits).length ? JSON.stringify(nextLimits) : null;
           const nextCapsJson = Object.keys(capabilities || {}).length ? JSON.stringify(capabilities) : null;
@@ -2527,7 +2531,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
         if (refreshes.get(existing.id) !== request) return {};
         const keepProbed = existing.url === updated.url && (existing.provider ?? 'compatible') === engine;
-        const nextThinking = mergeThinking(existing.thinking, thinkingLevels, new Set(models), keepProbed);
+        const nextThinking = mergeThinking(liveThinkingJson(existing.id), thinkingLevels, new Set(models), keepProbed);
         transaction(() => {
           run(
             'UPDATE connections SET name=?, url=?, key=?, models=? WHERE id=?',
@@ -2575,7 +2579,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
             : {};
           const retained = engine === 'auto' ? retain(c.runtime) : {};
-          const nextThinking = mergeThinking(c.thinking, thinkingLevels, available, type !== 'provider');
+          const nextThinking = mergeThinking(liveThinkingJson(c.id), thinkingLevels, available, type !== 'provider');
           run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
           saveCatalog(c.id, { ...retain(c.limits), ...limits }, capabilities, router,
             { ...retained, ...runtime }, nextThinking);
@@ -2595,9 +2599,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const modelList = JSON.parse(c.models || '[]');
       ensure(modelList.includes(modelId), 'Model is not on this connection.');
       const probed = await probeThinkingLevels(fetcher, c, modelId);
-      const current = c.thinking ? JSON.parse(c.thinking) : {};
-      const next = { ...current, [modelId]: probed };
-      saveThinking(c.id, next);
+      transaction(() => {
+        if (!one('SELECT 1 FROM connections WHERE id=?', c.id)) return;
+        const fresh = liveThinkingJson(c.id);
+        const current = fresh ? JSON.parse(fresh) : {};
+        saveThinking(c.id, { ...current, [modelId]: probed });
+      });
       result = { connection: c.id, model: modelId, ...probed };
     } else if (type === 'disconnect') {
       probes.delete(p.id);

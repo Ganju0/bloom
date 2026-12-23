@@ -203,10 +203,10 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   background: transparent;
 }
 .phone .pop .interior .menuRows .thinkingSeg button {
-  min-height: calc(32px * var(--ui, 1));
+  min-height: calc(26px * var(--ui, 1));
 }
 .desktop .pop .interior .menuRows .thinkingSeg button {
-  min-height: calc(24px * var(--ui, 1));
+  min-height: calc(20px * var(--ui, 1));
   padding: 0 calc(6px * var(--ui, 1));
   font-size: calc(11px * var(--ui, 1));
 }
@@ -222,8 +222,8 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   border-radius: 8px;
   font-size: calc(11.5px * var(--ui, 1));
   font-weight: 500;
-  color: var(--ink);
-  background: #090b1255;
+  color: #fcf9fa;
+  background: #090b1288;
   border: 1px solid var(--line);
 }
 .phone .pop .interior .menuRows .thinkingSelect {

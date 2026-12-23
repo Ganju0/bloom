@@ -251,18 +251,34 @@ function entryThinkingLevels(entry, supported, providerId) {
 
 function parseLevelsFromError(text) {
   if (typeof text !== 'string' || !text.trim()) return [];
-  const lower = text.toLowerCase();
+  // Unwrap JSON error message if possible, and unescape \" / \' so escaped JSON enums parse cleanly.
+  let raw = text;
+  try {
+    const parsed = JSON.parse(text);
+    const msg = parsed?.error?.message || parsed?.message || parsed?.detail;
+    if (typeof msg === 'string' && msg.trim()) raw = msg;
+  } catch {}
+  const normalized = raw.replace(/\\(["'])/g, '$1');
+  const lower = normalized.toLowerCase();
   if (!/(reasoning_effort|reasoning|effort|thinking)/.test(lower)) return [];
+  if (/(reasoning_effort|reasoning)\s+is\s+not\s+supported/.test(lower)) return [];
+  const listCue = /(one of|must be|expected|allowed values|valid values|supported values(?:\s+are)?)/i;
   if (
-    /(unknown|unrecognized|unsupported|not allowed|extra_forbidden|invalid parameter)/.test(lower) &&
-    !/(one of|must be|expected|allowed values|valid values|supported values)/.test(lower)
+    /(unknown|unrecognized|unsupported|not supported|not allowed|extra_forbidden|invalid parameter)/.test(lower) &&
+    !listCue.test(lower)
   ) {
     return [];
   }
-  const found = [];
-  for (const level of THINKING_LEVELS) {
-    if (new RegExp(`['"\\s,\\[(]${level}['"\\s,\\])]`).test(' ' + lower + ' ')) found.push(level);
+  // If the error names both a rejected value and an allowed list, scan ONLY the allowed-list clause.
+  const cueMatch = listCue.exec(lower);
+  const scanTarget = cueMatch ? lower.slice(cueMatch.index) : lower;
+  const rawFound = [];
+  for (const token of [...THINKING_LEVELS, 'xhigh']) {
+    if (new RegExp(`['"\\s,\\[(]${token}['"\\s,\\]).:;]`).test(' ' + scanTarget + ' ')) {
+      rawFound.push(token);
+    }
   }
+  const found = normalizeThinkingLevels(rawFound);
   return found.length >= 2 ? found : [];
 }
 

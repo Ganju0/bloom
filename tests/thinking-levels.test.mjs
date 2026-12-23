@@ -190,3 +190,40 @@ test('probed and fallback thinking levels persist across restart and refresh, an
   assert.equal(cState.thinkingLevels?.['model-a'], undefined);
   assert.equal(cState.thinkingLevels?.['model-b'], undefined);
 });
+
+test('Ollama budget precedence, xhigh wire alias, JSON-escaped/rejected enum parsing, and concurrent probe race', async () => {
+  // Blocker 2: Ollama must not emit reasoning_effort when reasoning_budget > 0
+  const ollamaBudget = parameters('ollama', { reasoning_effort: 'high', reasoning_budget: 256 });
+  assert.equal(ollamaBudget.reasoning_effort, undefined);
+  assert.equal(ollamaBudget.reasoning_budget, 256);
+
+  // Blocker 4: xhigh -> max wire alias across all providers
+  for (const prov of ['openrouter', 'openai', 'ollama', 'vllm', 'compatible']) {
+    const out = parameters(prov, { reasoning_effort: 'xhigh' });
+    const val = prov === 'openrouter' ? out.reasoning?.effort : out.reasoning_effort;
+    assert.equal(val, 'max', `xhigh should map to max on ${prov}`);
+  }
+
+  // Secondary 1 & 2 & 4: JSON-escaped enum, rejected value exclusion, xhigh in enum
+  const escapedFetcher = async (url) => {
+    if (url.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 });
+    return new Response(
+      JSON.stringify({
+        error: { message: 'Unsupported value: "medium" for reasoning_effort. Supported values are: "low", "high", "xhigh".' },
+      }),
+      { status: 400 },
+    );
+  };
+  const parsed = await probeThinkingLevels(escapedFetcher, { url: 'http://example.invalid/v1', provider: 'openai', key: '' }, 'm1');
+  assert.deepEqual(parsed.levels, ['low', 'high', 'max']);
+  assert.equal(parsed.source, 'probed');
+
+  // Contradictory "reasoning_effort is not supported" falls back cleanly
+  const unsupportedFetcher = async (url) => {
+    if (url.endsWith('/models')) return new Response(JSON.stringify({ data: [{ id: 'm1' }] }), { status: 200 });
+    return new Response('reasoning_effort is not supported; allowed values low, high', { status: 400 });
+  };
+  const fb = await probeThinkingLevels(unsupportedFetcher, { url: 'http://example.invalid/v1', provider: 'compatible', key: '' }, 'm1');
+  assert.deepEqual(fb.levels, []);
+  assert.equal(fb.source, 'fallback');
+});

@@ -247,9 +247,11 @@ export function templateValues(values) {
 /** @param {string[]} [supported] */
 export function parameters(id, values, continuing = false, supported = undefined) {
   const allowed = availableFields(id, supported);
-  const effort = THINKING_LEVELS.includes(values.reasoning_effort)
-    ? values.reasoning_effort
-    : undefined;
+  const rawEffort = typeof values.reasoning_effort === 'string'
+    ? (values.reasoning_effort.trim().toLowerCase() === 'xhigh' ? 'max' : values.reasoning_effort.trim().toLowerCase())
+    : '';
+  const effort = THINKING_LEVELS.includes(rawEffort) ? rawEffort : undefined;
+  const hasBudget = Number.isFinite(values.reasoning_budget) && values.reasoning_budget > 0;
   const result = {};
   const thinking = allowed.chat_template_kwargs
     ? values.chat_template_kwargs?.enable_thinking
@@ -279,15 +281,14 @@ export function parameters(id, values, continuing = false, supported = undefined
       if (continuing) continue;
       if (id === 'ollama') {
         if (thinking === false) result[field] = 'none';
-        else if (effort) result[field] = effort;
-        else if (thinking === true) result[field] = 'medium';
+        else if (effort && !hasBudget) result[field] = effort;
+        else if (thinking === true && !hasBudget) result[field] = 'medium';
       } else {
         const kwargs = templateValues(values.template_values);
         if (typeof thinking === 'boolean') kwargs.enable_thinking = thinking;
         if (Object.keys(kwargs).length) result[field] = kwargs;
       }
     } else if (key === 'reasoning_effort') {
-      const hasBudget = Number.isFinite(values.reasoning_budget) && values.reasoning_budget > 0;
       if (!continuing && effort && !hasBudget && id !== 'ollama') result[field] = effort;
     } else if (key === 'chat_template' || key === 'grammar') {
       if (
