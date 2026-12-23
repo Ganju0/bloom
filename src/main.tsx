@@ -673,9 +673,17 @@ function Bloom() {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
           wide - 24,
-          key === 'models' ? 530 : key === 'settings' ? 410 : key === 'plan' ? 880 : 640,
+          key === 'models'
+            ? 530
+            : key === 'settings'
+              ? 410
+              : key === 'plan'
+                ? 880
+                : key === 'media'
+                  ? 700
+                  : 640,
         ),
-        h = Math.min(innerHeight - 68, key === 'plan' ? 740 : 540);
+        h = Math.min(innerHeight - 68, key === 'plan' ? 740 : key === 'media' ? 720 : 540);
       const offset = (prev.length % 6) * 24;
       return [
         ...prev.filter((w) => w.id !== key),

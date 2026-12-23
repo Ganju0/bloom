@@ -294,6 +294,7 @@ test('AI Horde end-to-end generation, secret redaction, presets, and img2img', a
       return j && j.status === 'done' ? j : null;
     });
     assert.equal(done.mediaIds.length, 1);
+    assert.equal(done.progress, 100);
     assert.equal(statusCalls, 1); // /status called ONCE after /check returned done
     const asset = core.state().media.find((m) => m.id === done.mediaIds[0]);
     assert.equal(asset.mime, 'image/png');
@@ -504,6 +505,17 @@ test('AI Horde security hardening: SSRF, strict MIME, redaction, and sourceImage
     'https://172.16.0.1/priv',
     'https://[::1]/loopback',
     'https://[fe80::1]/link',
+    'https://localhost./trailing-dot',
+    'https://LOCALHOST./trailing-dot-upper',
+    'https://[::127.0.0.1]/v4-compatible',
+    'https://[::7f00:1]/v4-compatible-hex',
+    'https://[::ffff:7f00:1]/v4-mapped',
+    'https://[::ffff:0:127.0.0.1]/v4-translated',
+    'https://[::ffff:0:7f00:1]/v4-translated-hex',
+    'https://[64:ff9b::7f00:1]/nat64',
+    'https://[ff02::1]/multicast',
+    'https://[fd00::1]/ula',
+    'https://[::]/unspecified',
     'file:///etc/passwd',
   ]) {
     assert.throws(() => assertSafeDownloadUrl(bad), /HTTPS|disallowed|invalid/i, `Expected rejection for ${bad}`);
@@ -653,4 +665,203 @@ test('a character can propose an external job only with a separate grant and app
   assert.equal(f.core().state().comfy.jobs.find(j=>j.id===id).status,'dismissed');
   await assert.rejects(f.act('roomToolOptions',{room,horde:true,baseUrl}),/changed/);
   await assert.rejects(f.act('comfyApprove',{id}),/off/);
+});
+
+
+test('AI Horde endpoint protocol guard and friendly status errors', async () => {
+  assert.equal(hordeEndpoint('http://127.0.0.1:3940/api/v2'), 'http://127.0.0.1:3940/api/v2');
+  assert.equal(hordeEndpoint('http://localhost:3940/api/v2/'), 'http://localhost:3940/api/v2');
+  assert.equal(hordeEndpoint('http://[::1]:3940/api/v2'), 'http://[::1]:3940/api/v2');
+  assert.throws(
+    () => hordeEndpoint('http://plain.example.invalid/api/v2'),
+    /HTTPS/i,
+  );
+
+  const client = createHordeClient({
+    fetcher: async (url) => {
+      if (String(url).endsWith('/status/heartbeat')) {
+        throw new TypeError('fetch failed while using key sk-secret-status-999');
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+  await assert.rejects(
+    () => client.status('https://aihorde.net/api/v2', 'sk-secret-status-999'),
+    (err) => {
+      assert.match(err.message, /Could not reach AI Horde/);
+      assert.equal(err.message.includes('fetch failed'), false);
+      assert.equal(err.message.includes('sk-secret-status-999'), false);
+      return true;
+    },
+  );
+
+  // Alternate host forms rejected before fetch
+  let fetched = 0;
+  const guarded = createHordeClient({
+    fetcher: async () => {
+      fetched++;
+      return new Response(TINY_PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+    },
+  });
+  for (const bad of [
+    'https://localhost./x',
+    'https://[::127.0.0.1]/x',
+    'https://[::ffff:0:127.0.0.1]/x',
+    'https://[64:ff9b::7f00:1]/x',
+    'https://[ff02::1]/x',
+  ]) {
+    await assert.rejects(() => guarded.downloadGeneration({ img: bad }), /disallowed/i);
+  }
+  assert.equal(fetched, 0, 'Alternate private host forms must be rejected before fetch');
+});
+
+test('AI Horde wait retries transient check errors, cancels remote request on final failure, and keeps queued progress indeterminate', async () => {
+  // 1. Transient check failure then success completes without DELETE.
+  let transientChecks = 0;
+  let transientDeletes = 0;
+  const transientClient = createHordeClient({
+    pollIntervalMs: 5,
+    retryDelayMs: 2,
+    checkAttempts: 3,
+    fetcher: async (url, opts = {}) => {
+      const u = String(url);
+      const method = (opts.method || 'GET').toUpperCase();
+      if (u.includes('/generate/check/')) {
+        transientChecks++;
+        if (transientChecks === 1) throw new TypeError('fetch failed');
+        return Response.json({ done: true, faulted: false, is_possible: true });
+      }
+      if (u.includes('/generate/status/') && method === 'GET') {
+        return Response.json({ done: true, generations: [{ id: 'gen-retry', seed: '1' }] });
+      }
+      if (method === 'DELETE') {
+        transientDeletes++;
+        return Response.json({ generations: [] });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+  const result = await transientClient.waitForGeneration(
+    'https://aihorde.net/api/v2',
+    'req-retry',
+    undefined,
+    undefined,
+    'key',
+  );
+  assert.equal(result.generations[0].id, 'gen-retry');
+  assert.equal(transientChecks, 2);
+  assert.equal(transientDeletes, 0);
+
+  // 2. Persistent check failures try 3 times, send DELETE, then reject.
+  let failingChecks = 0;
+  let failingDeletes = 0;
+  const failingClient = createHordeClient({
+    pollIntervalMs: 5,
+    retryDelayMs: 2,
+    checkAttempts: 3,
+    fetcher: async (url, opts = {}) => {
+      const u = String(url);
+      const method = (opts.method || 'GET').toUpperCase();
+      if (u.includes('/generate/check/')) {
+        failingChecks++;
+        throw new TypeError('fetch failed');
+      }
+      if (u.includes('/generate/status/') && method === 'DELETE') {
+        failingDeletes++;
+        return Response.json({ generations: [] });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+  await assert.rejects(
+    () =>
+      failingClient.waitForGeneration(
+        'https://aihorde.net/api/v2',
+        'req-fail',
+        undefined,
+        undefined,
+        'key',
+      ),
+    /Could not reach AI Horde/,
+  );
+  assert.equal(failingChecks, 3);
+  assert.equal(failingDeletes, 1);
+
+  // 3. Queued progress stays indeterminate while stage text carries queue position.
+  let queuedPolls = 0;
+  const updates = [];
+  const queuedClient = createHordeClient({
+    pollIntervalMs: 5,
+    retryDelayMs: 2,
+    fetcher: async (url, opts = {}) => {
+      const u = String(url);
+      const method = (opts.method || 'GET').toUpperCase();
+      if (u.includes('/generate/check/')) {
+        queuedPolls++;
+        if (queuedPolls === 1) {
+          return Response.json({
+            finished: 0,
+            processing: 0,
+            waiting: 1,
+            done: false,
+            faulted: false,
+            wait_time: 40,
+            queue_position: 12,
+            is_possible: true,
+          });
+        }
+        return Response.json({ done: true, faulted: false, is_possible: true });
+      }
+      if (u.includes('/generate/status/') && method === 'GET') {
+        return Response.json({ done: true, generations: [{ id: 'gen-queued', seed: '2' }] });
+      }
+      return new Response('not found', { status: 404 });
+    },
+  });
+  await queuedClient.waitForGeneration(
+    'https://aihorde.net/api/v2',
+    'req-queued',
+    undefined,
+    (p) => updates.push(p),
+    'key',
+  );
+  assert.equal(updates.length, 1);
+  assert.equal(updates[0].percent, null);
+  assert.match(updates[0].stage, /Queue #12/);
+});
+
+test('AI Horde response size caps reject oversized JSON and base64 payloads', async () => {
+  const bigJson = new Response(JSON.stringify({ models: 'x'.repeat(8 * 1024 * 1024 + 128) }), {
+    status: 200,
+    headers: { 'content-type': 'application/json' },
+  });
+  const jsonClient = createHordeClient({
+    fetcher: async () => bigJson,
+  });
+  await assert.rejects(() => jsonClient.listModels('https://aihorde.net/api/v2'), /8 MB/);
+
+  let fetched = 0;
+  const base64Client = createHordeClient({
+    fetcher: async () => {
+      fetched++;
+      return new Response(TINY_PNG, { status: 200, headers: { 'content-type': 'image/png' } });
+    },
+  });
+  const hugeBase64 = 'A'.repeat(Math.ceil((24 * 1024 * 1024 * 4) / 3) + 64);
+  await assert.rejects(
+    () => base64Client.downloadGeneration({ img: hugeBase64 }),
+    /Base64 image payload exceeds 24 MB/i,
+  );
+  assert.equal(fetched, 0);
+
+  // cancelGeneration uses the same limited reader and ignores oversized response bodies.
+  const hugeDelete = new Response(
+    JSON.stringify({ generations: [{ id: 'should-not-be-parsed' }], pad: 'a'.repeat(8 * 1024 * 1024 + 128) }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+  const cancelClient = createHordeClient({
+    fetcher: async () => hugeDelete,
+  });
+  const cancelled = await cancelClient.cancelGeneration('https://aihorde.net/api/v2', 'req-huge', 'key');
+  assert.deepEqual(cancelled, { ok: true, generations: [] });
 });

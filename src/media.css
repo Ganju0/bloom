@@ -20,7 +20,119 @@
 .workflowSearch input { flex: 1; }
 .desktop .mediaStudio .pageNames button[aria-pressed] { min-height: 30px; }
 .desktop .mediaStudio .page > .stack { gap: 6px; }
-.mediaGenerate { position: sticky; bottom: 4px; z-index: 2; box-shadow: 0 2px 16px var(--shadow); }
+.hordeActionBar {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
+  border-radius: 12px;
+  background: var(--paper, #17141d);
+  border: 1px solid var(--line);
+  box-shadow: 0 -4px 18px var(--shadow, #0008);
+  min-width: 0;
+}
+.mediaGenerate { width: 100%; min-height: 44px; box-shadow: 0 2px 12px var(--shadow, #0006); }
+.hordeProgressCard { min-width: 0; }
+.hordeProgressCard strong { min-width: 0; overflow-wrap: anywhere; }
+.hordeAlert {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #f87171 45%, var(--line));
+  background: color-mix(in srgb, #f87171 14%, var(--paper, #17141d));
+  color: #ffd7d7;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hordeBarNotice {
+  display: block;
+  width: 100%;
+  padding: 0 2px;
+  color: #ffb4a8;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hordeHint,
+.hordeModelStats {
+  display: block;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hordeAnonNote {
+  display: block;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.hordeFieldError {
+  display: block;
+  color: #ffb4a8;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+.hordeWarning {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #f59e0b 45%, var(--line));
+  background: color-mix(in srgb, #f59e0b 12%, var(--soft));
+}
+.hordeWarning small {
+  display: block;
+  color: #ffe0a3;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.mediaStudio .libraryActions { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.mediaSlot .row { flex-wrap: wrap; }
+.mediaMetaGrid {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+.mediaMetaGrid > div {
+  display: grid;
+  grid-template-columns: minmax(78px, 0.8fr) minmax(0, 1.6fr);
+  gap: 8px;
+  align-items: start;
+  min-width: 0;
+}
+.mediaMetaGrid dt {
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.mediaMetaGrid dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
 .mediaMasonry { column-width: 150px; }
 .mediaSlot {
   padding: calc(10px * var(--ui, 1));
@@ -305,19 +417,111 @@
   min-width: 0;
 }
 .hordeModelRow {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
   width: 100%;
   min-width: 0;
-  padding: 7px 9px;
+  padding: 8px 10px;
   border-radius: 8px;
   background: var(--soft);
   border: 1px solid var(--line);
   text-align: left;
+  gap: 3px;
+  white-space: normal;
+  min-height: 44px;
+}
+.hordeModelTop {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
+  width: 100%;
 }
 .hordeModelName {
+  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 500;
+}
+.hordeUseCue {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--edge);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+.hordeModelMeta {
+  display: block;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11.5px;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
+}
+
+/* Phone-first targets: comfortable touch sizes inside Media Studio only. */
+.phone .mediaStudio .page :is(button, select, input:not([type='range'], [type='checkbox'], [type='radio'], [type='hidden']), summary) {
+  min-height: 44px;
+}
+.phone .mediaStudio .page button:has(> svg:only-child) {
+  min-width: 44px;
+}
+.phone .mediaStudio .page button.triggerPill {
+  min-height: 38px;
+  padding: 4px 10px;
+}
+.phone .mediaStudio .page input[type='range'] {
+  min-height: 36px;
+  height: 36px;
+  padding: 0;
+}
+.phone .mediaStudio .backendToggle button {
+  min-height: 44px;
+}
+.phone .mediaStudio .page .hordeModelRow {
+  min-height: 44px;
+}
+.phone .mediaStudio .page .hordeActionBar .mediaGenerate {
+  min-height: 46px;
+}
+.phone .mediaStudio .page .mediaTile,
+.phone .mediaStudio .page .slotPick {
+  padding: 0;
+}
+/* Keep the Create sticky footer flush with the scrollport bottom: move the
+   page's bottom breathing room onto the preview block instead. */
+.mediaStudio .page[aria-label='Create'] {
+  padding-bottom: 0;
+  scroll-padding-bottom: 76px;
+}
+.mediaStudio .page[aria-label='Create'] > .stack {
+  padding-bottom: 0;
+}
+.mediaStudio .page[aria-label='Create'] > .stack > .hordePreview {
+  padding-bottom: 10px;
+}
+.phone .mediaStudio .page .libraryActions button {
+  min-width: 36px;
+}
+/* Inspector Pop is portaled outside .mediaStudio; keep its phone actions comfortable. */
+.phone .pop.mediaInspector > header {
+  height: 46px;
+}
+.phone .pop.mediaInspector > header button {
+  min-height: 44px;
+  height: 44px;
+  min-width: 44px;
+}
+.phone .pop.mediaInspector :is(button, a.button) {
+  min-height: 44px;
+}
+.phone .pop.mediaInspector button:has(> svg:only-child) {
+  min-width: 44px;
 }

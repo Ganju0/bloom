@@ -123,6 +123,7 @@ export function Pop({
   children,
   position = '',
   focusOnOpen,
+  className = '',
 }: {
   owner?: string;
   title: string;
@@ -130,6 +131,7 @@ export function Pop({
   children: ReactNode;
   position?: string;
   focusOnOpen?: boolean;
+  className?: string;
 }) {
   const ref = useRef<HTMLElement>(null);
   const attached = !!owner && !isPhoneViewport();
@@ -194,7 +196,13 @@ export function Pop({
         if (e.target === e.currentTarget) close();
       }}
     >
-      <section ref={ref} className="glass pop" role="dialog" aria-modal="true" aria-label={title}>
+      <section
+        ref={ref}
+        className={'glass pop' + (className ? ' ' + className : '')}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+      >
         <header>
           <strong>{title}</strong>
           <i />
