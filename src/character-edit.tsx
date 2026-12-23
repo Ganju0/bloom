@@ -200,9 +200,9 @@ export function CharacterReview({edit,chat,room,owner,act}:{edit:CharacterEdit;c
         {slots.filter(slot=>detail.images[slot]).map(slot=><section key={slot}>
           <strong>{labels[slot]}</strong>
           <div className="artPair">
-            <div><small>Current</small><Preview room={room} slot={slot}/></div>
+            <div><small>Current</small><Preview room={room} slot={slot} alt={'Current ' + labels[slot]}/></div>
             <div><small>{detail.images[slot]==='reset'?(slot==='portrait'?'Remove':'Reset'):'Proposed'}</small>
-              <Preview room={room} slot={slot} images={detail.images}/></div>
+              <Preview room={room} slot={slot} images={detail.images} alt={(detail.images[slot]==='reset'?(slot==='portrait'?'Remove ':'Reset '):'Proposed ') + labels[slot]}/></div>
           </div>
         </section>)}
         {detail.changes.map(({field,before,after})=><section key={field}>
