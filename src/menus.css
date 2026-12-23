@@ -1935,9 +1935,12 @@ label.personaChoice:not(.button) {
 .phone .activeJobsHead button,
 .phone .activeJobsList button { min-height: 44px; min-width: 44px; }
 @media (pointer: coarse) {
-  .notesAccess :is(button,select,input,summary),
-  .activeJobsHead button,
-  .activeJobsList button { min-height: 44px; min-width: 44px; }
+  .interior .notesAccess :is(button, button.quiet, button:has(> svg:only-child), select, input, summary),
+  .notesAccess :is(button, button.quiet, button:has(> svg:only-child), select, input, summary),
+  .interior .activeJobsHead :is(button, button.quiet, button:has(> svg:only-child)),
+  .interior .activeJobsList :is(button, button.quiet, button:has(> svg:only-child)),
+  .activeJobsHead :is(button, button.quiet, button:has(> svg:only-child)),
+  .activeJobsList :is(button, button.quiet, button:has(> svg:only-child)) { min-height: 44px; min-width: 44px; }
 }
 
 .cardAssets {
