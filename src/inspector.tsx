@@ -19,7 +19,12 @@ import './inspector.css';
 
 export type PromptProfile = {
   connection?: string;
+  provider?: string;
   model: string;
+  autoContext?: boolean;
+  params?: Record<string, unknown>;
+  preset?: string;
+  updated?: number;
   context: number;
   contextSource?: string;
   reserve: number;
@@ -42,6 +47,7 @@ export type Prompt = {
   characterEnabled?:boolean;
   notesEnabled?: boolean;
   appCalls?: AppCall[];
+  extensionEffects?: import('./api').ExtensionEffect[];
   contextRules?: {
     matched: { id: string; name: string; role: string; depth: number; reason: string }[];
     skipped: { id: string; name: string; reason: string }[];
@@ -287,6 +293,16 @@ function PromptView({
         <small>Character proposals enabled. No character tools used.</small>}
       {result.notesEnabled && !result.appCalls?.some(c=>c.tool.startsWith('notes_')) &&
         <small>Notes access enabled. No notes retrieved.</small>}
+      {!!result.extensionEffects?.length && (
+        <div className="stack compact" aria-label="Chat extensions">
+          <strong>Chat extensions</strong>
+          {result.extensionEffects.map((eff, i) => (
+            <small key={i}>
+              {eff.name} (v{eff.version} · {eff.scope}) — {eff.reason}
+            </small>
+          ))}
+        </div>
+      )}
       {!!result.appCalls?.length && <div className="stack compact">
         <strong>{result.appCalls.some(c=>!c.tool.startsWith('notes_'))?'App activity':'Notes activity'}</strong>
         {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary}</small>)}

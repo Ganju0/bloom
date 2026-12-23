@@ -354,6 +354,7 @@ export type Run = Job &
       contextSource?: 'reported' | 'fallback' | 'manual';
       reserve: number;
       params: Record<string, unknown>;
+      extensionEffects?: ExtensionEffect[];
     } | null;
   };
 export type ModelStats = Counts &
@@ -381,6 +382,41 @@ export type Candidate = {
   tuning?: Partial<Tuning>;
   cost?: number;
   error?: string;
+  extension?: { id: string; config: Record<string, number> };
+  extensionEffects?: ExtensionEffect[];
+};
+export type ExtensionEffect = {
+  id: string;
+  name: string;
+  version: string;
+  scope: string;
+  field: string;
+  range?: [number, number];
+  step?: number;
+  value: number | null;
+  replaced: number | null;
+  reason: string;
+};
+export type ChatExtension = {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  parameter: string;
+  scope: 'off' | 'branch' | 'chat';
+  active: boolean;
+  anchorTurn: string | null;
+  config: { min: number; max: number; step: number };
+  lastEffect: {
+    field: string;
+    value: number;
+    replaced: number | null;
+    range: [number, number] | null;
+    job: string | null;
+    mode: string;
+    at: number;
+  } | null;
+  updated: number | null;
 };
 export type Comparison = {
   id: string;
@@ -415,6 +451,7 @@ export type Thread = {
   backups?: { id: string; at: number; size: number }[];
   runs?: Run[];
   comfyJobs?: ComfyJob[];
+  extensions?: ChatExtension[];
   chat: Chat;
   turns: Turn[];
 };

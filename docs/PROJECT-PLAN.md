@@ -254,7 +254,7 @@ Next • Pause is enforced on the server and in previews across all six built-in
 <!-- chat-extensions | Planned | Owner direction • Proposed first test -->
 Describe a change in ordinary language and try it in a familiar chat. Combine small actions to shape context, vary samplers or use a random outcome in a story. Give each extension a page that explains its behavior and lets the user turn it off. A custom HTML app can offer richer controls.
 
-Today • Bloom can compare two tuning variants of the same model, share seeds by round and reopen saved settings. Each comparison uses a common prompt with limited per-model changes. The installed tools catalog and HTML Vault do not yet run custom extensions on a turn.
+Today • Bloom routes ordinary turns, regenerations, comparisons and Prompt inspector through a shared turn-preparation step (`prepareTurnRequest`) and ships the first built-in extension: **Randomized temperature** (`Chat menu → Extensions`, Pausable via `Settings → Apps → Chat Extensions`). It supports branch/chat scopes and baseline-vs-random multi-round comparisons with shared round seeds, resolving one draw per run before dispatch and recording exact values in Prompt & settings.
 
 Next • Try a sampler range on one side of an existing comparison. Show the exact value used, keep the saved preset unchanged and repeat the run after reopening. Then try changing the context for one side. Keep selecting an answer separate from adopting a setup. Decide how alternate chat interfaces should present the same controls after testing the standard chat.
 

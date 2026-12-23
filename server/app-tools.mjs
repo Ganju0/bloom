@@ -27,6 +27,7 @@ export const BUILTIN_APP_IDS = {
   canvas: 'builtin-canvas',
   comfy: 'builtin-media-studio',
   memory: 'builtin-memory',
+  extensions: 'builtin-chat-extensions',
 };
 
 export function pausedBuiltins(apps) {
@@ -38,6 +39,7 @@ export function pausedBuiltins(apps) {
     canvas: paused.has(BUILTIN_APP_IDS.canvas),
     comfy: paused.has(BUILTIN_APP_IDS.comfy),
     memory: paused.has(BUILTIN_APP_IDS.memory),
+    extensions: paused.has(BUILTIN_APP_IDS.extensions),
   };
 }
 
