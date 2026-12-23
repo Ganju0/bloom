@@ -269,7 +269,7 @@ test('discard and refinement without active trial reject cleanly, and keep retur
     const payload = JSON.stringify({
       control: 'note',
       depth: 4,
-      proposedText: 'Keep dry humor steady.',
+      text: 'Keep dry humor steady.',
       summary: 'Adds dry humor note.',
       rationale: 'Matches request.',
     });
