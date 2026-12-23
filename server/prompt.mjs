@@ -54,7 +54,8 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
  * @param {{enabled:boolean}|null} [notes]
  * @param {{enabled:boolean,images:boolean}|null} [character]
  * @param {{enabled:boolean,scene?:object|null}|null} [view]
- * @param {{notes?:boolean,character?:boolean,view?:boolean,canvas?:boolean,comfy?:boolean,memory?:boolean}|null} [paused]
+ * @param {{notes?:boolean,files?:boolean,character?:boolean,view?:boolean,canvas?:boolean,comfy?:boolean,memory?:boolean}|null} [paused]
+ * @param {{enabled:boolean,mode?:string,files?:string[]}|null} [files]
  */
 export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null) {
   const toolsUnsupported = !!supported && !supported.includes('tools');

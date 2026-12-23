@@ -191,22 +191,24 @@ export function FileAccess({
           <h3>Pending file edit proposals ({pending.length})</h3>
           {pending.map((p) => (
             <div key={p.id} className="group stack" style={{ padding: '10px' }}>
-              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap' }}>
+              <div className="row" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px' }}>
                 <strong>{p.name}</strong>
-                <small>{new Date(p.at).toLocaleTimeString()}</small>
+                <div className="row" style={{ gap: '6px' }}>
+                  {p.stale && (
+                    <span className="pill" role="alert" title="File changed on disk since this proposal was created. Discard it or ask for a fresh edit.">
+                      Stale · changed on disk
+                    </span>
+                  )}
+                  <small>{new Date(p.at).toLocaleTimeString()}</small>
+                </div>
               </div>
               <small>{p.summary}</small>
-              {p.stale && (
-                <div className="alert" role="alert">
-                  File changed on disk since this proposal was created. Discard it or ask for a fresh edit.
-                </div>
-              )}
-              <details>
+              <details open>
                 <summary>Review changes</summary>
                 <div className="stack">
-                  <small>Current</small>
+                  <small>Before</small>
                   <pre style={{ whiteSpace: 'pre-wrap', maxHeight: '140px', overflow: 'auto', margin: 0 }}>{p.before ?? '(file unavailable)'}</pre>
-                  <small>Proposed</small>
+                  <small>After</small>
                   <pre style={{ whiteSpace: 'pre-wrap', maxHeight: '140px', overflow: 'auto', margin: 0 }}>{p.after ?? ''}</pre>
                 </div>
               </details>

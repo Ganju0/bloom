@@ -740,7 +740,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       personas: personas.list(),
       filesRevision,
       activeJobs: (() => {
-        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => [r.id, JSON.parse(r.card).name || 'Room']));
+        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = JSON.parse(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
         const chatRows = new Map(all('SELECT id,room,title FROM chats').map((c) => [c.id, c]));
         const out = [];
         for (const [chatId, task] of live.entries()) {
@@ -1148,7 +1148,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const total = plans.length * repeats;
     const offset = candidates.length - total;
     const task = { controller: new AbortController(), candidates, comparison, resume,
-      total, offset, queueId: uid(), failedLoads: new Map() };
+      total, offset, queueId: uid(), failedLoads: new Map(),
+      model: plans[0]?.resolved?.profile?.model || '', startedAt: Date.now() };
     const { signal } = task.controller;
     const order = modelQueue.ticket();
     // Dispatch order may change across chats. Keep each run's original slot
@@ -1481,6 +1482,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (vaultRequest) task.vaultWaiting = true;
     task.waitingForSlot = !!slot?.ready;
     task.job = job;
+    task.model = profile.model || '';
+    task.mode = mode;
+    if (!task.startedAt) task.startedAt = Date.now();
     live.set(chat.id, task);
     if (!auxiliary && !comparing) { try { prompts.remember(job, answer, info.report); } catch {} }
     changed(chat.id);
@@ -2339,7 +2343,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const {signal} = controller;
     const slot = modelQueue.acquire([{resolved:{conn, profile}}], signal, modelQueue.ticket(),
       conn.router !== 'llama-swap');
-    const task = {controller, job, waitingForSlot: !!slot.ready, view: true};
+    const task = {controller, job, waitingForSlot: !!slot.ready, view: true, mode: 'helper', model: profile.model || '', startedAt: Date.now()};
     live.set(chat.id, task);
     changed(chat.id);
     task.done = (async () => {
@@ -2667,26 +2671,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
+      let stopped = 0;
       if (!allJobs && p.kind === 'comfy') {
-        await media.stopJob(p.job);
+        const res = await media.stopJob(p.job);
+        stopped += res?.stopped || 0;
       } else if (!allJobs && p.kind === 'vault') {
-        await tasks.stopById(p.job);
+        if (await tasks.stopById(p.job)) stopped += 1;
       } else {
         const matched = [...live.values()].filter((t) =>
           allJobs || t.job === p.job || t.queueId === p.job || t.comparison === p.job ||
           t.candidates?.some((c, i) => i >= t.offset && c.job === p.job),
         );
         await cancel(matched);
+        stopped += matched.length;
         if (allJobs) {
-          await media.stopJob();
-          for (const vt of tasks.listActive()) await tasks.stopById(vt.id);
+          const mres = await media.stopJob();
+          stopped += mres?.stopped || 0;
+          for (const vt of tasks.listActive()) {
+            if (await tasks.stopById(vt.id)) stopped += 1;
+          }
         } else if (!matched.length) {
           const stoppedVault = await tasks.stopById(p.job);
-          if (!stoppedVault && media.listJobs().some((j) => j.id === p.job)) {
-            await media.stopJob(p.job);
+          if (stoppedVault) {
+            stopped += 1;
+          } else if (media.listJobs().some((j) => j.id === p.job)) {
+            const mres = await media.stopJob(p.job);
+            stopped += mres?.stopped || 0;
           }
         }
       }
+      result = { stopped };
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
     else if (type === 'importChat') result = transaction(() => importChat(p));
     else if (type === 'saveCard') {

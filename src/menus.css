@@ -1931,7 +1931,14 @@ label.personaChoice:not(.button) {
 .noteReceipt { border-top: 1px solid var(--line); padding-top: 8px; }
 .noteReceipt pre { margin: 4px 0; white-space: pre-wrap; font-family: inherit; }
 .notesAccess summary { padding: 12px; width: 100%; }
-.phone .notesAccess :is(button,select,input,summary) { min-height: 44px; min-width: 44px; }
+.phone .notesAccess :is(button,select,input,summary),
+.phone .activeJobsHead button,
+.phone .activeJobsList button { min-height: 44px; min-width: 44px; }
+@media (pointer: coarse) {
+  .notesAccess :is(button,select,input,summary),
+  .activeJobsHead button,
+  .activeJobsList button { min-height: 44px; min-width: 44px; }
+}
 
 .cardAssets {
   min-width: 0;

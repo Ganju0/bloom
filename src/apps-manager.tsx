@@ -83,9 +83,9 @@ export function InstalledAppsManager({
     setError('');
     setStatus('');
     try {
-      await api('stop', { job: job.id, kind: job.kind });
+      const res = await api<{ stopped?: number }>('stop', { job: job.id, kind: job.kind });
       await refresh();
-      setStatus(`Cancelled ${JOB_KIND_LABELS[job.kind]}: ${job.label}`);
+      setStatus(res?.stopped === 0 ? 'Job already finished.' : `Cancelled ${JOB_KIND_LABELS[job.kind]}: ${job.label}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not cancel job.');
     } finally {
@@ -352,7 +352,7 @@ export function InstalledAppsManager({
 
   return (
     <div className="stack installedAppsSection">
-      <div className="row">
+      <div className="row activeJobsHead">
         <h3>Active jobs{activeJobs.length ? ` (${activeJobs.length})` : ''}</h3>
         <i />
         {activeJobs.length > 1 && (

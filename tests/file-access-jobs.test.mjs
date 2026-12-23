@@ -233,8 +233,12 @@ test('activeJobs exposes concurrent jobs across chats and per-job stop cancels o
     name: 'Jobs API',
     provider: 'compatible',
   });
-  const room = core.state().rooms[0].id;
-  const chatA = core.state().chats.find((c) => c.room === room).id;
+  const imported = await core.action('saveCard', {
+    fields: { name: 'V3 Room Label', description: 'Test V3', first_mes: 'Hi' },
+    version: 3,
+  });
+  const room = imported.room;
+  const chatA = imported.chat;
   const chatB = (await core.action('new', { room })).chat;
   const profile = {
     connection: conn.connection,
@@ -265,11 +269,21 @@ test('activeJobs exposes concurrent jobs across chats and per-job stop cancels o
   for (let i = 0; i < 100 && !releaseSecond; i++) await new Promise((r) => setTimeout(r, 10));
   const activeBefore = core.state().activeJobs;
   assert.equal(activeBefore.length, 2);
-  assert.ok(activeBefore.some((j) => j.id === jobA.job && j.kind === 'chat'));
-  assert.ok(activeBefore.some((j) => j.id === jobB.job && j.kind === 'chat'));
+  const entryA = activeBefore.find((j) => j.id === jobA.job && j.kind === 'chat');
+  const entryB = activeBefore.find((j) => j.id === jobB.job && j.kind === 'chat');
+  assert.ok(entryA && entryB);
+  assert.equal(entryA.roomName, 'V3 Room Label');
+  assert.equal(entryA.model, 'slow-model');
+  await new Promise((r) => setTimeout(r, 15));
+  const entryA2 = core.state().activeJobs.find((j) => j.id === jobA.job);
+  assert.equal(entryA2.at, entryA.at);
 
   // Cancel ONLY Chat A
-  await core.action('stop', { job: jobA.job, kind: 'chat' });
+  const stopRes = await core.action('stop', { job: jobA.job, kind: 'chat' });
+  assert.equal(stopRes.stopped, 1);
+  // Repeating stop on already-stopped job returns stopped: 0
+  const stopAgain = await core.action('stop', { job: jobA.job, kind: 'chat' });
+  assert.equal(stopAgain.stopped, 0);
   const activeAfterStopA = core.state().activeJobs;
   assert.equal(activeAfterStopA.length, 1);
   assert.equal(activeAfterStopA[0].id, jobB.job);
