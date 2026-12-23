@@ -220,6 +220,10 @@ export function ModelDetail({
           sheetMode=""
           preview={preview}
           supported={choice.supported}
+          thinkingSupport={choice.thinkingSupport}
+          onProbeThinking={async () => {
+            await act('probeThinkingLevels', { connection: choice.connectionId, model: choice.baseModel });
+          }}
           tune={isCustom ? customTuning : tuning}
           save={(next) => {
             if (isCustom) {

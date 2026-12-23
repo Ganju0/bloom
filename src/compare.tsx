@@ -318,6 +318,7 @@ export function Compare({
                 server={selectedChoice.server}
                 capacity={selectedChoice.capacity}
                 supported={selectedChoice.supported}
+                thinkingSupport={selectedChoice.thinkingSupport}
                 sheetMode="quick"
                 tune={draftTuning}
                 save={setDraftTuning}

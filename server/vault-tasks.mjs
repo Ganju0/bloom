@@ -17,7 +17,7 @@ function samplerValues(tuning) {
   }
   if (['on','off'].includes(tuning.thinking))
     values.chat_template_kwargs = {enable_thinking:tuning.thinking === 'on'};
-  if (['low','medium','high'].includes(tuning.reasoning_effort))
+  if (['minimal','low','medium','high','max'].includes(tuning.reasoning_effort))
     values.reasoning_effort = tuning.reasoning_effort;
   return values;
 }

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { LogitBias, Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
 import { availableFields, maxSeed, minimum, parameters, parseJsonSchema, provider } from '../server/providers.mjs';
-import { profile, defaultsFor, tuningFor, usePref, type Tuning } from './api';
+import { profile, defaultsFor, thinkingLevelLabel, tuningFor, usePref, type ThinkingSupport, type Tuning } from './api';
 import { Pages, trackFill } from './menus';
 import { Btn } from './ui';
 
@@ -50,6 +50,8 @@ export function Samplers({
   capacity,
   sheetMode,
   supported,
+  thinkingSupport,
+  onProbeThinking,
   preview,
   detail,
   save,
@@ -62,6 +64,8 @@ export function Samplers({
   capacity?: number;
   sheetMode: string;
   supported?: string[];
+  thinkingSupport?: ThinkingSupport;
+  onProbeThinking?: () => Promise<void>;
   preview?: Preview;
   detail?: { label: string; editor: ReactNode; stats: ReactNode };
   save: (t: Tuning) => void;
@@ -78,12 +82,39 @@ export function Samplers({
   const [defaults, setDefaults] = usePref<Tuning>('default.' + model, tuningDefaults);
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
-  const budgetVisible =
-    tune.thinking !== 'off' && !(engine === 'openrouter' && tune.reasoning_effort);
+  const [probingThinking, setProbingThinking] = useState(false);
+  const detectedLevels = thinkingSupport?.levels || [];
+  const hasNamedLevels = detectedLevels.length > 0;
+  const activeEffort = hasNamedLevels && detectedLevels.includes(tune.reasoning_effort) ? tune.reasoning_effort : '';
+  const budgetVisible = tune.thinking !== 'off' && !activeEffort;
   const dryFields = penalties.filter(([key]) => key.startsWith('dry_'));
   const basePenalties = penalties.filter(([key]) => !key.startsWith('dry_'));
   const hasDry = true;
-  const hasReasoning = budgetVisible;
+  const hasReasoning = tune.thinking !== 'off';
+  const setThinkingMode = (thinking: string) =>
+    save({
+      ...tune,
+      thinking,
+      ...(thinking === 'off' && { reasoning_effort: '' }),
+    });
+  const setThinkingLevel = (level: string) =>
+    save({
+      ...tune,
+      reasoning_effort: level,
+      ...(level && {
+        reasoning_budget: '',
+        thinking: tune.thinking === 'off' ? 'auto' : tune.thinking,
+      }),
+    });
+  const runProbeThinking = async () => {
+    if (!onProbeThinking || probingThinking) return;
+    setProbingThinking(true);
+    try {
+      await onProbeThinking();
+    } finally {
+      setProbingThinking(false);
+    }
+  };
   const penaltySummary =
     basePenalties
       .filter(([k]) => tune[k] !== '')
@@ -109,7 +140,11 @@ export function Samplers({
         ? 'Unlimited'
         : Number(tune.reasoning_budget).toLocaleString();
   const reasoningSummary =
-    [budgetText, tune.reasoning_budget_message.trim() ? 'Message' : '']
+    [
+      activeEffort ? thinkingLevelLabel(activeEffort) : '',
+      !activeEffort ? budgetText : '',
+      !activeEffort && tune.reasoning_budget_message.trim() ? 'Message' : '',
+    ]
       .filter(Boolean)
       .join(' · ') || 'Auto';
   const fieldRows = (group: Field[]) =>
@@ -128,10 +163,12 @@ export function Samplers({
         if (key === 'context' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1)) return;
         if (key === 'max_tokens' && s !== '' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1))
           return;
+        const nextVal = s === '' ? '' : Number(s);
         save({
           ...tune,
-          [key]: s === '' ? '' : Number(s),
+          [key]: nextVal,
           ...(key === 'max_tokens' && { autoReply: s === '' }),
+          ...(key === 'reasoning_budget' && typeof nextVal === 'number' && nextVal > 0 && { reasoning_effort: '' }),
         });
         notify('');
       };
@@ -365,7 +402,7 @@ export function Samplers({
                 <select
                   aria-label="Thinking"
                   value={tune.thinking}
-                  onChange={(e) => save({ ...tune, thinking: e.target.value })}
+                  onChange={(e) => setThinkingMode(e.target.value)}
                 >
                   <option value="auto">Model default</option>
                   <option value="on">On</option>
@@ -373,13 +410,41 @@ export function Samplers({
                 </select>
               </label>
             )}
-            {!!sheetMode &&
-              fieldChoice('reasoning_effort', 'Reasoning effort', [
-                ['low', 'Low'],
-                ['medium', 'Medium'],
-                ['high', 'High'],
-              ])}
-            {reasoningRows}
+            {!!sheetMode && hasNamedLevels && tune.thinking !== 'off' && (
+              <label className="tuneSelect">
+                <span>Thinking level</span>
+                <select
+                  aria-label="Reasoning effort"
+                  value={activeEffort}
+                  onChange={(e) => setThinkingLevel(e.target.value)}
+                >
+                  <option value="">Model default</option>
+                  {detectedLevels.map((lvl) => (
+                    <option key={lvl} value={lvl}>
+                      {thinkingLevelLabel(lvl)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!!sheetMode && onProbeThinking && (
+              <div className="row thinkingDetectRow">
+                <small>
+                  {hasNamedLevels
+                    ? thinkingSupport?.source === 'probed'
+                      ? 'Detected by endpoint probe'
+                      : 'Reported by endpoint'
+                    : thinkingSupport?.source === 'fallback'
+                      ? 'Not supported — using Auto / On / Off'
+                      : 'Ask endpoint for named thinking levels'}
+                </small>
+                <i />
+                <button type="button" disabled={probingThinking} onClick={() => void runProbeThinking()}>
+                  {probingThinking ? 'Detecting…' : thinkingSupport ? 'Redetect' : 'Detect levels'}
+                </button>
+              </div>
+            )}
+            {budgetVisible && reasoningRows}
           </div>
         </details>
       )}
@@ -489,7 +554,7 @@ export function Samplers({
             <select
               aria-label="Inference thinking"
               value={tune.thinking}
-              onChange={(e) => save({ ...tune, thinking: e.target.value })}
+              onChange={(e) => setThinkingMode(e.target.value)}
             >
               <option value="auto">Model default</option>
               <option value="on">On</option>
@@ -497,14 +562,41 @@ export function Samplers({
             </select>
           </label>
         )}
-        {hasReasoning && <div className="group">{reasoningRows}</div>}
-
-        {(engine !== 'openrouter' || (tune.thinking !== 'off' && tune.reasoning_budget === '')) &&
-          fieldChoice('reasoning_effort', 'Reasoning effort', [
-            ['low', 'Low'],
-            ['medium', 'Medium'],
-            ['high', 'High'],
-          ])}
+        {hasNamedLevels && tune.thinking !== 'off' && (
+          <label className="tuneSelect">
+            <span>Thinking level</span>
+            <select
+              aria-label="Reasoning effort"
+              value={activeEffort}
+              onChange={(e) => setThinkingLevel(e.target.value)}
+            >
+              <option value="">Model default</option>
+              {detectedLevels.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  {thinkingLevelLabel(lvl)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {onProbeThinking && (
+          <div className="row thinkingDetectRow">
+            <small>
+              {hasNamedLevels
+                ? thinkingSupport?.source === 'probed'
+                  ? 'Detected by endpoint probe'
+                  : 'Reported by endpoint'
+                : thinkingSupport?.source === 'fallback'
+                  ? 'Not supported — using Auto / On / Off'
+                  : 'Ask endpoint for named thinking levels'}
+            </small>
+            <i />
+            <button type="button" disabled={probingThinking} onClick={() => void runProbeThinking()}>
+              {probingThinking ? 'Detecting…' : thinkingSupport ? 'Redetect' : 'Detect levels'}
+            </button>
+          </div>
+        )}
+        {budgetVisible && <div className="group">{reasoningRows}</div>}
         <Templates
           tune={tune}
           save={save}

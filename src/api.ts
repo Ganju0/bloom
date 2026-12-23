@@ -495,6 +495,21 @@ export type LlamaSwapState = {
   };
   lastError?: LlamaSwapError | null;
 };
+export type ThinkingSupport = {
+  levels: string[];
+  source: 'discovered' | 'probed' | 'fallback';
+  checkedAt: number;
+};
+export const THINKING_LEVEL_LABELS: Record<string, string> = {
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  max: 'Max',
+};
+export function thinkingLevelLabel(level: string): string {
+  return THINKING_LEVEL_LABELS[level] || (level ? level[0].toUpperCase() + level.slice(1) : '');
+}
 export type Connection = {
   id: string;
   name: string;
@@ -506,6 +521,7 @@ export type Connection = {
   limits?: Record<string, number>;
   capabilities?: Record<string, string[]>;
   engines?: Record<string, string>;
+  thinkingLevels?: Record<string, ThinkingSupport>;
 };
 export type CustomModel = {
   id: string;
@@ -528,6 +544,7 @@ export type ModelChoice = {
   automatic?: boolean;
   supported?: string[];
   capacity?: number;
+  thinkingSupport?: ThinkingSupport;
   custom?: CustomModel;
 };
 export function modelChoices(connections: Connection[], customModels: CustomModel[] = []): ModelChoice[] {
@@ -553,6 +570,10 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
       supported:
         api.capabilities && Object.hasOwn(api.capabilities, name) ? api.capabilities[name] : undefined,
       capacity: api.limits && Object.hasOwn(api.limits, name) ? api.limits[name] : undefined,
+      thinkingSupport:
+        api.thinkingLevels && Object.hasOwn(api.thinkingLevels, name)
+          ? api.thinkingLevels[name]
+          : undefined,
     }));
   });
   const customChoices: ModelChoice[] = [];
@@ -576,6 +597,10 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
           : undefined,
       capacity:
         api.limits && Object.hasOwn(api.limits, cm.model) ? api.limits[cm.model] : undefined,
+      thinkingSupport:
+        api.thinkingLevels && Object.hasOwn(api.thinkingLevels, cm.model)
+          ? api.thinkingLevels[cm.model]
+          : undefined,
       custom: cm,
     });
   }
