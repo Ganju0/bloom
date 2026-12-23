@@ -31,6 +31,9 @@ const actions = {
   vault_follow: 'Share one reply with a saved app',
   vault_send: 'Send reviewed app message',
   canvas_share: 'Share Canvas result',
+  files_list: 'List permitted files',
+  files_read: 'Read file',
+  files_edit: 'Edit file',
 };
 
 export function appHistory({all,run}) {

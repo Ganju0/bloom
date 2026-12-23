@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { promptTools } from '../server/prompt.mjs';
-import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
-import { branch, type InstalledApp, type NoteGrant, type Room, type Thread } from './api';
+import { fileGrant, notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { branch, type FileGrant, type InstalledApp, type NoteGrant, type Room, type Thread } from './api';
 import { Btn } from './ui';
 import './activity.css';
 
@@ -18,18 +18,19 @@ type Props = {
 };
 
 const names: Record<string,string> = {
-  notes:'Notes', character:'Character', view:'Live view', memory:'Memory',
+  notes:'Notes', files:'Scoped Files', character:'Character', view:'Live view', memory:'Memory',
   comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', job:'Job diagnostics', unknown:'Other',
 };
 
 function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {
   const note:NoteGrant|undefined=notesGrant(room.noteGrants,thread.chat.id);
+  const fileAccess:FileGrant|undefined=fileGrant(room.fileGrants,thread.chat.id);
   const card=room.characterGrant;
   const studio=room.comfy;
   const paused=pausedBuiltins(installedApps);
   const duration={once:'Next reply',chat:'This chat',room:'All chats'};
   const tools=model && !comparing ? promptTools(room.memory,studio?.active ? studio : null,
-    supported,note,card,thread.liveView,paused).tools : null;
+    supported,note,card,thread.liveView,paused,fileAccess).tools : null;
   const availability=comparing ? 'Comparisons run without tools.' :
     !model ? 'Choose a model to use tools.' :
     supported && !supported.includes('tools') ? 'This model reports no tool support.' :
@@ -41,6 +42,13 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
       : room.noteGrants?.length ? 'Off here' : 'Off',
       'With access, the provider can receive selected titles and passages on request, including future edits. No writes.',
       'Settings → Apps → Notes access'],
+    ['Scoped Files',paused.files ? (fileAccess ? 'Paused · grant kept' : 'Paused')
+      : fileAccess ? fileAccess.enabled
+        ? duration[fileAccess.scope]+' · '+fileAccess.files.length+' selected · '+(fileAccess.mode==='direct'?'Direct edit':fileAccess.mode==='propose'?'Propose edits':'Read only')
+        : 'In use this reply'
+      : room.fileGrants?.length ? 'Off here' : 'Off',
+      'With access, the provider can read selected Shared Files (.md/.txt) on request. Propose mode stages diffs for your approval; Direct mode writes immediately.',
+      'Chat menu → Scoped files'],
     ['Character editing',paused.character ? (card ? 'Paused · grant kept' : 'Paused')
       : card ? card.images?'Card + images':'Card only' : 'Off',
       'When enabled, the provider can read saved fields including prompts and creator notes, across all chats. Image access adds Gallery references and artwork proposals. You review each edit in chat.',
@@ -78,13 +86,14 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
       <summary>Tools for an ordinary reply</summary>
       <code>{tools.map(t=>t.function.name).join(', ')}</code>
     </details>}
-    <small>No automatic turns. Comparisons, repeated regenerations and continuations omit tools. Files, Ovis, terminal access and raw logs stay outside model tools.</small>
+    <small>No automatic turns. Comparisons, repeated regenerations and continuations omit tools. Unselected files, Ovis, terminal access and raw logs stay outside model tools.</small>
   </>;
 }
 
 const statuses:Record<string,string>={
   ok:'Completed',done:'Completed',error:'Failed',pending:'Needs review',awaiting_approval:'Needs approval',
   interrupted:'Interrupted · check queue',staged:'Staged',discarded:'Discarded',
+  proposed:'Needs review',saved:'Saved',applied:'Applied',rejected:'Discarded',expired:'Expired',
 };
 
 function Recent({thread}:{thread:Thread}) {

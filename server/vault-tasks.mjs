@@ -175,5 +175,24 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
     for (const task of tasks) task.controller.abort(shutdown);
     await Promise.all(tasks.map(task=>task.done));
   }
-  return {start,stop,result,launchers,revokeInvalid,close};
+  function listActive() {
+    return [...active.values()].map(({ p }) => ({
+      id: p.id,
+      appId: p.appId,
+      room: p.room,
+      label: p.label,
+      status: one('SELECT status FROM vault_tasks WHERE id=?', p.id)?.status || 'running',
+      at: one('SELECT created FROM vault_tasks WHERE id=?', p.id)?.created || Date.now(),
+    }));
+  }
+
+  async function stopById(id) {
+    const entry = [...active.values()].find((t) => t.p.id === id);
+    if (!entry) return false;
+    entry.controller.abort();
+    await entry.done;
+    return true;
+  }
+
+  return {start,stop,stopById,listActive,result,launchers,revokeInvalid,close};
 }

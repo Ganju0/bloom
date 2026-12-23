@@ -7,6 +7,7 @@ import { liveViews, viewSchema } from './views.mjs';
 import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
+import { fileAccess, fileAccessSchema } from './file-access.mjs';
 import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { createEventRules, eventRulesSchema } from './event-rules.mjs';
@@ -69,6 +70,7 @@ ${personaSchema}
 ${bookSchema}
 ${fileSchema}
 ${accessSchema}
+${fileAccessSchema}
 CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS card_assets(room TEXT REFERENCES rooms, path TEXT, bytes BLOB, PRIMARY KEY(room,path));
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
@@ -131,6 +133,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const history = appHistory({all,run});
   const access = appAccess({ one, all, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.notes) });
   const files = fileStore(directory, { one, all, run });
+  const fileToolsAccess = fileAccess({ one, all, run, files, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.files) });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
   const eventRules = createEventRules({
@@ -415,6 +418,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
   function finishJob(job, status, error, restarted = false, viewSaved = false) {
     access.finish(job);
+    fileToolsAccess.finish(job);
+    if (status !== 'done') fileToolsAccess.discardJob(job);
     history.finishViews(job,viewSaved);
     edits.finish(job,status);
     const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
@@ -703,6 +708,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         editRevision: r.editRevision || 'initial',
         backgrounds: backgrounds.get(r.id) || {},
         noteGrants: access.grants(r.id),
+        fileGrants: fileToolsAccess.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
         unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
@@ -767,6 +773,67 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       })),
       personas: personas.list(),
       filesRevision,
+      activeJobs: (() => {
+        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = JSON.parse(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
+        const chatRows = new Map(all('SELECT id,room,title FROM chats').map((c) => [c.id, c]));
+        const out = [];
+        for (const [chatId, task] of live.entries()) {
+          const ch = chatRows.get(chatId);
+          const id = task.job || task.comparison || task.queueId || chatId;
+          const kind = task.comparison
+            ? 'compare'
+            : task.mode === 'summary'
+              ? 'summary'
+              : task.mode === 'title'
+                ? 'title'
+                : task.mode === 'helper'
+                  ? 'helper'
+                  : 'chat';
+          const status = task.waiting || task.waitingForSlot ? 'queued' : 'running';
+          out.push({
+            id,
+            kind,
+            status,
+            label: task.label || (kind === 'compare' ? 'Model comparison' : kind === 'summary' ? 'Chat summary' : kind === 'helper' ? 'Live view helper' : ch?.title || 'Chat reply'),
+            room: ch?.room || null,
+            roomName: ch?.room ? roomNames.get(ch.room) || 'Room' : 'Room',
+            chat: chatId,
+            chatTitle: ch?.title || null,
+            model: task.model || '',
+            at: task.startedAt || Date.now(),
+          });
+        }
+        for (const cj of media.listJobs()) {
+          if (!['queued', 'running', 'waiting', 'pending'].includes(cj.status)) continue;
+          out.push({
+            id: cj.id,
+            kind: 'comfy',
+            status: cj.status === 'running' ? 'running' : 'queued',
+            label: cj.workflowName || (cj.source === 'horde' ? 'AI Horde image' : 'Media Studio job'),
+            room: cj.room || null,
+            roomName: cj.room ? roomNames.get(cj.room) || 'Room' : 'Studio',
+            chat: cj.chat || null,
+            chatTitle: cj.chat ? chatRows.get(cj.chat)?.title || null : null,
+            model: cj.source === 'horde' ? 'AI Horde' : 'ComfyUI',
+            at: cj.created || cj.at || Date.now(),
+          });
+        }
+        for (const vt of tasks.listActive()) {
+          out.push({
+            id: vt.id,
+            kind: 'vault',
+            status: vt.status === 'running' ? 'running' : 'queued',
+            label: vt.label || 'App model task',
+            room: vt.room || null,
+            roomName: vt.room ? roomNames.get(vt.room) || 'Room' : 'App',
+            chat: null,
+            chatTitle: null,
+            model: vt.label || '',
+            at: vt.at || Date.now(),
+          });
+        }
+        return out.sort((a, b) => b.at - a.at);
+      })(),
       installedApps: installedApps.list(),
       lorebooks: books.list(),
       notes: all('SELECT * FROM notes WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY title'),
@@ -812,6 +879,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       canvasVersion: canvas.version(chat),
       liveView: views.access(chat),
       characterEdits: edits.list(chat),
+      fileProposals: fileToolsAccess.pendingProposals(id),
       appActivity: access.activity(id),
       recentActions: history.recent(id),
       ...(labels && { labels }),
@@ -1114,7 +1182,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const total = plans.length * repeats;
     const offset = candidates.length - total;
     const task = { controller: new AbortController(), candidates, comparison, resume,
-      total, offset, queueId: uid(), failedLoads: new Map() };
+      total, offset, queueId: uid(), failedLoads: new Map(),
+      model: plans[0]?.resolved?.profile?.model || '', startedAt: Date.now() };
     const { signal } = task.controller;
     const order = modelQueue.ticket();
     // Dispatch order may change across chats. Keep each run's original slot
@@ -1226,6 +1295,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const comfyGrant = appTools ? studioGrant(chat.room) : null;
     const comfyActive = comfyGrant?.active;
     const notePermission = appTools ? access.grant(chat) : null;
+    const filePermission = appTools ? fileToolsAccess.grant(chat) : null;
     const permission = appTools ? edits.grant(chat.room) : null;
     const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
     // Regeneration inherits the parent, including when editing an older reply.
@@ -1234,8 +1304,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       : mode==='retry' ? options.turn : chat.leaf;
     let viewGrant=appTools ? views.access(chat,viewBase) : null;
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins());
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -1328,6 +1398,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 notes: notesForPrompt,
                 memory: memoryForPrompt,
                 comfy: comfyForPrompt,
+                files: filesForPrompt,
                 tools: activeTools,
               } = promptTools(
                 memProfile,
@@ -1335,7 +1406,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 supported,
                 notePermission,
                 characterPermission,
-                viewGrant, installedApps.pausedBuiltins(),
+                viewGrant, installedApps.pausedBuiltins(), filePermission,
               ));
             }
           }
@@ -1371,6 +1442,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         notesForPrompt,
         characterForPrompt,
         viewForPrompt,
+        filesForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1416,6 +1488,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
       if (canvasResult) history.record(chat.id,job,id,'canvas_share','shared');
       if (prepared.report.notesEnabled) access.claim(notePermission,job);
+      if (prepared.report.filesEnabled) fileToolsAccess.claim(filePermission,job);
       if (batch) batch.task.candidates[batch.task.index].job = job;
       if (comparing) {
         const { task } = batch;
@@ -1461,6 +1534,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (vaultRequest) task.vaultWaiting = true;
     task.waitingForSlot = !!slot?.ready;
     task.job = job;
+    task.model = profile.model || '';
+    task.mode = mode;
+    if (!task.startedAt) task.startedAt = Date.now();
     live.set(chat.id, task);
     if (!auxiliary && !comparing) { try { prompts.remember(job, answer, info.report); } catch {} }
     changed(chat.id);
@@ -1538,6 +1614,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
       const conversation = [...messages];
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
+      const fileSession = fileToolsAccess.session(chat,job,answer,info.report.filesEnabled ? filePermission : null,controller.signal);
       const recordCall=entry=>{
         apps.log.push(entry);
         history.record(chat.id,job,answer,entry.tool,entry.status);
@@ -1799,6 +1876,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               payload=characterSession.execute(call,parseError ? null : args,offered);
             } else if (isNotesTool) {
               payload=apps.execute(call,parseError ? null : args,offered);
+            } else if (fn.startsWith('files_')) {
+              payload=await fileSession.execute(call,parseError ? null : args,offered);
+              if (fileSession.log.length) apps.log.push(fileSession.log.at(-1));
             } else if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -2314,6 +2394,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (!notesSucceeded && (releaseNotesGrant || (info.report.notesEnabled && installedApps.isPaused(BUILTIN_APP_IDS.notes)))) {
             access.release(job);
           }
+          const filesSucceeded = fileSession.log.some(entry => entry.tool.startsWith('files_') && ['ok','proposed','saved'].includes(entry.status));
+          if (!filesSucceeded && (releaseNotesGrant || (info.report.filesEnabled && installedApps.isPaused(BUILTIN_APP_IDS.files)))) {
+            fileToolsAccess.release(job);
+          }
           const viewSaved = status==='done' && viewSession.commit();
           finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
@@ -2364,7 +2448,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const {signal} = controller;
     const slot = modelQueue.acquire([{resolved:{conn, profile}}], signal, modelQueue.ticket(),
       conn.router !== 'llama-swap');
-    const task = {controller, job, waitingForSlot: !!slot.ready, view: true};
+    const task = {controller, job, waitingForSlot: !!slot.ready, view: true, mode: 'helper', model: profile.model || '', startedAt: Date.now()};
     live.set(chat.id, task);
     changed(chat.id);
     task.done = (async () => {
@@ -2549,6 +2633,27 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if(type!=='reviewCharacterEdit') changed('', 'sync');
       return result;
     }
+    if (type === 'fileAccess') {
+      const chat = getChat(p.chat);
+      ensure(chat.room === p.room, 'Room mismatch.');
+      const grants = await fileToolsAccess.update(chat, p);
+      changed(chat.id);
+      return { grants };
+    }
+    if (type === 'fileProposals') return { proposals: await fileToolsAccess.listProposals(getChat(p.chat)) };
+    if (type === 'applyFileProposal') {
+      const chat = getChat(p.chat);
+      const res = await fileToolsAccess.applyProposal(chat, p.id);
+      filesRevision = uid();
+      changed(chat.id);
+      return res;
+    }
+    if (type === 'rejectFileProposal') {
+      const chat = getChat(p.chat);
+      const res = fileToolsAccess.rejectProposal(chat, p.id);
+      changed(chat.id);
+      return res;
+    }
     if (type === 'noteReceipt') return access.receipt(getChat(p.chat),p.receipt);
     if (type === 'notesAccess') {
       const chat=getChat(p.chat);
@@ -2699,12 +2804,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
-      const tasks = [...live.values()].filter((t) =>
-        allJobs || t.job === p.job || t.queueId === p.job || t.comparison === p.job ||
-        t.candidates?.some((c, i) => i >= t.offset && c.job === p.job),
-      );
-      await cancel(tasks);
-      if (allJobs) await media.stopJob();
+      let stopped = 0;
+      if (!allJobs && p.kind === 'comfy') {
+        const res = await media.stopJob(p.job);
+        stopped += res?.stopped || 0;
+      } else if (!allJobs && p.kind === 'vault') {
+        if (await tasks.stopById(p.job)) stopped += 1;
+      } else {
+        const matched = [...live.values()].filter((t) =>
+          allJobs || t.job === p.job || t.queueId === p.job || t.comparison === p.job ||
+          t.candidates?.some((c, i) => i >= t.offset && c.job === p.job),
+        );
+        await cancel(matched);
+        stopped += matched.length;
+        if (allJobs) {
+          const mres = await media.stopJob();
+          stopped += mres?.stopped || 0;
+          for (const vt of tasks.listActive()) {
+            if (await tasks.stopById(vt.id)) stopped += 1;
+          }
+        } else if (!matched.length) {
+          const stoppedVault = await tasks.stopById(p.job);
+          if (stoppedVault) {
+            stopped += 1;
+          } else if (media.listJobs().some((j) => j.id === p.job)) {
+            const mres = await media.stopJob(p.job);
+            stopped += mres?.stopped || 0;
+          }
+        }
+      }
+      result = { stopped };
     } else if (type === 'import') result = transaction(() => addRoom(parseCard(p)));
     else if (type === 'importChat') result = transaction(() => importChat(p));
     else if (type === 'saveCard') {
@@ -3180,7 +3309,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const preview = promptTools(memory.profile(chat.room), cg.active ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins());
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins(), fileToolsAccess.grant(chat));
         return draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -3193,6 +3322,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.notes,
           preview.character,
           preview.view,
+          preview.files,
         );
       }
       if (type==='viewAccess') {

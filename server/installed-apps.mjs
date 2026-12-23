@@ -122,6 +122,22 @@ const BUILTIN_APPS = [
     ],
     access: ['Character memory store (isolated per character)'],
   },
+  {
+    id: 'builtin-files-tools',
+    name: 'Scoped Files',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Lets tool-capable models read, propose edits, or directly edit explicitly permitted shared .md/.txt files with version history.',
+    rules: [
+      {
+        trigger: 'Model calls files_list, files_read, or files_edit during a reply',
+        condition: 'Explicit per-chat or per-room file grant active and not paused',
+        effect: 'Returns bounded slices, stages a reviewable diff proposal, or saves directly with automatic history backup',
+      },
+    ],
+    access: ['Selected shared .md/.txt files (opt-in)', 'Activity receipts & File History'],
+  },
 ];
 
 function req(ok, message) {
@@ -231,6 +247,8 @@ export function installedAppsStore({ one, all, run }) {
              OR (a.tool IN ('comfy_generate','horde_generate') AND m.status='done')`)?.at || null,
       'builtin-canvas':
         one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('canvas_share','vault_follow','vault_send') AND status='shared'")?.at || null,
+      'builtin-files-tools':
+        one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('files_list','files_read','files_edit') AND status IN ('ok','proposed','saved','applied')")?.at || null,
     };
   }
 

@@ -1,7 +1,8 @@
 import { AppActivity } from './activity';
 import { CharacterAccess } from './character-edit';
 import { useState, type ReactNode } from 'react';
-import { notesGrant } from '../server/app-tools.mjs';
+import { notesGrant, fileGrant } from '../server/app-tools.mjs';
+import { FileAccess, describeFileGrant } from './file-access';
 import { api, type Chat, type DiagnosticDisclosure, type DiagnosticState, type InstalledApp, type Note, type NoteGrant, type Room, type Thread } from './api';
 import { LinkRow, Switch, usePage } from './menus';
 import { Btn, Icon } from './ui';
@@ -29,12 +30,15 @@ function describe(grant?:NoteGrant){
 }
 
 export function AppPermissions({access,children}:{access:Props;children:ReactNode}) {
-  const [editing,show]=useState<'notes'|'diagnostics'|''>('');
+  const [editing,show]=useState<'notes'|'files'|'diagnostics'|''>('');
   const [inspecting,inspect]=useState(false);
   const [status,tell]=useState('');
   const [comfyBusy,setComfyBusy]=useState(false);
   const active=notesGrant(access.character.noteGrants,access.chat.id);
   const elsewhere=!active && access.character.noteGrants?.length;
+  const activeFiles=fileGrant(access.character.fileGrants,access.chat.id);
+  const filesElsewhere=!activeFiles && access.character.fileGrants?.length;
+  const pendingFileProposals=(access.thread.fileProposals||[]).filter(p=>p.status==='pending').length;
   const comfy=access.character.comfy||{enabled:true,confirm:false,active:false};
   const diag=access.diagnostics;
   const diagDisclosures=access.character.diagnosticDisclosures
@@ -58,6 +62,7 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   }
   if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
   if(editing==='notes') return <NotesAccess {...access} close={text=>{tell(text);show('');}}/>;
+  if(editing==='files') return <FileAccess character={access.character} chat={access.chat} thread={access.thread} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
   if(editing==='diagnostics') return <JobDiagnosticsSettings room={access.character.id} diagnostics={diag} disclosures={diagDisclosures} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
   return <div>
     <h3>AI access · {access.character.card.name}</h3>
@@ -65,6 +70,8 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
       <LinkRow label="Permissions & activity" icon="Activity" detail={'Chat · '+access.chat.title} run={()=>inspect(true)}/>
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
         run={()=>{tell('');show('notes');}}/>
+      <LinkRow label="Files access" icon="FolderOpen" detail={filesElsewhere ? 'Off here · Active in other chats' + (pendingFileProposals ? ` · ${pendingFileProposals} pending` : '') : describeFileGrant(activeFiles, pendingFileProposals)}
+        run={()=>{tell('');show('files');}}/>
       <Switch
         label="ComfyUI tools"
         icon="Images"

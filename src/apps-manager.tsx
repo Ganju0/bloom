@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { api, type EventRule, type EventRuleRun, type InstalledApp } from './api';
+import { api, type ActiveJob, type EventRule, type EventRuleRun, type InstalledApp } from './api';
 import { LinkRow } from './menus';
 import { Btn } from './ui';
 
@@ -15,14 +15,26 @@ const KIND_ICONS: Record<InstalledApp['kind'], 'Layers' | 'Cpu' | 'Sparkles'> = 
   hybrid: 'Sparkles',
 };
 
+const JOB_KIND_LABELS: Record<ActiveJob['kind'], string> = {
+  chat: 'Chat',
+  summary: 'Summary',
+  title: 'Title',
+  compare: 'Compare',
+  helper: 'Helper',
+  comfy: 'Studio',
+  vault: 'App task',
+};
+
 export function InstalledAppsManager({
   apps,
+  activeJobs = [],
   eventRules = [],
   eventRuleRuns = [],
   roomId,
   refresh,
 }: {
   apps: InstalledApp[];
+  activeJobs?: ActiveJob[];
   eventRules?: EventRule[];
   eventRuleRuns?: EventRuleRun[];
   roomId?: string;
@@ -64,6 +76,38 @@ export function InstalledAppsManager({
   });
   const roomRules = eventRules.filter((r) => !roomId || r.room === null || r.room === roomId);
   const roomRuns = eventRuleRuns.filter((r) => !roomId || r.room === null || r.room === roomId).slice(0, 8);
+
+  async function cancelJob(job: ActiveJob) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      const res = await api<{ stopped?: number }>('stop', { job: job.id, kind: job.kind });
+      await refresh();
+      setStatus(res?.stopped === 0 ? 'Job already finished.' : `Cancelled ${JOB_KIND_LABELS[job.kind]}: ${job.label}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not cancel job.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelAllJobs() {
+    if (busy) return;
+    setBusy(true);
+    setError('');
+    setStatus('');
+    try {
+      await api('stop', {});
+      await refresh();
+      setStatus('Stopped all active jobs.');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not stop jobs.');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function togglePause(app: InstalledApp) {
     if (busy) return;
@@ -308,6 +352,32 @@ export function InstalledAppsManager({
 
   return (
     <div className="stack installedAppsSection">
+      <div className="row activeJobsHead">
+        <h3>Active jobs{activeJobs.length ? ` (${activeJobs.length})` : ''}</h3>
+        <i />
+        {activeJobs.length > 1 && (
+          <button type="button" className="quiet" disabled={busy} onClick={cancelAllJobs}>
+            Stop all
+          </button>
+        )}
+      </div>
+      {activeJobs.length === 0 ? (
+        <small>No running or queued jobs across rooms.</small>
+      ) : (
+        <div className="group activeJobsList">
+          {activeJobs.map((j) => (
+            <div className="row" key={j.kind + ':' + j.id} style={{ justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', padding: '8px 10px' }}>
+              <div className="stack compact" style={{ minWidth: 0, flex: 1 }}>
+                <strong style={{ overflowWrap: 'anywhere' }}>{JOB_KIND_LABELS[j.kind]} · {j.label}</strong>
+                <small>{j.roomName}{j.model ? ` · ${j.model}` : ''} · {j.status}</small>
+              </div>
+              <button type="button" className="quiet" disabled={busy} onClick={() => cancelJob(j)}>
+                Cancel
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="row">
         <h3>Installed tools</h3>
         <i />
