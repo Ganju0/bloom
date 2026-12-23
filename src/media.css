@@ -258,3 +258,66 @@
   flex-wrap: wrap;
   gap: 6px;
 }
+
+.backendToggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+}
+.backendToggle button {
+  min-height: 32px;
+  border-radius: 7px;
+  font-size: calc(12px * var(--ui, 1));
+  font-weight: 600;
+}
+.backendToggle button[aria-pressed='true'] {
+  background: var(--paper);
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.hordeStatusBar {
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  min-width: 0;
+}
+.aspectChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.loraRow {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(76px, 1fr));
+  gap: 6px;
+}
+.loraRow label {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.loraRow input {
+  width: 100%;
+  min-width: 0;
+}
+.hordeModelRow {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  text-align: left;
+  gap: 8px;
+}
+.hordeModelName {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}

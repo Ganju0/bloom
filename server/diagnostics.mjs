@@ -81,6 +81,17 @@ const ERROR_REASONS = {
   timeout: 'The job exceeded the execution time limit.',
   no_output: 'The job completed without producing an output artifact.',
   upload_failed: 'Uploading an input image to ComfyUI failed.',
+  invalid_api_key: 'AI Horde rejected the API key.',
+  kudos_upfront: 'AI Horde requires upfront kudos for the requested resolution, steps, or worker settings.',
+  anon_forbidden: 'AI Horde restricted anonymous access for this option.',
+  rate_limited: 'AI Horde rate limit or concurrency limit was reached.',
+  maintenance_mode: 'AI Horde is temporarily in maintenance mode.',
+  no_eligible_worker: 'No online AI Horde worker currently supports the requested model and settings.',
+  horde_faulted: 'The AI Horde worker faulted while generating the image.',
+  request_expired: 'The AI Horde generation request expired before completion.',
+  download_failed: 'Downloading the generated image from AI Horde failed.',
+  invalid_mime: 'The generated output failed image format validation.',
+  network_error: 'A network error prevented contacting the image backend.',
   interrupted: 'The job was interrupted before completion.',
   unknown_error: 'An unrecognized error occurred during the job.',
 };
@@ -230,7 +241,7 @@ export function buildDiagnosticReport(job, meta = null, workflowKind = 'image') 
   );
   const report = {
     schema: 'bloom.job_diagnostic.v1',
-    jobKind: 'comfy_media',
+    jobKind: job.backend === 'horde' ? 'horde_media' : 'comfy_media',
     workflowKind: workflowKind === 'video' ? 'video' : 'image',
     jobStatus: job.status === 'interrupted' ? 'interrupted' : 'failed',
     stage,

@@ -49,6 +49,70 @@ export type ComfyGrant = {
   active?: boolean;
   enabled: boolean;
   confirm: boolean;
+  horde?: boolean;
+  comfyReady?: boolean;
+};
+export type HordeLora = {
+  name: string;
+  model?: number;
+  clip?: number;
+  inject_trigger?: string;
+  is_version?: boolean;
+};
+export type HordePreset = {
+  id: string;
+  name: string;
+  values: Record<string, unknown>;
+  updatedAt: number;
+};
+export type HordeConfig = {
+  enabled: boolean;
+  hasKey: boolean;
+  anonymous: boolean;
+  baseUrl: string;
+  defaultModel: string;
+  nsfw: boolean;
+  censorNsfw: boolean;
+  trustedWorkers: boolean;
+  slowWorkers: boolean;
+  r2: boolean;
+  shared: boolean;
+  allowDowngrade: boolean;
+  activeBackend: 'comfy' | 'horde';
+  updatedAt: number;
+};
+export type HordeStatus = {
+  configured?: boolean;
+  ok: boolean;
+  baseUrl?: string;
+  anonymous?: boolean;
+  username?: string;
+  userId?: number | null;
+  kudos?: number | null;
+  trusted?: boolean;
+  concurrency?: number | null;
+  workerCount?: number;
+  error?: string;
+};
+export type HordeModel = {
+  name: string;
+  count: number;
+  queued: number;
+  jobs: number;
+  eta: number;
+  performance: number;
+  type: string;
+};
+export type HordeStyle = {
+  id: string;
+  name: string;
+  info: string;
+  prompt: string;
+  models: string[];
+  tags: string[];
+  nsfw: boolean;
+  useCount: number;
+  creator: string;
 };
 export type ComfyBinding = {
   key: string;
@@ -123,6 +187,7 @@ export type ComfyNodeInput = {
 export type ComfyStudioDraft = {
   id: string;
   room: string;
+  backend?: 'comfy' | 'horde';
   workflowId: string;
   workflowName: string;
   values: Record<string, unknown>;
@@ -140,6 +205,7 @@ export function savedOutputNotice(job: ComfyJob) {
 export type ComfyJob = {
   id: string;
   room: string;
+  backend?: 'comfy' | 'horde';
   chat: string | null;
   turn: string | null;
   workflowId: string;
@@ -610,6 +676,7 @@ export type Data = {
     jobs: ComfyJob[];
     studioDrafts?: Record<string, ComfyStudioDraft>;
     stabilityMatrix?: StabilityMatrixState;
+    horde?: HordeConfig & { presets: HordePreset[] };
   diagnostics?: DiagnosticState;
   };
   media?: MediaAsset[];

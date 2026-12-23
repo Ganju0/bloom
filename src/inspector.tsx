@@ -385,7 +385,15 @@ function PromptView({
                           ? 'Configured UI · ' + (call.workflow || 'workflow')
                           : call.tool === 'comfy_generate'
                             ? 'Generated · ' + (call.workflow || 'workflow')
-                            : call.tool}
+                            : call.tool === 'horde_list_models'
+                              ? 'Listed AI Horde models'
+                              : call.tool === 'horde_list_styles'
+                                ? 'Listed AI Horde styles'
+                                : call.tool === 'horde_send_to_studio'
+                                  ? 'Sent AI Horde draft · ' + (call.workflow || 'AI Horde')
+                                  : call.tool === 'horde_generate'
+                                    ? 'AI Horde generated · ' + (call.workflow || 'AI Horde')
+                                    : call.tool}
                 </strong>
                 {call.summary && <small>{call.summary}</small>}
               </div>

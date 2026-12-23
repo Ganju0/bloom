@@ -4,6 +4,7 @@ import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
 import { comfyTools } from './comfy.mjs';
+import { hordeTools } from './horde.mjs';
 
 // Per model and per explicit regeneration request, never a multiplier on Send.
 export const maxRegens = 100;
@@ -16,10 +17,33 @@ const reviewedComfy = comfyTools.filter(t=>t.function.name!=='comfy_set_wallpape
   delete copy.function.parameters.properties.setWallpaper;
   return copy;
 });
+const reviewedHorde = hordeTools.map(t=>{
+  if(t.function.name!=='horde_generate') return t;
+  const copy=structuredClone(t);
+  delete copy.function.parameters.properties.setWallpaper;
+  return copy;
+});
+const sharedMediaTools = comfyTools.filter(t=>t.function.name==='comfy_list_media' || t.function.name==='comfy_set_wallpaper');
+const reviewedSharedMediaTools = comfyTools.filter(t=>t.function.name==='comfy_list_media');
+
+function mediaDeclarations(comfy, editing) {
+  if (!comfy) return [];
+  const isObj = typeof comfy === 'object';
+  const useHorde = isObj && !!comfy.horde;
+  const useComfy = !useHorde || !isObj || comfy.comfyReady !== false;
+  const list = [];
+  if (useComfy) list.push(...(editing ? reviewedComfy : comfyTools));
+  if (useHorde) {
+    list.push(...(editing ? reviewedHorde : hordeTools));
+    if (!useComfy) list.push(...(editing ? reviewedSharedMediaTools : sharedMediaTools));
+  }
+  return list;
+}
+
 function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing) {
   return [
     ...(memory ? memoryTools : []),
-    ...(comfy ? (restrictWallpaper ? reviewedComfy : comfyTools) : []),
+    ...mediaDeclarations(comfy, restrictWallpaper),
     ...(notes ? notesTools : []),
     ...(editing ? characterTools(images) : []),
     ...(view ? viewTools : []),
@@ -41,7 +65,7 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const viewGrant = enabled(view, paused?.view);
   const tools = toolsUnsupported
     ? []
-    : declarations(memGrant?.enabled, comfyGrant?.enabled, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled);
+    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled);
   return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, tools: tools.length ? tools : null };
 }
 
@@ -330,11 +354,25 @@ export function assemble(
     if (comfy.toolsUnsupported) {
       omissions.push('ComfyUI tools omitted: this model does not report tool support.');
     } else {
-      add(
-        'ComfyUI instructions',
-        'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_list_media to see recent Gallery images/videos, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, comfy_send_to_studio to draft a prompt and settings into the Media Studio Create UI without running the GPU, ' + (editing?.enabled ? 'and comfy_generate for Gallery media. Wallpaper requires artwork review.' : 'comfy_set_wallpaper to apply a Gallery image as this room’s wallpaper (or reset it), and comfy_generate to generate an image/video inline in chat (optionally setting it as wallpaper on completion).') +
-          (comfy.confirm ? ' GPU runs require owner confirmation before starting.' : ''),
-      );
+      const useHorde = !!comfy.horde;
+      const useComfy = !useHorde || comfy.comfyReady !== false;
+      if (useComfy) {
+        add(
+          'ComfyUI instructions',
+          'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_list_media to see recent Gallery images/videos, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, comfy_send_to_studio to draft a prompt and settings into the Media Studio Create UI without running the GPU, ' + (editing?.enabled ? 'and comfy_generate for Gallery media. Wallpaper requires artwork review.' : 'comfy_set_wallpaper to apply a Gallery image as this room’s wallpaper (or reset it), and comfy_generate to generate an image/video inline in chat (optionally setting it as wallpaper on completion).') +
+            (comfy.confirm ? ' GPU runs require owner confirmation before starting.' : ''),
+        );
+      }
+      if (useHorde) {
+        add(
+          'AI Horde instructions',
+          'AI Horde image generation tools are enabled for this profile. Use horde_list_models to check active image models (with worker counts and ETAs), horde_list_styles to browse community styles, comfy_list_media to see recent Gallery images (for img2img via "media:<id>"), horde_send_to_studio to pre-fill Media Studio without spending kudos, ' +
+            (editing?.enabled
+              ? 'and horde_generate for Gallery images (supports negative prompts, aspect ratios, LoRAs, styles, post-processing, and img2img). Wallpaper requires artwork review.'
+              : 'comfy_set_wallpaper to set a Gallery image as wallpaper, and horde_generate to generate images inline in chat (optionally setting wallpaper on completion).') +
+            (comfy.confirm ? ' Image generation runs require owner confirmation before starting.' : ''),
+        );
+      }
     }
   }
 
@@ -382,12 +420,21 @@ export function assemble(
     item: message(r.role, [{ source: 'Rule · ' + r.name + ' (' + r.reason + ')', text: render(r.text) }]),
     depth: r.depth,
   }));
-  const toolTokens = mode === 'continue' ? 0 : schemaCosts[
-    Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported) +
-    4 * Number(!!notes?.enabled && !notes.toolsUnsupported) +
-    32 * Number(!!view?.enabled && !view.toolsUnsupported) +
-    (editing?.enabled && !editing.toolsUnsupported ? (editing.images ? 24 : 8) : 0)
-  ];
+  const toolTokens = mode === 'continue' ? 0 : (comfy?.enabled && !comfy.toolsUnsupported && comfy.horde
+    ? schemaCost(declarations(
+        !!memory?.enabled && !memory.toolsUnsupported,
+        comfy,
+        !!notes?.enabled && !notes.toolsUnsupported,
+        !!editing?.enabled && !editing.toolsUnsupported,
+        !!editing?.images,
+        !!view?.enabled && !view.toolsUnsupported,
+      ))
+    : schemaCosts[
+        Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported) +
+        4 * Number(!!notes?.enabled && !notes.toolsUnsupported) +
+        32 * Number(!!view?.enabled && !view.toolsUnsupported) +
+        (editing?.enabled && !editing.toolsUnsupported ? (editing.images ? 24 : 8) : 0)
+      ]);
   let input = toolTokens + depthLore.reduce((n,x) => n+x.item.tokens,0) + depthRules.reduce((n,x) => n+x.item.tokens,0) + (note?.tokens ?? 0) + (inHistory?.tokens ?? 0) +
     [...instructions, ...after].reduce((n, m) => n + m.tokens, 0);
   const history = [];
