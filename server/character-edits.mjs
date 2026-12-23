@@ -153,13 +153,13 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     compareFields(metadata(current), metadata(saved), true);
     const artwork = all(`SELECT a.slot,
       CASE
-        WHEN a.bytes IS NULL THEN 'none'
+        WHEN (a.bytes IS NULL OR length(a.bytes) = 0) THEN 'none'
         WHEN a.mime='text/html' THEN 'live'
         ELSE 'image' END AS preview,
       CASE
         WHEN a.bytes IS CASE WHEN a.slot='portrait' THEN r.image ELSE w.bytes END
           AND a.mime IS w.mime THEN 'Unchanged'
-        WHEN a.bytes IS NULL THEN 'Reset' ELSE 'Restore saved image' END AS effect
+        WHEN (a.bytes IS NULL OR length(a.bytes) = 0) THEN 'Reset' ELSE 'Restore saved image' END AS effect
       FROM version_art a JOIN rooms r ON r.id=?
       LEFT JOIN wallpapers w ON w.room=r.id AND w.view=a.slot WHERE a.version=?`, room, version);
     return {revision:revision(room), fields, artwork};
