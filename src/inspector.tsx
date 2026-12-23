@@ -14,6 +14,7 @@ import {
 } from './api';
 import { RunInfo, RunPage } from './history';
 import { MemoryPanel } from './memory';
+import { ConsistencyPanel } from './consistency';
 import { Btn } from './ui';
 import './inspector.css';
 
@@ -65,7 +66,7 @@ export type Prompt = {
     parts: { source: string; text: string }[];
   }[];
 };
-type Inspection = Prompt | { unavailable: true } | { error: string };
+export type Inspection = Prompt | { unavailable: true } | { error: string };
 
 export function GenerationDetails({ chat, runs }: { chat: Chat; runs: Run[] }) {
   const [job, select] = useState(runs[0].id);
@@ -123,6 +124,7 @@ export function PromptInspector({
   const [attempt, retry] = useState(0);
   const [editing, edit] = useState<string>();
   const [showMemory, setShowMemory] = useState(false);
+  const [showConsistency, setShowConsistency] = useState(false);
   const { id, leaf } = chat;
   // Full thread reads replace chat, including context edits and completed continuations.
   // Streaming checkpoints retain it. Historical inputs belong to the original job.
@@ -178,6 +180,17 @@ export function PromptInspector({
     attempt,
   ]);
 
+  if (!job && showConsistency && thread && act && profile)
+    return (
+      <ConsistencyPanel
+        thread={thread}
+        act={act}
+        profile={profile}
+        draft={{ text, image }}
+        back={() => setShowConsistency(false)}
+        preview={(res) => <PromptView result={res} title="Proposed prompt" proposed />}
+      />
+    );
   if (!job && showMemory && room && act)
     return (
       <div className="stack">
@@ -218,6 +231,8 @@ export function PromptInspector({
       edit={!job && thread && act && profile ? edit : undefined}
       openMemory={!job && room && act ? () => setShowMemory(true) : undefined}
       memoryLabel={room?.memory?.enabled ? 'Memory · On' : 'Memory · Off'}
+      openConsistency={!job && thread && act && profile ? () => setShowConsistency(true) : undefined}
+      consistencyLabel={thread?.consistencyTrial ? 'Voice · Trial' : 'Voice & continuity'}
       summaryActions={summaryActions}
       changes={Object.keys(chat.edits || {}).length}
     />
@@ -231,6 +246,8 @@ function PromptView({
   edit,
   openMemory,
   memoryLabel,
+  openConsistency,
+  consistencyLabel,
   changes,
   proposed,
 }: {
@@ -241,6 +258,8 @@ function PromptView({
   edit?: (id: string) => void;
   openMemory?: () => void;
   memoryLabel?: string;
+  openConsistency?: () => void;
+  consistencyLabel?: string;
   changes?: number;
 }) {
   const { input, messages, omissions, mode, memoryCalls, memoryEnabled, comfyCalls } = result;
@@ -280,6 +299,7 @@ function PromptView({
           <button onClick={() => edit('')}>Edit context</button>
           {summaryActions}
           {openMemory && <button onClick={openMemory}>{memoryLabel || 'Memory'}</button>}
+          {openConsistency && <button onClick={openConsistency}>{consistencyLabel || 'Voice & continuity'}</button>}
           <small>
             {changes
               ? changes + (changes === 1 ? ' edited message' : ' edited messages')

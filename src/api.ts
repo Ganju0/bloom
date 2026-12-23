@@ -454,6 +454,24 @@ export type ViewBlock = {
 export type Scene = {
   id:string;revision:number;title:string;theme:string;layout:'stack'|'columns';blocks:ViewBlock[];
 };
+export type ConsistencyTrial = {
+  id: string;
+  request: string;
+  refinements?: string[];
+  control: 'note' | 'system';
+  proposedText: string;
+  proposedDepth: number | null;
+  previousText: string;
+  previousDepth: number;
+  explanation: string;
+  affectedParts: string[];
+  trialText: string | null;
+  trialThought?: string | null;
+  trialModel: string | null;
+  comparedTurnId?: string | null;
+  model: string;
+  at: number;
+};
 export type Thread = {
   pagedSettings?: boolean;
   pagedBodies?: boolean;
@@ -469,6 +487,7 @@ export type Thread = {
   recovery?: string;
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };
+  consistencyTrial?: ConsistencyTrial | null;
   backups?: { id: string; at: number; size: number }[];
   runs?: Run[];
   comfyJobs?: ComfyJob[];
@@ -860,6 +879,10 @@ export type Result = {
   url?: string;
   customModel?: CustomModel;
   stabilityMatrix?: StabilityMatrixState;
+  trial?: ConsistencyTrial;
+  kept?: boolean;
+  discarded?: boolean;
+  control?: 'note' | 'system';
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {

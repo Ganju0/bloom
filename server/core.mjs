@@ -28,6 +28,7 @@ import {
 import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
 import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
+import { consistencySchema, createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS custom_models(
   updated INTEGER NOT NULL
 );
 ${memorySchema}
+${consistencySchema}
 ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
@@ -136,6 +138,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const access = appAccess({ one, all, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.notes) });
   const files = fileStore(directory, { one, all, run });
   const fileToolsAccess = fileAccess({ one, all, run, files, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.files) });
+  const consistency = createConsistencyStore({ one, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
   const eventRules = createEventRules({
@@ -870,6 +873,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const labels = tree.labels(chat.id);
     const groups = tests.list(id);
     const preview = summaryPreview(chat);
+    const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
     const recovery = one(
       'SELECT job FROM reply_recovery WHERE chat=? AND turn=? AND contextId IS ?',
       id,
@@ -887,6 +891,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       recentActions: history.recent(id),
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
+      ...(consistencyTrial && { consistencyTrial }),
       comparisons: groups,
       comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
       runs: tree.runs(id, { compact }),
@@ -3428,6 +3433,140 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const list = transaction(() => extensions.configure(chat, p));
         changed(chat.id);
         return { extensions: list };
+      }
+      if (type === 'consistencySuggest') {
+        checkBranchVersion(chat, p);
+        const existing = consistency.get(chat.id, chat.leaf, chat.contextId);
+        const refinement = p.refinement ? normalizeRequestText(p.refinement, 'refinement') : '';
+        if (refinement) ensure(existing, 'No active consistency trial on this branch.');
+        const request = refinement ? existing.request : normalizeRequestText(p.request);
+        const suggestSelection =
+          p.profile && Number.isSafeInteger(p.profile.reserve) && p.profile.reserve > 0 && p.profile.reserve < 1024
+            ? { ...p.profile, reserve: 1024 }
+            : p.profile;
+        const { conn, profile } = resolveModel(suggestSelection, 'summary');
+        const path = pathTo(chat.id, chat.leaf, chat);
+        const card = getRoom(chat.room).card;
+        const messages = buildSuggestionMessages({
+          card,
+          chat,
+          recentTurns: path,
+          request,
+          previousTrial: refinement ? existing : null,
+          refinement,
+        });
+        let raw = '';
+        await complete(fetcher, conn, profile, messages, false, new AbortController().signal, (frag) => {
+          if (frag) raw += frag;
+        });
+        const parsed = parseSuggestionResponse(raw, chat);
+        const trial = consistency.save(chat.id, chat.leaf, chat.contextId, {
+          request,
+          refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
+          ...parsed,
+          trialText: null,
+          trialThought: null,
+          trialModel: null,
+          trialPrompt: null,
+          comparedTurnId: null,
+          model: profile.model,
+        });
+        changed(chat.id);
+        return { trial };
+      }
+      if (type === 'consistencyInspect') {
+        checkBranchVersion(chat, p);
+        const trial = ensure(
+          consistency.get(chat.id, chat.leaf, chat.contextId),
+          'No active consistency trial on this branch.',
+        );
+        const path = pathTo(chat.id, chat.leaf, chat);
+        const overlaid = overlayTrialOnChat(chat, trial);
+        const cg = studioGrant(chat.room);
+        const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
+        const caps = selected && modelCatalog(selected).capabilities || {};
+        const preview = promptTools(
+          memory.profile(chat.room),
+          cg.active ? cg : null,
+          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
+          access.grant(chat),
+          edits.grant(chat.room),
+          views.access(chat),
+          installedApps.pausedBuiltins(),
+        );
+        return draftPrompt(
+          getRoom(chat.room).card,
+          withBooks(overlaid),
+          path,
+          p.profile,
+          p.text?.trim() ? clean(p.text) : '',
+          !!p.image,
+          preview.memory,
+          preview.comfy,
+          preview.notes,
+          preview.character,
+          preview.view,
+        );
+      }
+      if (type === 'consistencyTry') {
+        checkBranchVersion(chat, p);
+        const trial = ensure(
+          consistency.get(chat.id, chat.leaf, chat.contextId),
+          'No active consistency trial on this branch.',
+        );
+        const { conn, profile } = resolveModel(p.profile, 'send');
+        const fullPath = pathTo(chat.id, chat.leaf, chat);
+        const hasAssistantLeaf = fullPath.length > 1 && fullPath.at(-1)?.role === 'assistant';
+        const targetPath = hasAssistantLeaf ? fullPath.slice(0, -1) : fullPath;
+        const mode = hasAssistantLeaf ? 'regen' : 'send';
+        const comparedTurnId = hasAssistantLeaf ? fullPath.at(-1).id : null;
+        const overlaid = overlayTrialOnChat(chat, trial);
+        const report = assemble(getRoom(chat.room).card, withBooks(overlaid), targetPath, profile, mode);
+        const wireMessages = providerMessages(report, picture);
+        let text = '';
+        let thought = '';
+        await complete(fetcher, conn, profile, wireMessages, false, new AbortController().signal, (frag, think) => {
+          if (frag) text += frag;
+          if (think) thought += think;
+        });
+        const updated = consistency.save(chat.id, chat.leaf, chat.contextId, {
+          ...trial,
+          trialText: text.trim(),
+          trialThought: thought.trim(),
+          trialModel: profile.model,
+          trialPrompt: report,
+          comparedTurnId,
+        });
+        changed(chat.id);
+        return { trial: updated };
+      }
+      if (type === 'consistencyDecide') {
+        checkBranchVersion(chat, p);
+        ensure(p.decision === 'keep' || p.decision === 'discard', 'Choose keep or discard.');
+        const trial = ensure(
+          consistency.get(chat.id, chat.leaf, chat.contextId),
+          'No active consistency trial on this branch.',
+        );
+        if (p.decision === 'discard') {
+          consistency.clear(chat.id, chat.leaf, chat.contextId);
+          changed(chat.id);
+          return { discarded: true };
+        }
+        transaction(() => {
+          const next = overlayTrialOnChat(chat, trial);
+          tree.setContext(chat, {
+            persona: chat.persona,
+            personaSettings: chat.personaSettings,
+            personaBio: String(chat.personaBio || ''),
+            note: String(next.note || ''),
+            system: String(next.system || ''),
+            depth: Number.isInteger(next.depth) ? next.depth : (chat.depth ?? 4),
+          });
+          consistency.clear(chat.id, chat.leaf, chat.contextId);
+        });
+        const nextContextId = getChat(chat.id).contextId;
+        changed(chat.id);
+        return { kept: true, control: trial.control, contextId: nextContextId };
       }
       if (type==='viewAccess') {
         transaction(()=>views.configure(chat,p));
