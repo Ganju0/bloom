@@ -203,10 +203,10 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   background: transparent;
 }
 .phone .pop .interior .menuRows .thinkingSeg button {
-  min-height: calc(26px * var(--ui, 1));
+  min-height: calc(32px * var(--ui, 1));
 }
 .desktop .pop .interior .menuRows .thinkingSeg button {
-  min-height: calc(20px * var(--ui, 1));
+  min-height: calc(24px * var(--ui, 1));
   padding: 0 calc(6px * var(--ui, 1));
   font-size: calc(11px * var(--ui, 1));
 }
