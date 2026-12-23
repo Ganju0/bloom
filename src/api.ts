@@ -609,6 +609,7 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
 export type Note = { id: string; room: string; title: string; body: string };
 export type Job = {
   queue?: { position: number; total: number; waiting?: boolean };
+  progress?: { current: number; total: number };
   connection?: string | null;
   preset?: string | null;
   mode: string;
