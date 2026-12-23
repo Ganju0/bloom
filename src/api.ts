@@ -318,6 +318,10 @@ export type Turn = {
   at: number;
   revision?: string;
   greetingSource?: string;
+  bodyDeferred?: boolean;
+  preview?: string;
+  bodyChars?: number;
+  hasCanvas?: boolean;
   id: string;
   parent: string | null;
   picture?: number;
@@ -402,6 +406,8 @@ export type Scene = {
 };
 export type Thread = {
   pagedSettings?: boolean;
+  pagedBodies?: boolean;
+  pageSize?: number;
   liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];

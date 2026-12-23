@@ -27,3 +27,53 @@ test('Generation pages enforce a bounded selection within the requested chat', a
     await assert.rejects(f.act('runPage',{chat:f.chat,ids}), /1 to 20/);
   assert.deepEqual(await f.act('runPage',{chat:f.chat, ids:Array(20).fill('absent')}), []);
 });
+
+test('Compact threads page full message bodies, support custom pageSize, and hydrate via turnPage', async t => {
+  const f = await fixture(t);
+  const room = f.core().state().rooms[0].id;
+  const messages = Array.from({ length: 80 }, (_, i) => ({
+    role: i % 2 ? 'assistant' : 'user',
+    content: `Message ${i}: ` + (i === 2 ? 'UNIQUE_ANCIENT_TOKEN_ALPHA ' : '') + 'x'.repeat(240),
+  }));
+  const { chat } = await f.act('importChat', { room, title: 'Paged chat', messages });
+  const full = f.core().thread(chat);
+  const compact25 = f.core().thread(chat, { compact: true, pageSize: 25 });
+  assert.equal(compact25.pagedBodies, true);
+  assert.equal(compact25.pageSize, 25);
+  assert.equal(compact25.turns.length, full.turns.length);
+
+  const hydrated = compact25.turns.filter(turn => !turn.bodyDeferred);
+  const deferred = compact25.turns.filter(turn => turn.bodyDeferred);
+  assert.equal(hydrated.length, 25);
+  assert.equal(deferred.length, full.turns.length - 25);
+  assert.equal(deferred[0].content, '');
+  assert.equal(deferred[0].thought, '');
+  assert.ok(deferred[0].preview.length > 0 && deferred[0].preview.length <= 160);
+  assert.equal(deferred[0].bodyChars, full.turns[0].content.length);
+
+  // Page size clamping
+  assert.equal(f.core().thread(chat, { compact: true, pageSize: 3 }).pageSize, 10);
+  assert.equal(f.core().thread(chat, { compact: true, pageSize: 500 }).pageSize, 200);
+
+  // turnPage hydrates requested deferred turns and enforces bounds + chat isolation
+  const want = deferred.slice(0, 5).map(turn => turn.id);
+  const loaded = await f.act('turnPage', { chat, ids: want });
+  assert.equal(loaded.length, 5);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(loaded[i].bodyDeferred, undefined);
+    assert.equal(loaded[i].content, full.turns[i].content);
+  }
+  assert.deepEqual(await f.act('turnPage', { chat: f.chat, ids: want }), []);
+  for (const ids of [[], null, [42], Array(201).fill('a')])
+    await assert.rejects(f.act('turnPage', { chat, ids }), /1 to 200/);
+
+  // searchTurns searches ALL messages including unpaged older ones
+  const found = await f.act('searchTurns', { chat, query: 'UNIQUE_ANCIENT_TOKEN_ALPHA' });
+  assert.equal(found.total, 1);
+  assert.equal(found.matches.length, 1);
+  assert.equal(found.matches[0].id, full.turns[2].id);
+  assert.equal(found.matches[0].onActivePath, true);
+  assert.match(found.matches[0].snippet, /UNIQUE_ANCIENT_TOKEN_ALPHA/);
+  await assert.rejects(f.act('searchTurns', { chat, query: '   ' }), /search term/i);
+  await assert.rejects(f.act('searchTurns', { chat, query: 'a'.repeat(201) }), /200/);
+});

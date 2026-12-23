@@ -25,7 +25,7 @@ import {
   isRemoteEndpoint,
 } from './diagnostics.mjs';
 import { createMemoryStore, memorySchema } from './memory.mjs';
-import { trees, treeSchema } from './trees.mjs';
+import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -755,7 +755,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     );
   }
   function thread(id, opts = {}) {
-    const { leaf, compact = false } =
+    const { leaf, compact = false, pageSize } =
       typeof opts === 'string' ? { leaf: opts }
       : typeof opts === 'boolean' ? { compact: opts }
       : opts;
@@ -785,10 +785,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       comparisons: groups,
       comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
       runs: tree.runs(id, { compact }),
-      ...(compact && { pagedSettings: true }),
+      ...(compact && { pagedSettings: true, pagedBodies: true, pageSize: clampPageSize(pageSize) }),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
-      turns: tree.transcript(chat),
+      turns: (() => {
+        if (!compact) return tree.transcript(chat);
+        const keepIds = new Set();
+        for (const g of groups) {
+          if (g.parent) keepIds.add(g.parent);
+          for (const c of g.candidates || []) if (c.turn) keepIds.add(c.turn);
+        }
+        const activeLive = live.get(id);
+        if (activeLive?.target) keepIds.add(activeLive.target);
+        return tree.transcript(chat, { compact: true, pageSize, keepIds });
+      })(),
     };
   }
 
@@ -2348,6 +2358,28 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         p.ids.every(id => typeof id === 'string' && id.length <= 100), 'Choose 1 to 20 generations.');
       const chat = getChat(p.chat);
       return tree.runs(chat.id, { ids: p.ids });
+    }
+    if (type === 'turnPage') {
+      ensure(
+        Array.isArray(p.ids) &&
+          p.ids.length > 0 &&
+          p.ids.length <= MAX_MESSAGE_PAGE_SIZE &&
+          p.ids.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 100),
+        `Choose 1 to ${MAX_MESSAGE_PAGE_SIZE} messages.`,
+      );
+      const base = getChat(p.chat);
+      if (p.leaf && p.leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', base.id, p.leaf))
+        base.leaf = p.leaf;
+      const chat = tree.context(base);
+      return tree.turnPage(chat, p.ids);
+    }
+    if (type === 'searchTurns') {
+      ensure(typeof p.query === 'string' && p.query.trim().length > 0 && p.query.length <= 200, 'Enter a search term up to 200 characters.');
+      const base = getChat(p.chat);
+      if (p.leaf && p.leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', base.id, p.leaf))
+        base.leaf = p.leaf;
+      const chat = tree.context(base);
+      return tree.searchTurns(chat, p.query);
     }
     if (type === 'trashRoom' || type === 'recoverRoom') {
       transaction(() => {

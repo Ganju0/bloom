@@ -338,6 +338,7 @@ export const uiDefaults = {
   reduced: false,
   uiScale: 100,
   iosInputs: isIOS(),
+  pageSize: 50,
 };
 export function Settings({
   access,
@@ -484,6 +485,23 @@ export function Settings({
           <LinkRow icon="Cpu" label="Model manager" run={() => open('models')} />
           <LinkRow icon="Image" label="Wallpaper" run={() => open('wallpaper')} />
           <LinkRow icon="Activity" label="System monitor" run={() => open('system')} />
+        </div>
+        <div className="stack compact">
+          <label>
+            Message page size
+            <select
+              aria-label="Message page size"
+              value={prefs.pageSize ?? 50}
+              onChange={(e) => save({ ...prefs, pageSize: +e.target.value })}
+            >
+              <option value={15}>15 messages (lowest RAM)</option>
+              <option value={25}>25 messages (low RAM)</option>
+              <option value={50}>50 messages (default)</option>
+              <option value={100}>100 messages</option>
+              <option value={200}>200 messages</option>
+            </select>
+          </label>
+          <small>Messages loaded per page from the server. Lower values use less memory on long chats.</small>
         </div>
         <form
           className="stack"

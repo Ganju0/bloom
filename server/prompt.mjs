@@ -470,6 +470,9 @@ export function assemble(
           (tags.length ? ' · ' + tags.join(' · ') : '');
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
     const item = message(turn.role, [{ source, text }], image);
+    if (turn.bodyDeferred && typeof turn.bodyChars === 'number' && !turn.replaced && !turn.summary) {
+      item.tokens = Math.ceil(turn.bodyChars / 3) + 6 + (image ? 1024 : 0);
+    }
     const changed = !!(
       turn.position ||
       turn.replaced ||

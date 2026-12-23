@@ -199,6 +199,7 @@ export function app({
       if (path === '/api/thread') return json(core.thread(id, {
         leaf: url.searchParams.get('leaf') || undefined,
         compact: url.searchParams.get('compact') === '1',
+        pageSize: url.searchParams.get('pageSize') || undefined,
       }));
       if (path === '/api/system') return json(await systemInfo());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;

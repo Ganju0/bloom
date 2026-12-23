@@ -1158,10 +1158,11 @@ function TreeBackups({ thread, act, close }: { thread: Thread; act: Action; clos
   );
 }
 
-function PathExport({ path }: { path: Thread['turns'] }) {
+function PathExport({ chat, path }: { chat: string; path: Thread['turns'] }) {
   // Freeze the exact text under review. A sync must never change the download
   // underneath the reader, even when a shared turn is edited on another device.
   const [preview, review] = useState<string>();
+  const [loading, setLoading] = useState(false);
   const close = () => review(undefined);
   const save = () => {
     if (!preview) return;
@@ -1174,8 +1175,20 @@ function PathExport({ path }: { path: Thread['turns'] }) {
   };
   return (
     <>
-      <button type="button" aria-label="Export path as text" disabled={!path.length}
-        onClick={() => review(textTranscript(path))}>Text</button>
+      <button type="button" aria-label="Export path as text" disabled={!path.length || loading}
+        onClick={async () => {
+          if (path.some((t) => t.bodyDeferred)) {
+            setLoading(true);
+            try {
+              const complete = await api<Thread>('thread?id=' + encodeURIComponent(chat));
+              review(textTranscript(branch(complete)));
+            } finally {
+              setLoading(false);
+            }
+          } else {
+            review(textTranscript(path));
+          }
+        }}>{loading ? 'Loading…' : 'Text'}</button>
       {preview && (
         <Pop title="Export path as text" close={close} focusOnOpen>
           <div className="stack pathExport">
@@ -1376,7 +1389,7 @@ export function History({
           <small>{path.length} on path · ~{Math.ceil(path.reduce((n, m) => n + m.content.length, 0) / 3)}{' '}
           tokens</small>
           <i />
-          <PathExport key={c.id} path={path} />
+          <PathExport key={c.id} chat={c.id} path={path} />
           <Btn icon="Download" label="Export chat" hint="Full chat JSON with all branches and settings" run={exportChat}>
             JSON
           </Btn>

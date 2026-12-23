@@ -49,6 +49,8 @@ export type ChatProps = {
 
   room: Room;
   thread: Thread;
+  pageSize?: number;
+  hydrateTurns?: (ids: string[]) => Promise<void>;
   chats: Chat[];
   media?: MediaAsset[];
   job?: Job;
@@ -670,7 +672,7 @@ function Message({
           ) : panel === 'Alternatives' ? (
             <FindList
               items={choices.map((t) => ({
-                ...alternative(t.content, 'id' in t ? records.get(t.id) : undefined),
+                ...alternative('bodyDeferred' in t && t.bodyDeferred ? (t.preview || '') : t.content, 'id' in t ? records.get(t.id) : undefined),
                 label: 'id' in t ? thread.labels?.[t.id] : undefined,
               }))}
               search="Search alternatives"
@@ -764,7 +766,9 @@ export function ChatPane(p: ChatProps) {
   const modelAction = p.canSwitch ? 'switch' : 'models';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
-  const [start, setStart] = useState(() => Math.max(0, path.length - 50));
+  const pageSize = Math.max(10, p.pageSize || thread.pageSize || 50);
+  const [start, setStart] = useState(() => Math.max(0, path.length - pageSize));
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
   const prepend = useRef<number | null>(null);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
@@ -871,7 +875,7 @@ export function ChatPane(p: ChatProps) {
       const switched = !path.some((turn) => turn.id === lastLeaf.current);
       if (switched) {
         prepend.current = null;
-        setStart(Math.max(0, path.length - 50));
+        setStart(Math.max(0, path.length - pageSize));
       }
       if (sending || switched) {
         stick.current = true;
@@ -1395,14 +1399,24 @@ export function ChatPane(p: ChatProps) {
           }}
         >
           {first > 0 && (
-            <button className="loadEarlier" onClick={() => {
-              const el = stream.current!;
-              prepend.current = el.scrollHeight - el.scrollTop;
+            <button className="loadEarlier" disabled={loadingEarlier} onClick={async () => {
+              const nextStart = Math.max(0, first - pageSize);
+              const missing = path.slice(nextStart, first).filter((t) => t.bodyDeferred).map((t) => t.id);
+              if (missing.length && p.hydrateTurns) {
+                setLoadingEarlier(true);
+                try {
+                  await p.hydrateTurns(missing);
+                } finally {
+                  setLoadingEarlier(false);
+                }
+              }
+              const el = stream.current;
+              if (el) prepend.current = el.scrollHeight - el.scrollTop;
               stick.current = false;
               setStuck(false);
-              setStart(Math.max(0, first - 50));
+              setStart(nextStart);
             }}>
-              Load earlier messages · {first} left
+              {loadingEarlier ? 'Loading earlier messages…' : `Load earlier messages · ${first} left`}
             </button>
           )}
           {path.slice(first).map((turn, offset) => {
