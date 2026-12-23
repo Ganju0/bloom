@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { summaryPrompt } from '../server/prompt.mjs';
+import { planSummaryChunks } from '../server/prompt.mjs';
 import { summaryRange, summaryText } from '../server/context.mjs';
 import type { Action, Job, Thread, Turn } from './api';
 import type { PromptProfile } from './inspector';
@@ -80,7 +80,7 @@ export function Summary({
     return (
       <div className="inspection recap">
         <p role="status">
-          {job.mode === 'summary' ? 'Summarizing' : 'Generating'} · {job.model}
+          {job.mode === 'summary' ? (job.progress ? `Summarizing chunk ${job.progress.current} of ${job.progress.total}` : 'Summarizing') : 'Generating'} · {job.model}
         </p>
         <button onClick={() => act('stop', { job: job.id })}>Stop</button>
       </div>
@@ -88,8 +88,9 @@ export function Summary({
   if (!rows.length) return <p>Summaries need at least two eligible dialogue messages.</p>;
   const { pre, system, post, ...requestProfile } = profile;
   const { reserve, context } = profile;
-  const input = preview ? 0 : summaryPrompt(rows, profile).input;
-  const over = reserve ? input + reserve > context : input >= context;
+  const plan = preview ? null : planSummaryChunks(rows, profile);
+  const input = plan ? plan.input : 0;
+  const over = !!plan && !plan.ok;
   const replacement = 6 + Math.ceil(summaryText(text.trim()).length / 3);
   const saving = original - replacement;
   return (
@@ -142,20 +143,29 @@ export function Summary({
           ) : over ? (
             <>
               <p role="alert">
-                {reserve
-                  ? 'The full selection and reply won’t fit. Increase context or lower the reply limit.'
-                  : 'The full selection won’t fit in this context window. Increase context before trying again.'}
+                {plan?.reason === 'too_many_chunks'
+                  ? `The selected dialogue needs more than ${plan.maxChunks} summary chunks. Increase context or switch to a larger-context model.`
+                  : reserve
+                    ? 'The full selection and reply won’t fit. Increase context or lower the reply limit.'
+                    : 'The full selection won’t fit in this context window. Increase context before trying again.'}
               </p>
               <button onClick={limits}>Adjust limits</button>
             </>
           ) : (
-            <button
-              className="primary"
-              disabled={pending}
-              onClick={() => change('generate', { mode: 'summary', profile: requestProfile })}
-            >
-              Generate preview
-            </button>
+            <>
+              {plan?.chunked && (
+                <p>
+                  Will summarize in {plan.chunks.length} sequential chunks to fit this context window.
+                </p>
+              )}
+              <button
+                className="primary"
+                disabled={pending}
+                onClick={() => change('generate', { mode: 'summary', profile: requestProfile })}
+              >
+                Generate preview
+              </button>
+            </>
           )}
         </>
       )}

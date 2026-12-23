@@ -1556,7 +1556,7 @@ export function ChatPane(p: ChatProps) {
             ) : (
               <small>
                 {job.queue ? 'Queue' : job.mode === 'view' ? 'Updating view' : job.mode === 'summary'
-                  ? 'Summarizing'
+                  ? (job.progress ? `Summarizing ${job.progress.current}/${job.progress.total}` : 'Summarizing')
                   : job.mode === 'title'
                     ? 'Suggesting title'
                     : 'Generating'}{' '}

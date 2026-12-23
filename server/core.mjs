@@ -42,6 +42,8 @@ import {
   comparisonReport,
   promptTools,
   summaryPrompt,
+  planSummaryChunks,
+  MAX_SUMMARY_CHUNKS,
   titlePrompt,
   suggestedTitle,
   draftPrompt,
@@ -729,6 +731,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (task?.waitingForSlot) job.queue = { waiting: true, position: 1, total: 1 };
         if (task?.job === job.id && task.total > 1 && job.status === 'running')
           job.queue = { position: task.position, total: task.total };
+        if (task?.job === job.id && task.progress && job.status === 'running')
+          job.progress = task.progress;
         return job;
       })),
       personas: personas.list(),
@@ -1223,18 +1227,36 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ? 'Send a text message before suggesting a title.'
             : 'This branch needs at least two eligible messages.',
         );
-        const report = naming ? titlePrompt(rows, profile) : summaryPrompt(rows, profile);
+        if (naming) {
+          const report = titlePrompt(rows, profile);
+          ensure(
+            Number.isSafeInteger(report.context) &&
+              Number.isSafeInteger(report.reserve) &&
+              report.reserve >= 0 &&
+              (report.reserve ? report.input + report.reserve <= report.context : report.input < report.context),
+            'The selected dialogue and reply exceed the context limit. Adjust the limits before trying again.',
+          );
+          return {
+            answer: null,
+            report,
+            messages: providerMessages(report, picture),
+            prior: '',
+            priorThought: '',
+          };
+        }
+        const plan = planSummaryChunks(rows, profile, MAX_SUMMARY_CHUNKS);
         ensure(
-          Number.isSafeInteger(report.context) &&
-            Number.isSafeInteger(report.reserve) &&
-            report.reserve >= 0 &&
-            (report.reserve ? report.input + report.reserve <= report.context : report.input < report.context),
-          'The selected dialogue and reply exceed the context limit. Adjust the limits before trying again.',
+          plan.ok,
+          plan.reason === 'too_many_chunks'
+            ? `The selected dialogue needs more than ${MAX_SUMMARY_CHUNKS} summary chunks. Increase context or switch to a larger-context model.`
+            : 'The selected dialogue and reply exceed the context limit. Adjust the limits before trying again.',
         );
+        const firstReport = summaryPrompt(plan.chunks[0], profile);
         return {
           answer: null,
-          report,
-          messages: providerMessages(report, picture),
+          report: firstReport,
+          messages: providerMessages(firstReport, picture),
+          summaryChunks: plan.chunked ? plan.chunks : null,
           prior: '',
           priorThought: '',
         };
@@ -1552,7 +1574,60 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             (!limit || info.report.input + Math.max(1, profile.reserve) <= limit),
             'The loaded model has different limits or settings. Review them and run it again.');
         }
-        while (true) {
+        if (summarizing && info.summaryChunks && info.summaryChunks.length > 1) {
+          let running = '';
+          const totalChunks = info.summaryChunks.length;
+          const chunkBudget = profile.reserve ? profile.context - profile.reserve : profile.context - 1;
+          for (let idx = 0; idx < totalChunks; idx++) {
+            controller.signal.throwIfAborted();
+            task.progress = { current: idx + 1, total: totalChunks };
+            changed(chat.id);
+            let carry = running;
+            let chunkReport = summaryPrompt(info.summaryChunks[idx], profile, carry);
+            if (carry && chunkReport.input > chunkBudget) {
+              const allowedChars = Math.max(120, (chunkBudget - summaryPrompt(info.summaryChunks[idx], profile, '').input - 20) * 2.5);
+              carry = carry.slice(-Math.floor(allowedChars)).trim();
+              chunkReport = summaryPrompt(info.summaryChunks[idx], profile, carry);
+            }
+            ensure(
+              chunkReport.input <= chunkBudget,
+              'The running summary and next chunk exceed the context limit. Increase context before trying again.',
+            );
+            let chunkText = '';
+            let roundUsage;
+            await complete(
+              fetcher,
+              conn,
+              profile,
+              providerMessages(chunkReport, picture),
+              false,
+              controller.signal,
+              (fragment, thinking, tokens, model) => {
+                controller.signal.throwIfAborted();
+                if (typeof model === 'string' && model.trim()) reported = model;
+                if ((fragment || thinking) && firstMs === null) {
+                  firstMs = Date.now() - started;
+                }
+                if (fragment) chunkText += fragment;
+                thought += thinking;
+                if (tokens) {
+                  roundUsage = { ...roundUsage, ...tokens };
+                  usage = sumUsage(committedUsage, roundUsage);
+                }
+              },
+              { tools: null },
+            );
+            if (roundUsage) {
+              committedUsage = sumUsage(committedUsage, roundUsage);
+              usage = committedUsage;
+            }
+            controller.signal.throwIfAborted();
+            ensure(chunkText.trim(), 'No visible answer returned. Check the reasoning and output limits.');
+            running = chunkText.trim();
+          }
+          task.progress = null;
+          text = running;
+        } else while (true) {
           if (info.report.viewEnabled && !viewSession.valid()) {
             ensure(!apps.log.some(entry=>entry.tool.startsWith('view_') && entry.status==='ok'),
               'Live view access changed. Send again to continue.');
