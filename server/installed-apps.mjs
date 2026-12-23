@@ -96,15 +96,15 @@ const BUILTIN_APPS = [
     kind: 'hybrid',
     version: '1.0.0',
     author: 'Bloom',
-    description: 'Runs local ComfyUI image and video workflows and stores outputs in the room Gallery.',
+    description: 'Generates images with local ComfyUI workflows or AI Horde and stores outputs in the room Gallery.',
     rules: [
       {
         trigger: 'Manual run or approved AI media request',
-        condition: 'Local ComfyUI endpoint configured',
+        condition: 'Local ComfyUI endpoint or AI Horde configured',
         effect: 'Queue workflow job, save outputs and 256 px thumbnails',
       },
     ],
-    access: ['Local ComfyUI server', 'Room Gallery & optional wallpaper'],
+    access: ['Local ComfyUI server or AI Horde', 'Room Gallery & optional wallpaper'],
   },
   {
     id: 'builtin-memory',

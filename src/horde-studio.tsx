@@ -94,6 +94,68 @@ const HORDE_UPSCALERS = [
 
 const HORDE_FACE_FIXERS = ['', 'GFPGAN', 'GFPGANv1.3', 'CodeFormers', 'RestoreFormer'];
 
+const UPSCALER_LABELS: Record<string, string> = {
+  RealESRGAN_x4plus: 'RealESRGAN ×4 (photo)',
+  RealESRGAN_x2plus: 'RealESRGAN ×2',
+  RealESRGAN_x4plus_anime_6B: 'RealESRGAN ×4 anime',
+  NMKD_Siax: 'NMKD Siax (sharp)',
+  '4x_AnimeSharp': '4× AnimeSharp (anime)',
+  '4xNomos8kSC': '4× Nomos8kSC',
+  '4xLSDIRplus': '4× LSDIRplus',
+  '4xNomosWebPhoto_RealPLKSR': '4× Nomos WebPhoto',
+  '4xNomos2_realplksr_dysample': '4× Nomos2 RealPLKSR',
+  '4xNomos2_hq_dat2': '4× Nomos2 HQ',
+  '2xModernSpanimationV1': '2× ModernSpanimation',
+};
+
+const FACE_FIXER_LABELS: Record<string, string> = {
+  GFPGAN: 'GFPGAN (face restore)',
+  'GFPGANv1.3': 'GFPGAN 1.3 (face restore)',
+  CodeFormers: 'CodeFormers (face restore)',
+  RestoreFormer: 'RestoreFormer (face restore)',
+};
+
+function formatEta(seconds: number): string {
+  const s = Number(seconds) || 0;
+  if (!(s > 0)) return 'idle';
+  if (s < 59.5) {
+    const rounded = Math.round(s);
+    return rounded < 1 ? '<1s' : `~${rounded}s`;
+  }
+  const totalMinutes = Math.max(1, Math.round(s / 60));
+  if (totalMinutes < 60) return `~${totalMinutes}m`;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  return minutes ? `~${hours}h ${minutes}m` : `~${hours}h`;
+}
+
+function hordeAlertMessage(catalogError: string | undefined, statusError: string): string {
+  const catalog = (catalogError || '').trim();
+  const rawStatus = (statusError || '').trim();
+  const statusDetail = rawStatus.replace(/^Could not reach AI Horde[:.]?\s*/i, '').trim();
+  if (catalog) {
+    if (
+      statusDetail &&
+      !catalog.toLowerCase().includes(statusDetail.toLowerCase()) &&
+      !/reach AI Horde/i.test(statusDetail)
+    ) {
+      return `${catalog} (${statusDetail})`;
+    }
+    return catalog;
+  }
+  if (rawStatus) {
+    return statusDetail && !/^could not reach ai horde\.?$/i.test(rawStatus)
+      ? `Couldn't reach AI Horde: ${statusDetail}. Check your connection and tap Refresh.`
+      : "Couldn't reach AI Horde. Check your connection and tap Refresh.";
+  }
+  return '';
+}
+
+function loraVersionError(lora: HordeLora): boolean {
+  const name = String(lora.name || '').trim();
+  return Boolean(lora.is_version && name && !/^\d+$/.test(name));
+}
+
 const ASPECT_PRESETS: { label: string; w: number; h: number }[] = [
   { label: '1:1', w: 512, h: 512 },
   { label: '2:3', w: 512, h: 768 },
@@ -167,41 +229,83 @@ export function defaultHordeForm(cfg?: HordeConfig): HordeFormState {
   };
 }
 
-export function applyDraftToHordeForm(base: HordeFormState, values: Record<string, unknown>): HordeFormState {
-  const post = Array.isArray(values.postProcessing) ? (values.postProcessing as string[]) : [];
-  const upscaler = post.find((p) => HORDE_UPSCALERS.includes(p)) || (typeof values.upscaler === 'string' ? values.upscaler : base.upscaler);
-  const faceFixer = post.find((p) => HORDE_FACE_FIXERS.includes(p)) || (typeof values.faceFixer === 'string' ? values.faceFixer : base.faceFixer);
-  const stripBackground = post.includes('strip_background') || Boolean(values.stripBackground ?? base.stripBackground);
+function cleanLoraList(raw: unknown): HordeLora[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item) => {
+      const lora: HordeLora = { name: typeof item.name === 'string' ? item.name : '' };
+      if (typeof item.model === 'number' && Number.isFinite(item.model)) lora.model = item.model;
+      if (typeof item.clip === 'number' && Number.isFinite(item.clip)) lora.clip = item.clip;
+      if (typeof item.inject_trigger === 'string' && item.inject_trigger) lora.inject_trigger = item.inject_trigger;
+      if (item.is_version === true) lora.is_version = true;
+      return lora;
+    });
+}
+
+export function applyDraftToHordeForm(
+  base: HordeFormState,
+  values: Record<string, unknown>,
+  defaults: HordeFormState = base,
+): HordeFormState {
+  const post = Array.isArray(values.postProcessing)
+    ? (values.postProcessing as unknown[]).map((v) => String(v))
+    : [];
+  const stringVal = (v: unknown, fallback = '') => (typeof v === 'string' ? v : fallback);
+  const numberVal = (v: unknown, fallback: number) =>
+    typeof v === 'number' && Number.isFinite(v) ? v : fallback;
+  const boolVal = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback);
+  const upscaler =
+    post.find((p) => HORDE_UPSCALERS.includes(p)) ||
+    (typeof values.upscaler === 'string' && HORDE_UPSCALERS.includes(values.upscaler)
+      ? values.upscaler
+      : '');
+  const faceFixer =
+    post.find((p) => HORDE_FACE_FIXERS.includes(p)) ||
+    (typeof values.faceFixer === 'string' && HORDE_FACE_FIXERS.includes(values.faceFixer)
+      ? values.faceFixer
+      : '');
+  const stripBackground = post.includes('strip_background') || values.stripBackground === true;
+  const seedRaw = values.seed;
+  const seed =
+    seedRaw === undefined ||
+    seedRaw === null ||
+    seedRaw === -1 ||
+    seedRaw === '-1' ||
+    String(seedRaw).toLowerCase() === 'random'
+      ? ''
+      : String(seedRaw);
+  const samplerRaw = stringVal(values.sampler, 'k_euler_a');
+  const schedulerRaw = stringVal(values.scheduler, '');
   return {
-    ...base,
-    ...(typeof values.prompt === 'string' ? { prompt: values.prompt } : {}),
-    ...(typeof values.negative === 'string' ? { negative: values.negative } : {}),
-    ...(typeof values.model === 'string' ? { model: values.model } : {}),
-    ...(typeof values.style === 'string' ? { style: values.style } : {}),
-    ...(typeof values.width === 'number' ? { width: values.width } : {}),
-    ...(typeof values.height === 'number' ? { height: values.height } : {}),
-    ...(typeof values.steps === 'number' ? { steps: values.steps } : {}),
-    ...(typeof values.cfg === 'number' ? { cfg: values.cfg } : {}),
-    ...(typeof values.sampler === 'string' ? { sampler: values.sampler } : {}),
-    ...(typeof values.scheduler === 'string' ? { scheduler: values.scheduler } : {}),
-    ...(typeof values.karras === 'boolean' ? { karras: values.karras } : {}),
-    ...(typeof values.clipSkip === 'number' ? { clipSkip: values.clipSkip } : {}),
-    ...(typeof values.n === 'number' ? { n: values.n } : {}),
-    ...(values.seed !== undefined && values.seed !== -1 && values.seed !== '-1' ? { seed: String(values.seed) } : {}),
-    ...(typeof values.hiresFix === 'boolean' ? { hiresFix: values.hiresFix } : {}),
-    ...(typeof values.tiling === 'boolean' ? { tiling: values.tiling } : {}),
-    ...(typeof values.sourceImage === 'string' ? { sourceImage: values.sourceImage } : {}),
-    ...(typeof values.denoisingStrength === 'number' ? { denoisingStrength: values.denoisingStrength } : {}),
-    ...(Array.isArray(values.loras) ? { loras: values.loras as HordeLora[] } : {}),
+    prompt: stringVal(values.prompt),
+    negative: stringVal(values.negative),
+    model: stringVal(values.model),
+    style: stringVal(values.style),
+    width: numberVal(values.width, 512),
+    height: numberVal(values.height, 512),
+    steps: numberVal(values.steps, 25),
+    cfg: numberVal(values.cfg, 7),
+    sampler: HORDE_SAMPLERS.includes(samplerRaw) ? samplerRaw : 'k_euler_a',
+    scheduler: HORDE_SCHEDULERS.includes(schedulerRaw) ? schedulerRaw : '',
+    karras: boolVal(values.karras, true),
+    clipSkip: numberVal(values.clipSkip, 1),
+    n: numberVal(values.n, 1),
+    seed,
+    hiresFix: boolVal(values.hiresFix, false),
+    tiling: boolVal(values.tiling, false),
+    sourceImage: stringVal(values.sourceImage),
+    denoisingStrength: numberVal(values.denoisingStrength, 0.75),
+    loras: cleanLoraList(values.loras),
     upscaler,
     faceFixer,
     stripBackground,
-    ...(typeof values.nsfw === 'boolean' ? { nsfw: values.nsfw } : {}),
-    ...(typeof values.censorNsfw === 'boolean' ? { censorNsfw: values.censorNsfw } : {}),
-    ...(typeof values.trustedWorkers === 'boolean' ? { trustedWorkers: values.trustedWorkers } : {}),
-    ...(typeof values.slowWorkers === 'boolean' ? { slowWorkers: values.slowWorkers } : {}),
-    ...(typeof values.allowDowngrade === 'boolean' ? { allowDowngrade: values.allowDowngrade } : {}),
-    ...(typeof values.shared === 'boolean' ? { shared: values.shared } : {}),
+    nsfw: boolVal(values.nsfw, defaults.nsfw),
+    censorNsfw: boolVal(values.censorNsfw, defaults.censorNsfw),
+    trustedWorkers: boolVal(values.trustedWorkers, defaults.trustedWorkers),
+    slowWorkers: boolVal(values.slowWorkers, defaults.slowWorkers),
+    allowDowngrade: boolVal(values.allowDowngrade, defaults.allowDowngrade),
+    shared: boolVal(values.shared, defaults.shared),
   };
 }
 
@@ -213,23 +317,24 @@ function buildSubmitValues(form: HordeFormState): Record<string, unknown> {
   const cleanLoras = form.loras.filter((l) => l.name.trim()).slice(0, 5);
   return {
     prompt: form.prompt,
-    ...(form.negative.trim() ? { negative: form.negative } : {}),
-    ...(form.model.trim() ? { model: form.model.trim() } : {}),
-    ...(form.style.trim() ? { style: form.style.trim() } : {}),
+    negative: form.negative,
+    model: form.model.trim(),
+    style: form.style.trim(),
     width: form.width,
     height: form.height,
     steps: form.steps,
     cfg: form.cfg,
     sampler: form.sampler,
-    ...(form.scheduler ? { scheduler: form.scheduler } : { karras: form.karras }),
+    scheduler: form.scheduler,
+    karras: form.karras,
     clipSkip: form.clipSkip,
     n: form.n,
     seed: form.seed.trim() ? form.seed.trim() : -1,
     hiresFix: form.hiresFix,
     tiling: form.tiling,
     ...(form.sourceImage ? { sourceImage: form.sourceImage, denoisingStrength: form.denoisingStrength } : {}),
-    ...(cleanLoras.length ? { loras: cleanLoras } : {}),
-    ...(postProcessing.length ? { postProcessing } : {}),
+    loras: cleanLoras,
+    postProcessing,
     nsfw: form.nsfw,
     censorNsfw: form.censorNsfw,
     trustedWorkers: form.trustedWorkers,
@@ -248,14 +353,19 @@ export function HordeCreatePanel({
   styles,
   status,
   loadingCatalog,
+  catalogError,
   onRefreshCatalog,
   galleryImages,
   onUpload,
+  uploadError,
   activeJob,
+  lastJob,
+  latestDone,
   latestAssets,
   onInspectAsset,
   appliedDraft,
   onDismissDraft,
+  onRunSuccess,
   act,
 }: {
   room: Room;
@@ -266,14 +376,19 @@ export function HordeCreatePanel({
   styles: HordeStyle[];
   status?: HordeStatus;
   loadingCatalog: boolean;
+  catalogError?: string;
   onRefreshCatalog: (force?: boolean) => void;
   galleryImages: MediaAsset[];
   onUpload: (file: File) => Promise<MediaAsset | undefined>;
+  uploadError?: string;
   activeJob?: ComfyJob;
+  lastJob?: ComfyJob;
+  latestDone?: ComfyJob;
   latestAssets: MediaAsset[];
   onInspectAsset: (a: MediaAsset) => void;
   appliedDraft?: ComfyStudioDraft;
   onDismissDraft: () => void;
+  onRunSuccess?: () => void;
   act: Action;
 }) {
   const [apiKeyInput, setApiKeyInput] = useState('');
@@ -292,10 +407,11 @@ export function HordeCreatePanel({
   const connectHorde = async (anonymous = false) => {
     setBusy(true);
     try {
+      const key = apiKeyInput.trim();
       const res = await act('hordeConfig', {
         enabled: true,
-        apiKey: anonymous ? '' : apiKeyInput.trim(),
-        clearKey: anonymous,
+        // Blank non-anonymous reconnect keeps the saved key instead of wiping it.
+        ...(anonymous ? { clearKey: true } : key ? { apiKey: key } : {}),
         baseUrl: baseUrlInput.trim() || 'https://aihorde.net/api/v2',
         activeBackend: 'horde',
       });
@@ -313,11 +429,14 @@ export function HordeCreatePanel({
   };
 
   if (!horde.enabled) {
+    const hasTypedKey = Boolean(apiKeyInput.trim());
     return (
       <div className="stack memoryForm">
         <strong>Connect AI Horde</strong>
         <small>
-          Generate images for free on the community AI Horde cluster. Enter your API key for priority queue and higher resolutions, or start immediately in anonymous mode.
+          Generate images for free on the community AI Horde cluster. Kudos are AI Horde
+          community credits; an API key adds priority queue and higher resolutions. You can also
+          start immediately in anonymous mode.
         </small>
         <label>
           AI Horde API key
@@ -328,6 +447,9 @@ export function HordeCreatePanel({
             onChange={(e) => setApiKeyInput(e.target.value)}
           />
         </label>
+        {horde.hasKey && (
+          <small className="hordeHint">A key is saved. Leave this blank to keep using it.</small>
+        )}
         <details className="group">
           <summary>Advanced endpoint</summary>
           <label>
@@ -338,6 +460,7 @@ export function HordeCreatePanel({
               onChange={(e) => setBaseUrlInput(e.target.value)}
             />
           </label>
+          <small className="hordeHint">HTTPS is required except for localhost testing.</small>
         </details>
         <div className="row mediaActions">
           <button
@@ -346,10 +469,16 @@ export function HordeCreatePanel({
             disabled={busy}
             onClick={() => connectHorde(false)}
           >
-            {busy ? 'Connecting…' : apiKeyInput.trim() ? 'Connect with API key' : 'Connect AI Horde'}
+            {busy
+              ? 'Connecting…'
+              : hasTypedKey
+                ? 'Connect with API key'
+                : horde.hasKey
+                  ? 'Reconnect with saved key'
+                  : 'Connect AI Horde'}
           </button>
           <button type="button" disabled={busy} onClick={() => connectHorde(true)}>
-            Use Anonymous (free)
+            Continue anonymously (free)
           </button>
         </div>
       </div>
@@ -364,6 +493,25 @@ export function HordeCreatePanel({
       ? form.sourceImage
       : '';
   const presets = horde.presets || [];
+  const selectedModel = models.find((m) => m.name === form.model);
+  const hasLoraError = form.loras.some(loraVersionError);
+  const statusOk = status?.ok === true;
+  const statusError = status && status.ok === false ? status.error || 'Could not reach AI Horde.' : '';
+  const statusText = statusOk
+    ? `${status.username} · ${status.anonymous ? 'Free tier' : (status.kudos ?? 0).toLocaleString() + ' kudos'}`
+    : status && status.ok === false
+      ? 'AI Horde · Connection failed'
+      : loadingCatalog
+        ? 'Checking AI Horde connection…'
+        : horde.anonymous
+          ? 'AI Horde · Anonymous (free)'
+          : 'AI Horde · Key saved';
+  const alertText = hordeAlertMessage(catalogError, statusError);
+  const lastFailed =
+    !activeJob && lastJob && (lastJob.status === 'failed' || lastJob.status === 'interrupted')
+      ? lastJob
+      : null;
+  const stalePreview = Boolean(latestDone && lastJob && lastJob.id !== latestDone.id);
 
   return (
     <>
@@ -377,11 +525,7 @@ export function HordeCreatePanel({
 
       <div className="row hordeStatusBar">
         <small>
-          {status?.ok
-            ? `${status.username} · ${status.anonymous ? 'Free tier' : (status.kudos ?? 0).toLocaleString() + ' kudos'}`
-            : horde.anonymous
-              ? 'AI Horde · Anonymous (free)'
-              : 'AI Horde · Key saved'}
+          {statusText}
         </small>
         <i />
         <Btn
@@ -391,6 +535,26 @@ export function HordeCreatePanel({
           run={() => onRefreshCatalog(true)}
         />
       </div>
+
+      {!!alertText && (
+        <p role="alert" className="hordeAlert">
+          {alertText}
+        </p>
+      )}
+
+      {lastFailed && (
+        <p role="alert" className="hordeAlert hordeFailureBanner">
+          <strong>Generation failed.</strong>{' '}
+          {lastFailed.error || 'AI Horde did not complete this image.'} Check the Queue tab for
+          details.
+        </p>
+      )}
+
+      {!activeJob && hasLoraError && (
+        <p role="alert" className="hordeAlert hordeLoraBanner">
+          Fix the LoRA version ID error before generating.
+        </p>
+      )}
 
       <div className="row">
         <select
@@ -405,12 +569,27 @@ export function HordeCreatePanel({
           )}
           {models.map((m) => (
             <option key={m.name} value={m.name}>
-              {m.name} ({m.count}w · ~{m.eta}s)
+              {m.name}
             </option>
           ))}
         </select>
         <Btn icon="Save" label="Save Horde preset" run={() => setSavingPreset((v) => !v)} />
       </div>
+
+      {selectedModel && (
+        <small className="hordeModelStats">
+          {selectedModel.count} {selectedModel.count === 1 ? 'worker' : 'workers'} ·{' '}
+          {selectedModel.jobs} {selectedModel.jobs === 1 ? 'job' : 'jobs'} queued · ETA{' '}
+          {formatEta(selectedModel.eta)}
+        </small>
+      )}
+
+      {horde.anonymous && (
+        <small className="hordeAnonNote">
+          Anonymous jobs share a slower public queue. Real waits can be much longer than the model
+          ETA.
+        </small>
+      )}
 
       {!!presets.length && (
         <div className="row">
@@ -420,7 +599,10 @@ export function HordeCreatePanel({
             defaultValue=""
             onChange={(e) => {
               const found = presets.find((pr) => pr.id === e.target.value);
-              if (found) setForm((prev) => applyDraftToHordeForm(prev, found.values));
+              if (found) {
+                const configDefaults = defaultHordeForm(horde);
+                setForm((prev) => applyDraftToHordeForm(prev, found.values, configDefaults));
+              }
               e.target.value = '';
             }}
           >
@@ -439,6 +621,7 @@ export function HordeCreatePanel({
           <input
             style={{ flex: 1 }}
             placeholder="Preset name"
+            aria-label="Preset name"
             value={presetName}
             onChange={(e) => setPresetName(e.target.value)}
           />
@@ -472,6 +655,7 @@ export function HordeCreatePanel({
           <label>
             Prompt
             <textarea
+              aria-label="Prompt"
               rows={4}
               value={form.prompt}
               placeholder="Describe the image to generate…"
@@ -484,6 +668,7 @@ export function HordeCreatePanel({
           <label>
             Negative prompt
             <textarea
+              aria-label="Negative prompt"
               rows={2}
               value={form.negative}
               placeholder="Things to avoid (optional)"
@@ -492,24 +677,32 @@ export function HordeCreatePanel({
           </label>
         </div>
 
-        {!!styles.length && (
-          <div>
-            <label>
-              Style
-              <select value={form.style} onChange={(e) => patch('style', e.target.value)}>
-                <option value="">None</option>
-                {form.style && !styles.some((s) => s.name === form.style || s.id === form.style) && (
-                  <option value={form.style}>{form.style}</option>
-                )}
-                {styles.map((s) => (
-                  <option key={s.id} value={s.name}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-        )}
+        <div>
+          <label>
+            Style
+            <select
+              aria-label="Style"
+              value={form.style}
+              disabled={!styles.length}
+              onChange={(e) => patch('style', e.target.value)}
+            >
+              <option value="">None</option>
+              {form.style && !styles.some((s) => s.name === form.style || s.id === form.style) && (
+                <option value={form.style}>{form.style}</option>
+              )}
+              {styles.map((s) => (
+                <option key={s.id} value={s.name}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {!styles.length && catalogError && (
+            <small className="hordeFieldError" role="alert">
+              Styles unavailable — check your connection and tap Refresh.
+            </small>
+          )}
+        </div>
 
         <div>
           <div className="aspectChips" role="group" aria-label="Aspect ratio presets">
@@ -555,9 +748,12 @@ export function HordeCreatePanel({
         </div>
 
         {horde.anonymous && (form.width > 576 || form.height > 576) && (
-          <div>
+          <div className="hordeWarning" role="status" aria-live="polite">
             <small>
-              Anonymous mode caps resolution under high load; Auto-downgrade is {form.allowDowngrade ? 'on' : 'off'}.
+              Anonymous jobs are capped at about 576px under load. With Auto-downgrade{' '}
+              {form.allowDowngrade ? 'on' : 'off'}, AI Horde{' '}
+              {form.allowDowngrade ? 'may lower the resolution' : 'may reject this size'}; keep
+              width and height at 576px or less to be safe.
             </small>
           </div>
         )}
@@ -625,6 +821,11 @@ export function HordeCreatePanel({
                 <Btn icon="X" label="Clear input image" run={() => patch('sourceImage', '')} />
               )}
             </div>
+            {uploadError && (
+              <small role="alert" className="hordeFieldError">
+                {uploadError}
+              </small>
+            )}
             {imgPreview && <img className="slotThumb" src={imgPreview} alt="img2img source" />}
             {pickingImg && (
               <div className="slotPicker">
@@ -649,6 +850,7 @@ export function HordeCreatePanel({
                 <span>Denoise</span>
                 <input
                   type="range"
+                  aria-label="Denoising strength slider"
                   min={0.05}
                   max={1}
                   step={0.05}
@@ -673,89 +875,115 @@ export function HordeCreatePanel({
       <details className="group samplerSection">
         <summary>LoRAs · {form.loras.length}/5</summary>
         <div className="stack compact">
-          {form.loras.map((lora, idx) => (
-            <div className="stack compact memoryForm" key={idx}>
-              <div className="row">
-                <input
-                  style={{ flex: 1 }}
-                  placeholder="LoRA name or Civitai ID"
-                  aria-label={'LoRA ' + (idx + 1) + ' name'}
-                  value={lora.name}
-                  onChange={(e) => {
-                    const next = form.loras.map((l, i) => (i === idx ? { ...l, name: e.target.value } : l));
+          {form.loras.map((lora, idx) => {
+            const invalid = loraVersionError(lora);
+            return (
+              <div className="stack compact memoryForm" key={idx}>
+                <div className="row">
+                  <input
+                    style={{ flex: 1 }}
+                    placeholder="LoRA name or Civitai ID"
+                    aria-label={'LoRA ' + (idx + 1) + ' name'}
+                    aria-invalid={invalid || undefined}
+                    value={lora.name}
+                    onChange={(e) => {
+                      const next = form.loras.map((l, i) =>
+                        i === idx ? { ...l, name: e.target.value } : l,
+                      );
+                      patch('loras', next);
+                    }}
+                  />
+                  <Btn
+                    icon="X"
+                    label={'Remove LoRA ' + (idx + 1)}
+                    run={() => patch('loras', form.loras.filter((_, i) => i !== idx))}
+                  />
+                </div>
+                {invalid && (
+                  <small role="alert" className="hordeFieldError">
+                    LoRA {idx + 1} needs a numeric Civitai version ID (digits only).
+                  </small>
+                )}
+                <div className="loraRow">
+                  <label>
+                    Model
+                    <input
+                      type="number"
+                      aria-label={'LoRA ' + (idx + 1) + ' model'}
+                      min={-5}
+                      max={5}
+                      step={0.1}
+                      value={lora.model ?? 1}
+                      onChange={(e) => {
+                        const next = form.loras.map((l, i) =>
+                          i === idx ? { ...l, model: Number(e.target.value) } : l,
+                        );
+                        patch('loras', next);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    CLIP
+                    <input
+                      type="number"
+                      aria-label={'LoRA ' + (idx + 1) + ' CLIP'}
+                      min={-5}
+                      max={5}
+                      step={0.1}
+                      value={lora.clip ?? 1}
+                      onChange={(e) => {
+                        const next = form.loras.map((l, i) =>
+                          i === idx ? { ...l, clip: Number(e.target.value) } : l,
+                        );
+                        patch('loras', next);
+                      }}
+                    />
+                  </label>
+                  <label>
+                    Trigger
+                    <input
+                      aria-label={'LoRA ' + (idx + 1) + ' trigger'}
+                      placeholder="any"
+                      value={lora.inject_trigger || ''}
+                      onChange={(e) => {
+                        const next = form.loras.map((l, i) =>
+                          i === idx ? { ...l, inject_trigger: e.target.value } : l,
+                        );
+                        patch('loras', next);
+                      }}
+                    />
+                  </label>
+                </div>
+                <Switch
+                  label={'LoRA ' + (idx + 1) + ' Civitai Version ID (numeric)'}
+                  checked={Boolean(lora.is_version)}
+                  change={(v) => {
+                    const next = form.loras.map((l, i) =>
+                      i === idx ? { ...l, is_version: v } : l,
+                    );
                     patch('loras', next);
                   }}
                 />
-                <Btn
-                  icon="X"
-                  label={'Remove LoRA ' + (idx + 1)}
-                  run={() => patch('loras', form.loras.filter((_, i) => i !== idx))}
-                />
+                {lora.is_version && (
+                  <small className="hordeHint">
+                    Use the numeric Civitai version ID from the LoRA’s Civitai page, not the model
+                    name.
+                  </small>
+                )}
               </div>
-              <div className="loraRow">
-                <label>
-                  Model
-                  <input
-                    type="number"
-                    min={-5}
-                    max={5}
-                    step={0.1}
-                    value={lora.model ?? 1}
-                    onChange={(e) => {
-                      const next = form.loras.map((l, i) =>
-                        i === idx ? { ...l, model: Number(e.target.value) } : l,
-                      );
-                      patch('loras', next);
-                    }}
-                  />
-                </label>
-                <label>
-                  CLIP
-                  <input
-                    type="number"
-                    min={-5}
-                    max={5}
-                    step={0.1}
-                    value={lora.clip ?? 1}
-                    onChange={(e) => {
-                      const next = form.loras.map((l, i) =>
-                        i === idx ? { ...l, clip: Number(e.target.value) } : l,
-                      );
-                      patch('loras', next);
-                    }}
-                  />
-                </label>
-                <label>
-                  Trigger
-                  <input
-                    placeholder="any"
-                    value={lora.inject_trigger || ''}
-                    onChange={(e) => {
-                      const next = form.loras.map((l, i) =>
-                        i === idx ? { ...l, inject_trigger: e.target.value } : l,
-                      );
-                      patch('loras', next);
-                    }}
-                  />
-                </label>
-              </div>
-              <Switch
-                label="Civitai Version ID"
-                checked={Boolean(lora.is_version)}
-                change={(v) => {
-                  const next = form.loras.map((l, i) => (i === idx ? { ...l, is_version: v } : l));
-                  patch('loras', next);
-                }}
-              />
-            </div>
-          ))}
-          {form.loras.length < 5 && (
+            );
+          })}
+          {form.loras.length < 5 ? (
             <button
               type="button"
               onClick={() => patch('loras', [...form.loras, { name: '', model: 1, clip: 1 }])}
             >
               + Add LoRA
             </button>
+          ) : (
+            <small className="hordeHint" role="status">
+              Maximum 5 LoRAs (AI Horde limit).
+            </small>
           )}
         </div>
       </details>
@@ -765,7 +993,7 @@ export function HordeCreatePanel({
         <div className="stack compact">
           <label>
             Sampler
-            <select value={form.sampler} onChange={(e) => patch('sampler', e.target.value)}>
+            <select aria-label="Sampler" value={form.sampler} onChange={(e) => patch('sampler', e.target.value)}>
               {HORDE_SAMPLERS.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -775,7 +1003,7 @@ export function HordeCreatePanel({
           </label>
           <label>
             Scheduler
-            <select value={form.scheduler} onChange={(e) => patch('scheduler', e.target.value)}>
+            <select aria-label="Scheduler" value={form.scheduler} onChange={(e) => patch('scheduler', e.target.value)}>
               <option value="">Default (use Karras toggle)</option>
               {HORDE_SCHEDULERS.filter(Boolean).map((s) => (
                 <option key={s} value={s}>
@@ -788,6 +1016,7 @@ export function HordeCreatePanel({
             <span>Steps</span>
             <input
               type="range"
+              aria-label="Steps slider"
               min={1}
               max={100}
               step={1}
@@ -807,6 +1036,7 @@ export function HordeCreatePanel({
             <span>CFG scale</span>
             <input
               type="range"
+              aria-label="CFG scale slider"
               min={0}
               max={20}
               step={0.5}
@@ -847,22 +1077,22 @@ export function HordeCreatePanel({
           </div>
           <label>
             Upscaler
-            <select value={form.upscaler} onChange={(e) => patch('upscaler', e.target.value)}>
+            <select aria-label="Upscaler" value={form.upscaler} onChange={(e) => patch('upscaler', e.target.value)}>
               <option value="">None</option>
               {HORDE_UPSCALERS.filter(Boolean).map((u) => (
-                <option key={u} value={u}>
-                  {u}
+                <option key={u} value={u} title={u}>
+                  {UPSCALER_LABELS[u] || u}
                 </option>
               ))}
             </select>
           </label>
           <label>
             Face fixer
-            <select value={form.faceFixer} onChange={(e) => patch('faceFixer', e.target.value)}>
+            <select aria-label="Face fixer" value={form.faceFixer} onChange={(e) => patch('faceFixer', e.target.value)}>
               <option value="">None</option>
               {HORDE_FACE_FIXERS.filter(Boolean).map((f) => (
-                <option key={f} value={f}>
-                  {f}
+                <option key={f} value={f} title={f}>
+                  {FACE_FIXER_LABELS[f] || f}
                 </option>
               ))}
             </select>
@@ -875,64 +1105,90 @@ export function HordeCreatePanel({
           <Switch label="Strip background" checked={form.stripBackground} change={(v) => patch('stripBackground', v)} />
           <Switch label="Allow NSFW" checked={form.nsfw} change={(v) => patch('nsfw', v)} />
           <Switch label="Censor NSFW" checked={form.censorNsfw} change={(v) => patch('censorNsfw', v)} />
+          <small className="hordeHint">
+            Allow NSFW permits adult models and content; Censor NSFW asks the worker to blur adult
+            output.
+          </small>
           <Switch label="Trusted workers only" checked={form.trustedWorkers} change={(v) => patch('trustedWorkers', v)} />
           <Switch label="Allow slow workers" checked={form.slowWorkers} change={(v) => patch('slowWorkers', v)} />
           <Switch label="Auto-downgrade if unfunded" checked={form.allowDowngrade} change={(v) => patch('allowDowngrade', v)} />
           <Switch label="Share with LAION (-2 kudos)" checked={form.shared} change={(v) => patch('shared', v)} />
+          <small className="hordeHint">
+            Share with LAION adds this image to LAION’s open dataset and costs 2 kudos.
+          </small>
         </div>
       </details>
 
-      {activeJob ? (
-        <div className="stack compact memoryForm">
-          <div className="row">
-            <strong>
-              {activeJob.workflowName} · {activeJob.stage || 'Running'}
-              {activeJob.progress != null ? ' (' + activeJob.progress + '%)' : ''}
-            </strong>
-            <i />
-            <button
-              type="button"
-              className="danger"
-              onClick={() => act('comfyStop', { id: activeJob.id })}
-            >
-              Stop
-            </button>
+      <div className="hordeActionBar">
+        {lastFailed && (
+          <span className="hordeBarNotice" role="status">
+            Generation failed — see Queue tab
+          </span>
+        )}
+        {activeJob ? (
+          <div className="stack compact hordeProgressCard">
+            <div className="row">
+              <strong role="status" aria-live="polite">
+                {activeJob.workflowName} · {activeJob.stage || 'Running'}
+                {activeJob.progress != null ? ' (' + activeJob.progress + '%)' : ''}
+              </strong>
+              <i />
+              <button
+                type="button"
+                className="danger"
+                onClick={() => act('comfyStop', { id: activeJob.id })}
+              >
+                Stop
+              </button>
+            </div>
+            <progress
+              max={100}
+              value={activeJob.progress ?? undefined}
+              aria-label="Generation progress"
+            />
           </div>
-          <progress max={100} value={activeJob.progress ?? undefined} />
-        </div>
-      ) : (
-        <button
-          type="button"
-          className="primary mediaGenerate"
-          disabled={busy || !form.prompt.trim()}
-          onClick={async () => {
-            setBusy(true);
-            try {
-              await act('hordeRun', {
-                room: room.id,
-                values: buildSubmitValues(form),
-              });
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          Generate on AI Horde
-        </button>
-      )}
+        ) : (
+          <button
+            type="button"
+            className="primary mediaGenerate"
+            disabled={busy || !form.prompt.trim() || hasLoraError}
+            onClick={async () => {
+              if (hasLoraError) return;
+              setBusy(true);
+              try {
+                const res = await act('hordeRun', {
+                  room: room.id,
+                  values: buildSubmitValues(form),
+                });
+                if (res) onRunSuccess?.();
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Generate on AI Horde
+          </button>
+        )}
+      </div>
 
       {!!latestAssets.length && (
-        <div className="mediaPreviewGrid">
-          {latestAssets.map((a) => (
-            <button
-              type="button"
-              key={a.id}
-              className="mediaTile"
-              onClick={() => onInspectAsset(a)}
-            >
-              <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
-            </button>
-          ))}
+        <div className="stack compact hordePreview">
+          <small>
+            {stalePreview ? 'Previous output' : 'Latest output'}
+            {latestDone?.workflowName ? ' · ' + latestDone.workflowName : ''}
+          </small>
+          <div className="mediaPreviewGrid">
+            {latestAssets.map((a) => (
+              <button
+                type="button"
+                key={a.id}
+                className="mediaTile"
+                onClick={() => onInspectAsset(a)}
+              >
+                <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </>
@@ -945,6 +1201,7 @@ export function HordeModelsTab({
   styles,
   status,
   loadingCatalog,
+  catalogError,
   onRefreshCatalog,
   onSelectModel,
   onSelectStyle,
@@ -955,6 +1212,7 @@ export function HordeModelsTab({
   styles: HordeStyle[];
   status?: HordeStatus;
   loadingCatalog: boolean;
+  catalogError?: string;
   onRefreshCatalog: (force?: boolean) => void;
   onSelectModel: (name: string) => void;
   onSelectStyle: (name: string) => void;
@@ -986,11 +1244,14 @@ export function HordeModelsTab({
       : styles;
   }, [styles, query]);
 
+  const statusError = status && status.ok === false ? status.error || 'Could not reach AI Horde.' : '';
+
   return (
     <div className="stack">
       <div className="row workflowSearch">
         <input
           placeholder="Search AI Horde models & styles…"
+          aria-label="Search AI Horde models and styles"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
@@ -1002,15 +1263,42 @@ export function HordeModelsTab({
         />
       </div>
 
+      {loadingCatalog && <small role="status">Refreshing AI Horde catalog…</small>}
+
+      {!!(catalogError || statusError) && (
+        <p role="alert" className="hordeAlert">
+          {hordeAlertMessage(catalogError, statusError)}
+        </p>
+      )}
+
+      {horde.anonymous && (
+        <small className="hordeAnonNote">
+          Anonymous jobs share a slower public queue. Real waits can be much longer than the
+          per-model ETA.
+        </small>
+      )}
+
       <details className="group mediaConnectionSettings">
         <summary>
-          AI Horde Connection · {horde.enabled ? (horde.anonymous ? 'Anonymous' : 'API key set') : 'Off'}
+          AI Horde Connection ·{' '}
+          {horde.enabled
+            ? status && status.ok === false
+              ? 'Connection failed'
+              : horde.anonymous
+                ? 'Anonymous'
+                : 'API key set'
+            : 'Off'}
         </summary>
         <div className="stack compact memoryForm">
           {status?.ok && (
             <small>
               Connected as <strong>{status.username}</strong>
               {status.kudos != null && !status.anonymous ? ` · ${status.kudos.toLocaleString()} kudos` : ''}
+            </small>
+          )}
+          {statusError && (
+            <small role="alert" className="hordeFieldError">
+              {statusError}
             </small>
           )}
           <label>
@@ -1031,6 +1319,7 @@ export function HordeModelsTab({
             {horde.hasKey && baseUrlInput.trim()!==horde.baseUrl && !apiKeyInput.trim() &&
               <small>Changing the URL clears the saved key. Enter a new key or connect anonymously.</small>}
           </label>
+          <small className="hordeHint">HTTPS is required except for localhost testing.</small>
           <div className="row mediaActions">
             <button
               type="button"
@@ -1109,42 +1398,55 @@ export function HordeModelsTab({
         </details>
       )}
 
-      <div className="stack compact">
-        <strong>Active Models · {filteredModels.length}</strong>
-        {!filteredModels.length && <small>{loadingCatalog ? 'Loading models…' : 'No matching models.'}</small>}
-        {filteredModels.slice(0, 40).map((m) => (
-          <button
-            type="button"
-            key={m.name}
-            className="row hordeModelRow"
-            onClick={() => onSelectModel(m.name)}
-          >
-            <span className="hordeModelName">{m.name}</span>
-            <i />
-            <small>
-              {m.count}w · ~{m.eta}s
-            </small>
-          </button>
-        ))}
-      </div>
-
       {!!filteredStyles.length && (
         <div className="stack compact">
           <strong>Popular Styles · {filteredStyles.length}</strong>
-          {filteredStyles.slice(0, 20).map((s) => (
+          {filteredStyles.map((s) => (
             <button
               type="button"
               key={s.id}
-              className="row hordeModelRow"
+              className="hordeModelRow"
+              aria-label={`Use ${s.name} in Create`}
               onClick={() => onSelectStyle(s.name)}
             >
-              <span className="hordeModelName">{s.name}</span>
-              <i />
-              <small>{s.models[0] || s.tags[0] || 'Style'}</small>
+              <span className="hordeModelTop">
+                <span className="hordeModelName">{s.name}</span>
+                <span className="hordeUseCue">Use</span>
+              </span>
+              <small className="hordeModelMeta">
+                {s.models[0] ? 'Suggested model · ' + s.models[0] : s.tags[0] || 'Style'}
+              </small>
             </button>
           ))}
         </div>
       )}
+
+      <div className="stack compact">
+        <strong>Active Models · {filteredModels.length}</strong>
+        {!filteredModels.length && (
+          <small>
+            {loadingCatalog ? 'Loading models…' : catalogError ? 'Models unavailable.' : 'No matching models.'}
+          </small>
+        )}
+        {filteredModels.map((m) => (
+          <button
+            type="button"
+            key={m.name}
+            className="hordeModelRow"
+            aria-label={`Use ${m.name} in Create`}
+            onClick={() => onSelectModel(m.name)}
+          >
+            <span className="hordeModelTop">
+              <span className="hordeModelName">{m.name}</span>
+              <span className="hordeUseCue">Use</span>
+            </span>
+            <small className="hordeModelMeta">
+              {m.count} {m.count === 1 ? 'worker' : 'workers'} · {m.jobs}{' '}
+              {m.jobs === 1 ? 'job' : 'jobs'} queued · ETA {formatEta(m.eta)}
+            </small>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

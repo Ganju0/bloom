@@ -39,6 +39,76 @@ type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: nu
 const mediaUrl = (id: string) => '/api/media?id=' + encodeURIComponent(id);
 const thumbUrl = (id: string) => '/api/media?id=' + encodeURIComponent(id) + '&thumb=1';
 
+function assetMetadataItems(asset: MediaAsset): [string, string][] {
+  const p = (asset.params || {}) as Record<string, unknown>;
+  const items: [string, string][] = [];
+  const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const backendRaw = text(p.backend);
+  const backendLabel =
+    backendRaw === 'horde' || asset.workflowId === 'horde'
+      ? 'AI Horde'
+      : backendRaw === 'comfy'
+        ? 'ComfyUI'
+        : backendRaw || (asset.workflowId && Object.keys(p).length ? 'ComfyUI' : '');
+  if (backendLabel) items.push(['Backend', backendLabel]);
+  const isHordeAsset = backendRaw === 'horde' || asset.workflowId === 'horde';
+  // Do not present a ComfyUI/legacy workflow name as a "Model" unless a real model field exists.
+  const model = text(p.resolvedModel) || text(p.model) || (isHordeAsset ? text(asset.workflowName) : '');
+  if (model) items.push(['Model', model]);
+  const seedRaw = p.seed;
+  if (
+    seedRaw !== undefined &&
+    seedRaw !== null &&
+    String(seedRaw) !== '' &&
+    String(seedRaw) !== '-1' &&
+    String(seedRaw).toLowerCase() !== 'random'
+  ) {
+    items.push(['Seed', String(seedRaw)]);
+  }
+  const worker = text(p.worker);
+  if (worker) items.push(['Worker', worker]);
+  const kudos = num(p.kudos);
+  if (kudos !== null) items.push(['Kudos', String(Math.round(kudos))]);
+  const w = num(p.width);
+  const h = num(p.height);
+  if (w !== null && h !== null) items.push(['Size', `${w}×${h}`]);
+  else if (w !== null) items.push(['Width', String(w)]);
+  else if (h !== null) items.push(['Height', String(h)]);
+  const steps = num(p.steps);
+  if (steps !== null) items.push(['Steps', String(steps)]);
+  const sampler = text(p.sampler) || text(p.sampler_name);
+  if (sampler) items.push(['Sampler', sampler]);
+  const cfg = num(p.cfg);
+  if (cfg !== null) items.push(['CFG', String(cfg)]);
+  const scheduler = text(p.scheduler);
+  if (scheduler) items.push(['Scheduler', scheduler]);
+  else if (typeof p.karras === 'boolean') items.push(['Scheduler', p.karras ? 'Karras' : 'Default']);
+  const negative = text(p.negative);
+  if (negative) items.push(['Negative prompt', negative]);
+  const style = text(p.style);
+  if (style) items.push(['Style', style]);
+  if (Array.isArray(p.loras)) {
+    const loras = p.loras
+      .map((l) => {
+        if (typeof l === 'string') return l;
+        if (l && typeof l === 'object' && typeof (l as Record<string, unknown>).name === 'string') {
+          const rec = l as Record<string, unknown>;
+          return String(rec.name) + (rec.is_version === true ? ' (version)' : '');
+        }
+        return '';
+      })
+      .filter(Boolean);
+    if (loras.length) items.push(['LoRAs', loras.join(', ')]);
+  }
+  if (Array.isArray(p.postProcessing)) {
+    const post = (p.postProcessing as unknown[]).map((v) => String(v)).filter(Boolean);
+    if (post.length) items.push(['Post-processing', post.join(', ')]);
+  }
+  if (p.censored === true) items.push(['Censored', 'Yes']);
+  return items;
+}
+
 function findModelMeta(value: unknown, models: StabilityMatrixModel[]) {
   const s = String(value || '').trim();
   if (!s || !models.length) return undefined;
@@ -55,6 +125,7 @@ function ControlField({
   smModels,
   onAddTrigger,
   onUpload,
+  uploadError,
 }: {
   binding: ComfyBinding;
   value: unknown;
@@ -64,6 +135,7 @@ function ControlField({
   smModels: StabilityMatrixModel[];
   onAddTrigger: (word: string) => void;
   onUpload: (file: File) => Promise<MediaAsset | undefined>;
+  uploadError?: string;
 }) {
   const [picking, setPicking] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -123,6 +195,7 @@ function ControlField({
             <Btn icon="X" label={'Clear ' + binding.label} run={() => onChange('')} />
           )}
         </div>
+        {uploadError && <p role="alert">{uploadError}</p>}
         {previewSrc ? (
           <img className="slotThumb" src={previewSrc} alt={binding.label} />
         ) : (
@@ -247,6 +320,7 @@ function ControlField({
         <span>{binding.label}</span>
         <input
           type="range"
+          aria-label={binding.label + ' slider'}
           min={binding.min}
           max={binding.max}
           step={step}
@@ -813,6 +887,7 @@ export function MediaStudio({
   const [appliedDraft, setAppliedDraft] = useState<ComfyStudioDraft>();
   const [createView, showCreate] = useState(0);
   const dirtyRef = useRef(false);
+  const [focusCreateTick, setFocusCreateTick] = useState(0);
   const sm = comfy.stabilityMatrix || { path: '', detectedPath: '', packages: [], workflowCount: 0, models: [] };
   const [selectedId, setSelectedId] = useState(workflows[0]?.id || '');
   const workflow = workflows.find((w) => w.id === selectedId) || workflows[0];
@@ -866,13 +941,19 @@ export function MediaStudio({
   const [hordeStyles, setHordeStyles] = useState<HordeStyle[]>([]);
   const [hordeStatus, setHordeStatus] = useState<HordeStatus>();
   const [loadingHordeCatalog, setLoadingHordeCatalog] = useState(false);
+  const [hordeCatalogError, setHordeCatalogError] = useState('');
+  const hordeCatalogSeq = useRef(0);
+  const [uploadError, setUploadError] = useState('');
 
   useEffect(() => {
     if (horde.activeBackend) setBackend(horde.activeBackend);
   }, [horde.activeBackend]);
 
+  useEffect(() => () => { hordeCatalogSeq.current += 1; }, []);
+
   const refreshHordeCatalog = (force = false) => {
     if (!horde.enabled && !force) return;
+    const seq = ++hordeCatalogSeq.current;
     setLoadingHordeCatalog(true);
     const qs = force ? '?force=1' : '';
     Promise.allSettled([
@@ -881,11 +962,35 @@ export function MediaStudio({
       api<{ styles: HordeStyle[] }>('horde-styles' + qs),
     ])
       .then(([stRes, modRes, styRes]) => {
-        if (stRes.status === 'fulfilled') setHordeStatus(stRes.value);
+        if (seq !== hordeCatalogSeq.current) return;
+        let statusProblem = false;
+        if (stRes.status === 'fulfilled') {
+          setHordeStatus(stRes.value);
+          if (stRes.value?.ok === false) statusProblem = true;
+        } else {
+          statusProblem = true;
+          setHordeStatus({
+            configured: true,
+            ok: false,
+            anonymous: horde.anonymous,
+            baseUrl: horde.baseUrl,
+            error: 'Could not reach AI Horde.',
+          });
+        }
         if (modRes.status === 'fulfilled') setHordeModels(modRes.value.models || []);
         if (styRes.status === 'fulfilled') setHordeStyles(styRes.value.styles || []);
+        const catalogFailed = modRes.status !== 'fulfilled' || styRes.status !== 'fulfilled';
+        setHordeCatalogError(
+          catalogFailed
+            ? "Couldn't load AI Horde models or styles. Check your connection and tap Refresh."
+            : statusProblem
+              ? "Couldn't reach AI Horde. Check your connection and tap Refresh."
+              : '',
+        );
       })
-      .finally(() => setLoadingHordeCatalog(false));
+      .finally(() => {
+        if (seq === hordeCatalogSeq.current) setLoadingHordeCatalog(false);
+      });
   };
 
   useEffect(() => {
@@ -894,8 +999,22 @@ export function MediaStudio({
     }
   }, [horde.enabled, backend]);
 
+  useEffect(() => {
+    if (!focusCreateTick) return;
+    const timer = window.setTimeout(() => {
+      const page = document.querySelector('.mediaStudio .page:not([inert])');
+      const target =
+        page?.querySelector<HTMLElement>('button[aria-label="Clear input image"]') ||
+        page?.querySelector<HTMLElement>('textarea[aria-label="Prompt"]') ||
+        page?.querySelector<HTMLElement>('button, input, select, textarea');
+      target?.focus();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [focusCreateTick]);
+
   const switchBackend = (next: 'comfy' | 'horde') => {
     setBackend(next);
+    setUploadError('');
     void act('hordeBackend', { backend: next });
   };
 
@@ -929,7 +1048,7 @@ export function MediaStudio({
     dirtyRef.current = false;
     if (draft.backend === 'horde' || draft.workflowId === 'horde') {
       setBackend('horde');
-      setHordeForm((prev) => applyDraftToHordeForm(prev, draft.values || {}));
+      setHordeForm((prev) => applyDraftToHordeForm(prev, draft.values || {}, defaultHordeForm(horde)));
     } else {
       setBackend('comfy');
       setSelectedId(draft.workflowId);
@@ -1020,13 +1139,18 @@ export function MediaStudio({
   };
 
   const uploadToGallery = async (file: File): Promise<MediaAsset | undefined> => {
+    setUploadError('');
     try {
-      const asset = await api<MediaAsset>(
+      return await api<MediaAsset>(
         'media-upload?room=' + encodeURIComponent(room.id) + '&name=' + encodeURIComponent(file.name),
         file,
       );
-      return asset;
-    } catch {
+    } catch (e) {
+      setUploadError(
+        e instanceof Error
+          ? 'Couldn’t upload image: ' + e.message
+          : 'Couldn’t upload image. Check the file and try again.',
+      );
       return undefined;
     }
   };
@@ -1044,6 +1168,15 @@ export function MediaStudio({
     }
   };
 
+  const hordeJobs = useMemo(
+    () => jobs.filter((j) => (j.backend || 'comfy') === 'horde'),
+    [jobs],
+  );
+  const lastHordeJob = hordeJobs[0];
+  const hordeLatestDone = useMemo(
+    () => hordeJobs.find((j) => j.status === 'done' && j.mediaIds.length > 0),
+    [hordeJobs],
+  );
   const backendJobs = useMemo(
     () => jobs.filter((j) => (j.backend || 'comfy') === backend),
     [jobs, backend],
@@ -1066,6 +1199,7 @@ export function MediaStudio({
   const mainBindings = workflow?.bindings.filter((b) => b.section === 'main') || [];
   const matches = workflows.filter((w) => w.name.toLowerCase().includes(workflowQuery.trim().toLowerCase()));
   const advBindings = workflow?.bindings.filter((b) => b.section === 'advanced') || [];
+  const inspectMeta = inspectAsset ? assetMetadataItems(inspectAsset) : [];
 
   return (
     <div className="mediaStudio">
@@ -1100,10 +1234,14 @@ export function MediaStudio({
               styles={hordeStyles}
               status={hordeStatus}
               loadingCatalog={loadingHordeCatalog}
+              catalogError={hordeCatalogError}
               onRefreshCatalog={refreshHordeCatalog}
               galleryImages={galleryImages}
               onUpload={uploadToGallery}
+              uploadError={uploadError}
               activeJob={activeJob}
+              lastJob={lastHordeJob}
+              latestDone={hordeLatestDone}
               latestAssets={latestAssets}
               onInspectAsset={(a) => {
                 setInspectAsset(a);
@@ -1114,6 +1252,9 @@ export function MediaStudio({
                 if (appliedDraft?.id === studioDraft?.id)
                   void act('comfyClearDraft', { room: room.id, id: appliedDraft?.id });
                 else setAppliedDraft(undefined);
+              }}
+              onRunSuccess={() => {
+                dirtyRef.current = false;
               }}
               act={act}
             />
@@ -1255,6 +1396,7 @@ export function MediaStudio({
                     smModels={sm.models}
                     onAddTrigger={appendTriggerWord}
                     onUpload={uploadToGallery}
+                    uploadError={uploadError}
                   />
                   </div>
                 ))}
@@ -1275,55 +1417,62 @@ export function MediaStudio({
                         smModels={sm.models}
                         onAddTrigger={appendTriggerWord}
                         onUpload={uploadToGallery}
+                        uploadError={uploadError}
                       />
                     ))}
                   </div>
                 </details>
               )}
 
-              {activeJob ? (
-                <div className="stack compact memoryForm">
-                  <div className="row">
-                    <strong>
-                      {activeJob.workflowName} · {activeJob.stage || 'Running'}
-                      {activeJob.progress != null ? ' (' + activeJob.progress + '%)' : ''}
-                    </strong>
-                    <i />
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => act('comfyStop', { id: activeJob.id })}
-                    >
-                      Stop
-                    </button>
+              <div className="hordeActionBar">
+                {activeJob ? (
+                  <div className="stack compact hordeProgressCard">
+                    <div className="row">
+                      <strong role="status" aria-live="polite">
+                        {activeJob.workflowName} · {activeJob.stage || 'Running'}
+                        {activeJob.progress != null ? ' (' + activeJob.progress + '%)' : ''}
+                      </strong>
+                      <i />
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => act('comfyStop', { id: activeJob.id })}
+                      >
+                        Stop
+                      </button>
+                    </div>
+                    <progress
+                      max={100}
+                      value={activeJob.progress ?? undefined}
+                      aria-label="Generation progress"
+                    />
                   </div>
-                  <progress max={100} value={activeJob.progress ?? undefined} />
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  className="primary mediaGenerate"
-                  disabled={busy}
-                  onClick={async () => {
-                    setBusy(true);
-                    try {
-                      const result = await act('comfyRun', {
-                        room: room.id,
-                        workflowId: workflow.id,
-                        values: currentValues,
-                      });
-                      if (result) dirtyRef.current = false;
-                    } finally {
-                      setBusy(false);
-                    }
-                  }}
-                >
-                  Generate
-                </button>
-              )}
+                ) : (
+                  <button
+                    type="button"
+                    className="primary mediaGenerate"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        const result = await act('comfyRun', {
+                          room: room.id,
+                          workflowId: workflow.id,
+                          values: currentValues,
+                        });
+                        if (result) dirtyRef.current = false;
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  >
+                    Generate
+                  </button>
+                )}
+              </div>
 
               {!!latestAssets.length && (
-                <div className="stack compact">
+                <div className="stack compact hordePreview">
                   <small>Latest output · {latestDone?.workflowName}</small>
                   <div className="mediaPreviewGrid">
                     {latestAssets.map((a) => (
@@ -1409,12 +1558,15 @@ export function MediaStudio({
               styles={hordeStyles}
               status={hordeStatus}
               loadingCatalog={loadingHordeCatalog}
+              catalogError={hordeCatalogError}
               onRefreshCatalog={refreshHordeCatalog}
               onSelectModel={(name) => {
+                dirtyRef.current = true;
                 setHordeForm((prev) => ({ ...prev, model: name }));
                 showCreate((n) => n + 1);
               }}
               onSelectStyle={(name) => {
+                dirtyRef.current = true;
                 setHordeForm((prev) => ({ ...prev, style: name }));
                 showCreate((n) => n + 1);
               }}
@@ -1693,10 +1845,10 @@ export function MediaStudio({
         </div>
 
         <div className="stack">
-          {!jobs.length ? (
-            <p>No ComfyUI jobs yet.</p>
+          {!backendJobs.length ? (
+            <p>{backend === 'horde' ? 'No AI Horde jobs yet.' : 'No ComfyUI jobs yet.'}</p>
           ) : (
-            jobs.map((j) => (
+            backendJobs.map((j) => (
               <div className="memoryItem" key={j.id}>
                 <div className="row">
                   <strong>{j.workflowName}</strong>
@@ -1714,11 +1866,11 @@ export function MediaStudio({
                 {j.setWallpaper && ['queued', 'running', 'awaiting_approval'].includes(j.status) && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
                 {j.status === 'running' && (
                   <div className="stack compact">
-                    <small>
+                    <small role="status" aria-live="polite">
                       {j.stage}
                       {j.progress != null ? ' · ' + j.progress + '%' : ''}
                     </small>
-                    <progress max={100} value={j.progress ?? undefined} />
+                    <progress max={100} value={j.progress ?? undefined} aria-label="Generation progress" />
                     <button
                       type="button"
                       className="danger"
@@ -1788,7 +1940,12 @@ export function MediaStudio({
         </Pop>
       )}
       {inspectAsset && (
-        <Pop title={inspectAsset.workflowName || 'Media'} close={() => setInspectAsset(undefined)}>
+        <Pop
+          title={inspectAsset.workflowName || 'Media'}
+          close={() => setInspectAsset(undefined)}
+          focusOnOpen
+          className="mediaInspector"
+        >
           <div className="stack">
             {inspectAsset.kind === 'video' ? (
               <video className="mediaFull" src={mediaUrl(inspectAsset.id)} controls playsInline loop />
@@ -1804,6 +1961,16 @@ export function MediaStudio({
               {inspectAsset.kind} · {Math.round(inspectAsset.sizeBytes / 1024).toLocaleString()} KB ·{' '}
               {new Date(inspectAsset.createdAt).toLocaleString()}
             </small>
+            {!!inspectMeta.length && (
+              <dl className="mediaMetaGrid" aria-label="Generation details">
+                {inspectMeta.map(([label, value]) => (
+                  <div key={label}>
+                    <dt>{label}</dt>
+                    <dd>{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            )}
             <div className="group">
               <Switch
                 label="Share across all rooms"
@@ -1847,6 +2014,28 @@ export function MediaStudio({
                       Use as input
                     </button>
                   )}
+                  {(inspectAsset.room === room.id || inspectAsset.sharedGlobal) &&
+                    (backend === 'horde' ||
+                      inspectAsset.workflowId === 'horde' ||
+                      inspectAsset.params?.backend === 'horde') && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          dirtyRef.current = true;
+                          setHordeForm((prev) => ({
+                            ...prev,
+                            sourceImage: 'media:' + inspectAsset.id,
+                          }));
+                          setBackend('horde');
+                          void act('hordeBackend', { backend: 'horde' });
+                          showCreate((n) => n + 1);
+                          setInspectAsset(undefined);
+                          setFocusCreateTick((n) => n + 1);
+                        }}
+                      >
+                        Use as img2img source
+                      </button>
+                    )}
                 </>
               )}
               <a className="button" href={mediaUrl(inspectAsset.id)} download={inspectAsset.filename}>

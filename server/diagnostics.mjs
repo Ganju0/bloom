@@ -49,7 +49,7 @@ CREATE INDEX IF NOT EXISTS diagnostic_disclosures_recent ON diagnostic_disclosur
 export const DIAGNOSTIC_SYSTEM_PROMPT =
   'You are explaining one redacted Bloom Media Studio job failure report. ' +
   'Use only the structured JSON fields provided. Explain the most likely cause in plain language ' +
-  'and list 2-3 concrete manual steps the owner can take in Media Studio or ComfyUI. ' +
+  'and list 2-3 concrete manual steps the owner can take in Media Studio (ComfyUI or AI Horde). ' +
   'Do not invent missing logs, paths, prompts, or node parameters.';
 
 const STAGES = new Set([

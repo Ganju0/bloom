@@ -288,7 +288,10 @@ export function createMediaSystem({
 
   // In-memory workers are gone. A submitted prompt can still be running remotely.
   run(`UPDATE comfy_jobs SET status='interrupted', stage='Interrupted', progress=NULL,
-       error='Bloom restarted before completion. Check the ComfyUI queue before running again.',
+       error=CASE WHEN backend='horde'
+         THEN 'Bloom restarted before completion. Check the AI Horde queue before running again.'
+         ELSE 'Bloom restarted before completion. Check the ComfyUI queue before running again.'
+       END,
        updated_at=? WHERE status IN ('running','queued')`, Date.now());
 
   // Earlier releases linked the batch only after its last download. Recover

@@ -147,6 +147,12 @@ export function hordeEndpoint(input) {
   if (!['http:', 'https:'].includes(u.protocol) || u.username || u.password || u.search || u.hash) {
     throw Error('Enter an HTTP/HTTPS AI Horde URL without credentials or query parameters.');
   }
+  if (u.protocol === 'http:') {
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (!(h === 'localhost' || h === '127.0.0.1' || h === '::1')) {
+      throw Error('AI Horde URL must use HTTPS (plain HTTP is only allowed for localhost testing).');
+    }
+  }
   return u.origin + u.pathname.replace(/\/+$/, '');
 }
 
@@ -163,6 +169,17 @@ export function sanitizeHordeError(err, secretKey = '') {
     .replace(/\s+/g, ' ')
     .trim();
   return msg.slice(0, 400) || 'AI Horde request failed.';
+}
+
+function networkErrorDetail(err, secretKey = '') {
+  const raw = sanitizeHordeError(err, secretKey);
+  if (err?.name === 'TimeoutError' || err?.name === 'AbortError' || /timed?\s*out/i.test(raw)) {
+    return 'request timed out';
+  }
+  if (/fetch failed|failed to fetch|networkerror|load failed|econnrefused|enotfound|econnreset|eai_again/i.test(raw)) {
+    return 'could not connect to the server';
+  }
+  return raw;
 }
 
 function withDiagnostic(err, diagnostic) {
@@ -407,6 +424,57 @@ export function detectImageMime(bytes) {
   return null;
 }
 
+function parseIpv6Host(host) {
+  if (!host || !host.includes(':')) return null;
+  let text = host;
+  const v4 = /(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (v4) {
+    const parts = v4[1].split('.').map(Number);
+    if (parts.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    text =
+      text.slice(0, -v4[1].length) +
+      (((parts[0] << 8) | parts[1]).toString(16) + ':' + ((parts[2] << 8) | parts[3]).toString(16));
+  }
+  const halves = text.split('::');
+  if (halves.length > 2) return null;
+  const left = halves[0] ? halves[0].split(':').filter(Boolean) : [];
+  const right = halves.length === 2 ? (halves[1] ? halves[1].split(':').filter(Boolean) : []) : null;
+  let groups;
+  if (right !== null) {
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return null;
+    groups = [...left, ...Array(missing).fill('0'), ...right];
+  } else {
+    groups = left;
+  }
+  if (groups.length !== 8) return null;
+  if (groups.some((g) => !/^[0-9a-f]{1,4}$/i.test(g))) return null;
+  const nums = groups.map((g) => parseInt(g, 16));
+  return nums;
+}
+
+function isBlockedIpv6(h) {
+  if (!h) return false;
+  const [a, b, c, d, e, f] = h;
+  if (h.every((n) => n === 0)) return true;
+  // IPv4-compatible (::/96, includes ::1) and IPv4-mapped (::ffff:0:0/96).
+  if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0 && (f === 0 || f === 0xffff)) return true;
+  // IPv4-translated (::ffff:0:0:0/96, e.g. ::ffff:0:127.0.0.1).
+  if (a === 0 && b === 0 && c === 0 && d === 0 && e === 0xffff && f === 0) return true;
+  // NAT64 / DNS64 (64:ff9b::/96 and 64:ff9b:1::/48).
+  if (a === 0x0064 && b === 0xff9b) return true;
+  // 6to4 (2002::/16) and Teredo (2001:0::/32) embed IPv4 addresses.
+  if (a === 0x2002) return true;
+  if (a === 0x2001 && b === 0x0000) return true;
+  // Unique local (fc00::/7).
+  if ((a & 0xfe00) === 0xfc00) return true;
+  // Link-local (fe80::/10) and site-local (fec0::/10).
+  if ((a & 0xffc0) === 0xfe80 || (a & 0xffc0) === 0xfec0) return true;
+  // Multicast (ff00::/8).
+  if ((a & 0xff00) === 0xff00) return true;
+  return false;
+}
+
 export function assertSafeDownloadUrl(rawUrl) {
   let u;
   try {
@@ -425,7 +493,8 @@ export function assertSafeDownloadUrl(rawUrl) {
       message: 'Rejected non-HTTPS or credentialed image download URL.',
     });
   }
-  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
+  const ipv6 = parseIpv6Host(host);
   const blocked =
     !host ||
     host === 'localhost' ||
@@ -441,11 +510,7 @@ export function assertSafeDownloadUrl(rawUrl) {
     /^192\.168\./.test(host) ||
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
     /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
-    host === '::' ||
-    host === '::1' ||
-    /^::ffff:/i.test(host) ||
-    /^f[cd][0-9a-f]{2}:/i.test(host) ||
-    /^fe[89ab][0-9a-f]:/i.test(host);
+    (ipv6 && isBlockedIpv6(ipv6));
   if (blocked) {
     throw withDiagnostic(Error('AI Horde returned a disallowed image download host.'), {
       stage: 'download_output',
@@ -456,11 +521,60 @@ export function assertSafeDownloadUrl(rawUrl) {
   return u.toString();
 }
 
+const MAX_JSON_BYTES = 8 * 1024 * 1024;
+
+async function readLimitedText(res, maxBytes) {
+  if (!res?.body || typeof res.body.getReader !== 'function') {
+    const declared = Number(res?.headers?.get?.('content-length') || 0);
+    if (Number.isFinite(declared) && declared > maxBytes) {
+      throw withDiagnostic(Error('AI Horde response exceeded the 8 MB limit.'), {
+        stage: 'network',
+        errorCode: 'invalid_response',
+        message: 'AI Horde JSON response exceeded 8 MB.',
+      });
+    }
+    const text = await res.text().catch(() => '');
+    if (Buffer.byteLength(text) > maxBytes) {
+      throw withDiagnostic(Error('AI Horde response exceeded the 8 MB limit.'), {
+        stage: 'network',
+        errorCode: 'invalid_response',
+        message: 'AI Horde JSON response exceeded 8 MB.',
+      });
+    }
+    return text;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw withDiagnostic(Error('AI Horde response exceeded the 8 MB limit.'), {
+          stage: 'network',
+          errorCode: 'invalid_response',
+          message: 'AI Horde JSON response exceeded 8 MB.',
+        });
+      }
+      chunks.push(Buffer.from(value));
+    }
+  } finally {
+    reader.releaseLock?.();
+  }
+  return Buffer.concat(chunks, total).toString('utf8');
+}
+
 export function createHordeClient({
   fetcher = fetch,
   pollIntervalMs = 2500,
   impossibleGraceMs = 15000,
   maxWaitMs = 18 * 60 * 1000,
+  checkAttempts = 3,
+  retryDelayMs = 400,
 } = {}) {
   function headersFor(apiKey, withJson = false) {
     const key = String(apiKey || '').trim() || HORDE_ANON_KEY;
@@ -477,12 +591,14 @@ export function createHordeClient({
       res = await fetcher(url, opts);
     } catch (e) {
       if (opts.signal?.aborted) throw e;
-      throw withDiagnostic(
-        Error('Could not reach AI Horde: ' + sanitizeHordeError(e, secretKey)),
-        { stage: 'network', errorCode: 'network_error', message: sanitizeHordeError(e, secretKey) },
-      );
+      const detail = networkErrorDetail(e, secretKey);
+      throw withDiagnostic(Error('Could not reach AI Horde: ' + detail), {
+        stage: 'network',
+        errorCode: 'network_error',
+        message: detail,
+      });
     }
-    const text = await res.text().catch(() => '');
+    const text = await readLimitedText(res, MAX_JSON_BYTES);
     let data = null;
     try {
       data = text ? JSON.parse(text) : null;
@@ -522,10 +638,15 @@ export function createHordeClient({
   async function status(baseUrl = HORDE_DEFAULT_URL, apiKey = HORDE_ANON_KEY) {
     const base = hordeEndpoint(baseUrl);
     const key = String(apiKey || '').trim() || HORDE_ANON_KEY;
-    const hbRes = await fetcher(base + '/status/heartbeat', {
-      headers: { 'Client-Agent': HORDE_CLIENT_AGENT },
-      signal: AbortSignal.timeout(10000),
-    });
+    let hbRes;
+    try {
+      hbRes = await fetcher(base + '/status/heartbeat', {
+        headers: { 'Client-Agent': HORDE_CLIENT_AGENT },
+        signal: AbortSignal.timeout(10000),
+      });
+    } catch (e) {
+      throw Error('Could not reach AI Horde: ' + networkErrorDetail(e, key));
+    }
     if (!hbRes.ok) {
       throw Error('AI Horde heartbeat check failed (HTTP ' + hbRes.status + ').');
     }
@@ -572,7 +693,7 @@ export function createHordeClient({
         performance: Number(m.performance) || 0,
         type: m.type || 'image',
       }))
-      .sort((a, b) => b.count - a.count || a.eta - b.eta || a.name.localeCompare(b.name));
+      .sort((a, b) => (Number(b.count > 0) - Number(a.count > 0)) || a.eta - b.eta || b.count - a.count || a.name.localeCompare(b.name));
   }
 
   async function listStyles(baseUrl = HORDE_DEFAULT_URL, { sort = 'popular', page = 1, tag = '', model = '' } = {}) {
@@ -670,7 +791,13 @@ export function createHordeClient({
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok) return { ok: false, generations: [] };
-      const data = await res.json().catch(() => ({}));
+      let data = {};
+      try {
+        const text = await readLimitedText(res, MAX_JSON_BYTES);
+        data = text ? JSON.parse(text) : {};
+      } catch {
+        data = {};
+      }
       return { ok: true, generations: Array.isArray(data?.generations) ? data.generations : [] };
     } catch {
       return { ok: false, generations: [] };
@@ -681,81 +808,18 @@ export function createHordeClient({
     signal?.throwIfAborted();
     const deadline = Date.now() + maxWaitMs;
     let impossibleSince = 0;
-    let initialWait = 0;
-
-    while (Date.now() < deadline) {
-      signal?.throwIfAborted();
-      const check = await checkGeneration(baseUrl, id, signal);
-      signal?.throwIfAborted();
-
-      if (check.faulted) {
-        throw withDiagnostic(Error('AI Horde generation faulted on the worker.'), {
-          stage: 'execution',
-          errorCode: 'horde_faulted',
-          message: 'AI Horde marked request as faulted.',
-        });
-      }
-
-      if (check.done) {
-        return await getStatus(baseUrl, id, signal);
-      }
-
-      if (check.is_possible === false) {
-        if (!impossibleSince) impossibleSince = Date.now();
-        if (Date.now() - impossibleSince >= impossibleGraceMs) {
-          await cancelGeneration(baseUrl, id, apiKey);
-          throw withDiagnostic(
-            Error('No online AI Horde worker can currently fulfill this model/settings combination.'),
-            {
-              stage: 'execution',
-              errorCode: 'no_eligible_worker',
-              message: 'AI Horde reported is_possible=false with no eligible workers.',
-            },
-          );
+    let cancelled = false;
+    const cancelOnce = async () => {
+      if (cancelled) return;
+      cancelled = true;
+      await cancelGeneration(baseUrl, id, apiKey);
+    };
+    const delay = (ms) =>
+      new Promise((resolve, reject) => {
+        if (signal?.aborted) {
+          reject(signal.reason);
+          return;
         }
-      } else {
-        impossibleSince = 0;
-      }
-
-      const waitTime = Number(check.wait_time) || 0;
-      if (waitTime > initialWait) initialWait = waitTime;
-      const totalJobs = (Number(check.waiting) || 0) + (Number(check.processing) || 0) + (Number(check.finished) || 0);
-      let percent = null;
-      if (totalJobs > 1 && check.finished > 0) {
-        percent = Math.min(95, Math.round((100 * check.finished) / totalJobs));
-      } else if (check.processing > 0) {
-        percent = initialWait > 0 ? Math.min(92, Math.max(25, Math.round(100 * (1 - waitTime / (initialWait + 1))))) : 60;
-      } else if (initialWait > 0 && waitTime > 0) {
-        percent = Math.min(85, Math.max(5, Math.round(100 * (1 - waitTime / (initialWait + 1)))));
-      }
-
-      let stage = 'Queued on AI Horde';
-      if (check.is_possible === false) {
-        stage = 'Waiting for eligible worker…';
-      } else if (check.processing > 0) {
-        stage = waitTime > 0 ? `Generating (~${waitTime}s)` : 'Generating on worker…';
-      } else if (check.queue_position > 0) {
-        stage = waitTime > 0 ? `Queue #${check.queue_position} (~${waitTime}s)` : `Queue #${check.queue_position}`;
-      } else if (waitTime > 0) {
-        stage = `Queued (~${waitTime}s)`;
-      }
-
-      onProgress?.({
-        stage,
-        percent,
-        queuePosition: check.queue_position ?? null,
-        waitTime,
-        finished: check.finished ?? 0,
-        processing: check.processing ?? 0,
-        waiting: check.waiting ?? 0,
-        eligibleWorkers: check.eligible_workers ?? null,
-        mightStall: Boolean(check.might_stall),
-        isPossible: check.is_possible !== false,
-        kudos: check.kudos ?? null,
-      });
-
-      const delay = Math.max(50, Math.min(4000, pollIntervalMs));
-      await new Promise((resolve, reject) => {
         const onAbort = () => {
           clearTimeout(timer);
           reject(signal.reason);
@@ -763,17 +827,109 @@ export function createHordeClient({
         const timer = setTimeout(() => {
           signal?.removeEventListener('abort', onAbort);
           resolve();
-        }, delay);
+        }, ms);
         signal?.addEventListener('abort', onAbort, { once: true });
       });
+    async function retryTransient(fn) {
+      let lastErr;
+      const attempts = Math.max(1, checkAttempts);
+      for (let attempt = 1; attempt <= attempts; attempt++) {
+        signal?.throwIfAborted();
+        try {
+          return await fn();
+        } catch (e) {
+          if (signal?.aborted) throw signal.reason ?? e;
+          lastErr = e;
+          if (attempt < attempts) await delay(Math.max(0, retryDelayMs));
+        }
+      }
+      throw lastErr;
     }
 
-    await cancelGeneration(baseUrl, id, apiKey);
-    throw withDiagnostic(Error('AI Horde generation timed out.'), {
-      stage: 'timeout',
-      errorCode: 'timeout',
-      message: 'AI Horde request exceeded wait timeout.',
-    });
+    try {
+      while (Date.now() < deadline) {
+        signal?.throwIfAborted();
+        const check = await retryTransient(() => checkGeneration(baseUrl, id, signal));
+        signal?.throwIfAborted();
+
+        if (check.faulted) {
+          throw withDiagnostic(Error('AI Horde generation faulted on the worker.'), {
+            stage: 'execution',
+            errorCode: 'horde_faulted',
+            message: 'AI Horde marked request as faulted.',
+          });
+        }
+
+        if (check.done) {
+          return await retryTransient(() => getStatus(baseUrl, id, signal));
+        }
+
+        if (check.is_possible === false) {
+          if (!impossibleSince) impossibleSince = Date.now();
+          if (Date.now() - impossibleSince >= impossibleGraceMs) {
+            throw withDiagnostic(
+              Error('No online AI Horde worker can currently fulfill this model/settings combination.'),
+              {
+                stage: 'execution',
+                errorCode: 'no_eligible_worker',
+                message: 'AI Horde reported is_possible=false with no eligible workers.',
+              },
+            );
+          }
+        } else {
+          impossibleSince = 0;
+        }
+
+        const waitTime = Number(check.wait_time) || 0;
+        const finished = Number(check.finished) || 0;
+        const processing = Number(check.processing) || 0;
+        const waiting = Number(check.waiting) || 0;
+        const totalJobs = waiting + processing + finished;
+        // ETA shrink is misleading while queued (a long anonymous queue can reach
+        // 80% while still hundreds of places back). Only show bounded batch
+        // progress once multiple prompts are actually finishing.
+        const percent =
+          totalJobs > 1 && finished > 0 ? Math.min(95, Math.round((100 * finished) / totalJobs)) : null;
+
+        let stage = 'Queued on AI Horde';
+        if (check.is_possible === false) {
+          stage = 'Waiting for eligible worker…';
+        } else if (processing > 0) {
+          stage = waitTime > 0 ? `Generating (~${waitTime}s)` : 'Generating on worker…';
+        } else if (check.queue_position > 0) {
+          stage = waitTime > 0 ? `Queue #${check.queue_position} (~${waitTime}s)` : `Queue #${check.queue_position}`;
+        } else if (waitTime > 0) {
+          stage = `Queued (~${waitTime}s)`;
+        }
+
+        onProgress?.({
+          stage,
+          percent,
+          queuePosition: check.queue_position ?? null,
+          waitTime,
+          finished,
+          processing,
+          waiting,
+          eligibleWorkers: check.eligible_workers ?? null,
+          mightStall: Boolean(check.might_stall),
+          isPossible: check.is_possible !== false,
+          kudos: check.kudos ?? null,
+        });
+
+        await delay(Math.max(50, Math.min(4000, pollIntervalMs)));
+      }
+
+      throw withDiagnostic(Error('AI Horde generation timed out.'), {
+        stage: 'timeout',
+        errorCode: 'timeout',
+        message: 'AI Horde request exceeded wait timeout.',
+      });
+    } catch (e) {
+      // Aborted jobs are cancelled by the caller; every other failure/timeout/
+      // impossible result must clean up the remote request.
+      if (!signal?.aborted) await cancelOnce();
+      throw e;
+    }
   }
 
   async function downloadGeneration(gen, index = 0) {
@@ -833,6 +989,14 @@ export function createHordeClient({
       }
     } else {
       const b64 = gen.img.replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
+      const maxBase64 = Math.ceil((MAX_MEDIA_BYTES * 4) / 3) + 4;
+      if (b64.length > maxBase64) {
+        throw withDiagnostic(Error('Base64 image payload exceeds 24 MB limit.'), {
+          stage: 'download_output',
+          errorCode: 'invalid_output',
+          message: 'Base64 image payload exceeds 24 MB limit (pre-decode): ' + b64.length + ' chars',
+        });
+      }
       bytes = Buffer.from(b64, 'base64');
     }
 
