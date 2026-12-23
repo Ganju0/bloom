@@ -168,10 +168,11 @@ export function draftPrompt(
   notes = null,
   editing = null,
   view = null,
+  /** @type {any} */ group = null,
 ) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view);
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, group);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -286,27 +287,51 @@ export function assemble(
   notes = null,
   editing = null,
   view = null,
+  group = null,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
   if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
     throw Error('Invalid token budget.');
+  if (group?.speaker?.card) card = (group.speaker.card?.data || group.speaker.card || {});
   const user = chat.persona || 'You';
+  const omissions = [];
+  let effectiveChat = chat;
+  if (group?.speaker?.arrivalTurn && !group.speaker.allowEarlierHistory) {
+    const idx = path.findIndex((t) => t.id === group.speaker.arrivalTurn);
+    if (idx >= 0) {
+      path = path.slice(idx + 1);
+      omissions.push(`Earlier messages omitted · ${card.name} joined later.`);
+    } else {
+      path = [];
+      omissions.push(`Earlier messages omitted · ${card.name} had not joined on this branch.`);
+    }
+    if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
+  }
   const recordedRolls = [];
   const macroSeed = (chat.id || '') + ':' + path.length + ':' + (path.at(-1)?.content || '');
   const macroOptions = { now: profile.now, rng: seededRng(macroSeed), recordedRolls };
   const render = (s) => expand(s, card.name, user, macroOptions);
-  const omissions = [];
   // Correction includes the old reply for rewriting, but creates a sibling.
   const timeline = mode === 'correct' ? path.slice(0, -1) : path;
-  path = summarizedPath(effectivePath(path, chat.edits, mode, omissions), chat.summaries, mode);
+  path = summarizedPath(effectivePath(path, effectiveChat.edits, mode, omissions), effectiveChat.summaries, mode);
   const parts = [];
   function add(source, text) {
     if (text) parts.push({ source, text: render(text) });
   }
   add('Global instructions', profile.pre);
   add('Model instructions', profile.system);
-  add('Roles', 'Play ' + card.name + '. The user is ' + user + '.');
+  if (group?.speaker) {
+    const others = (group.members || [])
+      .filter((m) => m.active && m.id !== group.speaker.id)
+      .map((m) => m.name);
+    add(
+      'Roles',
+      `Play ${card.name}. You are in a group conversation with ${others.length ? others.join(', ') + ' and ' : ''}${user}. Respond only as ${card.name}.`,
+    );
+  } else {
+    add('Roles', 'Play ' + card.name + '. The user is ' + user + '.');
+  }
   const lore = activeLore(card.character_book, chat.lorebooks, path, omissions, render, timeline);
   for (const { source, text } of lore.before) parts.push({ source, text });
   const beforeCharacter = parts.length;
@@ -455,7 +480,14 @@ export function assemble(
       originalRole === 'assistant' && !turn.replaced && !turn.position && !turn.summary
         ? replaceCanvasHtml(render(turn.content))
         : expandDynamic(turn.content, macroOptions);
-    const name = originalRole === 'assistant' ? card.name : user;
+    const name = originalRole === 'assistant' ? (turn.speakerName || card.name) : user;
+    const isGroupTurn = !!group?.speaker && !turn.summary && !turn.position;
+    const isOwnAssistant = !isGroupTurn || (originalRole === 'assistant' && turn.speakerId === group.speaker.id);
+    const effectiveRole = isGroupTurn && originalRole === 'assistant' && !isOwnAssistant ? 'user' : turn.role;
+    const formattedText =
+      isGroupTurn && mode !== 'continue' && (originalRole === 'user' || !isOwnAssistant)
+        ? `${name}: ${text}`
+        : text;
     const tags = [
       turn.pinned && 'pinned',
       turn.originalRole && 'role: ' + turn.role,
@@ -469,7 +501,7 @@ export function assemble(
         : (mode === 'correct' && i === lastNonInsert ? 'Reply to rewrite' : name + ' · #' + turn.number) +
           (tags.length ? ' · ' + tags.join(' · ') : '');
     const image = turn.picture && mode !== 'continue' ? turn.id : undefined;
-    const item = message(turn.role, [{ source, text }], image);
+    const item = message(effectiveRole, [{ source, text: formattedText }], image);
     const changed = !!(
       turn.position ||
       turn.replaced ||
@@ -592,6 +624,7 @@ export function assemble(
     mode,
     contextRules: ruleEval,
     model,
+    ...(group?.speaker && { speaker: { id: group.speaker.id, name: card.name } }),
     context,
     contextSource: profile.contextSource,
     reserve,

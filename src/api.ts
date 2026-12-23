@@ -269,6 +269,27 @@ export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' |
   linkRevision?: string;
   linkCount?: number;
 };
+export type GroupMember = {
+  id: string;
+  room: string;
+  sourceRoom: string | null;
+  name: string;
+  art: boolean;
+  position: number;
+  active: boolean;
+  joinedAt: number;
+  arrivalChat: string | null;
+  arrivalTurn: string | null;
+  allowEarlierHistory: boolean;
+  description?: string;
+  personality?: string;
+  scenario?: string;
+  system_prompt?: string;
+};
+export type GroupInfo = {
+  isGroup: true;
+  members: GroupMember[];
+};
 export interface Room {
   unlimitedTools?: boolean;
   vaultApps?: VaultLauncher[];
@@ -280,6 +301,7 @@ export interface Room {
   memory?: MemoryProfile;
   comfy?: ComfyGrant;
   diagnosticDisclosures?: DiagnosticDisclosure[];
+  group?: GroupInfo;
   id: string;
   art: number;
   png?: number;
@@ -327,6 +349,8 @@ export type Turn = {
   thought: string;
   model: string;
   stats: string | null;
+  speakerId?: string;
+  speakerName?: string;
 };
 export type Counts = {
   input: number | null;
@@ -775,6 +799,8 @@ export type Result = {
   url?: string;
   customModel?: CustomModel;
   stabilityMatrix?: StabilityMatrixState;
+  member?: GroupMember;
+  members?: GroupMember[];
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {
@@ -808,6 +834,7 @@ export function usePref<T>(key: string, initial: T) {
   }, [name, state[0]]);
   return state;
 }
+export const groupMemberArt = (memberId: string) => '/api/group-member-art?id=' + encodeURIComponent(memberId);
 export const art = (room: Room) => (room.art ? '/api/art?id=' + room.id + '&v=' + (room.editRevision || 'initial') : '');
 export function branch(thread: Thread) {
   const map = new Map(thread.turns.map((t) => [t.id, t]));

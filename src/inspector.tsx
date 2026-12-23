@@ -37,6 +37,7 @@ export type Prompt = {
   input: number;
   toolTokens?: number;
   omissions: string[];
+  speaker?: { id: string; name: string };
   rolls?: { expr: string; rolls: number[]; modifier: number; total: number }[];
   viewEnabled?:boolean;
   characterEnabled?:boolean;
@@ -100,6 +101,7 @@ export function PromptInspector({
   text,
   image,
   installedApps,
+  speakerId,
 }: {
   chat: Chat;
   summaryActions?: React.ReactNode;
@@ -112,6 +114,7 @@ export function PromptInspector({
   text?: string;
   image?: boolean;
   installedApps?: InstalledApp[];
+  speakerId?: string;
 }) {
   const [result, setResult] = useState<Inspection>();
   const [attempt, retry] = useState(0);
@@ -136,6 +139,7 @@ export function PromptInspector({
           leaf,
           text,
           image,
+          ...(speakerId ? { speakerId } : {}),
           profile: { connection, model, context, contextSource, reserve, pre, system, post },
         };
     api<Inspection>('inspect', input).then(
@@ -168,6 +172,7 @@ export function PromptInspector({
     pre,
     system,
     post,
+    speakerId,
     attempt,
   ]);
 
@@ -203,7 +208,8 @@ export function PromptInspector({
   if ('unavailable' in result)
     return <p>Original prompt unavailable. Older tests and ordinary chat prompts may have expired.</p>;
 
-  const title = job ? 'Sent prompt' : result.mode === 'context' ? 'Current context' : 'Draft preview';
+  const baseTitle = job ? 'Sent prompt' : result.mode === 'context' ? 'Current context' : 'Draft preview';
+  const title = result.speaker?.name ? `${baseTitle} · ${result.speaker.name}` : baseTitle;
   return (
     <PromptView
       result={result}
