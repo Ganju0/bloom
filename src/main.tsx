@@ -1121,7 +1121,16 @@ function Bloom() {
         job={paneJob}
         swapStrip={swapStrip}
         thinking={tune.thinking}
-        changeThinking={(thinking) => saveTuning({ ...tune, thinking })}
+        thinkingLevels={choice?.thinkingSupport?.levels}
+        reasoningEffort={tune.reasoning_effort}
+        changeThinking={(thinking, effort) =>
+          saveTuning({
+            ...tune,
+            thinking: effort ? (tune.thinking === 'off' ? 'auto' : tune.thinking) : thinking,
+            reasoning_effort: effort ?? (thinking === 'off' ? '' : tune.reasoning_effort),
+            ...(effort ? { reasoning_budget: '' } : {}),
+          })
+        }
         model={modelName}
         profile={requestProfile}
         supported={choice?.supported}
@@ -1646,6 +1655,10 @@ function Bloom() {
           <Samplers key={testTune.id} sheetMode="quick"
             model={testTune.baseRef} engine={testTune.provider} automatic={testTune.automatic}
             server={testTune.server} capacity={testTune.capacity} supported={testTune.supported}
+            thinkingSupport={testTune.thinkingSupport}
+            onProbeThinking={async () => {
+              await act('probeThinkingLevels', { connection: testTune.connectionId, model: testTune.baseModel });
+            }}
             tune={tuningOf(testTune)} save={(next) => saveTuning(next, testTune)} />
         </Pop>
       )}
@@ -1667,6 +1680,10 @@ function Bloom() {
                 server={choice.server}
                 capacity={choice.capacity}
                 supported={choice.supported}
+                thinkingSupport={choice.thinkingSupport}
+                onProbeThinking={async () => {
+                  await act('probeThinkingLevels', { connection: choice.connectionId, model: choice.baseModel });
+                }}
                 sheetMode={pop}
                 preview={{
                   room,

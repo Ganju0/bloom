@@ -34,7 +34,7 @@ import { readFileSync } from 'node:fs';
 import { availableFields, modelProvider, parameters, provider } from './providers.mjs';
 import { writeCharx } from './charx.mjs';
 import { parseCard, character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint, probeLlamaSwapModel, restrictParameters, StreamInterrupted } from './inference.mjs';
+import { complete, discover, endpoint, probeLlamaSwapModel, probeThinkingLevels, restrictParameters, StreamInterrupted } from './inference.mjs';
 import {
   assemble,
   maxRegens,
@@ -80,6 +80,7 @@ CREATE TABLE IF NOT EXISTS connection_runtime(id TEXT PRIMARY KEY REFERENCES con
 CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS connection_routers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,router TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS connection_thinking(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,thinking TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
 CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
@@ -210,7 +211,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath,isPaused:()=>installedApps.isPaused(BUILTIN_APP_IDS.character)});
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
-    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id)';
+    'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id) LEFT JOIN connection_thinking USING(id)';
   // Keep router and upstream restrictions separate. Either can narrow support.
   // Commands, credentials and raw runtime responses never enter this view.
   function modelCatalog(connection) {
@@ -234,7 +235,28 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       run('INSERT OR REPLACE INTO connection_runtime VALUES(?,?)', id, JSON.stringify(runtime));
     else run('DELETE FROM connection_runtime WHERE id=?', id);
   }
-  function saveCatalog(id, limits, capabilities, router, runtime = {}) {
+  function saveThinking(id, thinking) {
+    if (thinking && Object.keys(thinking).length)
+      run('INSERT OR REPLACE INTO connection_thinking VALUES(?,?)', id, JSON.stringify(thinking));
+    else run('DELETE FROM connection_thinking WHERE id=?', id);
+  }
+  function mergeThinking(existingJson, discovered = {}, availableModels = null, keepProbed = true) {
+    const merged = {};
+    if (keepProbed && existingJson) {
+      try {
+        for (const [m, info] of Object.entries(JSON.parse(existingJson))) {
+          if (availableModels && !availableModels.has(m)) continue;
+          if (info?.source === 'probed' || info?.source === 'fallback') merged[m] = info;
+        }
+      } catch {}
+    }
+    for (const [m, info] of Object.entries(discovered || {})) {
+      if (availableModels && !availableModels.has(m)) continue;
+      if (!merged[m] || merged[m].source !== 'probed') merged[m] = info;
+    }
+    return merged;
+  }
+  function saveCatalog(id, limits, capabilities, router, runtime = {}, thinking = undefined) {
     saveRuntime(id, runtime);
     if (Object.keys(capabilities).length)
       run(
@@ -250,6 +272,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (router) run('INSERT OR REPLACE INTO connection_routers VALUES(?,?)', id, router);
       else run('DELETE FROM connection_routers WHERE id=?', id);
     }
+    if (thinking !== undefined) saveThinking(id, thinking);
   }
   const refreshes = new Map();
   const lastAutoRefresh = new Map();
@@ -700,12 +723,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
         WHERE c.room NOT IN (SELECT room FROM room_trash)
         ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all("SELECT id,name,url,models,provider,limits,capabilities,router,runtime,(key != '') AS hasKey " + connections).map(
-        ({ limits, capabilities, router, runtime, ...c }) => ({
+      connections: all("SELECT id,name,url,models,provider,limits,capabilities,router,runtime,thinking,(key != '') AS hasKey " + connections).map(
+        ({ limits, capabilities, router, runtime, thinking, ...c }) => ({
           ...modelCatalog({provider: c.provider, runtime, capabilities}),
           ...(router && { router }),
           ...c,
           ...(limits && { limits: JSON.parse(limits) }),
+          ...(thinking && { thinkingLevels: JSON.parse(thinking) }),
           provider: c.provider ?? 'custom',
           hasKey: !!c.hasKey,
           models: JSON.parse(c.models),
@@ -2394,7 +2418,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const request = discover(fetcher, { ...c, provider: engine }, true);
         refreshes.set(c.id, request);
         try {
-          const { models, limits, capabilities, router, runtime } = await request;
+          const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
           if (refreshes.get(c.id) !== request) continue;
           refreshed++;
           const available = new Set(models);
@@ -2404,21 +2428,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               : {};
           const nextLimits = { ...retain(c.limits), ...limits };
           const nextRuntime = { ...(engine === 'auto' ? retain(c.runtime) : {}), ...runtime };
+          const nextThinking = mergeThinking(c.thinking, thinkingLevels, available, true);
           const nextModelsJson = JSON.stringify(models);
           const nextLimitsJson = Object.keys(nextLimits).length ? JSON.stringify(nextLimits) : null;
           const nextCapsJson = Object.keys(capabilities || {}).length ? JSON.stringify(capabilities) : null;
           const nextRouter = router || null;
           const nextRuntimeJson = Object.keys(nextRuntime).length ? JSON.stringify(nextRuntime) : null;
+          const nextThinkingJson = Object.keys(nextThinking).length ? JSON.stringify(nextThinking) : null;
           const same =
             c.models === nextModelsJson &&
             (c.limits || null) === nextLimitsJson &&
             (c.capabilities || null) === nextCapsJson &&
             (c.router || null) === nextRouter &&
-            (c.runtime || null) === nextRuntimeJson;
+            (c.runtime || null) === nextRuntimeJson &&
+            (c.thinking || null) === nextThinkingJson;
           if (!same) {
             transaction(() => {
               run('UPDATE connections SET models=? WHERE id=?', nextModelsJson, c.id);
-              saveCatalog(c.id, nextLimits, capabilities, router, nextRuntime);
+              saveCatalog(c.id, nextLimits, capabilities, router, nextRuntime, nextThinking);
             });
             anyChanged = true;
           }
@@ -2471,7 +2498,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const engine = p.provider ?? 'compatible';
       if (engine !== 'auto') provider(engine);
       const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const { models, limits, capabilities, router, runtime } = await discover(fetcher, { ...c, provider: engine });
+      const { models, limits, capabilities, thinkingLevels, router, runtime } = await discover(fetcher, { ...c, provider: engine });
       transaction(() => {
         run(
           'INSERT INTO connections VALUES(?,?,?,?,?)',
@@ -2482,7 +2509,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(models),
         );
         run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
-        saveCatalog(c.id, limits, capabilities, router, runtime);
+        saveCatalog(c.id, limits, capabilities, router, runtime, thinkingLevels);
       });
       result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
     } else if (type === 'editConnection') {
@@ -2497,8 +2524,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const request = discover(fetcher, updated, true);
       refreshes.set(existing.id, request);
       try {
-        const { models, limits, capabilities, router, runtime } = await request;
+        const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
         if (refreshes.get(existing.id) !== request) return {};
+        const keepProbed = existing.url === updated.url && (existing.provider ?? 'compatible') === engine;
+        const nextThinking = mergeThinking(existing.thinking, thinkingLevels, new Set(models), keepProbed);
         transaction(() => {
           run(
             'UPDATE connections SET name=?, url=?, key=?, models=? WHERE id=?',
@@ -2509,7 +2538,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             existing.id,
           );
           run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', existing.id, engine);
-          saveCatalog(existing.id, limits, capabilities, router, runtime);
+          saveCatalog(existing.id, limits, capabilities, router, runtime, nextThinking);
         });
         result = { connection: existing.id, model: models[0], provider: engine, modelCount: models.length };
       } finally {
@@ -2525,7 +2554,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         probes.delete(p.id);
         transaction(() => {
           run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
-          saveCatalog(p.id, {}, {});
+          saveCatalog(p.id, {}, {}, undefined, {}, {});
         });
       }
     } else if (type === 'refresh' || type === 'provider') {
@@ -2536,7 +2565,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const request = discover(fetcher, { ...c, provider: engine }, true);
       refreshes.set(c.id, request);
       try {
-        const { models, limits, capabilities, router, runtime } = await request;
+        const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
         if (refreshes.get(c.id) !== request) return {};
         transaction(() => {
           if (type === 'provider')
@@ -2546,9 +2575,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
             : {};
           const retained = engine === 'auto' ? retain(c.runtime) : {};
+          const nextThinking = mergeThinking(c.thinking, thinkingLevels, available, type !== 'provider');
           run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
           saveCatalog(c.id, { ...retain(c.limits), ...limits }, capabilities, router,
-            { ...retained, ...runtime });
+            { ...retained, ...runtime }, nextThinking);
         });
         result = {
           connection: c.id,
@@ -2559,6 +2589,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       } finally {
         if (refreshes.get(c.id) === request) refreshes.delete(c.id);
       }
+    } else if (type === 'probeThinkingLevels') {
+      const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.connection), 'Connection missing.');
+      const modelId = clean(p.model, 240);
+      const modelList = JSON.parse(c.models || '[]');
+      ensure(modelList.includes(modelId), 'Model is not on this connection.');
+      const probed = await probeThinkingLevels(fetcher, c, modelId);
+      const current = c.thinking ? JSON.parse(c.thinking) : {};
+      const next = { ...current, [modelId]: probed };
+      saveThinking(c.id, next);
+      result = { connection: c.id, model: modelId, ...probed };
     } else if (type === 'disconnect') {
       probes.delete(p.id);
       refreshes.delete(p.id);

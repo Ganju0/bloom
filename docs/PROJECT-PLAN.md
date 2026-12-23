@@ -114,9 +114,9 @@ Next • Check editing on the phone while the laptop has the same message open. 
 <!-- thinking-levels | Planned | Owner request • 19 December 2026 -->
 Let supported models choose a named thinking or reasoning level instead of only Auto, On or Off. Detect the levels the active connection and model actually support, show them in the chat menu and Samplers without exposing unsupported choices, and keep a safe default when no level metadata is reported. Send the provider's native control (such as reasoning effort or thinking budget) and show the resulting choice in Prompt inspector and the outgoing request preview. Preserve the selected level with the chat or branch generation settings, comparison runs and tree backups. Unsupported models keep the existing Auto | On | Off behavior or explain why levels are unavailable.
 
-Today • The chat menu offers a 3-way `Auto | On | Off` Thinking selector. Samplers exposes `Thinking`, `Reasoning effort` (`Low | Medium | High` where supported), `Reasoning budget` and `Reasoning message`; these are sampler controls rather than a unified per-model level picker.
+Today • Bloom discovers per-model thinking levels passively from `/models` metadata and supports on-demand endpoint probing (`probeThinkingLevels`) persisted permanently in SQLite per `(connection, model)`. Models with detected levels (`Minimal`, `Low`, `Medium`, `High`, `Max` subset) expose a unified Thinking level picker in both Chat menu and Samplers with mutual exclusivity against numeric `Reasoning budget`; unsupported or failed probes fall back permanently to `Auto | On | Off`.
 
-Next • Add model-aware thinking levels. Detect and display supported levels in Chat menu and Samplers, map each level to the provider's native request field, save it with generation settings and comparisons, restore it from tree backups, and verify with simulated and live providers plus phone and laptop layouts. Keep unsupported models on the existing switch.
+Next • Verify dynamic probing and native wire translation across live OpenRouter, OpenAI, Ollama, and vLLM endpoints on physical phone and laptop layouts.
 
 ### Characters and card history
 <!-- cards | In progress | Blueprint §4, §7 • Pins 36–40, 42–48, 50 -->

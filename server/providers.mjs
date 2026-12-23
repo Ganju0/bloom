@@ -2,6 +2,18 @@
 // These profiles cover the OpenAI-compatible endpoints, not native provider APIs.
 export const maxSeed = 2147483647;
 const fields = (...names) => Object.fromEntries(names.map((name) => [name, name]));
+export const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'max'];
+export function normalizeThinkingLevels(list) {
+  if (!Array.isArray(list)) return [];
+  const seen = new Set(
+    list
+      .filter((v) => typeof v === 'string')
+      .map((v) => v.trim().toLowerCase())
+      .map((v) => (v === 'xhigh' ? 'max' : v))
+      .filter((v) => THINKING_LEVELS.includes(v)),
+  );
+  return THINKING_LEVELS.filter((level) => seen.has(level));
+}
 const base = fields('stop', 'temperature', 'top_p', 'max_tokens', 'presence_penalty');
 const standard = { ...base, frequency_penalty: 'frequency_penalty' };
 const constraints = { json_schema: 'response_format', logit_bias: 'logit_bias' };
@@ -235,7 +247,7 @@ export function templateValues(values) {
 /** @param {string[]} [supported] */
 export function parameters(id, values, continuing = false, supported = undefined) {
   const allowed = availableFields(id, supported);
-  const effort = ['low', 'medium', 'high'].includes(values.reasoning_effort)
+  const effort = THINKING_LEVELS.includes(values.reasoning_effort)
     ? values.reasoning_effort
     : undefined;
   const result = {};
@@ -266,14 +278,17 @@ export function parameters(id, values, continuing = false, supported = undefined
     if (key === 'chat_template_kwargs') {
       if (continuing) continue;
       if (id === 'ollama') {
-        if (typeof thinking === 'boolean') result[field] = thinking ? 'medium' : 'none';
+        if (thinking === false) result[field] = 'none';
+        else if (effort) result[field] = effort;
+        else if (thinking === true) result[field] = 'medium';
       } else {
         const kwargs = templateValues(values.template_values);
         if (typeof thinking === 'boolean') kwargs.enable_thinking = thinking;
         if (Object.keys(kwargs).length) result[field] = kwargs;
       }
     } else if (key === 'reasoning_effort') {
-      if (!continuing && effort) result[field] = effort;
+      const hasBudget = Number.isFinite(values.reasoning_budget) && values.reasoning_budget > 0;
+      if (!continuing && effort && !hasBudget && id !== 'ollama') result[field] = effort;
     } else if (key === 'chat_template' || key === 'grammar') {
       if (
         (key === 'grammar' || !continuing) &&

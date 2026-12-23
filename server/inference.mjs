@@ -1,5 +1,6 @@
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { commandEngine } from './engines.mjs';
+import { THINKING_LEVELS, modelProvider, normalizeThinkingLevels } from './providers.mjs';
 
 export function endpoint(input) {
   const u = new URL(input.trim());
@@ -229,6 +230,129 @@ async function runtimeLimits(fetcher, connection, ids, limits, runtime, llamaSwa
   }
 }
 
+function entryThinkingLevels(entry, supported, providerId) {
+  const explicit = normalizeThinkingLevels(
+    entry?.reasoning_efforts ||
+      entry?.supported_reasoning_efforts ||
+      entry?.thinking_levels ||
+      entry?.capabilities?.reasoning_efforts ||
+      entry?.capabilities?.thinking_levels,
+  );
+  if (explicit.length) return explicit;
+  if (Array.isArray(supported)) {
+    if (supported.includes('reasoning_effort') || supported.includes('reasoning')) {
+      return providerId === 'openrouter'
+        ? ['minimal', 'low', 'medium', 'high', 'max']
+        : ['low', 'medium', 'high'];
+    }
+  }
+  return [];
+}
+
+function parseLevelsFromError(text) {
+  if (typeof text !== 'string' || !text.trim()) return [];
+  const lower = text.toLowerCase();
+  if (!/(reasoning_effort|reasoning|effort|thinking)/.test(lower)) return [];
+  if (
+    /(unknown|unrecognized|unsupported|not allowed|extra_forbidden|invalid parameter)/.test(lower) &&
+    !/(one of|must be|expected|allowed values|valid values|supported values)/.test(lower)
+  ) {
+    return [];
+  }
+  const found = [];
+  for (const level of THINKING_LEVELS) {
+    if (new RegExp(`['"\\s,\\[(]${level}['"\\s,\\])]`).test(' ' + lower + ' ')) found.push(level);
+  }
+  return found.length >= 2 ? found : [];
+}
+
+export async function probeThinkingLevels(fetcher, connection, model) {
+  const checkedAt = Date.now();
+  const providerId = modelProvider(connection, model);
+  // 1. Zero-token check against /models metadata first.
+  try {
+    const r = await fetcher(connection.url + '/models', {
+      headers: auth(connection.key),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (r.ok) {
+      const { data } = await r.json();
+      if (Array.isArray(data)) {
+        const entry = data.find((e) => e?.id === model);
+        if (entry) {
+          const explicit = normalizeThinkingLevels(
+            entry?.reasoning_efforts ||
+              entry?.supported_reasoning_efforts ||
+              entry?.thinking_levels ||
+              entry?.capabilities?.reasoning_efforts ||
+              entry?.capabilities?.thinking_levels,
+          );
+          if (explicit.length) {
+            return { levels: explicit, source: 'discovered', checkedAt };
+          }
+        }
+      }
+    }
+  } catch {
+    // Fall through to active probe.
+  }
+
+  // 2. Bounded active probe against /chat/completions.
+  const headers = { 'Content-Type': 'application/json', ...auth(connection.key) };
+  const probeOne = async (level) => {
+    const body = {
+      model,
+      messages: [{ role: 'user', content: 'hi' }],
+      stream: false,
+      ...(providerId === 'openai' ? { max_completion_tokens: 1 } : { max_tokens: 1 }),
+      ...(providerId === 'openrouter' ? { reasoning: { effort: level } } : { reasoning_effort: level }),
+    };
+    const r = await fetcher(connection.url + '/chat/completions', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(10000),
+    });
+    const text = await r.text().catch(() => '');
+    return { ok: r.ok, status: r.status, text };
+  };
+
+  const isParamRejected = (text) =>
+    /(unknown parameter|unrecognized|extra_forbidden|reasoning_effort.*not supported|reasoning.*not supported)/i.test(
+      text || '',
+    );
+
+  try {
+    const accepted = new Set();
+    const mid = await probeOne('medium');
+    if (mid.ok) {
+      accepted.add('medium');
+    } else {
+      const fromErr = parseLevelsFromError(mid.text);
+      if (fromErr.length) return { levels: fromErr, source: 'probed', checkedAt };
+      if (isParamRejected(mid.text)) return { levels: [], source: 'fallback', checkedAt };
+    }
+    for (const candidate of ['low', 'high', 'minimal', 'max']) {
+      try {
+        const res = await probeOne(candidate);
+        if (res.ok) accepted.add(candidate);
+        else {
+          const fromErr = parseLevelsFromError(res.text);
+          if (fromErr.length) {
+            for (const lvl of fromErr) accepted.add(lvl);
+          }
+        }
+      } catch {
+        // Ignore individual candidate timeout/failure.
+      }
+    }
+    const levels = THINKING_LEVELS.filter((l) => accepted.has(l));
+    return { levels, source: levels.length ? 'probed' : 'fallback', checkedAt };
+  } catch {
+    return { levels: [], source: 'fallback', checkedAt };
+  }
+}
+
 export async function discover(fetcher, connection, allowEmpty = false) {
   const r = await fetcher(connection.url + '/models', {
     headers: auth(connection.key),
@@ -240,8 +364,10 @@ export async function discover(fetcher, connection, allowEmpty = false) {
   if (!Array.isArray(data)) throw Error('Expected a list of models from /models.');
   const ids = new Set(),
     limits = new Map(),
-    capabilities = new Map();
+    capabilities = new Map(),
+    thinkingLevels = new Map();
   let llamaSwap = false;
+  const now = Date.now();
   for (const entry of data) {
     if (typeof entry?.id !== 'string' || !entry.id.trim()) continue;
     ids.add(entry.id);
@@ -249,6 +375,10 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     const supported = parameterList(entry.supported_parameters);
     if (supported)
       capabilities.set(entry.id, restrictParameters(capabilities.get(entry.id), supported));
+    const levels = entryThinkingLevels(entry, supported, connection.provider);
+    if (levels.length) {
+      thinkingLevels.set(entry.id, { levels, source: 'discovered', checkedAt: now });
+    }
     const n = entryCapacity(entry);
     if (n) limits.set(entry.id, Math.min(n, limits.get(entry.id) ?? n));
   }
@@ -260,6 +390,7 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     models,
     limits: Object.fromEntries(limits),
     capabilities: Object.fromEntries(capabilities),
+    thinkingLevels: Object.fromEntries(thinkingLevels),
     runtime: Object.fromEntries(runtime),
     router: llamaSwap ? 'llama-swap' : null,
   };

@@ -240,7 +240,12 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   await openQuick();
   await openModelSamplers();
   await tab('Thinking');
+  assert.equal(await field('Thinking', 'Reasoning effort').count(), 0);
+  assert.equal(await button('Detect levels', page('Thinking')).count(), 1);
+  catalog.supported = ['temperature', 'reasoning'];
+  await core.action('refresh', { id: choice.connection });
   await field('Thinking', 'Inference thinking').selectOption('on');
+  await field('Thinking', 'Reasoning effort').waitFor();
   await field('Thinking', 'Reasoning effort').selectOption('low');
   await tab('Extras');
   await field('Extras', 'Provider order').fill('example');

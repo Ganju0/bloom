@@ -39,7 +39,7 @@ Integrated safeguards · Keep the existing four rounds and eight calls unless th
 | --- | --- | --- |
 | #11, #12, #15, #25, #27 | Context edits and conditions, split branch cursors, macros, paged history and on-demand settings | Check Inspect against Send on divergent long branches. Full message-body paging remains open. |
 | #13, #17, #19 | Theme presets, per-display wallpaper crop, atmosphere and four-window layout | Verify glare, scrolling, rotation, focus and attached menus on actual devices. |
-| #14, #16, #34 | Connection editing, detection, sampler constraints and favorite ordering | Check overlapping refreshes, provider wire names and unsupported explicit fields on real engines. Named thinking levels remain planned. |
+| #14, #16, #34 | Connection editing, detection, sampler constraints and favorite ordering | Check overlapping refreshes, provider wire names and unsupported explicit fields on real engines. Dynamic per-model thinking levels (passive `/models` discovery, on-demand probing, SQLite persistence, and `Auto | On | Off` fallback) are implemented; verify on live engines. |
 | #18, #23, #24, #26, #30 | Card versioning, field and artwork impact previews, CHARX, Trash and asset fields | Test recovery and conflicts. Add visual before-and-after artwork comparison. |
 | #20, #22, #37 | Thumbnails, video ranges and retained partial outputs | Interrupt a batch, restart, seek a large video and check saved outputs are neither lost nor repeated. |
 | #31, #32, #33, #35, #36 | Import preview, memory conflict guards, backup preview, selected-path export and tab-local Notes drafts | Test stale edits on two devices, draft isolation, import cancellation and branch-only export. |

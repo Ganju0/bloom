@@ -30,6 +30,7 @@ import {
   type MediaAsset,
   type ComfyJob,
   savedOutputNotice,
+  thinkingLevelLabel,
   type Run,
   type Turn,
   type Look,
@@ -53,11 +54,13 @@ export type ChatProps = {
   media?: MediaAsset[];
   job?: Job;
   thinking?: string;
+  thinkingLevels?: string[];
+  reasoningEffort?: string;
   supported?: string[];
   installedApps?: InstalledApp[];
   choices: ModelChoice[];
   canSwitch: boolean;
-  changeThinking: (v: string) => void;
+  changeThinking: (v: string, effort?: string) => void;
   model: string;
   profile: PromptProfile;
   look: Look;
@@ -1748,24 +1751,52 @@ export function ChatPane(p: ChatProps) {
                 <div className="settingRow thinkingRow" role="group" aria-label="Thinking">
                   <Icon name="Brain" size={18} />
                   <span>Thinking</span>
-                  <div className="thinkingSeg">
-                    {(
-                      [
-                        ['auto', 'Auto'],
-                        ['on', 'On'],
-                        ['off', 'Off'],
-                      ] as const
-                    ).map(([val, label]) => (
-                      <button
-                        key={val}
-                        type="button"
-                        aria-pressed={p.thinking === val}
-                        onClick={() => p.changeThinking(val)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
+                  {p.thinkingLevels && p.thinkingLevels.length > 0 ? (
+                    <select
+                      className="thinkingSelect"
+                      aria-label="Thinking level"
+                      value={
+                        p.thinking !== 'off' &&
+                        p.reasoningEffort &&
+                        p.thinkingLevels.includes(p.reasoningEffort)
+                          ? 'level:' + p.reasoningEffort
+                          : p.thinking
+                      }
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        if (v.startsWith('level:')) p.changeThinking('auto', v.slice(6));
+                        else p.changeThinking(v, '');
+                      }}
+                    >
+                      <option value="auto">Auto</option>
+                      <option value="on">On</option>
+                      <option value="off">Off</option>
+                      {p.thinkingLevels.map((lvl) => (
+                        <option key={lvl} value={'level:' + lvl}>
+                          {thinkingLevelLabel(lvl)}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <div className="thinkingSeg">
+                      {(
+                        [
+                          ['auto', 'Auto'],
+                          ['on', 'On'],
+                          ['off', 'Off'],
+                        ] as const
+                      ).map(([val, label]) => (
+                        <button
+                          key={val}
+                          type="button"
+                          aria-pressed={p.thinking === val}
+                          onClick={() => p.changeThinking(val, '')}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
               <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />
