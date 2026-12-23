@@ -287,7 +287,9 @@
 }
 .consistencyActions { flex-wrap: wrap; gap: 8px; }
 .consistencyPanel summary { padding: 8px 0; cursor: pointer; }
-.phone .consistencyPanel :is(button, input, textarea, summary) { min-height: 44px; min-width: 44px; }
+.phone .interior .consistencyPanel :is(button, button.quiet, button:has(> svg:only-child), input, textarea, summary),
+.phone .consistencyPanel :is(button, button.quiet, button:has(> svg:only-child), input, textarea, summary) { min-height: 44px; min-width: 44px; }
 @media (pointer: coarse) {
-  .consistencyPanel :is(button, input, textarea, summary) { min-height: 44px; min-width: 44px; }
+  .interior .consistencyPanel :is(button, button.quiet, button:has(> svg:only-child), input, textarea, summary),
+  .consistencyPanel :is(button, button.quiet, button:has(> svg:only-child), input, textarea, summary) { min-height: 44px; min-width: 44px; }
 }

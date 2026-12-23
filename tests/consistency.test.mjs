@@ -1,3 +1,7 @@
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCore } from '../server/core.mjs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './app-fixture.mjs';
@@ -248,4 +252,91 @@ test('Character consistency Phase 1: system control, stale-branch guard, and mal
     decision: 'keep',
   });
   assert.equal(f.thread().chat.system, 'Speak casually with short sentences while keeping her calm authority.');
+});
+
+test('discard and refinement without active trial reject cleanly, and keep returns updated contextId', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-consistency-guards-'));
+  let lastBody = null;
+  const fetcher = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'mock-model' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    lastBody = JSON.parse(init.body);
+    const payload = JSON.stringify({
+      control: 'note',
+      depth: 4,
+      proposedText: 'Keep dry humor steady.',
+      summary: 'Adds dry humor note.',
+      rationale: 'Matches request.',
+    });
+    const sse =
+      `data: ${JSON.stringify({ choices: [{ delta: { content: payload } }] })}\n\n` +
+      `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n` +
+      `data: [DONE]\n\n`;
+    return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+  };
+  const app = createCore(join(dir, 'bloom.db'), { fetcher });
+  try {
+    const conn = await app.action('connect', {
+      name: 'Mock',
+      url: 'https://mock.invalid/v1',
+      provider: 'compatible',
+      key: '',
+    });
+    const chat = app.state().chats[0];
+    const profile = {
+      connection: conn.connection,
+      model: 'mock-model',
+      context: 4096,
+      reserve: 128,
+      pre: '',
+      system: '',
+      post: '',
+    };
+    await assert.rejects(
+      () =>
+        app.action('consistencyDecide', {
+          chat: chat.id,
+          leaf: chat.leaf,
+          contextId: chat.contextId,
+          decision: 'discard',
+        }),
+      /No active consistency trial/i,
+    );
+    await assert.rejects(
+      () =>
+        app.action('consistencySuggest', {
+          chat: chat.id,
+          leaf: chat.leaf,
+          contextId: chat.contextId,
+          request: 'Dry humor',
+          refinement: 'Warmer please',
+          profile,
+        }),
+      /No active consistency trial/i,
+    );
+    await app.action('consistencySuggest', {
+      chat: chat.id,
+      leaf: chat.leaf,
+      contextId: chat.contextId,
+      request: 'Keep dry humor',
+      profile,
+    });
+    assert.ok(!lastBody.max_tokens || lastBody.max_tokens >= 1024, 'Suggestion max_tokens must not be truncated by low reserve');
+    const kept = await app.action('consistencyDecide', {
+      chat: chat.id,
+      leaf: chat.leaf,
+      contextId: chat.contextId,
+      decision: 'keep',
+    });
+    assert.equal(kept.kept, true);
+    assert.ok(kept.contextId && kept.contextId !== chat.contextId);
+  } finally {
+    await app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

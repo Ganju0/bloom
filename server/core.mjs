@@ -3071,10 +3071,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         checkBranchVersion(chat, p);
         const existing = consistency.get(chat.id, chat.leaf, chat.contextId);
         const refinement = p.refinement ? normalizeRequestText(p.refinement, 'refinement') : '';
-        const request = refinement
-          ? (existing?.request || normalizeRequestText(p.request))
-          : normalizeRequestText(p.request);
+        if (refinement) ensure(existing, 'No active consistency trial on this branch.');
+        const request = refinement ? existing.request : normalizeRequestText(p.request);
         const { conn, profile } = resolveModel(p.profile, 'summary');
+        if (profile.values && Number.isFinite(profile.values.max_tokens) && profile.values.max_tokens < 1024) {
+          profile.values = { ...profile.values, max_tokens: 1024 };
+        }
         const path = pathTo(chat.id, chat.leaf, chat);
         const card = getRoom(chat.room).card;
         const messages = buildSuggestionMessages({
@@ -3173,15 +3175,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (type === 'consistencyDecide') {
         checkBranchVersion(chat, p);
         ensure(p.decision === 'keep' || p.decision === 'discard', 'Choose keep or discard.');
+        const trial = ensure(
+          consistency.get(chat.id, chat.leaf, chat.contextId),
+          'No active consistency trial on this branch.',
+        );
         if (p.decision === 'discard') {
           consistency.clear(chat.id, chat.leaf, chat.contextId);
           changed(chat.id);
           return { discarded: true };
         }
-        const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId),
-          'No active consistency trial on this branch.',
-        );
         transaction(() => {
           const next = overlayTrialOnChat(chat, trial);
           tree.setContext(chat, {
@@ -3194,8 +3196,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           });
           consistency.clear(chat.id, chat.leaf, chat.contextId);
         });
+        const nextContextId = getChat(chat.id).contextId;
         changed(chat.id);
-        return { kept: true, control: trial.control };
+        return { kept: true, control: trial.control, contextId: nextContextId };
       }
       if (type==='viewAccess') {
         transaction(()=>views.configure(chat,p));

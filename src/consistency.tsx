@@ -24,7 +24,7 @@ export function ConsistencyPanel({
   back: () => void;
   preview: (result: Prompt) => React.ReactNode;
 }) {
-  const [opened] = useState(thread.chat);
+  const [opened, setOpened] = useState(thread.chat);
   const trial: ConsistencyTrial | null = thread.consistencyTrial || null;
   const [request, setRequest] = useState(trial?.request || '');
   const [refinement, setRefinement] = useState('');
@@ -35,9 +35,10 @@ export function ConsistencyPanel({
   const [showInspect, setShowInspect] = useState(false);
 
   const stale =
-    opened.id !== thread.chat.id ||
-    opened.leaf !== thread.chat.leaf ||
-    opened.contextId !== thread.chat.contextId;
+    busy !== 'decide' &&
+    (opened.id !== thread.chat.id ||
+      opened.leaf !== thread.chat.leaf ||
+      opened.contextId !== thread.chat.contextId);
   const hasModel = !!(profile.connection && profile.model);
   const path = branch(thread);
   const currentReply =
@@ -153,6 +154,10 @@ export function ConsistencyPanel({
         setShowInspect(false);
         setInspected(null);
         if (decision === 'keep') {
+          const nextCtx = typeof (res as { contextId?: string }).contextId === 'string'
+            ? (res as { contextId?: string }).contextId!
+            : thread.chat.contextId;
+          setOpened((prev) => ({ ...prev, contextId: nextCtx }));
           setNotice('Kept on this branch. Reopening this chat preserves the adjustment.');
         } else {
           setNotice('Trial discarded. Active path, card, memories, and other branches are unchanged.');
