@@ -1,6 +1,6 @@
 # Continuing Bloom
 
-**22 December · Integration review** · The [roadmap](ROADMAP.md#december-integration-review) lists the 15 combined PRs and the three proposals outside this build. The base was `4f3e5eb`. Run `npm run check`, `npm run build`, `npm test` and `bash tests/publish.sh`. Run browser checks individually, starting with LINKS, CANVAS_VAULT, APPS, THEME and DIAGNOSTICS. Pause a task from another device, reconnect and compare Last run. Restart the server and refresh both clients together.
+**22 December · Integration review** · The [roadmap](ROADMAP.md#december-integration-review) covers all 18 PRs, including #55, #57 and #58. Use [the new controls](APPLICATION-CONTROLS.md#media-and-tool-access) and run the HORDE, COMFY and ACCESS browser scenarios with simulated services before testing real providers. The base was `4f3e5eb`. Run `npm run check`, `npm run build`, `npm test` and `bash tests/publish.sh`. Run browser checks individually, starting with LINKS, CANVAS_VAULT, APPS, THEME and DIAGNOSTICS. Pause a task from another device, reconnect and compare Last run. Restart the server and refresh both clients together.
 
 **22 December · App links** · Read [the event contract](APPLICATION-CONTROLS.md#app-links). Run `node --test tests/vault-links.test.mjs` and `CHECK_LINKS=1 npm run test:browser`. The letter and map in `tests/vault-links.mjs` demonstrate separate approvals for sharing a location and asking the character about it. Restart the server and refresh both clients for the new bridge. Live provider and device checks remain due.
 

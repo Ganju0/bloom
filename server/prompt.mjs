@@ -59,7 +59,7 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const toolsUnsupported = !!supported && !supported.includes('tools');
   const enabled = (grant, isPaused) => !isPaused && grant?.enabled ? { ...grant, toolsUnsupported } : null;
   const memGrant = enabled(memory, paused?.memory);
-  const comfyGrant = enabled(comfy, paused?.comfy);
+  const comfyGrant = enabled(comfy?.horde ? {...comfy, enabled:true} : comfy, paused?.comfy);
   const noteGrant = enabled(notes, paused?.notes);
   const charGrant = enabled(character, paused?.character);
   const viewGrant = enabled(view, paused?.view);
@@ -360,7 +360,7 @@ export function assemble(
         add(
           'ComfyUI instructions',
           'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_list_media to see recent Gallery images/videos, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, comfy_send_to_studio to draft a prompt and settings into the Media Studio Create UI without running the GPU, ' + (editing?.enabled ? 'and comfy_generate for Gallery media. Wallpaper requires artwork review.' : 'comfy_set_wallpaper to apply a Gallery image as this room’s wallpaper (or reset it), and comfy_generate to generate an image/video inline in chat (optionally setting it as wallpaper on completion).') +
-          'ComfyUI media tools are enabled for this profile. Use comfy_list_workflows to see available image/video workflows, comfy_inspect_workflow to inspect all node inputs and current UI bindings, comfy_list_models to search installed Stability Matrix models/LoRAs and their trigger words, comfy_list_media to see recent Gallery images/videos, comfy_import_workflow to import and map a user-supplied workflow JSON, comfy_configure_ui to customize the Media Studio controls and presets for a workflow, comfy_send_to_studio to draft a prompt and settings into the Media Studio Create UI without running the GPU, ' + (editing?.enabled ? 'and comfy_generate for Gallery media. Wallpaper requires artwork review.' : 'comfy_set_wallpaper to apply a Gallery image as this room’s wallpaper (or reset it), and comfy_generate to generate an image/video inline in chat (optionally setting it as wallpaper on completion).') +
+            ' Embed literal Gallery URLs (/api/media?id=...) in HTML Canvas apps and wallpapers. Use comfy_generate with wait: true for finished URLs unless approval is required.' +
             (comfy.confirm ? ' GPU runs require owner confirmation before starting.' : ''),
         );
       }
@@ -371,7 +371,7 @@ export function assemble(
             (editing?.enabled
               ? 'and horde_generate for Gallery images (supports negative prompts, aspect ratios, LoRAs, styles, post-processing, and img2img). Wallpaper requires artwork review.'
               : 'comfy_set_wallpaper to set a Gallery image as wallpaper, and horde_generate to generate images inline in chat (optionally setting wallpaper on completion).') +
-            (comfy.confirm ? ' Image generation runs require owner confirmation before starting.' : ''),
+            ' Each generation requires owner approval before sending the prompt and any source image to external workers.',
         );
       }
     }

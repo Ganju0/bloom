@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { app } from '../server/index.mjs';
 
 const TINY_PNG = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII=',
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYFgAAACkAKFiNS3oAAAAAElFTkSuQmCC',
   'base64',
 );
 
@@ -24,7 +24,7 @@ async function waitForJob(core, chatId) {
   throw Error('Job timed out.');
 }
 
-async function callGet(service, url, headers = {}, encrypted = true) {
+async function callGet(service, url, headers = {}, encrypted = true, method='GET') {
   const res = {
     status: 200,
     headers: {},
@@ -40,7 +40,7 @@ async function callGet(service, url, headers = {}, encrypted = true) {
       this.body = b;
     },
   };
-  await service.handle({ method: 'GET', url, headers, socket: { encrypted } }, res);
+  await service.handle({ method, url, headers, socket: { encrypted } }, res);
   return res;
 }
 
@@ -70,7 +70,21 @@ test('canvas, vault-app, and wallpaper CSP allow Bloom media endpoints without a
   assert.doesNotMatch(csp, /allow-same-origin/);
   assert.match(csp, /default-src 'none'/);
   assert.match(csp, /img-src [^;]*https:\/\/192\.168\.1\.42:3003\/api\/media/);
-  assert.match(csp, /img-src [^;]*https:\/\/192\.168\.1\.42:3003\/api\/art/);
+  assert.doesNotMatch(csp, /\/api\/(art|portrait|picture|background)|\/api\/media[ ;]/);
+  const prefix = '/api/media/room/'+room.id+'/';
+  assert.ok(csp.includes('https://192.168.1.42:3003'+prefix));
+  assert.ok(vaultRes.body.includes(prefix+uploaded.id));
+  const head = id => callGet(service,prefix+id,{},true,'HEAD');
+  assert.equal((await head(uploaded.id)).status,200);
+  const other = (await service.core.action('room',{name:'Other'})).room;
+  const privateAsset = service.core.uploadMedia(other,'test.png',TINY_PNG,'image/png');
+  assert.equal((await head(privateAsset.id)).status,404);
+  await service.core.action('mediaShare',{id:privateAsset.id,shared:true});
+  const shared = await head(privateAsset.id);
+  assert.equal(shared.status,200);
+  assert.equal(shared.headers['Cache-Control'],'no-store');
+  await service.core.action('mediaShare',{id:privateAsset.id,shared:false});
+  assert.equal((await head(privateAsset.id)).status,404);
   assert.match(csp, /media-src [^;]*https:\/\/192\.168\.1\.42:3003\/api\/media/);
 
   // Hostile Host headers with spaces/semicolons must never be interpolated into CSP.

@@ -624,7 +624,8 @@ await p.context().route('**/*', async (route) => {
       body: 'retry: 100000\ndata: {"event":"sync"}\n\n',
     });
   const req = Readable.from([r.postDataBuffer() || Buffer.alloc(0)]);
-  req.headers = r.headers();
+  req.headers = {...r.headers(), host:url.host};
+  req.socket = {encrypted:url.protocol==='https:'};
   req.url = url.pathname + url.search;
   req.method = r.method();
   const res = {
@@ -640,7 +641,7 @@ await p.context().route('**/*', async (route) => {
       this.body = body;
     },
   };
-  if (url.pathname === '/api/media') {
+  if (url.pathname === '/api/media' || url.pathname.startsWith('/api/media/room/')) {
     const chunks = [];
     const stream = new Writable({
       write(chunk, encoding, done) { chunks.push(chunk); done(); },
@@ -1986,10 +1987,13 @@ async function checkDefault() {
   ]) {
     await p.setViewportSize({ width, height });
     await shot('width-' + width + (height === 844 ? '' : '-' + height));
+    // Check the app's own scroll position before contrast sampling can
+    // deliberately center a paragraph above a fullscreen-height Canvas.
+    const stream = p.locator('.stream');
+    const bottom = await stream.evaluate(el=>({top:el.scrollTop,gap:el.scrollHeight-el.scrollTop-el.clientHeight}));
+    assert.ok(bottom.gap<5, 'Chat lost the bottom on resize at '+width+' × '+height);
     await proseContrast();
-    assert.ok(
-      await p.locator('.stream').evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight < 5),
-    );
+    await stream.evaluate((el,top)=>{ el.scrollTop=top; },bottom.top);
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, 34);
     assert.equal(bar.width, width);

@@ -571,6 +571,9 @@ function Message({
                     <i />
                     <small>Approval needed</small>
                   </div>
+                  {cj.backend==='horde' && (
+                    <small>AI Horde workers will receive the prompt{cj.values.sourceImage ? ' and source image' : ''}.</small>
+                  )}
                   {cj.promptText && <small>{cj.promptText.slice(0, 140)}</small>}
                   {cj.setWallpaper && (
                     <strong>Also changes {cj.setWallpaper === 'both' ? 'phone and desktop' : cj.setWallpaper === 'mobile' ? 'phone' : 'desktop'} wallpaper</strong>

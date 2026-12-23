@@ -1028,6 +1028,8 @@ export function HordeModelsTab({
               value={baseUrlInput}
               onChange={(e) => setBaseUrlInput(e.target.value)}
             />
+            {horde.hasKey && baseUrlInput.trim()!==horde.baseUrl && !apiKeyInput.trim() &&
+              <small>Changing the URL clears the saved key. Enter a new key or connect anonymously.</small>}
           </label>
           <div className="row mediaActions">
             <button

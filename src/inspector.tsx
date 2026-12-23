@@ -156,6 +156,8 @@ export function PromptInspector({
     room?.comfy?.active,
     room?.comfy?.enabled,
     room?.comfy?.confirm,
+    room?.comfy?.horde,
+    room?.comfy?.comfyReady,
     connection,
     text,
     image,
@@ -359,9 +361,9 @@ function PromptView({
         </section>
       )}
       {!!comfyCalls?.length && (
-        <section className="memoryActivity" aria-label="ComfyUI activity">
+        <section className="memoryActivity" aria-label="Media Studio activity">
           <strong>
-            ComfyUI activity · {comfyCalls.length} {comfyCalls.length === 1 ? 'call' : 'calls'}
+            Media Studio activity · {comfyCalls.length} {comfyCalls.length === 1 ? 'call' : 'calls'}
           </strong>
           {comfyCalls.map((call, i) => (
             <div className="memoryCall" key={i} data-status={call.status}>
@@ -392,7 +394,7 @@ function PromptView({
                                 : call.tool === 'horde_send_to_studio'
                                   ? 'Sent AI Horde draft · ' + (call.workflow || 'AI Horde')
                                   : call.tool === 'horde_generate'
-                                    ? 'AI Horde generated · ' + (call.workflow || 'AI Horde')
+                                    ? 'AI Horde request · ' + (call.workflow || 'AI Horde')
                                     : call.tool}
                 </strong>
                 {call.summary && <small>{call.summary}</small>}

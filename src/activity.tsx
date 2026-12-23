@@ -19,7 +19,7 @@ type Props = {
 
 const names: Record<string,string> = {
   notes:'Notes', character:'Character', view:'Live view', memory:'Memory',
-  comfy:'Media Studio', canvas:'Canvas', job:'Job diagnostics', unknown:'Other',
+  comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', job:'Job diagnostics', unknown:'Other',
 };
 
 function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {
@@ -54,10 +54,14 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
       'When enabled, the provider receives your memory instructions. The model can search, save, change and delete memories across this character’s chats. Searches can send matching entries to the provider. This grants no transcript access.',
       'Characters → Edit → Memory'],
     ['Media Studio',paused.comfy ? (studio?.enabled ? 'Paused · grant kept' : 'Paused')
-      : !studio?.enabled?'Off':!studio.active?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
+      : !studio?.enabled?'Off':!studio.comfyReady?'On when set up':studio.confirm?'Ask to generate':'Can generate directly',
       'When enabled across this character’s chats, the model can inspect and import workflows, configure controls, list models and Gallery media, prepare drafts and request generation. The provider can receive workflow inputs and Gallery prompts. '+
       (card?'Character editing blocks direct Studio wallpaper changes.':'Studio access allows direct wallpaper changes. Approval for generation is separate.'),
       'Settings → Apps → ComfyUI tools'],
+    ...(studio?.hordeReady ? [['AI Horde', paused.comfy ? 'Paused' : studio.horde ? 'Ask to generate' : 'Off',
+      'Each approved job sends the prompt and any source image to external workers. The model can browse Gallery media, models and styles and prepare drafts. '+
+      (card?'Wallpaper changes need artwork review.':'The model can apply a Gallery image as wallpaper.'),
+      'Settings → Apps → AI Horde tools'] as const] : []),
     ['Canvas',paused.canvas ? 'Paused' : 'Review each time',
       'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
       'Review below the widget'],

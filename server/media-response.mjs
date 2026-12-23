@@ -35,7 +35,7 @@ function byteRange(header, size) {
   return { start, end };
 }
 
-export async function sendMedia(req, res, { file, mime }) {
+export async function sendMedia(req, res, { file, mime }, { cache = true } = {}) {
   try {
     // Stat the same descriptor we stream from, even if Gallery changes.
     const stat = await file.stat();
@@ -53,7 +53,7 @@ export async function sendMedia(req, res, { file, mime }) {
     res.writeHead(range ? 206 : 200, {
       ...headers,
       'Content-Length': String(range ? range.end - range.start + 1 : size),
-      'Cache-Control': 'private,max-age=86400',
+      'Cache-Control': cache ? 'private,max-age=86400' : 'no-store',
     });
     if (req.method === 'HEAD' || !size) return res.end();
     await pipeline(file.createReadStream(range || { end: size - 1 }), res);

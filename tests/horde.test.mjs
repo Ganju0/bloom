@@ -1,3 +1,4 @@
+import { fixture, call, tools, reply, results } from './app-fixture.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCore } from '../server/core.mjs';
@@ -436,12 +437,20 @@ test('AI Horde LLM tool declarations, chat approval gate, wallpaper, and studio 
     const room = core.state().rooms[0].id;
     await core.action('hordeConfig', { enabled: true, clearKey: true });
 
+    const before = core.state().rooms.find(r=>r.id===room).comfy;
+    assert.equal(before.horde,false);
+    assert.equal(before.active,false);
+    const baseUrl = core.state().comfy.horde.baseUrl;
+    await core.action('roomToolOptions',{room,horde:true,baseUrl});
     // Verify promptTools exposes Horde + shared Gallery/Wallpaper tools when Horde is ready & ComfyUI is not
     const roomState = core.state().rooms.find((r) => r.id === room);
     assert.equal(roomState.comfy.active, true);
     assert.equal(roomState.comfy.horde, true);
     assert.equal(roomState.comfy.comfyReady, false);
 
+    const other = (await core.action('room',{name:'Other'})).room;
+    assert.equal(core.state().rooms.find(r=>r.id===other).comfy.horde,false);
+    assert.equal(promptTools(null,roomState.comfy,['tools'],null,null,null,{comfy:true}).tools,null);
     const pt = promptTools(null, roomState.comfy, ['tools']);
     const toolNames = pt.tools.map((t) => t.function.name);
     assert.ok(toolNames.includes('horde_list_models'));
@@ -607,4 +616,41 @@ test('AI Horde security hardening: SSRF, strict MIME, redaction, and sourceImage
   } finally {
     await core.close();
   }
+});
+
+test('a character can propose an external job only with a separate grant and approval',async t=>{
+  const f=await fixture(t);
+  const room=f.room;
+  const baseUrl='https://horde.invalid/api/v2';
+  await f.act('hordeConfig',{enabled:true,baseUrl,skipCheck:true,apiKey:'old-endpoint-only'});
+  await f.act('comfyGrant',{room,enabled:false,confirm:false});
+  const preview=async()=>!!(await f.act('inspect',f.prompt())).comfyEnabled;
+  assert.equal(await preview(),false);
+  await f.act('roomToolOptions',{room,baseUrl,horde:true});
+  await f.restart();
+  assert.equal(await preview(),true);
+  f.script(body=>results(body).length ? reply : tools(call('horde_generate',{prompt:'a red ship'},'ship')));
+  await f.send();
+  await f.done();
+  const offered=f.requests[0].tools.map(t=>t.function.name);
+  assert.ok(offered.includes('horde_generate'));
+  assert.ok(!offered.includes('comfy_generate'));
+  const proposal=results(f.requests.at(-1))[0];
+  assert.equal(proposal.status,'awaiting_approval',JSON.stringify(proposal));
+  const id=proposal.jobId;
+  const permission={id:'builtin-media-studio',paused:true};
+  await f.act('appPause',permission);
+  assert.equal(await preview(),false);
+  await assert.rejects(f.act('comfyApprove',{id}),/paused/);
+  await f.act('appPause',{...permission,paused:false});
+  await f.act('roomToolOptions',{room,horde:false});
+  await assert.rejects(f.act('comfyApprove',{id}),/off/);
+  assert.equal(f.core().state().comfy.jobs.find(j=>j.id===id).status,'awaiting_approval');
+  await f.act('roomToolOptions',{room,horde:true,baseUrl});
+  await f.act('hordeConfig',{enabled:true,skipCheck:true,baseUrl:'https://other.invalid/api/v2'});
+  assert.equal(await preview(),false);
+  assert.equal(f.core().state().comfy.horde.hasKey,false);
+  assert.equal(f.core().state().comfy.jobs.find(j=>j.id===id).status,'dismissed');
+  await assert.rejects(f.act('roomToolOptions',{room,horde:true,baseUrl}),/changed/);
+  await assert.rejects(f.act('comfyApprove',{id}),/off/);
 });

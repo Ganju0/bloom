@@ -16,6 +16,7 @@ type Props = {
   supported?: string[];
   comparing?: boolean;
   diagnostics?: DiagnosticState;
+  hordeBase?: string;
   installedApps?: InstalledApp[];
   refresh: () => Promise<void>;
 };
@@ -41,13 +42,16 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   const diagDetail=diag?.enabled
     ? (diagDisclosures.length ? `On · ${diagDisclosures.length} ${diagDisclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
     : 'Off';
-  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean}) {
+  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean;horde?:boolean;unlimited?:boolean}) {
     setComfyBusy(true);
     try {
-      await api('comfyGrant',{room:access.character.id,...patch});
+      tell('');
+      if ('horde' in patch || 'unlimited' in patch)
+        await api('roomToolOptions',{room:access.character.id,baseUrl:access.hordeBase,...patch});
+      else await api('comfyGrant',{room:access.character.id,...patch});
       await access.refresh();
     } catch (e) {
-      tell(e instanceof Error ? e.message : 'Could not update Media Studio tools.');
+      tell(e instanceof Error ? e.message : 'Could not update tool access.');
     } finally {
       setComfyBusy(false);
     }
@@ -57,25 +61,37 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   if(editing==='diagnostics') return <JobDiagnosticsSettings room={access.character.id} diagnostics={diag} disclosures={diagDisclosures} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
   return <div>
     <h3>AI access · {access.character.card.name}</h3>
-    <div className="group">
-      <LinkRow label="Permissions & activity" icon="Activity" detail={access.chat.title} run={()=>inspect(true)}/>
+    <div className="group toolGrants">
+      <LinkRow label="Permissions & activity" icon="Activity" detail={'Chat · '+access.chat.title} run={()=>inspect(true)}/>
       <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
         run={()=>{tell('');show('notes');}}/>
       <Switch
         label="ComfyUI tools"
         icon="Images"
-        detail="Inspect workflows, configure Media Studio and generate media"
+        detail="Manage workflows and create media"
         checked={comfy.enabled}
         change={(enabled)=>{ if(!comfyBusy) void updateComfy({enabled}); }}
       />
       {comfy.enabled && (
         <Switch
           label="Ask before running"
-          detail="Require 1-tap approval before starting a GPU job"
+          detail="Approve each ComfyUI job before it starts"
           checked={comfy.confirm}
           change={(confirm)=>{ if(!comfyBusy) void updateComfy({confirm}); }}
         />
       )}
+      {comfy.hordeReady && <Switch
+        label="AI Horde tools"
+        detail={comfy.horde ? 'You approve each prompt and image sent to community workers.' : 'Off · This character cannot request remote jobs.'}
+        checked={!!comfy.horde}
+        change={(horde)=>{ if(!comfyBusy) void updateComfy({horde}); }}
+      />}
+      <Switch
+        label="Unlimited tool calls"
+        detail={access.character.unlimitedTools ? 'Long runs can cost more. Use Stop to interrupt.' : 'Limit of 4 rounds and 8 calls per reply'}
+        checked={!!access.character.unlimitedTools}
+        change={(unlimited)=>{ if(!comfyBusy) void updateComfy({unlimited}); }}
+      />
     </div>
     <CharacterAccess key={access.character.id} room={access.character} refresh={access.refresh}/>
     {status && <small role="status">{status}</small>}

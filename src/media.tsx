@@ -1704,6 +1704,13 @@ export function MediaStudio({
                   <small>{j.status.replace('_', ' ')}</small>
                 </div>
                 {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}</div>}
+                {j.backend==='horde' && j.status==='awaiting_approval' && (
+                  <details className="approvalInputs">
+                    <summary>Review what goes to AI Horde workers</summary>
+                    <pre>{JSON.stringify(j.values, (_, value) =>
+                      typeof value==='string' && value.startsWith('data:') ? 'Attached image' : value, 2)}</pre>
+                  </details>
+                )}
                 {j.setWallpaper && ['queued', 'running', 'awaiting_approval'].includes(j.status) && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
                 {j.status === 'running' && (
                   <div className="stack compact">

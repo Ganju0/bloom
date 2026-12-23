@@ -913,7 +913,7 @@ function Bloom() {
         return (
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
-              diagnostics:data.diagnostics,
+              diagnostics:data.diagnostics, hordeBase:data.comfy?.horde?.baseUrl,
               installedApps:data.installedApps || [],
               notes:data.notes.filter(n=>n.room===room.id)}}
             installedApps={data.installedApps || []}

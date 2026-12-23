@@ -13,9 +13,10 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 | #39–41 | Enforced Pause, room-specific diagnostic history and successful Last run times | Pause on one client during a task on another. Verify Stop, reconnect and reload. |
 | #44, #45, #49, #53 | Media validation, llama-swap connection reset, redacted errors, endpoint-bound approvals and Canvas save isolation | Switch rooms, branches and endpoints before confirming a pending action. |
 | #46–48, #51, #52 | Phone menus, Files import and Trash, draft recovery, Escape, per-display wallpaper and fullscreen controls | Rotate with keyboard open, interrupt a stream and reopen an edited file. |
+| #55, #57, #58 | AI Horde, per-character unlimited tool calls, ComfyUI wait and room-scoped Gallery embeds | Test a real job with non-private inputs, revoke a pending grant from the second device and check phone video seeking. |
 | #50, #54, #56 | Context, comparison, Canvas, queue, timer, CHARX, ComfyUI and build fixes | Check long conversations, Stop during model loading, nested workflows and the packaged client. |
 
-Held for separate decisions · #55 needs room-specific permission for sending data to community workers, independent of local Studio access. #57 removes both turn limits. Keep four rounds and eight calls until a replacement is chosen. #58 combines waiting for ComfyUI with access to media routes. Separate the wait feature and limit embedded media to approved room assets before enabling it.
+Integrated safeguards · Keep the existing four rounds and eight calls unless the owner enables unlimited tools for this character. AI Horde chat access is off by default and each remote generation requires review. Follow [media and tool access](APPLICATION-CONTROLS.md#media-and-tool-access) to check scope and recovery.
 
 ### Repair queue
 

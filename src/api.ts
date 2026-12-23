@@ -50,6 +50,7 @@ export type ComfyGrant = {
   enabled: boolean;
   confirm: boolean;
   horde?: boolean;
+  hordeReady?: boolean;
   comfyReady?: boolean;
 };
 export type HordeLora = {
@@ -269,6 +270,7 @@ export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' |
   linkCount?: number;
 };
 export interface Room {
+  unlimitedTools?: boolean;
   vaultApps?: VaultLauncher[];
   editRevision?:string;
   backgrounds?:Partial<Record<string,string | null>>;

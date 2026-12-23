@@ -22,7 +22,10 @@ addEventListener('bloom:reply',e=>document.querySelector('#voice').textContent=e
 export async function checkLinks(p,core,shot,requests){
   const {room}=core.state().chats[0];
   await core.action('connect',{name:'Test',url:'https://links.invalid/v1'});
-  for(const [title,html] of [['Sealed letter',letter],['Coast map',map]])
+  const pixel=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYFgAAACkAKFiNS3oAAAAAElFTkSuQmCC','base64');
+  const image=core.uploadMedia(room,'seal.png',pixel,'image/png');
+  const illustrated=letter+'<img id="seal" alt="" src="/api/media?id='+image.id+'">';
+  for(const [title,html] of [['Sealed letter',illustrated],['Coast map',map]])
     await core.action('vaultSaveApp',{room,title,html});
   const button=name=>p.getByRole('button',{name,exact:true});
   const source=p.frameLocator('.standaloneHtml iframe[title="Sealed letter"]');
@@ -33,6 +36,7 @@ export async function checkLinks(p,core,shot,requests){
   await p.locator('.phone').waitFor();
   await button('Home').tap();
   await button('Sealed letter').tap();
+  assert.equal(await source.locator('#seal').evaluate(async img=>{await img.decode();return img.naturalWidth;}),1);
   const offer=async()=>{
     await source.getByText('Break the seal').tap();
     await button('Review event').tap();

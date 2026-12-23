@@ -79,19 +79,28 @@ export function app({
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const url = new URL(req.url, 'http://local');
       const path = url.pathname;
-      const canvasCsp = () => {
-        const rawHost = String(req.headers?.host || '').trim();
-        const host = /^[a-zA-Z0-9.\[\]:-]+$/.test(rawHost) ? rawHost : '';
-        const origins = host
-          ? req.socket?.encrypted
-            ? [`https://${host}`]
-            : [`https://${host}`, `http://${host}`]
-          : [];
-        const imgPaths = ['/api/media', '/api/art', '/api/portrait', '/api/picture', '/api/background'];
-        const imgSources = [...origins.flatMap((o) => imgPaths.map((p) => o + p)), 'data:', 'blob:'].join(' ');
-        const mediaSources = [...origins.map((o) => o + '/api/media'), 'data:', 'blob:'].join(' ');
-        return `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${imgSources}; media-src ${mediaSources}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
+      // CSP ignores query strings. Give each room its own media path instead of
+      // opening the general Gallery endpoint to scripts in an opaque frame.
+      const renderCanvas = (room, source, bridge = '') => {
+        const host = String(req.headers?.host || '');
+        const prefix = '/api/media/room/' + encodeURIComponent(room) + '/';
+        const html = (typeof source === 'string' ? source : Buffer.from(source).toString('utf8')).replace(/\/api\/media\?id=([a-zA-Z0-9_-]+)/g,
+          (_, asset) => prefix + asset);
+        const origin = /^[a-zA-Z0-9.\[\]:-]+$/.test(host) && /^[\w-]+$/.test(room) && html.includes(prefix)
+          ? (req.socket?.encrypted ? 'https://' : 'http://') + host + prefix + ' ' : '';
+        const sources = origin + 'data: blob:';
+        res.writeHead(200, {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${sources}; media-src ${sources}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
+        });
+        return res.end(bridge + html);
       };
+      const embedded = /^\/api\/media\/room\/([\w-]+)\/([\w-]+)$/.exec(path);
+      if (embedded && (req.method === 'GET' || req.method === 'HEAD')) {
+        const media = await core.openMedia(embedded[2],embedded[1]);
+        if (!media) return json({error:'Media unavailable.'},404);
+        return await sendMedia(req,res,media,{cache:false});
+      }
       if (req.method === 'POST' && path.startsWith('/api/')) {
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
         const chunks = [];
@@ -201,21 +210,13 @@ export function app({
         const t = core.canvas(id);
         const html = extractCanvasHtml(t?.content);
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': canvasCsp(),
-        });
-        return res.end(canvasBridge(t.state,t.lastResult)+html);
+        return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult));
       }
       if (path === '/vault-app') {
         const app = core.vaultApp(id);
         if (!app) return json({ error: 'Saved app not found.' }, 404);
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': canvasCsp(),
-        });
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
-        return res.end(canvasBridge(app.state, null) + bridge + app.html);
+        return renderCanvas(app.room,app.html,canvasBridge(app.state, null) + bridge);
       }
       if (path === '/api/canvas-library') {
         return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));
@@ -245,11 +246,7 @@ export function app({
       if (path === '/api/wallpaper') {
         const scene = core.wallpaper(id, url.searchParams.get('view'));
         if (!scene) return json({ error: 'No live wallpaper.' }, 404);
-        res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': canvasCsp(),
-        });
-        return res.end(scene);
+        return renderCanvas(id,scene);
       }
       if (['/api/picture', '/api/background', '/api/portrait'].includes(path)) {
         const image =

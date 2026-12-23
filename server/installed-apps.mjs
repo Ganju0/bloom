@@ -225,10 +225,10 @@ export function installedAppsStore({ one, all, run }) {
       'builtin-media-studio':
         one(`SELECT MAX(a.at) AS at
           FROM app_activity a
-          LEFT JOIN comfy_jobs m ON a.tool='comfy_generate' AND m.id=json_extract(a.sources,'$.media')
+          LEFT JOIN comfy_jobs m ON a.tool IN ('comfy_generate','horde_generate') AND m.id=json_extract(a.sources,'$.media')
             AND m.chat=a.chat AND m.turn=a.turn
-          WHERE (a.tool IN ('comfy_list_workflows','comfy_inspect_workflow','comfy_import_workflow','comfy_configure_ui','comfy_list_models','comfy_list_media','comfy_send_to_studio','comfy_set_wallpaper') AND a.status='ok')
-             OR (a.tool='comfy_generate' AND m.status='done')`)?.at || null,
+          WHERE (a.tool IN ('horde_list_models','horde_list_styles','horde_send_to_studio','comfy_list_workflows','comfy_inspect_workflow','comfy_import_workflow','comfy_configure_ui','comfy_list_models','comfy_list_media','comfy_send_to_studio','comfy_set_wallpaper') AND a.status='ok')
+             OR (a.tool IN ('comfy_generate','horde_generate') AND m.status='done')`)?.at || null,
       'builtin-canvas':
         one("SELECT MAX(at) AS at FROM app_activity WHERE tool IN ('canvas_share','vault_follow','vault_send') AND status='shared'")?.at || null,
     };

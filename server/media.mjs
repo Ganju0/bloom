@@ -621,7 +621,8 @@ export function createMediaSystem({
     const nextEnabled = typeof patch.enabled === 'boolean' ? patch.enabled : cur.enabled;
     const nextBaseUrl =
       patch.baseUrl !== undefined ? hordeEndpoint(patch.baseUrl) : cur.baseUrl || HORDE_DEFAULT_URL;
-    let nextKey = cur.apiKey;
+    // A saved credential belongs to its original endpoint.
+    let nextKey = nextBaseUrl === cur.baseUrl ? cur.apiKey : '';
     if (patch.clearKey) {
       nextKey = '';
     } else if (patch.apiKey !== undefined) {
@@ -1175,8 +1176,10 @@ export function createMediaSystem({
     return { room };
   }
 
-  async function openMedia(id) {
-    const row = one('SELECT filename,mime FROM media_assets WHERE id=?', id);
+  async function openMedia(id, room = null) {
+    const row = room === null
+      ? one('SELECT filename,mime FROM media_assets WHERE id=?', id)
+      : one('SELECT filename,mime FROM media_assets WHERE id=? AND (room=? OR shared_global=1)', id, room);
     if (!mediaDir || !row || !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+$/.test(row.filename)) return null;
     try {
       return { file: await open(join(mediaDir, row.filename), 'r'), mime: row.mime };

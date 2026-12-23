@@ -173,6 +173,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const tree = trees({ one, all, run, tests });
   const memory = createMemoryStore({ one, all, run });
   const diagnostics = createDiagnosticsSystem({ one, all, run, transaction });
+  db.exec(`CREATE TABLE IF NOT EXISTS room_tool_options(
+    room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
+    horde_base TEXT, unlimited INTEGER NOT NULL DEFAULT 0
+  )`);
+  const toolOptions = room => one('SELECT * FROM room_tool_options WHERE room=?', room);
+  function studioGrant(room, grant=media.grant(room), options=toolOptions(room),
+                       remote=media.getHordeConfig(), local=media.isComfyReady()) {
+    const horde = remote.enabled && remote.baseUrl === options?.horde_base;
+    return { ...grant, active: local || grant.explicit || horde,
+      horde, hordeReady: remote.enabled, comfyReady: local && grant.enabled };
+  }
   const media = createMediaSystem({
     one,
     all,
@@ -634,8 +645,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }
     const memProfiles = memory.profiles();
     const comfyGrants = media.grants();
-    const studioReady = media.isReady();
-    const hordeReady = media.isHordeReady();
+    const optionsByRoom = new Map(all('SELECT * FROM room_tool_options').map(x=>[x.room,x]));
+    const remote = media.getHordeConfig();
     const comfyReady = media.isComfyReady();
     // Waiting batches have no inference job yet. Advertise a stoppable
     // handle without creating a fake generation in statistics or history.
@@ -662,7 +673,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         backgrounds: backgrounds.get(r.id) || {},
         noteGrants: access.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
-        comfy: { ...(comfyGrants.get(r.id) || media.grant(r.id)), active: studioReady || comfyGrants.has(r.id), horde: hordeReady, comfyReady },
+        unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
+        comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
         diagnosticDisclosures: diagnostics.listDisclosures(30, r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
       })),
@@ -1177,8 +1189,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (candidate && availableFields(engine,supported).seed) profile.params.seed = candidate.seed;
     const appTools = !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
-    const comfyGrant = appTools ? { ...media.grant(chat.room), horde: media.isHordeReady(), comfyReady: media.isComfyReady() } : null;
-    const comfyActive = !!(comfyGrant?.enabled && (media.isReady() || comfyGrant.explicit));
+    const comfyGrant = appTools ? studioGrant(chat.room) : null;
+    const comfyActive = comfyGrant?.active;
     const notePermission = appTools ? access.grant(chat) : null;
     const permission = appTools ? edits.grant(chat.room) : null;
     const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
@@ -1483,6 +1495,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const memoryCalls = [];
       const comfyCalls = [];
       let roundTools = activeTools;
+      // Enabling mid-turn cannot extend this reply. Turning off takes effect immediately.
+      let unlimited = !!toolOptions(chat.room)?.unlimited;
+      let rounds = 0, totalCalls = 0;
       let releaseNotesGrant = false;
       const sumUsage = (base, next) => {
         if (!next) return base;
@@ -1561,8 +1576,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('memory_'));
             if (!roundTools?.length) roundTools=null;
           }
-          if (info.report.comfyEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.comfy) || !media.grant(chat.room).enabled)) {
-            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('comfy_'));
+          if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
+          if (!unlimited && (rounds>=4 || totalCalls>=8)) roundTools=null;
+          if (info.report.comfyEnabled && roundTools) {
+            const current = studioGrant(chat.room);
+            const allowed = promptTools(null,current.active ? current : null, null, null, null, null,
+              installedApps.pausedBuiltins()).tools;
+            roundTools = roundTools.filter(({function:{name}}) =>
+              !/^(comfy|horde)_/.test(name) || allowed?.some(t=>t.function.name===name));
             if (!roundTools?.length) roundTools=null;
           }
           if (conversation.length > messages.length) {
@@ -1637,6 +1658,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
           if (!calls.length) break;
+          rounds++;
           conversation.push({
             role: 'assistant',
             content: roundText || null,
@@ -1656,9 +1678,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             }
             const isComfyTool = fn.startsWith('comfy_') || fn.startsWith('horde_');
             const isNotesTool = fn.startsWith('notes_');
-            const offered = roundTools.some(tool=>tool.function.name===fn);
+            if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
+            totalCalls++;
+            const overBudget = !unlimited && (totalCalls>8 || rounds>4);
+            const offered = !overBudget && roundTools.some(tool=>tool.function.name===fn);
             const liveProfile = memory.profile(chat.room);
-            const liveComfy = media.grant(chat.room);
+            const liveComfy = isComfyTool ? studioGrant(chat.room) : null;
             let payload;
             let entryLog;
             const isCharacterTool=fn.startsWith('character_');
@@ -1675,7 +1700,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } else if (isComfyTool && installedApps.isPaused(BUILTIN_APP_IDS.comfy)) {
               payload = { error: 'Media Studio is paused.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
-            } else if (isComfyTool && !liveComfy.enabled) {
+            } else if (overBudget) {
+              payload = {error:'Tool call limit reached for this turn.'};
+              entryLog = {tool:fn,status:'blocked',error:payload.error,at:Date.now()};
+            } else if (fn.startsWith('horde_') && !liveComfy.horde) {
+              payload = {error:'AI Horde tools are off for this character.'};
+              entryLog = {tool:fn,status:'blocked',error:payload.error,at:Date.now()};
+            } else if (fn.startsWith('comfy_') && !liveComfy.enabled &&
+                !(liveComfy.horde && ['comfy_list_media','comfy_set_wallpaper'].includes(fn))) {
               payload = { error: 'ComfyUI tools are turned off for this profile.' };
               entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
             } else if (!isComfyTool && installedApps.isPaused(BUILTIN_APP_IDS.memory)) {
@@ -2010,58 +2042,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     : null;
                   const { preset, setWallpaper: _sw, ...vals } = args || {};
                   const created = media.createHordeJob({
-                    room: chat.room,
-                    values: vals,
-                    preset,
-                    chat: chat.id,
-                    turn: answer,
-                    awaitApproval: liveComfy.confirm,
-                    setWallpaper: wp,
+                    room: chat.room, values: vals, preset, chat: chat.id, turn: answer,
+                    awaitApproval: true, setWallpaper: wp,
                   });
                   history.record(chat.id, job, answer, fn, 'queued', { media: created.id });
-                  let submitOutcome = null;
-                  if (!liveComfy.confirm) {
-                    submitOutcome = await media.awaitJobSubmission(created.id);
-                  }
-                  if (submitOutcome && !submitOutcome.ok) {
-                    payload = {
-                      error: submitOutcome.error,
-                      jobId: created.id,
-                      status: 'failed',
-                      backend: 'horde',
-                      workflow: created.workflowName,
-                    };
-                    entryLog = {
-                      tool: fn,
-                      workflow: created.workflowName,
-                      status: 'error',
-                      error: submitOutcome.error,
-                      prompt: created.promptText,
-                      at: Date.now(),
-                    };
-                  } else {
-                    payload = {
-                      jobId: created.id,
-                      backend: 'horde',
-                      ...(submitOutcome?.promptId ? { promptId: submitOutcome.promptId } : {}),
-                      ...(submitOutcome?.kudos != null ? { estimatedKudos: submitOutcome.kudos } : {}),
-                      ...(submitOutcome?.warnings?.length ? { warnings: submitOutcome.warnings } : {}),
-                      status: created.status,
-                      model: created.workflowName,
-                      applied: created.values,
-                      ...(wp ? { setWallpaper: wp } : {}),
-                    };
-                    entryLog = {
-                      tool: fn,
-                      workflow: created.workflowName,
-                      status: 'ok',
-                      summary:
-                        (created.status === 'awaiting_approval' ? 'Waiting for approval' : 'Queued on AI Horde') +
-                        (wp ? ' · wallpaper' : ''),
-                      prompt: created.promptText,
-                      at: Date.now(),
-                    };
-                  }
+                  payload = { jobId: created.id, backend:'horde', status:created.status,
+                    model:created.workflowName, applied:created.values, ...(wp ? {setWallpaper:wp} : {}) };
+                  entryLog = {tool:fn,workflow:created.workflowName,status:'ok',summary:'Waiting for approval',
+                    prompt:created.promptText, at:Date.now()};
                 } else if (fn === 'memory_search') {
                   const query = typeof args.query === 'string' ? args.query : '';
                   const matches = memory.search(chat.room, query, {
@@ -2740,11 +2728,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = { workflow: await media.configureWorkflow(p) };
     } else if (type === 'comfyDeleteWorkflow') {
       result = media.deleteWorkflow(p.id);
+    } else if (type === 'roomToolOptions') {
+      getRoom(p.room);
+      const current = toolOptions(p.room);
+      const remote = media.getHordeConfig();
+      if (p.horde === true) ensure(remote.enabled && p.baseUrl === remote.baseUrl,
+        'AI Horde connection changed. Review the endpoint again.');
+      const base = typeof p.horde === 'boolean' ? (p.horde ? remote.baseUrl : null) : current?.horde_base;
+      const unlimited = typeof p.unlimited === 'boolean' ? p.unlimited : !!current?.unlimited;
+      run('INSERT OR REPLACE INTO room_tool_options(room,horde_base,unlimited) VALUES(?,?,?)',
+        p.room, base ?? null, Number(unlimited));
+      result = {ok:true};
     } else if (type === 'comfyGrant') {
       result = { comfy: transaction(() => media.setGrant(p.room, p)) };
     } else if (type === 'comfyRun') {
       result = { job: media.createJob(p) };
     } else if (type === 'comfyApprove') {
+      const pending = one('SELECT room,turn,backend FROM comfy_jobs WHERE id=?', p.id);
+      if (pending?.turn && pending.backend==='horde')
+        ensure(studioGrant(pending.room).horde,'AI Horde tools are off for this character.');
       result = { job: media.approveJob(p.id) };
     } else if (type === 'comfyDismiss') {
       result = { job: media.dismissJob(p.id) };
@@ -2753,7 +2755,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'comfyClearDraft') {
       result = media.clearStudioDraft(p.room, p.id);
     } else if (type === 'hordeConfig') {
+      const previousEndpoint=media.getHordeConfig().baseUrl;
       result = await media.setHordeConfig(p || {});
+      // Proposals made for one service cannot follow the owner to another.
+      if (!result.config.enabled || result.config.baseUrl!==previousEndpoint) {
+        transaction(()=>{
+          run('UPDATE room_tool_options SET horde_base=NULL WHERE horde_base IS NOT NULL');
+          run(`UPDATE comfy_jobs SET status='dismissed', stage='Endpoint changed', updated_at=?
+            WHERE backend='horde' AND status='awaiting_approval'`, Date.now());
+        });
+      }
     } else if (type === 'hordeBackend') {
       result = media.setActiveBackend(p?.backend);
     } else if (type === 'hordeRun') {
@@ -3032,10 +3043,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (p.rules !== undefined) {
           chat.rules = validateContextRules(chat, p);
         }
-        const cg = { ...media.grant(chat.room), horde: media.isHordeReady(), comfyReady: media.isComfyReady() };
+        const cg = studioGrant(chat.room);
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
-        const preview = promptTools(memory.profile(chat.room), media.isReady() || cg.explicit ? cg : null,
+        const preview = promptTools(memory.profile(chat.room), cg.active ? cg : null,
           Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins());
         return draftPrompt(
           getRoom(chat.room).card,
@@ -3421,7 +3432,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (!row) return;
       const chat=getChat(row.chat);
       const turn=tree.resolve(scopeFor(chat,id),row);
-      return {content:turn.content,state:row.state,lastResult:onPath(chat,id)?canvas.lastResult(chat,turn):null};
+      return {room:chat.room,content:turn.content,state:row.state,lastResult:onPath(chat,id)?canvas.lastResult(chat,turn):null};
     },
     canvasLibrary: (roomId, chatId) => {
       getRoom(roomId);

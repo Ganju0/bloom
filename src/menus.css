@@ -158,6 +158,7 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
   text-overflow: ellipsis;
   margin-top: 2px;
 }
+.toolGrants .settingRow small { white-space: normal; }
 .settingRow i {
   min-width: 0;
 }
