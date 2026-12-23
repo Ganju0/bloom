@@ -917,6 +917,7 @@ function Bloom() {
               installedApps:data.installedApps || [],
               notes:data.notes.filter(n=>n.room===room.id)}}
             installedApps={data.installedApps || []}
+            activeJobs={data.activeJobs || []}
             eventRules={data.eventRules || []}
             eventRuleRuns={data.eventRuleRuns || []}
             theme={

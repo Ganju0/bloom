@@ -262,6 +262,19 @@ export type MediaAsset = {
 export type NoteGrant = {
   revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; notes: string[]; enabled: boolean;
 };
+export type FileGrant = {
+  revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; mode: 'read' | 'propose' | 'direct'; files: string[]; enabled: boolean;
+};
+export type FileProposal = {
+  id: string; chat: string; job: string; turn: string; name: string; baseRevision: string;
+  summary: string; status: 'pending' | 'applied' | 'rejected' | 'expired'; at: number;
+  stale?: boolean; before?: string | null; after?: string;
+};
+export type ActiveJob = {
+  id: string; kind: 'chat' | 'summary' | 'title' | 'compare' | 'helper' | 'comfy' | 'vault';
+  status: 'running' | 'queued'; label: string; room: string | null; roomName: string;
+  chat: string | null; chatTitle: string | null; model: string; at: number;
+};
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
 export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn' | 'task'> & {
@@ -276,6 +289,7 @@ export interface Room {
   backgrounds?:Partial<Record<string,string | null>>;
   characterGrant?:{enabled:boolean;images:boolean;revision:string}|null;
   noteGrants?: NoteGrant[];
+  fileGrants?: FileGrant[];
   original?: Original;
   memory?: MemoryProfile;
   comfy?: ComfyGrant;
@@ -405,6 +419,7 @@ export type Thread = {
   liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];
+  fileProposals?: FileProposal[];
   recentActions?: (AppCall & {job:string;turn:string;receipt:number;reply:string|null})[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
@@ -691,6 +706,7 @@ export type Data = {
   favoriteModels?: string[];
   jobs: Job[];
   filesRevision: string;
+  activeJobs?: ActiveJob[];
   installedApps?: InstalledApp[];
   eventRules?: EventRule[];
   eventRuleRuns?: EventRuleRun[];

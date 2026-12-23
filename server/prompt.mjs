@@ -1,5 +1,5 @@
 import { replaceCanvasHtml } from './canvas-html.mjs';
-import { notesTools, characterTools, viewTools } from './app-tools.mjs';
+import { notesTools, characterTools, viewTools, fileTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
@@ -40,13 +40,14 @@ function mediaDeclarations(comfy, editing) {
   return list;
 }
 
-function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing) {
+function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null) {
   return [
     ...(memory ? memoryTools : []),
     ...mediaDeclarations(comfy, restrictWallpaper),
     ...(notes ? notesTools : []),
     ...(editing ? characterTools(images) : []),
     ...(view ? viewTools : []),
+    ...(filesMode ? fileTools(filesMode) : []),
   ];
 }
 /**
@@ -55,7 +56,7 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
  * @param {{enabled:boolean,scene?:object|null}|null} [view]
  * @param {{notes?:boolean,character?:boolean,view?:boolean,canvas?:boolean,comfy?:boolean,memory?:boolean}|null} [paused]
  */
-export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null) {
+export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null) {
   const toolsUnsupported = !!supported && !supported.includes('tools');
   const enabled = (grant, isPaused) => !isPaused && grant?.enabled ? { ...grant, toolsUnsupported } : null;
   const memGrant = enabled(memory, paused?.memory);
@@ -63,10 +64,11 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const noteGrant = enabled(notes, paused?.notes);
   const charGrant = enabled(character, paused?.character);
   const viewGrant = enabled(view, paused?.view);
+  const fileGrant = enabled(files, paused?.files);
   const tools = toolsUnsupported
     ? []
-    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled);
-  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, tools: tools.length ? tools : null };
+    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null);
+  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, tools: tools.length ? tools : null };
 }
 
 function schemaCost(tools) {
@@ -168,10 +170,11 @@ export function draftPrompt(
   notes = null,
   editing = null,
   view = null,
+  files = null,
 ) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view);
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, files);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -286,6 +289,7 @@ export function assemble(
   notes = null,
   editing = null,
   view = null,
+  files = null,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
@@ -603,6 +607,7 @@ export function assemble(
     ...(view?.enabled && !view.toolsUnsupported && mode !== 'continue' ? {viewEnabled:true} : {}),
     ...(editing?.enabled && !editing.toolsUnsupported && mode !== 'continue' ? {characterEnabled:true} : {}),
     ...(notes?.enabled && !notes.toolsUnsupported && mode !== 'continue' ? {notesEnabled:true} : {}),
+    ...(files?.enabled && !files.toolsUnsupported && mode !== 'continue' ? {filesEnabled:true,filesMode:files.mode} : {}),
     ...(lore.starts.length ? { loreStarts: lore.starts } : {}),
     ...(memory?.enabled && !memory.toolsUnsupported && mode !== 'continue'
       ? { memoryEnabled: true }

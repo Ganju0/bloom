@@ -1,7 +1,7 @@
 import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
 import { AppPermissions } from './notes-access';
 import { InstalledAppsManager } from './apps-manager';
-import type { EventRule, EventRuleRun, InstalledApp } from './api';
+import type { ActiveJob, EventRule, EventRuleRun, InstalledApp } from './api';
 import { Btn, Icon } from './ui';
 import { appList, ids, type AppId, type Chat, type Action } from './api';
 
@@ -342,6 +342,7 @@ export const uiDefaults = {
 export function Settings({
   access,
   installedApps = [],
+  activeJobs = [],
   eventRules = [],
   eventRuleRuns = [],
   theme,
@@ -354,6 +355,7 @@ export function Settings({
 }: {
   access: React.ComponentProps<typeof AppPermissions>['access'];
   installedApps?: InstalledApp[];
+  activeJobs?: ActiveJob[];
   eventRules?: EventRule[];
   eventRuleRuns?: EventRuleRun[];
   theme: ReactNode;
@@ -377,6 +379,7 @@ export function Settings({
       <AppPermissions key={access.chat.id} access={access}>
         <InstalledAppsManager
           apps={installedApps}
+          activeJobs={activeJobs}
           eventRules={eventRules}
           eventRuleRuns={eventRuleRuns}
           roomId={access.character.id}
