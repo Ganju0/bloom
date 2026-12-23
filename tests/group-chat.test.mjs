@@ -248,7 +248,7 @@ test('newcomer arrival visibility, allowEarlierHistory override, member removal/
     const added = await app.action('groupAddMember', {
       room: created.room,
       sourceRoom: rC,
-      chatId: created.chat,
+      chat: created.chat,
     });
     const charlieM = added.member;
     assert.equal(charlieM.allowEarlierHistory, false);
@@ -336,7 +336,7 @@ test('newcomer arrival visibility, allowEarlierHistory override, member removal/
     const rejoined = await app.action('groupAddMember', {
       room: created.room,
       sourceRoom: rA,
-      chatId: created.chat,
+      chat: created.chat,
     });
     assert.notEqual(rejoined.member.id, aliceM.id);
     assert.equal(rejoined.member.allowEarlierHistory, false);
@@ -418,6 +418,112 @@ test('groupClone copies defaults independently, never inherits tool permissions,
     });
     const noMemList = app.memories(clonedNoMem.room);
     assert.equal(noMemList.length, 0);
+  } finally {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejected, new group chat empty, retry preserves speaker, and second chat keeps current user turn', async () => {
+  const ctx = await setupCoreWithTwoCharacters();
+  const { dir, app, profile, rA, rB, rC } = ctx;
+  try {
+    const created = await app.action('groupCreate', { name: 'Audit Group', members: [rA, rB] });
+    const getGroup = () => app.state().rooms.find((r) => r.id === created.room).group;
+    const aliceM = getGroup().members.find((m) => m.name === 'Alice');
+    const bobM = getGroup().members.find((m) => m.name === 'Bob');
+
+    // Pre-arrival secret turn by Bob
+    let thread = app.thread(created.chat);
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: thread.chat.leaf,
+      mode: 'send',
+      text: 'GROUP_CLONE_PRE_ARRIVAL_SECRET_123',
+      speakerId: bobM.id,
+      profile,
+    });
+    await waitForIdle(app, created.chat);
+    thread = app.thread(created.chat);
+    const bobTurn = thread.turns.find((t) => t.id === thread.chat.leaf);
+    const userTurnId = bobTurn.parent;
+
+    // P2-5: retry on user turn without speakerId preserves Bob (not Alice[0])
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: thread.chat.leaf,
+      mode: 'retry',
+      turn: userTurnId,
+      profile,
+    });
+    await waitForIdle(app, created.chat);
+    thread = app.thread(created.chat);
+    const retried = thread.turns.find((t) => t.id === thread.chat.leaf);
+    assert.equal(retried.speakerId, bobM.id, 'Retry without speakerId must preserve previous speaker');
+
+    // P2-2: stale/bogus chat rejected
+    await assert.rejects(
+      () => app.action('groupAddMember', { room: created.room, sourceRoom: rC, chat: 'bogus-chat-id' }),
+      /Stale chat/i,
+    );
+
+    // Add Charlie after secret
+    const added = await app.action('groupAddMember', {
+      room: created.room,
+      sourceRoom: rC,
+      chat: created.chat,
+    });
+    const charlieM = added.member;
+
+    // P1-1: cloning the group preserves Charlie's arrival cutoff
+    const clonedGroup = await app.action('groupClone', {
+      sourceRoom: created.room,
+      sourceChat: created.chat,
+      name: 'Cloned Group',
+    });
+    const clonedRoom = app.state().rooms.find((r) => r.id === clonedGroup.room);
+    const clonedCharlie = clonedRoom.group.members.find((m) => m.name === 'Charlie');
+    assert.ok(clonedCharlie.arrivalTurn, 'Cloned newcomer must keep non-null arrivalTurn');
+    const clonedThread = app.thread(clonedGroup.chat);
+    const charlieInspect = await app.action('inspect', {
+      chat: clonedGroup.chat,
+      leaf: clonedThread.chat.leaf,
+      speakerId: clonedCharlie.id,
+      profile,
+    });
+    assert.ok(
+      !JSON.stringify(charlieInspect.messages).includes('GROUP_CLONE_PRE_ARRIVAL_SECRET_123'),
+      'Cloned group newcomer must NOT see pre-arrival secret',
+    );
+
+    // P2-7: new chat in group room starts empty (no unattributed placeholder greeting)
+    const second = await app.action('new', { room: created.room });
+    const secondThread = app.thread(second.chat);
+    assert.equal(secondThread.turns.length, 0);
+    assert.equal(secondThread.chat.leaf, null);
+
+    // P2-1: in second chat, Charlie still sees the current user draft turn
+    const secondInspect = await app.action('inspect', {
+      chat: second.chat,
+      leaf: null,
+      text: 'HELLO_SECOND_CHAT',
+      speakerId: charlieM.id,
+      profile,
+    });
+    assert.ok(
+      JSON.stringify(secondInspect.messages).includes('HELLO_SECOND_CHAT'),
+      'Newcomer must see current user message in a second group chat',
+    );
+
+    // P3-1: clone with conversation:false must not copy source chat title
+    const emptyClone = await app.action('groupClone', {
+      sourceRoom: created.room,
+      sourceChat: created.chat,
+      name: 'Fresh Empty Clone',
+      options: { conversation: false, memories: false, appearance: false, apps: false },
+    });
+    const emptyChat = app.state().chats.find((c) => c.id === emptyClone.chat);
+    assert.equal(emptyChat.title, 'Fresh Empty Clone');
   } finally {
     app.close();
     rmSync(dir, { recursive: true, force: true });

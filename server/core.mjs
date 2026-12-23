@@ -517,6 +517,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const card = getRoom(room).card;
     const id = uid();
     run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, 'New chat', Date.now());
+    if (groups.isGroup(room)) {
+      return { room, chat: id };
+    }
     const leaf = append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
     const initial = personas.initial();
     if (initial) tree.setContext({ id, leaf }, initial);
@@ -1373,6 +1376,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (prevSp) {
             speaker = allMembers.find((m) => m.id === prevSp.speakerId);
             ensure(speaker && speaker.active, `${prevSp.speakerName} has left this group and cannot generate new replies.`);
+          }
+        } else if (mode === 'retry' && target) {
+          const sibling = one(
+            `SELECT id FROM turns WHERE chat=? AND parent=? AND role='assistant' ORDER BY rowid DESC LIMIT 1`,
+            chat.id,
+            target.id,
+          );
+          const lastAsst = sibling || one(
+            `SELECT id FROM turns WHERE chat=? AND role='assistant' ORDER BY rowid DESC LIMIT 1`,
+            chat.id,
+          );
+          const prevSp = lastAsst ? groups.getTurnSpeaker(lastAsst.id) : null;
+          if (prevSp) {
+            const candidate = allMembers.find((m) => m.id === prevSp.speakerId);
+            if (candidate?.active) speaker = candidate;
           }
         }
         if (!speaker) speaker = activeMembers[0];
@@ -2746,9 +2764,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         groups.createGroup(groupId);
 
         const memberIdMap = new Map();
+        const sourceMembers = groups.isGroup(sourceRoomId)
+          ? groups.listMembers(sourceRoomId, { includeInactive: true })
+          : [];
         let primaryFoundingMember = null;
         if (groups.isGroup(sourceRoomId)) {
-          for (const m of groups.listMembers(sourceRoomId, { includeInactive: true })) {
+          for (const m of sourceMembers) {
             const img = groups.getMemberImage(m.id);
             const cloned = groups.addMember(groupId, {
               sourceRoomId: m.sourceRoom,
@@ -2776,12 +2797,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const newChatId = uid();
         const now = Date.now();
         let newLeaf = null;
-        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', newChatId, groupId, srcChat.title || groupName, null, srcChat.note || '', srcChat.persona || 'You', now);
+        const cloneTitle = opts.conversation ? (srcChat.title || groupName) : groupName;
+        const cloneNote = opts.conversation ? (srcChat.note || '') : '';
+        const clonePersona = opts.conversation ? (srcChat.persona || 'You') : 'You';
+        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', newChatId, groupId, cloneTitle, null, cloneNote, clonePersona, now);
 
-        const srcInstr = one('SELECT system,depth FROM instructions WHERE chat=?', sourceChatId);
-        if (srcInstr) run('INSERT OR REPLACE INTO instructions VALUES(?,?,?)', newChatId, srcInstr.system, srcInstr.depth);
-        const srcPersona = one('SELECT description FROM persona_details WHERE chat=?', sourceChatId);
-        if (srcPersona) run('INSERT OR REPLACE INTO persona_details VALUES(?,?)', newChatId, srcPersona.description);
+        if (opts.conversation) {
+          const srcInstr = one('SELECT system,depth FROM instructions WHERE chat=?', sourceChatId);
+          if (srcInstr) run('INSERT OR REPLACE INTO instructions VALUES(?,?,?)', newChatId, srcInstr.system, srcInstr.depth);
+          const srcPersona = one('SELECT description FROM persona_details WHERE chat=?', sourceChatId);
+          if (srcPersona) run('INSERT OR REPLACE INTO persona_details VALUES(?,?)', newChatId, srcPersona.description);
+        }
 
         if (opts.conversation) {
           const turnMap = new Map();
@@ -2817,6 +2843,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               parsed.edits = Object.fromEntries(
                 Object.entries(parsed.edits).map(([tid, ed]) => [mapId(turnMap, tid), ed]),
               );
+            }
+            if (Array.isArray(parsed.summaries)) {
+              parsed.summaries = parsed.summaries
+                .map((s) => {
+                  const ids = Array.isArray(s?.ids) ? s.ids.map((tid) => mapId(turnMap, tid)).filter(Boolean) : [];
+                  return ids.length ? { ...s, ids } : null;
+                })
+                .filter(Boolean);
             }
             run('INSERT INTO context_versions VALUES(?,?,?)', mapId(ctxMap, c.id), newChatId, JSON.stringify(parsed));
           }
@@ -2856,10 +2890,67 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               if (gm) run('INSERT INTO games VALUES(?,?)', newTid, gm.state);
               const lv = one('SELECT document FROM live_views WHERE turn=?', t.id);
               if (lv) run('INSERT INTO live_views VALUES(?,?)', newTid, lv.document);
+              const csvRows = all('SELECT state,summary,kind,created_at FROM canvas_save_versions WHERE turn=? ORDER BY rowid', t.id);
+              for (const sv of csvRows) {
+                run('INSERT INTO canvas_save_versions(id,chat,turn,state,summary,kind,created_at) VALUES(?,?,?,?,?,?,?)', uid(), newChatId, newTid, sv.state, sv.summary, sv.kind, sv.created_at);
+              }
+              const ch = one('SELECT hidden_at FROM canvas_hidden WHERE turn=?', t.id);
+              if (ch) run('INSERT INTO canvas_hidden(turn,chat,hidden_at) VALUES(?,?,?)', newTid, newChatId, ch.hidden_at);
             }
           }
           newLeaf = mapId(turnMap, srcChat.leaf);
           run('UPDATE chats SET leaf=? WHERE id=?', newLeaf, newChatId);
+
+          // P1-1: preserve source-group member arrival boundaries so cloned newcomers cannot see pre-arrival secrets.
+          if (groups.isGroup(sourceRoomId)) {
+            for (const m of sourceMembers) {
+              if (m.allowEarlierHistory || !m.arrivalTurn) continue;
+              const cloned = memberIdMap.get(m.id);
+              if (!cloned) continue;
+              const mappedTurn =
+                m.arrivalChat === sourceChatId && turnMap.has(m.arrivalTurn)
+                  ? turnMap.get(m.arrivalTurn)
+                  : newLeaf;
+              run(
+                'UPDATE group_members SET arrival_chat=?, arrival_turn=? WHERE id=?',
+                newChatId,
+                mappedTurn,
+                cloned.id,
+              );
+            }
+          }
+        }
+
+        if (opts.apps) {
+          const srcVaultApps = all('SELECT id,title,description,html,version,state,created_at,updated_at FROM vault_apps WHERE room=? AND deleted_at IS NULL', sourceRoomId);
+          for (const va of srcVaultApps) {
+            const newAppId = uid();
+            run(
+              'INSERT INTO vault_apps(id,room,title,description,html,version,state,source_chat,source_turn,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL,NULL,?,?,NULL)',
+              newAppId,
+              groupId,
+              va.title,
+              va.description,
+              va.html,
+              va.version,
+              va.state,
+              va.created_at,
+              va.updated_at,
+            );
+            const vers = all('SELECT version,title,html,note,created_at FROM vault_app_versions WHERE app_id=? ORDER BY version', va.id);
+            for (const v of vers) {
+              run(
+                'INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,?,?,?,?,?)',
+                uid(),
+                newAppId,
+                v.version,
+                v.title,
+                v.html,
+                v.note,
+                v.created_at,
+              );
+            }
+          }
         }
 
         if (opts.memories) {
@@ -2906,20 +2997,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(groups.isGroup(roomId), 'Choose a group room.');
       ensure(!groups.isGroup(sourceRoomId), 'Choose an individual character.');
       const src = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown character.');
-      const activeChat = p.chat ? one('SELECT id,leaf FROM chats WHERE id=? AND room=?', p.chat, roomId) : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
+      const activeChat = p.chat != null && p.chat !== ''
+        ? ensure(one('SELECT id,leaf FROM chats WHERE id=? AND room=?', String(p.chat), roomId), 'Stale chat; reopen Cast and try again.')
+        : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
       const member = groups.addMember(roomId, {
         sourceRoomId: src.id,
         card: src.card,
         image: src.image,
         arrivalChat: activeChat?.id || null,
         arrivalTurn: activeChat?.leaf || null,
-        allowEarlierHistory: !!p.allowEarlierHistory,
+        allowEarlierHistory: p.allowEarlierHistory === true,
       });
       result = { member };
     } else if (type === 'groupRemoveMember') {
       const roomId = clean(p.room, 120);
       const memberId = clean(p.memberId, 120);
       ensure(groups.isGroup(roomId), 'Choose a group room.');
+      const activeCount = groups.listMembers(roomId, { includeInactive: false }).length;
+      ensure(activeCount > 1, 'A group must keep at least one active character.');
       const member = groups.removeMember(roomId, memberId);
       result = { member };
     } else if (type === 'groupUpdateMember') {

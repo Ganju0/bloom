@@ -295,12 +295,13 @@ export function GroupCastModal({
     setBusy(true);
     setError('');
     try {
-      await act('groupAddMember', {
+      const res = await act('groupAddMember', {
         room: room.id,
         sourceRoom: addSource,
         chat: chatId,
         allowEarlierHistory: addAllowEarlier,
       });
+      if (res) setAddAllowEarlier(false);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not add character.');
     } finally {

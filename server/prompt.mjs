@@ -302,11 +302,33 @@ export function assemble(
     if (idx >= 0) {
       path = path.slice(idx + 1);
       omissions.push(`Earlier messages omitted · ${card.name} joined later.`);
+      if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
+    } else if (group.speaker.arrivalChat && chat.id && group.speaker.arrivalChat !== chat.id) {
+      // Different chat (e.g. a new chat, restored chat, or cloned chat): hide turns older than joinedAt, never drop current draft/latest turn.
+      const joinedAt = Number(group.speaker.joinedAt || 0);
+      const before = path.length;
+      if (joinedAt > 0) {
+        path = path.filter((t, i) => t.id === 'draft' || i === path.length - 1 || (Number(t.at || 0) >= joinedAt));
+      }
+      if (path.length < before) {
+        omissions.push(`Earlier messages omitted · ${card.name} joined later.`);
+        if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
+      }
     } else {
-      path = [];
-      omissions.push(`Earlier messages omitted · ${card.name} had not joined on this branch.`);
+      // Same chat (or unlinked arrivalTurn) but arrivalTurn not on this branch: keep turns >= joinedAt + draft/current user turn.
+      const joinedAt = Number(group.speaker.joinedAt || 0);
+      const kept = path.filter(
+        (t, i) =>
+          t.id === 'draft' ||
+          (i === path.length - 1 && t.role === 'user') ||
+          (joinedAt > 0 && Number(t.at || 0) >= joinedAt),
+      );
+      if (kept.length < path.length) {
+        omissions.push(`Earlier messages omitted · ${card.name} had not joined on this branch.`);
+        if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
+      }
+      path = kept;
     }
-    if (chat.summaries?.length) effectiveChat = { ...chat, summaries: [] };
   }
   const recordedRolls = [];
   const macroSeed = (chat.id || '') + ':' + path.length + ':' + (path.at(-1)?.content || '');

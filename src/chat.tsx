@@ -389,7 +389,7 @@ function Message({
       {!user && !opening && (
         <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
       )}
-      {!user && !opening && !comparison && (
+      {!user && !opening && !comparison && !room.group && (
         <Btn
           label="Compare with another model"
           icon="Columns2"
