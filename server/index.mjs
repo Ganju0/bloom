@@ -79,6 +79,19 @@ export function app({
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const url = new URL(req.url, 'http://local');
       const path = url.pathname;
+      const canvasCsp = () => {
+        const rawHost = String(req.headers?.host || '').trim();
+        const host = /^[a-zA-Z0-9.\[\]:-]+$/.test(rawHost) ? rawHost : '';
+        const origins = host
+          ? req.socket?.encrypted
+            ? [`https://${host}`]
+            : [`https://${host}`, `http://${host}`]
+          : [];
+        const imgPaths = ['/api/media', '/api/art', '/api/portrait', '/api/picture', '/api/background'];
+        const imgSources = [...origins.flatMap((o) => imgPaths.map((p) => o + p)), 'data:', 'blob:'].join(' ');
+        const mediaSources = [...origins.map((o) => o + '/api/media'), 'data:', 'blob:'].join(' ');
+        return `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${imgSources}; media-src ${mediaSources}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`;
+      };
       if (req.method === 'POST' && path.startsWith('/api/')) {
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
         const chunks = [];
@@ -190,8 +203,7 @@ export function app({
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy':
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+          'Content-Security-Policy': canvasCsp(),
         });
         return res.end(canvasBridge(t.state,t.lastResult)+html);
       }
@@ -200,8 +212,7 @@ export function app({
         if (!app) return json({ error: 'Saved app not found.' }, 404);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy':
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; form-action 'none'; base-uri 'none'; frame-ancestors 'self'",
+          'Content-Security-Policy': canvasCsp(),
         });
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         return res.end(canvasBridge(app.state, null) + bridge + app.html);
@@ -236,8 +247,7 @@ export function app({
         if (!scene) return json({ error: 'No live wallpaper.' }, 404);
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy':
-            "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+          'Content-Security-Policy': canvasCsp(),
         });
         return res.end(scene);
       }

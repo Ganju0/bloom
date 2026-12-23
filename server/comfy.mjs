@@ -1348,7 +1348,7 @@ export const comfyTools = [
     function: {
       name: 'comfy_list_media',
       description:
-        'List recent images and videos saved in this room’s Gallery (with their IDs, prompts, and workflows) so you can reference them as input images (using "media:<id>") or set one as the room wallpaper.',
+        'List recent images and videos saved in this room’s Gallery (with their IDs, /api/media?id=... URLs, prompts, and workflows) so you can embed them in HTML Canvas apps or wallpapers (<img src="...">, <video src="...">, CSS background-image), reference them as input images (using "media:<id>"), or set one as the room wallpaper.',
       parameters: {
         type: 'object',
         properties: {
@@ -1435,6 +1435,10 @@ export const comfyTools = [
             type: 'string',
             enum: ['both', 'desktop', 'mobile'],
             description: 'Optional: automatically set the generated image as this room’s wallpaper once finished.',
+          },
+          wait: {
+            type: 'boolean',
+            description: 'Optional: set true to wait for generation to finish and return the saved Gallery media IDs and /api/media?id=... URLs so you can immediately embed them in an HTML Canvas app, visual novel, or HTML wallpaper in the same reply.',
           },
         },
         required: ['workflowId'],

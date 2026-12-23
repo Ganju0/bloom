@@ -1791,6 +1791,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                   const items = media.listRoomMedia(chat.room, args.limit).map((a) => ({
                     id: a.id,
                     kind: a.kind,
+                    url: '/api/media?id=' + encodeURIComponent(a.id),
                     prompt: a.prompt,
                     workflowName: a.workflowName,
                     createdAt: a.createdAt,
@@ -1894,6 +1895,46 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       prompt: created.promptText,
                       at: Date.now(),
                     };
+                  } else if (args.wait && !liveComfy.confirm) {
+                    const done = await media.awaitJobCompletion(created.id, controller.signal);
+                    if (!done.ok) {
+                      payload = {
+                        error: done.error || 'Media generation did not complete.',
+                        jobId: created.id,
+                        ...(submitOutcome?.promptId ? { promptId: submitOutcome.promptId } : {}),
+                        status: done.status,
+                        workflow: created.workflowName,
+                      };
+                      entryLog = {
+                        tool: fn,
+                        workflow: created.workflowName,
+                        status: 'error',
+                        error: payload.error,
+                        prompt: created.promptText,
+                        at: Date.now(),
+                      };
+                    } else {
+                      payload = {
+                        jobId: created.id,
+                        ...(submitOutcome?.promptId ? { promptId: submitOutcome.promptId } : {}),
+                        status: 'done',
+                        workflow: created.workflowName,
+                        applied: created.values,
+                        media: done.media,
+                        ...(wp ? { setWallpaper: wp } : {}),
+                      };
+                      entryLog = {
+                        tool: fn,
+                        workflow: created.workflowName,
+                        status: 'ok',
+                        summary:
+                          done.media.length +
+                          (done.media.length === 1 ? ' item ready' : ' items ready') +
+                          (wp ? ' · wallpaper' : ''),
+                        prompt: created.promptText,
+                        at: Date.now(),
+                      };
+                    }
                   } else {
                     payload = {
                       jobId: created.id,
