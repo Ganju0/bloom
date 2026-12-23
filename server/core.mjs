@@ -279,6 +279,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (thinking !== undefined) saveThinking(id, thinking);
   }
   const refreshes = new Map();
+  const thinkingEpochs = new Map();
+  const bumpThinkingEpoch = (id) => thinkingEpochs.set(id, (thinkingEpochs.get(id) || 0) + 1);
   const lastAutoRefresh = new Map();
   const probes = new Map();
   // The readiness event, model selection and first token can arrive together.
@@ -2525,6 +2527,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const nextKey = p.clearKey ? '' : (typeof p.key === 'string' && p.key !== '' ? p.key : existing.key || '');
       const updated = { id: existing.id, name: nextName, url: nextUrl, key: nextKey, provider: engine };
       probes.delete(existing.id);
+      bumpThinkingEpoch(existing.id);
       const request = discover(fetcher, updated, true);
       refreshes.set(existing.id, request);
       try {
@@ -2556,6 +2559,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       refreshes.delete(p.id);
       if (before !== p.provider) {
         probes.delete(p.id);
+        bumpThinkingEpoch(p.id);
         transaction(() => {
           run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
           saveCatalog(p.id, {}, {}, undefined, {}, {});
@@ -2566,6 +2570,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       // Only the newest discovery for this connection can replace its catalog.
       const engine = type === 'provider' ? 'auto' : c.provider;
       probes.delete(c.id);
+      if (type === 'provider') bumpThinkingEpoch(c.id);
       const request = discover(fetcher, { ...c, provider: engine }, true);
       refreshes.set(c.id, request);
       try {
@@ -2598,9 +2603,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const modelId = clean(p.model, 240);
       const modelList = JSON.parse(c.models || '[]');
       ensure(modelList.includes(modelId), 'Model is not on this connection.');
+      const epoch = thinkingEpochs.get(c.id) || 0;
       const probed = await probeThinkingLevels(fetcher, c, modelId);
       transaction(() => {
-        if (!one('SELECT 1 FROM connections WHERE id=?', c.id)) return;
+        if ((thinkingEpochs.get(c.id) || 0) !== epoch) return;
+        const liveConn = one('SELECT * ' + connections + ' WHERE id=?', c.id);
+        if (!liveConn || liveConn.url !== c.url || liveConn.provider !== c.provider) return;
+        const liveModels = JSON.parse(liveConn.models || '[]');
+        if (!liveModels.includes(modelId)) return;
         const fresh = liveThinkingJson(c.id);
         const current = fresh ? JSON.parse(fresh) : {};
         saveThinking(c.id, { ...current, [modelId]: probed });
@@ -2609,6 +2619,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'disconnect') {
       probes.delete(p.id);
       refreshes.delete(p.id);
+      bumpThinkingEpoch(p.id);
       run('DELETE FROM connections WHERE id=?', p.id);
     } else if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');

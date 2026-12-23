@@ -391,7 +391,7 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     const supported = parameterList(entry.supported_parameters);
     if (supported)
       capabilities.set(entry.id, restrictParameters(capabilities.get(entry.id), supported));
-    const levels = entryThinkingLevels(entry, supported, connection.provider);
+    const levels = entryThinkingLevels(entry, supported, modelProvider(connection, entry.id));
     if (levels.length) {
       thinkingLevels.set(entry.id, { levels, source: 'discovered', checkedAt: now });
     }

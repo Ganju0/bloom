@@ -12,7 +12,7 @@
   "server/context.mjs": "d4533927b98794612fcfdad4d9e18787e2e7e1ca40b48c0efb1702f3b1ac6451",
   "server/engines.mjs": "0c1fc22be8c76a6ce3355acddaa8d4049d693d38d9de71426588fa025d8d15b4",
   "server/horde.mjs": "c9b52ce044db1a1a304866743a6dc43a88f7f20f6635e9c449a662f1137ff46b",
-  "server/inference.mjs": "4b922a6ca66b9cd8c6c206838f901d91e9f006265c4fbd55c5edeb768c2e2d14",
+  "server/inference.mjs": "e25537403091c70eda23d4e86cb3cef534d50d77118a3e3a16f2eeecc0fa8dec",
   "server/lore-pattern.mjs": "92a24f6a972c5c6364fed344897298ce25aa9fa7dbeb251f29bd507865fca442",
   "server/lore.mjs": "ca5d12f812ddb15f8ccf2af82b6d599cbb65874c8954b1838d8cb42cdef77658",
   "server/memory.mjs": "817e3896ab88f6277fc41aeb22c632682f514c2935c0f306ba3d0dfc4cec298e",

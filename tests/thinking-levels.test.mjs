@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCore } from '../server/core.mjs';
 import { normalizeThinkingLevels, parameters, THINKING_LEVELS } from '../server/providers.mjs';
-import { probeThinkingLevels } from '../server/inference.mjs';
+import { discover, probeThinkingLevels } from '../server/inference.mjs';
 
 function makeDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-thinking-'));
@@ -226,4 +226,120 @@ test('Ollama budget precedence, xhigh wire alias, JSON-escaped/rejected enum par
   const fb = await probeThinkingLevels(unsupportedFetcher, { url: 'http://example.invalid/v1', provider: 'compatible', key: '' }, 'm1');
   assert.deepEqual(fb.levels, []);
   assert.equal(fb.source, 'fallback');
+});
+
+test('discover resolves auto provider on openrouter.ai to 5 thinking levels', async () => {
+  const fetcher = async (url) => {
+    if (String(url).endsWith('/models')) {
+      return new Response(
+        JSON.stringify({
+          data: [{ id: 'anthropic/claude-sonnet-4', supported_parameters: ['reasoning'] }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const out = await discover(fetcher, {
+    url: 'https://openrouter.ai/api/v1',
+    provider: 'auto',
+    key: '',
+  });
+  assert.deepEqual(out.thinkingLevels['anthropic/claude-sonnet-4']?.levels, [
+    'minimal',
+    'low',
+    'medium',
+    'high',
+    'max',
+  ]);
+});
+
+test('stale probeThinkingLevels does not overwrite concurrent URL or provider edit', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-thinking-stale-'));
+  let releaseProbe;
+  const probeGate = new Promise((r) => { releaseProbe = r; });
+  const fetcher = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/models')) {
+      return new Response(JSON.stringify({ data: [{ id: 'a' }] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (u.endsWith('/chat/completions')) {
+      await probeGate;
+      return new Response(
+        JSON.stringify({ error: { message: 'Supported values are: "low", "high"' } }),
+        { status: 400, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    return new Response('{}', { status: 404 });
+  };
+  const app = createCore(join(dir, 'bloom.db'), { fetcher });
+  try {
+    const conn = await app.action('connect', {
+      name: 'Test',
+      url: 'https://old.example/v1',
+      provider: 'compatible',
+      key: '',
+    });
+    const probePromise = app.action('probeThinkingLevels', {
+      connection: conn.connection,
+      model: 'a',
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    await app.action('editConnection', {
+      id: conn.connection,
+      name: 'Test',
+      url: 'https://new.example/v1',
+      provider: 'compatible',
+    });
+    releaseProbe();
+    await probePromise;
+    const st = app.state();
+    const row = st.connections.find((x) => x.id === conn.connection);
+    assert.equal(row.url, 'https://new.example/v1');
+    assert.deepEqual(row.thinkingLevels || {}, {});
+
+    // Also verify concurrent provider change invalidates an in-flight probe
+    let releaseProbe2;
+    const probeGate2 = new Promise((r) => { releaseProbe2 = r; });
+    const app2 = createCore(join(mkdtempSync(join(tmpdir(), 'bloom-thinking-stale2-')), 'bloom.db'), {
+      fetcher: async (url) => {
+        const u = String(url);
+        if (u.endsWith('/models')) {
+          return new Response(JSON.stringify({ data: [{ id: 'a' }] }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        await probeGate2;
+        return new Response(
+          JSON.stringify({ error: { message: 'Supported values are: "low", "high"' } }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } },
+        );
+      },
+    });
+    try {
+      const conn2 = await app2.action('connect', {
+        name: 'Test2',
+        url: 'https://same.example/v1',
+        provider: 'compatible',
+        key: '',
+      });
+      const p2 = app2.action('probeThinkingLevels', { connection: conn2.connection, model: 'a' });
+      await new Promise((r) => setTimeout(r, 20));
+      await app2.action('provider', { id: conn2.connection, provider: 'openai' });
+      releaseProbe2();
+      await p2;
+      const row2 = app2.state().connections.find((x) => x.id === conn2.connection);
+      assert.equal(row2.provider, 'openai');
+      assert.deepEqual(row2.thinkingLevels || {}, {});
+    } finally {
+      app2.close();
+    }
+  } finally {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
