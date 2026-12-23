@@ -1,5 +1,5 @@
 import { replaceCanvasHtml } from '../server/canvas-html.mjs';
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { api, branch, type Thread, type ContextEdit, type ContextEdits, type Action } from './api';
 import { FindList } from './menus';
 import type { Prompt, PromptProfile } from './inspector';
@@ -74,12 +74,26 @@ function editSummary(entry: ContextEdit | undefined, turnRole: string) {
 
 export function ContextEditor({ thread, act, initial, draft, close, preview }: Props) {
   const [opened] = useState(thread.chat);
-  const [path] = useState(() => branch(thread));
+  const [path, setPath] = useState(() => branch(thread));
   const [index, choose] = useState(() => path.findIndex((t) => t.id === initial));
   const [onlyChanged, filter] = useState(false);
   const [proposal, propose] = useState<{ edits: ContextEdits; result: Prompt }>();
   const [busy, wait] = useState(false);
   const [error, report] = useState('');
+  useEffect(() => {
+    if (!path.some((t) => t.bodyDeferred)) return;
+    let cancelled = false;
+    api<Thread>('thread?id=' + encodeURIComponent(opened.id) + '&leaf=' + encodeURIComponent(opened.leaf))
+      .then((full) => {
+        if (!cancelled) setPath(branch(full));
+      })
+      .catch(() => {
+        if (!cancelled) report('Could not load full messages.');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [opened.id, opened.leaf]);
   const root = useRef<HTMLDivElement>(null);
   const edits = opened.edits || {};
   const count = Object.keys(edits).length;

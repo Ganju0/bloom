@@ -34,7 +34,7 @@ import {
   type ModelChoice,
   type ComfyStudioDraft,
   type LlamaSwapSummary,
-  type Thread,
+  type Thread, type Turn,
   type Action,
   type SystemInfo,
   type Tuning,
@@ -310,21 +310,60 @@ function Bloom() {
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
   const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
-  async function load(key: string) {
+  const pageSizeRef = useRef(prefs.pageSize ?? 50);
+  pageSizeRef.current = prefs.pageSize ?? 50;
+
+  function mergeHydrated(prevThread: Thread | undefined, nextThread: Thread, keepHydrated = true): Thread {
+    if (!keepHydrated || !prevThread || prevThread.chat.id !== nextThread.chat.id || !nextThread.pagedBodies)
+      return nextThread;
+    const prevById = new Map(prevThread.turns.map((t) => [t.id, t]));
+    let reused = false;
+    const turns = nextThread.turns.map((t) => {
+      if (!t.bodyDeferred) return t;
+      const old = prevById.get(t.id);
+      if (old && !old.bodyDeferred && old.revision === t.revision) {
+        reused = true;
+        return old;
+      }
+      return t;
+    });
+    return reused ? { ...nextThread, turns } : nextThread;
+  }
+
+  async function hydrateTurns(chatId: string, ids: string[], leaf?: string, isSplit = false) {
+    if (!ids.length) return;
+    const fetched = await api<Turn[]>('turnPage', { chat: chatId, ...(leaf ? { leaf } : {}), ids });
+    if (!fetched?.length) return;
+    const byId = new Map(fetched.map((t) => [t.id, t]));
+    const apply = (prev: Thread | undefined) => {
+      if (!prev || prev.chat.id !== chatId) return prev;
+      return {
+        ...prev,
+        turns: prev.turns.map((t) => byId.get(t.id) ?? t),
+      };
+    };
+    if (isSplit) setSplitThread((prev) => apply(prev));
+    else setThreads((prev) => ({ ...prev, [chatId]: apply(prev[chatId]) || prev[chatId] }));
+  }
+
+  async function load(key: string, keepHydratedArg?: unknown) {
+    const keepHydrated = typeof keepHydratedArg === 'boolean' ? keepHydratedArg : true;
     // A full read may finish after a newer checkpoint, including one replayed on wake.
     const read: { patch?: Checkpoint } = {};
     reads.current.set(key, read);
+    const limit = pageSizeRef.current || 50;
     try {
-      const result = await api<Thread>('thread?id=' + key + '&compact=1');
+      const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit);
       const thread = withCheckpoint(result, read.patch);
-      if (reads.current.get(key) === read) setThreads((prev) => ({ ...prev, [key]: thread }));
+      if (reads.current.get(key) === read)
+        setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
       if (key === views.current.id && views.current.splitLeaf) {
         const leaf = views.current.splitLeaf;
         const token = ++splitRead.current;
-        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf))
+        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf) + '&compact=1&pageSize=' + limit)
           .then((t) => {
             if (splitRead.current === token && views.current.id === key && views.current.splitLeaf === leaf)
-              setSplitThread(t);
+              setSplitThread((prev) => mergeHydrated(prev, t, keepHydrated));
           })
           .catch(() => {});
       }
@@ -333,6 +372,14 @@ function Bloom() {
       if (reads.current.get(key) === read) reads.current.delete(key);
     }
   }
+  const prevPageSize = useRef(prefs.pageSize ?? 50);
+  useEffect(() => {
+    const nextSize = prefs.pageSize ?? 50;
+    if (prevPageSize.current === nextSize) return;
+    prevPageSize.current = nextSize;
+    if (views.current.id) void load(views.current.id, false);
+    if (views.current.other && views.current.other !== views.current.id) void load(views.current.other, false);
+  }, [prefs.pageSize]);
   function refresh() {
     const request = api<Data>('state').then((d) => {
       if (stateRequest.current !== request) return;
@@ -418,7 +465,7 @@ function Bloom() {
     setSplitThread(undefined);
     const token = ++splitRead.current;
     try {
-      const t = await api<Thread>('thread?id=' + chatId + '&leaf=' + encodeURIComponent(leafId));
+      const t = await api<Thread>('thread?id=' + chatId + '&leaf=' + encodeURIComponent(leafId) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
       if (splitRead.current === token) setSplitThread(t);
     } catch (e) {
       if (splitRead.current === token) errorOf(e);
@@ -435,7 +482,7 @@ function Bloom() {
       const result = await api(type, localCursor ? { ...input, local: true } : input);
       if (localCursor && result?.leaf) {
         setSplitLeaf(result.leaf);
-        const t = await api<Thread>('thread?id=' + id + '&leaf=' + encodeURIComponent(result.leaf));
+        const t = await api<Thread>('thread?id=' + id + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
         setSplitThread(t);
         return result;
       }
@@ -1060,6 +1107,10 @@ function Bloom() {
         owner={secondary ? 'second' : 'first'}
         room={room!}
         thread={t}
+        pageSize={prefs.pageSize ?? 50}
+        hydrateTurns={(ids) =>
+          hydrateTurns(key, ids, secondary && split === id && splitLeaf ? splitLeaf : undefined, secondary && split === id && !!splitLeaf)
+        }
         installedApps={data?.installedApps || []}
         models={lineups[key]}
         regens={regens}

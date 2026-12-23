@@ -255,11 +255,39 @@ export function BranchTree({
   const [editing, rename] = useState<{ turn: string; name: string }>();
   const update = (turn: string, change: object) =>
     act('branchLabel', { chat: thread.chat.id, turn, ...change });
-  const [searching, search] = useState(false);
+  const [query, setQuery] = useState('');
+  const searching = !!query.trim();
+  const [serverMatches, setServerMatches] = useState<Map<string, string> | null>(null);
+  useEffect(() => {
+    const q = query.trim();
+    if (!q || !thread.pagedBodies) {
+      setServerMatches(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api<{ total: number; matches: { id: string; snippet: string }[] }>('searchTurns', {
+        chat: thread.chat.id,
+        leaf: thread.chat.leaf,
+        query: q,
+      })
+        .then((res) => {
+          if (!cancelled) setServerMatches(new Map(res.matches.map((m) => [m.id, m.snippet])));
+        })
+        .catch(() => {
+          if (!cancelled) setServerMatches(null);
+        });
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query, thread.chat.id, thread.chat.leaf, thread.pagedBodies]);
   const [folded, fold] = useState(new Set<string>()),
     [leaves, only] = useState(false);
   const active = new Set(branch(thread).map((t) => t.id));
-  const text = (t: Turn) => (t.role === 'user' ? t.content : preview(t.content));
+  const text = (t: Turn) =>
+    t.bodyDeferred ? (t.preview || '') : t.role === 'user' ? t.content : preview(t.content);
   const map = new Map<string | null, Turn[]>();
   const ids = new Map<string, number>();
   thread.turns.forEach((t, i) => {
@@ -317,7 +345,7 @@ export function BranchTree({
           change={(v) => {
             only(v);
             filterStars(false);
-            search(false);
+            setQuery('');
           }}
         />
         <Switch
@@ -326,7 +354,7 @@ export function BranchTree({
           change={(v) => {
             filterStars(v);
             only(false);
-            search(false);
+            setQuery('');
           }}
         />
         {!flat && !!folded.size && (
@@ -334,7 +362,7 @@ export function BranchTree({
         )}
       </div>
       <FindList
-        onQuery={(q) => search(!!q)}
+        onQuery={(q) => setQuery(q)}
         key={String(leaves) + stars}
         items={rows}
         current={
@@ -348,7 +376,14 @@ export function BranchTree({
         }
         search="Search branches"
         extract={({ t }) =>
-          ids.get(t.id) + ' ' + (labels[t.id]?.name || '') + ' ' + text(t) + ' ' + t.model
+          ids.get(t.id) +
+          ' ' +
+          (labels[t.id]?.name || '') +
+          ' ' +
+          text(t) +
+          ' ' +
+          t.model +
+          (serverMatches?.has(t.id) ? ' ' + query + ' ' + (serverMatches.get(t.id) || '') : '')
         }
         row={({ t, depth, count }) => (
           <div
@@ -391,7 +426,7 @@ export function BranchTree({
                     <small>{text(t).slice(0, 64)}</small>
                   </>
                 ) : (
-                  text(t).slice(0, 92)
+                  (serverMatches?.get(t.id) || text(t)).slice(0, 92)
                 )}
               </span>
             </button>

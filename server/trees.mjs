@@ -1,5 +1,17 @@
 import { validSummaries } from './context.mjs';
+import { visibleReply } from './transcript.mjs';
+import { extractCanvasHtml, replaceCanvasHtml } from './canvas-html.mjs';
 import { randomUUID as uid } from 'node:crypto';
+
+export const DEFAULT_MESSAGE_PAGE_SIZE = 50;
+export const MIN_MESSAGE_PAGE_SIZE = 10;
+export const MAX_MESSAGE_PAGE_SIZE = 200;
+
+export function clampPageSize(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return DEFAULT_MESSAGE_PAGE_SIZE;
+  return Math.min(MAX_MESSAGE_PAGE_SIZE, Math.max(MIN_MESSAGE_PAGE_SIZE, Math.round(n)));
+}
 
 // Existing chats retain their original settings as the baseline for unedited paths.
 // Descendants share an immutable revision until the user changes the selected path.
@@ -162,7 +174,15 @@ export function trees({ one, all, run, tests }) {
     };
   }
 
-  function transcript(chat) {
+  function turnPreview(role, content) {
+    const text = role === 'user'
+      ? (content || '').trim()
+      : (visibleReply(content || '') || (extractCanvasHtml(content || '') ? 'Canvas' : content ? 'No visible text' : 'Writing…'));
+    return text.length > 160 ? text.slice(0, 160) : text;
+  }
+
+  function transcript(chat, opts = {}) {
+    const { compact = false, pageSize = DEFAULT_MESSAGE_PAGE_SIZE, keepIds } = opts;
     const turns = all(
       `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
@@ -172,11 +192,116 @@ export function trees({ one, all, run, tests }) {
       chat.id,
     );
     const parents = new Map(turns.map((t) => [t.id, t.parent]));
+    const pathList = [];
     const path = new Set();
-    for (let id = chat.leaf; id && !path.has(id); id = parents.get(id)) path.add(id);
-    return turns.map(({ ownHead, ...turn }) =>
+    for (let id = chat.leaf; id && !path.has(id); id = parents.get(id)) {
+      path.add(id);
+      pathList.push(id);
+    }
+    pathList.reverse();
+    let hydrate = null;
+    if (compact) {
+      const limit = clampPageSize(pageSize);
+      hydrate = new Set(pathList.slice(-limit));
+      if (keepIds) {
+        for (const id of keepIds) if (id) hydrate.add(id);
+      }
+      if (pathList.length > limit && keepIds?.has(pathList[pathList.length - limit - 1])) {
+        hydrate.add(pathList[pathList.length - limit - 1]);
+      }
+    }
+    return turns.map(({ ownHead, ...turn }) => {
+      const resolved = resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead);
+      if (!hydrate || hydrate.has(turn.id)) return resolved;
+      const fullContent = resolved.content || '';
+      const hasCanvas = resolved.role === 'assistant' && !!extractCanvasHtml(fullContent);
+      const { greetingSource: _gs, ...rest } = resolved;
+      return {
+        ...rest,
+        content: '',
+        thought: '',
+        loreEvents: null,
+        bodyDeferred: true,
+        preview: turnPreview(resolved.role, fullContent),
+        bodyChars: (resolved.role === 'assistant' ? replaceCanvasHtml(fullContent) : fullContent).length,
+        ...(hasCanvas && { hasCanvas: true }),
+      };
+    });
+  }
+
+  function turnPage(chat, ids) {
+    const unique = [...new Set(ids)];
+    if (!unique.length) return [];
+    const placeholders = unique.map(() => '?').join(',');
+    const rows = all(
+      `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
+      EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
+      json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead
+      FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
+      LEFT JOIN context_versions v ON v.id=tc.revision
+      WHERE t.chat=? AND t.id IN (${placeholders}) ORDER BY t.rowid`,
+      chat.id,
+      ...unique,
+    );
+    if (!rows.length) return [];
+    const allParents = new Map(
+      all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map((r) => [r.id, r.parent]),
+    );
+    const path = new Set();
+    for (let id = chat.leaf; id && !path.has(id); id = allParents.get(id)) path.add(id);
+    return rows.map(({ ownHead, ...turn }) =>
       resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead),
     );
+  }
+
+  function searchTurns(chat, query, limit = 200) {
+    const needle = String(query || '').trim().toLowerCase();
+    if (!needle) return { total: 0, matches: [] };
+    const full = transcript(chat, { compact: false });
+    const labelMap = labels(chat.id) || {};
+    const parents = new Map(full.map((t) => [t.id, t.parent]));
+    const active = new Set();
+    for (let id = chat.leaf; id && !active.has(id); id = parents.get(id)) active.add(id);
+    const matches = [];
+    let total = 0;
+    for (let i = 0; i < full.length; i++) {
+      const t = full[i];
+      const num = i + 1;
+      const labelName = labelMap[t.id]?.name || '';
+      const visible = t.role === 'user' ? (t.content || '') : visibleReply(t.content || '');
+      const haystack = [String(num), '#' + num, labelName, t.model || '', visible, t.content || '', t.thought || ''];
+      let matchedText = '';
+      for (const field of haystack) {
+        const idx = field.toLowerCase().indexOf(needle);
+        if (idx >= 0) {
+          matchedText = field;
+          break;
+        }
+      }
+      if (!matchedText) continue;
+      total++;
+      if (matches.length < limit) {
+        const source = visible.toLowerCase().includes(needle) ? visible : matchedText;
+        const idx = source.toLowerCase().indexOf(needle);
+        let snippet;
+        if (idx >= 0) {
+          const from = Math.max(0, idx - 40);
+          const to = Math.min(source.length, idx + needle.length + 80);
+          snippet = (from > 0 ? '…' : '') + source.slice(from, to).replace(/\s+/g, ' ').trim() + (to < source.length ? '…' : '');
+        } else {
+          snippet = turnPreview(t.role, t.content);
+        }
+        matches.push({
+          id: t.id,
+          number: num,
+          role: t.role,
+          parent: t.parent,
+          snippet,
+          onActivePath: active.has(t.id),
+        });
+      }
+    }
+    return { total, matches };
   }
 
   function history(chat, turn) {
@@ -553,6 +678,8 @@ export function trees({ one, all, run, tests }) {
     restore,
     resolve,
     transcript,
+    turnPage,
+    searchTurns,
     revise,
     history,
     collect,
