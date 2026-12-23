@@ -792,14 +792,14 @@ export function ChatPane(p: ChatProps) {
     if (!p.hydrateTurns) return;
     const firstIdx = Math.max(0, Math.min(start, path.length));
     const missing = path.slice(firstIdx).filter((t) => t.bodyDeferred).map((t) => t.id);
-    if (!missing.length) return;
+    if (!missing.length) { setLoadingEarlier(false); return; }
     let cancelled = false;
     setLoadingEarlier(true);
     p.hydrateTurns(missing).catch(() => {}).finally(() => {
       if (!cancelled) setLoadingEarlier(false);
     });
     return () => { cancelled = true; };
-  }, [path, start, p.hydrateTurns]);
+  }, [path, start]);
   const prepend = useRef<number | null>(null);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
@@ -1129,6 +1129,7 @@ export function ChatPane(p: ChatProps) {
     activeSpeaker,
   ]);
   const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
+  const canSummarize = !!rows.length || path.some((turn) => turn.bodyDeferred);
   const summaries = thread.chat.summaries || [];
   const covered = new Set(summaries.flatMap((s) => s.ids));
   const divider = covered.size
@@ -1718,7 +1719,7 @@ export function ChatPane(p: ChatProps) {
                 ? 'Older messages won’t fit'
                 : '~' + budget.free.toLocaleString() + ' tokens left'}
           </span>
-          {!!rows.length && (
+          {canSummarize && (
             <button className="primary" onClick={startSummary}>
               {summaryLabel}
             </button>
@@ -1928,20 +1929,22 @@ export function ChatPane(p: ChatProps) {
                 <LinkRow icon="ScrollText" label="Prompt inspector" run={()=>setMenu('Prompt inspector')}/>
                 <LinkRow icon="Activity" label="Activity" run={()=>setMenu('Activity')}/>
               </div>
-              <LinkRow
-                icon="GitBranch"
-                label="Chats & branches"
-                detail={branchLabel && (branchLabel.starred ? '★ ' : '') + branchLabel.name}
-                run={() => setMenu('Recent chats')}
-              />
-              <LinkRow
-                icon="Plus"
-                label="New chat"
-                run={() => {
-                  closeMenu();
-                  void act('new', { room: room.id });
-                }}
-              />
+              <div className="viewLinks inspectionLinks">
+                <LinkRow
+                  icon="GitBranch"
+                  label="Chats & branches"
+                  detail={branchLabel && (branchLabel.starred ? '★ ' : '') + branchLabel.name}
+                  run={() => setMenu('Recent chats')}
+                />
+                <LinkRow
+                  icon="Plus"
+                  label="New chat"
+                  run={() => {
+                    closeMenu();
+                    void act('new', { room: room.id });
+                  }}
+                />
+              </div>
               <hr />
               <LinkRow
                 icon="WandSparkles"
@@ -1983,7 +1986,7 @@ export function ChatPane(p: ChatProps) {
               key={thread.chat.id}
               summaryActions={
                 <>
-                  {!!rows.length && !running && <button onClick={startSummary}>{summaryLabel}</button>}
+                  {canSummarize && !running && <button onClick={startSummary}>{summaryLabel}</button>}
                   {!!covered.size && (
                     <button onClick={() => setMenu('Branch summaries')}>Branch summaries</button>
                   )}

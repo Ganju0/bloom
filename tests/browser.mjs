@@ -1994,6 +1994,9 @@ async function checkDefault() {
     assert.ok(bottom.gap<5, 'Chat lost the bottom on resize at '+width+' × '+height);
     await proseContrast();
     await stream.evaluate((el,top)=>{ el.scrollTop=top; },bottom.top);
+    // Contrast sampling can scroll the chat away from its pinned position.
+    // Let the scroll handler observe our restoration before the next resize.
+    await p.locator('.streamWrap .jumpBottom').waitFor({ state: 'hidden' });
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, 34);
     assert.equal(bar.width, width);

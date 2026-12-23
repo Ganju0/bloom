@@ -1,5 +1,11 @@
 # How characters should operate Bloom
 
+## Files and active jobs · 23 December
+
+Settings → Apps → Permissions & activity → Files access lets the owner select text files and grant one use, this chat or this room. Read only omits edit tools. Reviewed proposals require the owner to apply the change against the expected revision. Direct edits archive the prior text in History. Pause and revocation apply on the server. This permission covers Bloom Files and gives no terminal access. A group clone never inherits it.
+
+Settings → Apps → Active jobs shows jobs across chats. Cancel targets a job by ID and kind. Verify that a different job continues when one is stopped.
+
 ## Media and tool access
 
 - **AI Horde** · Connect through Media Studio → Create → AI Horde. A manual job sends its inputs to an external service. A saved key stays on the server and is cleared when the endpoint changes unless a replacement is supplied.

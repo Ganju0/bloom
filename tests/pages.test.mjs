@@ -40,6 +40,10 @@ test('Compact threads page full message bodies, support custom pageSize, and hyd
   const compact25 = f.core().thread(chat, { compact: true, pageSize: 25 });
   assert.equal(compact25.pagedBodies, true);
   assert.equal(compact25.pageSize, 25);
+  const source = await f.act('summaryRows', { chat, leaf: full.chat.leaf, contextId: full.chat.contextId });
+  assert.ok(source.some((r) => r.text.includes('UNIQUE_ANCIENT_TOKEN_ALPHA')));
+  assert.ok(source.length > compact25.pageSize);
+  await assert.rejects(f.act('summaryRows', { chat, leaf: 'old' }), /branch changed/);
   assert.equal(compact25.turns.length, full.turns.length);
 
   const hydrated = compact25.turns.filter(turn => !turn.bodyDeferred);

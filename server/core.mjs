@@ -3176,6 +3176,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 Object.entries(parsed.revisions).map(([tid, rid]) => [mapId(turnMap, tid), mapId(revMap, rid)]),
               );
             }
+            for (const summary of parsed.summaries || [])
+              summary.ids = summary.ids.map((id) => mapId(turnMap, id));
             if (parsed.edits) {
               parsed.edits = Object.fromEntries(
                 Object.entries(parsed.edits).map(([tid, ed]) => [mapId(turnMap, tid), ed]),
@@ -3223,6 +3225,19 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           newLeaf = mapId(turnMap, srcChat.leaf);
           run('UPDATE chats SET leaf=? WHERE id=?', newLeaf, newChatId);
+          for (const [oldId, member] of memberIdMap) {
+            const original = groups.getMember(sourceRoomId, oldId);
+            if (!original.arrivalTurn) continue;
+            // A missing join marker must never grant access to earlier dialogue.
+            run('UPDATE group_members SET arrival_chat=?,arrival_turn=? WHERE id=?',
+              newChatId, turnMap.get(original.arrivalTurn) || newLeaf, member.id);
+          }
+          for (const { turn, leaf } of all(
+            'SELECT d.* FROM branch_descendants d JOIN turns t ON t.id=d.turn WHERE t.chat=?', sourceChatId,
+          )) {
+            if (turnMap.has(turn) && turnMap.has(leaf))
+              run('INSERT INTO branch_descendants VALUES(?,?)', turnMap.get(turn), turnMap.get(leaf));
+          }
         }
 
         if (opts.memories) {
@@ -3269,7 +3284,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(groups.isGroup(roomId), 'Choose a group room.');
       ensure(!groups.isGroup(sourceRoomId), 'Choose an individual character.');
       const src = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown character.');
-      const activeChat = p.chat ? one('SELECT id,leaf FROM chats WHERE id=? AND room=?', p.chat, roomId) : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
+      const destination = p.chat || p.chatId;
+      const activeChat = destination
+        ? ensure(one('SELECT id,leaf FROM chats WHERE id=? AND room=?', destination, roomId), 'Choose a chat in this group.')
+        : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
       const member = groups.addMember(roomId, {
         sourceRoomId: src.id,
         card: src.card,
@@ -3720,6 +3738,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = next;
     } else {
       const chat = getChat(p.chat);
+      if (type === 'summaryRows') {
+        checkBranchVersion(chat, p);
+        return summarySource(pathTo(chat.id, chat.leaf, chat), chat);
+      }
       if (type === 'previewBackup') return tree.previewBackup(chat, p.id);
       if (type === 'inspect') {
         ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');

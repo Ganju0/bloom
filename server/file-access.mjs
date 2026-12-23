@@ -91,6 +91,11 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         await files.action('readFile', { name });
       }
     }
+    // File validation awaited I/O. Another device may have changed the grant.
+    requireValue(
+      JSON.stringify(expected) === JSON.stringify(grants(chat.room).map((g) => g.revision)),
+      'Files access changed. Reopen Files access to review the new settings.',
+    );
     if (scope === 'room') run('DELETE FROM file_grants WHERE room=?', chat.room);
     else if (old) run('DELETE FROM file_grants WHERE revision=?', old.revision);
     if (scope !== 'off') {
@@ -322,7 +327,9 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         } else {
           try {
             const doc = await files.action('readFile', { name });
-            if (doc.revision !== revision) {
+            if (signal.aborted || isPaused() || !valid()) {
+              result = { status: 'blocked', summary: 'Files access unavailable', payload: { error: 'Files access unavailable.' } };
+            } else if (doc.revision !== revision) {
               result = { payload: { error: unavailable }, status: 'stale', summary: 'File changed before edit' };
             } else if (permission.mode === 'propose') {
               const propId = randomUUID();

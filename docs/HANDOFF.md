@@ -28,6 +28,10 @@ Bloom is a single-owner browser desktop for character and game conversations, lo
 
 Keep standard chat readable after a custom interface disappears. See [rooms, apps and world saves](ROADMAP.md#rooms-apps-and-world-saves) before changing Vault storage. App availability and save sharing are separate choices. Only participating apps should follow a story branch. The first proposed test uses one private save. Reset and live shared worlds remain open.
 
+## PRs 59–67 · 23 December
+
+See [December integration review](ROADMAP.md#december-integration-review). The combined regression in `tests/group-chat.test.mjs` covers newcomer prompts, model comparisons, repeated regenerations, cloned group history and paged speaker attribution. `tests/pages.test.mjs` checks that summary preview includes older dialogue even when it is off screen. Check these on the phone and laptop with a real provider. Voice & continuity currently targets solo chats. Group rooms use manual speakers and keep tools off.
+
 ## Start here
 
 Read the [chat extension review](CHAT-EXTENSIONS.md) before changing prompt assembly or comparison storage. One mock model with two temperature variants already works. Arbitrary context variants and per-run extension execution remain proposals. Preserve old comparison snapshots and verify Pause for every new execution path.

@@ -8,6 +8,9 @@ Integrated scope · Card history can preview artwork. Media Studio improves AI H
 
 Group rooms support a manual cast, fresh starts and session clones. Group replies, repeat runs, model comparisons and paged bodies must preserve speaker identity and newcomer visibility. Group tools stay off in this phase. Voice & continuity trials edit a branch prompt, so this first version targets solo chats. Per-member voice trials remain open. Randomized temperature is the first chat extension and must leave saved presets unchanged.
 
+**Integration checks** · The merged branch passed its build, TypeScript, 67 test files and Firefox menu check. Real model calls, external media generation and physical phone and laptop checks remain open.
+
+
 ## 22 December · Media and tool permissions
 
 Owner requested integration and testing of #55, #57 and #58. Integration defaults · Keep AI Horde chat tools separate from ComfyUI and off for each character until enabled. Identify community workers and require confirmation for every AI-requested remote job. Manual Studio use stays independent. Use the existing Settings → Apps switches for remote tools and unlimited tool calls. Keep four rounds and eight calls unless explicitly uncapped. Recheck Pause, grants and Stop during inference. Serve literal Gallery references from sandboxed apps only for the owning room or explicitly shared assets. Keep unrelated routes and external hosts blocked. Test access, cancellation, room changes, model prompts and the phone approvals.

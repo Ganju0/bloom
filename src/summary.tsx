@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { api } from './api';
 import { planSummaryChunks } from '../server/prompt.mjs';
 import { summaryRange, summaryText } from '../server/context.mjs';
 import type { Action, Job, Thread, Turn } from './api';
@@ -8,7 +9,7 @@ type Source = { id: string; number: number; role: string; text: string };
 
 export function Summary({
   thread,
-  rows,
+  rows: loadedRows,
   path,
   profile,
   model,
@@ -33,6 +34,18 @@ export function Summary({
   const [pending, setPending] = useState(false);
   const [text, edit] = useState(preview?.text || '');
   const [expanded, expand] = useState(false);
+  const paged = !history && path.some((turn) => turn.bodyDeferred);
+  const [source, setSource] = useState<Source[]>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    if (!paged) return;
+    let current = true;
+    api<Source[]>('summaryRows', { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId })
+      .then((result) => { if (current) setSource(result); })
+      .catch(() => { if (current) setError('Could not load the source dialogue. Reopen the summary.'); });
+    return () => { current = false; };
+  }, [paged, chat.id, chat.leaf, chat.contextId]);
+  const rows = paged ? source || [] : loadedRows;
   // Avoid serializing the whole history again on every preview keystroke.
   const original = useMemo(
     () => rows.reduce((n, row) => n + 6 + Math.ceil(row.text.length / 3), 0),
@@ -85,6 +98,8 @@ export function Summary({
         <button onClick={() => act('stop', { job: job.id })}>Stop</button>
       </div>
     );
+  if (paged && !source)
+    return error ? <p role="alert">{error}</p> : <p role="status">Loading source dialogue…</p>;
   if (!rows.length) return <p>Summaries need at least two eligible dialogue messages.</p>;
   const { pre, system, post, ...requestProfile } = profile;
   const { reserve, context } = profile;

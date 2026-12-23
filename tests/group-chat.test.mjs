@@ -460,6 +460,14 @@ test('group comparisons, repeat generation and paged bodies preserve newcomer sc
       assert.doesNotMatch(messages, /PRIVATE_BEFORE_JOIN|ALICE_PRIVATE_DIRECTIVE|BOB_PRIVATE_DIRECTIVE/);
       assert.ok(!request.tools?.length);
     }
+    const clone = await app.action('groupClone', { sourceRoom: room, sourceChat: chat });
+    const cloned = app.state().rooms.find((r) => r.id === clone.room).group.members.find((m) => m.name === member.name);
+    assert.ok(cloned.arrivalTurn && cloned.arrivalTurn !== member.arrivalTurn);
+    const preview = await app.action('inspect', {
+      chat: clone.chat, leaf: app.thread(clone.chat).chat.leaf, speakerId: cloned.id, profile,
+    });
+    assert.doesNotMatch(JSON.stringify(preview.messages), /PRIVATE_BEFORE_JOIN/);
+    assert.match(JSON.stringify(preview.messages), /AFTER_JOIN/);
     await assert.rejects(app.action('consistencySuggest', { ...branch(), profile, request: 'Try a voice' }), /solo chat/);
   } finally {
     app.close();

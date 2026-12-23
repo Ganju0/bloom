@@ -332,14 +332,20 @@ function Bloom() {
 
   async function hydrateTurns(chatId: string, ids: string[], leaf?: string, isSplit = false) {
     if (!ids.length) return;
-    const fetched = await api<Turn[]>('turnPage', { chat: chatId, ...(leaf ? { leaf } : {}), ids });
+    const fetched: Turn[] = [];
+    for (let start = 0; start < ids.length; start += 200) {
+      fetched.push(...await api<Turn[]>('turnPage', { chat: chatId, leaf, ids: ids.slice(start, start + 200) }));
+    }
     if (!fetched?.length) return;
     const byId = new Map(fetched.map((t) => [t.id, t]));
     const apply = (prev: Thread | undefined) => {
-      if (!prev || prev.chat.id !== chatId) return prev;
+      if (!prev || prev.chat.id !== chatId || (leaf && prev.chat.leaf !== leaf)) return prev;
       return {
         ...prev,
-        turns: prev.turns.map((t) => byId.get(t.id) ?? t),
+        turns: prev.turns.map((t) => {
+          const body = byId.get(t.id);
+          return t.bodyDeferred && body && body.revision === t.revision ? body : t;
+        }),
       };
     };
     if (isSplit) setSplitThread((prev) => apply(prev));
@@ -1112,7 +1118,7 @@ function Bloom() {
         thread={t}
         pageSize={prefs.pageSize ?? 50}
         hydrateTurns={(ids) =>
-          hydrateTurns(key, ids, secondary && split === id && splitLeaf ? splitLeaf : undefined, secondary && split === id && !!splitLeaf)
+          hydrateTurns(key, ids, t.chat.leaf, secondary && split === id && !!splitLeaf)
         }
         installedApps={data?.installedApps || []}
         models={lineups[key]}
