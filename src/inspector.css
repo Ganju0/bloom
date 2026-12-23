@@ -259,3 +259,35 @@
 .phone .contextEditor .checkRow {
   min-height: 44px;
 }
+
+.consistencyPanel { overflow-wrap: anywhere; }
+.consistencyCard {
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+}
+.consistencyPre {
+  white-space: pre-wrap;
+  max-height: 150px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+  font-family: inherit;
+}
+.consistencyReply {
+  white-space: pre-wrap;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hairline);
+  background: var(--bg);
+}
+.consistencyActions { flex-wrap: wrap; gap: 8px; }
+.consistencyPanel summary { padding: 8px 0; cursor: pointer; }
+.phone .consistencyPanel :is(button, input, textarea, summary) { min-height: 44px; min-width: 44px; }
+@media (pointer: coarse) {
+  .consistencyPanel :is(button, input, textarea, summary) { min-height: 44px; min-width: 44px; }
+}

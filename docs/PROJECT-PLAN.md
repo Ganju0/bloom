@@ -79,10 +79,10 @@ Today • The V3 card editor supports group greetings. Each chat still uses one 
 Next • Try a fresh group with two cards and one model. Pick who replies next. Regenerate a reply, branch, change the cast and reopen the room. Verify that past replies keep their authors and both original rooms are unchanged. Test default and customized clones. Verify a secret from before arrival stays out of the newcomer’s prompt and recall until someone tells them or the user allows earlier history.
 
 ### Keeping a character’s voice over time
-<!-- character-continuity | Planned | Owner direction • Kazusa reference • Proposed experiment -->
+<!-- character-continuity | In progress | Owner direction • Kazusa reference • Phase 1 trial flow -->
 Let people describe how they want a character to sound, remember and change over one long conversation. They might want a familiar voice, shifting loyalties and new habits all at once. Let them try and refine that idea in ordinary language without learning a graph editor or picking a personality mode. Keep the full history readable in standard chat.
 
-Today • Bloom can include example dialogue, lorebooks, conditional instructions and edited context in a prompt. The built-in memory tool searches when the model asks. Turning a request into a testable change to the prompt is still planned. HTML apps cannot yet assemble a participant’s context, request embeddings or coordinate turns.
+Today • Prompt inspector → Voice & continuity lets you describe a voice or relationship shift in plain language and have the selected chat model suggest one inspectable adjustment to an existing branch control (Author’s note + depth or Chat system prompt). You can inspect the exact resulting prompt, generate a non-destructive trial reply at the same turn, refine the request in plain language, and keep the change on this branch or discard it while leaving the active path, original card, saved memories, and other branches untouched. HTML apps cannot yet assemble a participant’s context, request embeddings or coordinate turns.
 
 Next • Ask Bloom to preserve a character’s dry humor as they grow to trust someone. Preview the change, try it on one reply and compare at the same point in the story. Let the user refine it, keep it on this branch or discard it. Try existing controls first. An assistant-built app could handle more elaborate ideas later.
 
