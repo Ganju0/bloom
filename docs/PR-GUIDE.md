@@ -1,14 +1,14 @@
 # Bloom PR assignments
 
-22 December 2026 · Assignments A–E are complete in this review. Use the checks below to verify a change or reproduce a regression. Check the actual base of your branch. The [audit](INTEGRATION-FINDINGS.md) describes an older revision. The [repair queue](ROADMAP.md#repair-queue) tracks current status.
+23 December 2026 · The current assignment is [desktop appearance inheritance](ROADMAP.md#next-pr). Assignments A–E below are complete and remain as regression references.
 
 ## Prompt for a fresh agent
 
-Copy the paragraph below and replace **A** with one assignment letter. Give each agent its own branch and checkout.
-
-> Work on assignment **A** in `docs/PR-GUIDE.md` in the Bloom repository. Read `AGENTS.md` and `docs/HANDOFF.md`, then follow the guide and linked design for your assignment. Start from the current main branch and check for overlapping work. Reproduce the problem on this revision with disposable data. If it has already been fixed, show the evidence and identify any missing regression coverage. Otherwise write the failing test, implement the smallest complete fix, update the relevant plan and design, rebuild and verify. Prepare one focused PR with before/after evidence, exact checks and remaining device or provider gaps. Leave unrelated work untouched. Do not merge, push to main or run the publisher in push mode.
+> Work in Bloom on the single PR under “Next PR” in `docs/ROADMAP.md`. Read `AGENTS.md`, `docs/HANDOFF.md`, the design summary and the Project Plan first. Check the actual checkout and pending changes. Preserve the #67 integration and independent Canvas and installed-app work. Implement the three-chat inheritance test first, then persistence and the existing UI controls. Verify scope, restart, reset, mobile use and isolation. Leave the retired Scene mode and deferred recovery audit alone. Follow the roadmap’s stopping point. Update the design and companion docs, regenerate the plan, run the handoff checks and list any real-device gaps. Prepare one focused PR. Do not publish or merge it.
 
 ## Assignments and merge order
+
+Historical regression checks only.
 
 | Assignment | Goal | Coordination |
 | --- | --- | --- |

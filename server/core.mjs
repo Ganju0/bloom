@@ -1,5 +1,6 @@
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
+import { vaultEdits } from './vault-edit.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
@@ -133,6 +134,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const one = (s, ...v) => db.prepare(s).get(...v);
   const all = (s, ...v) => db.prepare(s).all(...v);
   const run = (s, ...v) => db.prepare(s).run(...v);
+  if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'chat_id')) {
+    run('ALTER TABLE vault_apps ADD COLUMN chat_id TEXT REFERENCES chats ON DELETE SET NULL');
+  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -391,6 +395,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const recordCanvasRun = at => installedApps.recordRun(BUILTIN_APP_IDS.canvas, at);
   const links = vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun});
   const tasks = vaultTasks({recordCanvasRun,db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
+  const appEdits = vaultEdits({recordCanvasRun,one,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   function pathTo(chat, id, scope) {
     const path = [],
@@ -555,14 +560,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const { mime, bytes } = parseImage(data);
     run('INSERT INTO pictures VALUES (?,?,?)', id, mime, bytes);
   }
-  function newChat(room) {
+  function newChat(room, { title = 'New chat', blank = false } = {}) {
     const card = getRoom(room).card;
     const id = uid();
-    run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, 'New chat', Date.now());
+    const cleanTitle = String(title || 'New chat').trim().slice(0, 160) || 'New chat';
+    run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, cleanTitle, Date.now());
     if (groups.isGroup(room)) {
       return { room, chat: id };
     }
-    const leaf = append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
+    const leaf = blank ? null : append(id, null, 'assistant', card.first_mes || 'Hello, {{user}}.');
     const initial = personas.initial();
     if (initial) tree.setContext({ id, leaf }, initial);
     return { room, chat: id };
@@ -748,7 +754,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ...diagnostics.getSettings(),
         disclosures: diagnostics.listDisclosures(30),
       },
-      chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,
+      chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,v.id AS contextId,
         coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
@@ -2699,6 +2705,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'vaultTaskRun') return tasks.start(p);
     if (type === 'vaultTaskStop') return tasks.stop(p);
     if (type === 'vaultTaskResult') return tasks.result(p);
+    if (type === 'vaultEditRun') return appEdits.start(p);
+    if (type === 'vaultEditStatus') return appEdits.status(p);
+    if (type === 'vaultEditStop') return appEdits.stop(p);
+    if (type === 'vaultEditClear') return appEdits.clear(p);
     if (type === 'vaultReply') return viewer.snapshot(p);
     if (type === 'vaultRevoke') return viewer.revoke(p.ticket);
     if (type === 'vaultFollow') return transaction(() => viewer.follow(p));
@@ -2751,6 +2761,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         run('INSERT INTO room_trash VALUES(?,?,?)', p.room, uid(), Date.now());
       });
       tasks.revokeInvalid();
+      appEdits.revokeInvalid();
       changed('', 'sync');
       return {};
     }
@@ -3708,8 +3719,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }),
       );
       tasks.revokeInvalid();
+      appEdits.revokeInvalid();
       changed(sourceChat || '');
       return { app };
+    } else if (type === 'vaultBindChat') {
+      const room = getRoom(p.room).id;
+      const appRow = ensure(
+        one('SELECT id,room,title,chat_id FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', p.appId, room),
+        'App not found in this room.',
+      );
+      let chatId = null;
+      if (p.create) {
+        chatId = transaction(() => newChat(room, { title: p.title || appRow.title, blank: true }).chat);
+      } else if (p.chat) {
+        const target = getChat(p.chat);
+        ensure(target.room === room, 'Choose a chat from this room.');
+        chatId = target.id;
+      }
+      run('UPDATE vault_apps SET chat_id=? WHERE id=? AND room=?', chatId, appRow.id, room);
+      changed(chatId || '');
+      return { chatId };
     } else if (type === 'vaultAppVersions') {
       getRoom(p.room);
       return canvas.listVaultAppVersions(p.room, p.appId);
@@ -3717,6 +3746,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       const app = transaction(() => canvas.rollbackVaultApp(p.room, p.appId, p.versionId));
       tasks.revokeInvalid();
+      appEdits.revokeInvalid();
       changed();
       return { app };
     } else if (type === 'vaultSaveState') {
@@ -3726,6 +3756,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
       tasks.revokeInvalid();
+      appEdits.revokeInvalid();
       changed();
       return res;
     } else if (type === 'vaultRestoreApp') {
@@ -3740,6 +3771,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'appPause') {
       result = installedApps.setPaused(p.id, Boolean(p.paused));
       tasks.revokeInvalid();
+      appEdits.revokeInvalid();
       if (p.id === BUILTIN_APP_IDS.canvas && p.paused)
         await cancel([...live.values()].filter((task) => task.vaultWaiting));
       if (p.id === BUILTIN_APP_IDS.view && p.paused) {
@@ -4182,6 +4214,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           run('DELETE FROM games WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
           run('DELETE FROM pictures WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
           run('UPDATE jobs SET chat=NULL, target=NULL WHERE chat=?', chat.id);
+          run('UPDATE vault_apps SET chat_id=NULL WHERE chat_id=?', chat.id);
           run('UPDATE chats SET leaf=NULL WHERE id=?', chat.id);
           run('UPDATE turns SET parent=NULL WHERE chat=?', chat.id);
           run('DELETE FROM turns WHERE chat=?', chat.id);
@@ -4480,10 +4513,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return saved;
     },
     readRawFile: (name) => files.readRaw(name),
+    vaultEditPreview(appId, room) {
+      const st = appEdits.status({ appId, room });
+      if (st.status !== 'done' || !st.html) return null;
+      const appRow = one('SELECT room,state FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', appId, room);
+      if (!appRow) return null;
+      return { room: appRow.room, html: st.html, state: appRow.state };
+    },
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       clearInterval(timerTick);
-      await Promise.all([cancel([...live.values()], shutdown),tasks.close()]);
+      await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close()]);
       await media.close();
       probes.clear();
       refreshes.clear();

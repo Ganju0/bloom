@@ -215,7 +215,7 @@ export function Pop({
   );
 }
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect };
+export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect; fullscreen?: boolean };
 export function Window({
   win,
   mark,
@@ -226,7 +226,9 @@ export function Window({
   close,
   wide,
   mobile,
+  headerLeft,
   headerExtra,
+  themeColor,
 }: {
   win: Win;
   mark?: string;
@@ -237,7 +239,9 @@ export function Window({
   close: () => void;
   wide: number;
   mobile: boolean;
+  headerLeft?: ReactNode;
   headerExtra?: ReactNode;
+  themeColor?: string;
 }) {
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
@@ -298,7 +302,7 @@ export function Window({
         <div className="snap" style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }} />
       )}
       <section
-        className="glass window"
+        className={'glass window' + (win.fullscreen && !win.hidden ? ' fullscreen' : '')}
         ref={frame}
         aria-label={title}
         style={{
@@ -307,6 +311,7 @@ export function Window({
           top: Math.max(0, Math.min(y, innerHeight - h - 34)),
           width: w,
           height: h,
+          ...(themeColor ? ({ '--app-theme': themeColor } as React.CSSProperties) : {}),
         }}
         onPointerDownCapture={focus}
       >
@@ -316,6 +321,7 @@ export function Window({
             if (!mobile && !(e.target as Element).closest('button')) maximize();
           }}
         >
+          {headerLeft}
           <Badge id={win.id} title={title} mark={mark} />
           <strong>{title}</strong>
           <i />

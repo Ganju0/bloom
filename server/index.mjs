@@ -219,6 +219,11 @@ export function app({
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         return renderCanvas(app.room,app.html,canvasBridge(app.state, null) + bridge);
       }
+      if (path === '/vault-edit-preview') {
+        const preview = core.vaultEditPreview(id, url.searchParams.get('room') || '');
+        if (!preview) return json({ error: 'Edit preview unavailable.' }, 404);
+        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
+      }
       if (path === '/api/canvas-library') {
         return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));
       }

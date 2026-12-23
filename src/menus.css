@@ -528,9 +528,10 @@ main .top .pop:has(.pages) {
 }
 .appQuick {
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 .appQuick button {
-  flex: 1;
+  flex: 1 1 0;
 }
 .phone .grip button {
   height: 22px;

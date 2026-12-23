@@ -90,10 +90,21 @@ export function vaultChat({db, one, run, getChat, getRoom, getTurn, tree, checkB
 export function viewerBridge(version) {
   return `<script>(()=>{
     const {port1,port2}=new MessageChannel();
+    let lastGestureAt=-1,lastUsedGestureAt=-1;
+    const markGesture=e=>{if(e&&e.isTrusted)lastGestureAt=performance.now();};
+    addEventListener('pointerdown',markGesture,true);
+    addEventListener('keydown',markGesture,true);
+    addEventListener('click',markGesture,true);
     window.bloom.reply=null;
     window.bloom.propose=text=>{
-      if(typeof text==='string' && text.trim() && text.length<=8000)
-        port1.postMessage({type:'propose',text});
+      if(typeof text==='string' && text.trim() && text.length<=8000){
+        const now=performance.now();
+        const activeGesture=typeof navigator.userActivation==='object' && navigator.userActivation
+          ? Boolean(navigator.userActivation.isActive) : true;
+        const userInitiated=activeGesture && lastGestureAt>lastUsedGestureAt && (now-lastGestureAt)<5000;
+        if(userInitiated)lastUsedGestureAt=lastGestureAt;
+        port1.postMessage({type:'propose',text,userInitiated});
+      }
     };
     window.bloom.proposeTask=text=>{
       if(typeof text==='string' && text.trim() && text.length<=8000)
@@ -117,6 +128,11 @@ export function viewerBridge(version) {
       }
       if(data.type==='task'){
         dispatchEvent(new CustomEvent('bloom:task',{detail:{text:data.text,status:data.status}}));
+        return;
+      }
+      if(data.type==='status'){
+        window.bloom.status=data.status;
+        dispatchEvent(new CustomEvent('bloom:status',{detail:data.status}));
         return;
       }
       window.bloom.reply=data;

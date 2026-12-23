@@ -313,6 +313,7 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     const vaultBody = await vaultRes.text();
     assert.ok(vaultBody.includes('Dice v1'));
     assert.ok(vaultBody.includes('VAULT_PRIVATE_STATE_DO_NOT_LEAK'));
+    assert.ok(vaultBody.includes("new SubmitEvent('submit'"));
 
     const dlRes = await get(`/api/vault-download?id=${encodeURIComponent(savedV1.id)}`);
     assert.equal(dlRes.status, 200);

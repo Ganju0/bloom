@@ -6,7 +6,20 @@ The [project plan](PROJECT-PLAN.md) is the member of this documentation set disp
 
 This list supersedes the dated milestones below. The [integration findings](INTEGRATION-FINDINGS.md) cover PRs #7–37 through `9f16ce5`. The December review starts at `4f3e5eb` with room app links and independent model tasks. The list describes the checked-out history. A merged PR establishes that code landed. Device checks and the completion conditions below remain separate.
 
+### Next PR
+
+**Save and restore desktop appearance per conversation.** Start here. The owner retired Neon’s Scene mode and paused the retention audit. Keep the current composer and transcript functional throughout. [Agent prompt](PR-GUIDE.md) · [Desktop decisions](#named-desktop-configurations) · [Current code](#virtual-desktop-audit).
+
+1. Write a regression using a disposable room with three chats. Save a room palette and wallpaper. Override one chat. Change the room default. Two chats should follow the change and the third should keep its appearance. A fourth chat created from the customized one inherits the room default.
+2. Persist the scoped settings in Bloom. Resolve each setting from conversation to room to Bloom’s automatically colored glass. Keep existing room wallpaper data and device framing working. Verify the room owns a requested chat and artwork before applying a change. Test a stale edit from a second client.
+3. Wire the existing appearance and wallpaper controls to the selected scope. Keep **Reset wallpaper** separate. Let a user clear a conversation override and return to the inherited desktop. Allow recovery independently of a themed or hidden taskbar. Switching or restoring must never send a message, rerun an app, change grants or lose drafts.
+4. Verify restart, phone and laptop layouts, room isolation and side-by-side chats. Focusing a reference pane alone must leave the active desktop alone. Show the result in the Project Plan and record automated and real-device evidence separately.
+
+Leave window arrangements, AI actions, taskbar styling, shared apps and multiple canvases for subsequent PRs. See [the sequence](#named-desktop-configurations). A radio booth is a future acceptance test. Never build a special radio theme or restore the chat View selector.
+
 ### December integration review
+
+Local main includes all nine fetched heads for #59–67. The #67 follow-up through `974f5f3` was merged in `b6a6a56`. Preserve group comparisons, including the selected speaker and visibility boundary. The original PR’s blanket comparison block predates this integration. Check the remote separately before assuming publication.
 
 | PRs | In this checkout | Verify next |
 | --- | --- | --- |
@@ -87,6 +100,54 @@ Owner exploration · Could a user describe a different approach to character mem
 2. **Change one input at a time.** Test a brief voice reminder, a bounded recent exchange, then relevant older events. Preserve authored traits separately from changing beliefs. Keep the full transcript available. Record each actual prompt, latency, token use, promise recall, leaks and blind judgments of voice and believable growth.
 3. **Try the same experiment through a generated app.** First give it only fictional test data and compare its proposed context with the baseline in a preview. Require separate permission to use a proposal on a live turn. Test with text search before comparing [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) as an optional embedding provider. Keep the experiment independent of autonomous scheduling and the built-in memory defaults.
 
+## Named desktop configurations
+
+23 December · Owner chose C. People and authorized characters can transform any room during normal use, save named arrangements and restore them. On every chat switch, use that chat’s saved environment if present. Otherwise use the room default. A new chat inherits the room default even when created from a conversation with its own desktop. The early Scene renderer was removed at the owner’s request.
+
+Owner decision · An authorized character can target Bloom, a room or a conversation within its granted scope. On the first chat-only change, give that chat its own environment. A change to the room default leaves existing chat-specific desktops alone. Restore **Reset desktop** alongside **Reset wallpaper**.
+
+Implementation order after the first appearance PR
+
+1. Test two ordinary chats that follow the room default and a third with a saved desktop. Change the room default and verify that the ordinary chats follow it while the third keeps its own environment. Define what a configuration remembers and how to undo changes. Keep presentation independent of chat history, app saves and granted access.
+2. Give the local model reusable styling and placement controls for wallpaper, transparent HTML decoration, window chrome, desktop icons, taskbar and the existing chat composer. Test the same actions manually and through the model as each lands.
+3. Let several temporary canvases coexist. Present a console beside a game on desktop and an inline or popup image picker on mobile. Closing a popup returns the same interaction to the message. A persistent map or inventory can have a launcher and receive updates.
+4. Ask a local model to make a radio booth, then a troubleshooting workspace. Switch back to the named booth. Verify the right windows and artwork, one uninterrupted transcript, no new sends and no repeated actions. Repeat on the phone and laptop. No radio-specific code.
+
+### Virtual desktop audit
+
+23 December · The owner favors independent virtual desktops for conversations with their own environments. A single dungeon master can have different tools open in two campaigns. An assistant can create a tool for use across desktops. Save the entire visual theme as a default. These goals are planned. This audit covers the current working copy.
+
+| Area | What the implementation does today | Consequence for the next change |
+| --- | --- | --- |
+| Chat and app windows | `src/main.tsx` keeps one open-window list and a shared room surface. `src/desktop.ts` holds geometry for two chat panes. Entering a room resets windows. | Preserve one arrangement per desktop. Keep pane focus separate from changing desktops. Reopen a reference chat without moving the game. |
+| Theme and wallpaper | `src/main.tsx` stores appearance and app visibility by room in device preferences. Pins use one device list. `server/core.mjs` stores wallpaper by room and display. | A wallpaper alone cannot restore a theme. Capture window frames, taskbar, icons, composer, fonts, colors, artwork and decoration. Preserve phone and desktop framing and local accessibility choices. |
+| Installed apps | `server/canvas.mjs` stores one room, current state and optional chat binding per Vault app. `vaultBindChat` in `server/core.mjs` checks the destination room. | Reusing the same app record for several campaigns could mix saves and send to the wrong chat. Separate code and availability from the save, chat destination and permissions. Preserve existing room apps and their saves. |
+| Story state | Inline Canvas saves follow turns. Vault apps have their own version history. Group cloning copies turn-linked game and Live view data. | Reuse turn history where appropriate. Test desktop restore separately from story rewind or app rollback. |
+
+**Proposed behavior** · A user can say “make this available everywhere” or “make this my default theme.” The assistant chooses an allowed target. Bloom records who changed what and where, and offers Undo without a recurring scope dialog. An optional **Save as default theme** action does the same thing manually. Copy the look at that moment. Later experiments on the source desktop should leave that default intact. Allow the same visual style with different windows, campaigns and saves.
+
+**Acceptance test** · Give two campaigns different maps and inventories. Have Sakura make one calculator available to both. Check that opening it in the second campaign leaves the first campaign’s draft, permissions and inventory alone. Switch back after a restart. Set one campaign’s theme as the default and open an ordinary chat. Expect the look without the campaign’s windows, history or items. Check Undo and Reset desktop on phone and laptop.
+
+**Owner decision** · Bloom-wide defaults apply across rooms. Room settings override Bloom, and conversation settings override the room. This applies to themes, app availability and custom features. Bloom starts with glass tinted automatically from artwork. Allow an authorized model to select a palette and the user to return to Auto. Saving a theme as default should preserve more specific settings and leave private app data alone.
+
+### Recovery audit
+
+**Deferred by owner.** Keep the goal below. Resume only when this work is explicitly scheduled.
+
+23 December · Owner goal. Record user and AI changes in Desktop history with time, actor, affected scope and Undo. Keep searchable versions. Ordinary deletion moves items to Trash. Permanent removal requires an explicit user action to empty Trash. Retention is unlimited by default. Never expire saved work, backups, revisions, Desktop history or Trash by age or count. Revisit limits only if the owner requests them after using Bloom.
+
+| Current evidence | Follow-up |
+| --- | --- |
+| `server/core.mjs` supports `trashRoom` and `recoverRoom`. Card History supports revision comparison and restore. | Keep the whole room recoverable. Verify the impact of emptying Trash on linked chats and assets before shipping a permanent removal action. |
+| `deleteChat` in `server/core.mjs` deletes the chat and its tree backups. | Address this gap first. Restore a branched chat with its revisions, attachments, context, run records and backups after a restart. |
+| `server/canvas.mjs` keeps up to 50 Canvas saves per turn. Vault apps have Trash and code versions. | Remove the cap on stored and accessible versions. Update the cap test in `tests/canvas-vault.test.mjs` to save 51 distinct states on one turn, restart and restore the first. Audit other destructive actions and automatic pruning. Preserve referenced artwork and app versions needed for recovery. |
+
+Test a Bloom-wide palette change, a room override and a chat override. Undo the room change. Verify that the custom chat stays put and that other inheriting chats return to Bloom’s palette. Desktop history should identify each change without copying private chat contents into the log.
+
+## One chat, two presentations
+
+Retired experiment · The Scene toggle put dialogue inside the chat window and obscured the wallpaper. Keep the native composer, transcript, Live view, Canvas and installed app chat. Future presentation work belongs on the desktop. The [radio booth brief](CHAT-PRESENTATION.md) describes the desired result.
+
 ## Living desktop and shared models
 
 Owner goal · 21 December. A character can change the Bloom environment as part of the interaction. A player might spend a session moving between built-in and generated apps or stay inside one fullscreen HTML app. Reuse the same model setup throughout. This extends the blueprint’s persistent apps and transforming views.
@@ -95,7 +156,7 @@ Owner goal · 21 December. A character can change the Bloom environment as part 
 
 1. **Launch an app directly.** Implemented for room Vault apps. Chat → Install app and Set wallpaper use reviewed HTML. Existing complete HTML documents can be opened even if the model forgot the Markdown fences. Phone Home, Recents, a desktop window, maximize, reopen and display-specific reset passed in Firefox. Check two physical devices, broken app recovery and rollback during active use.
 2. **Show one reply in two interfaces.** Implemented for one selected generated answer. The app receives display snapshots without an additional inference. Two simulated viewers, a live mid-reply switch, buffered output, revocation and server restart are covered. Verify a physical phone lock and laptop reconnect.
-3. **Let the user talk through the app.** Implemented for reviewed text on the primary branch. The server uses normal chat generation with tools off and a one-reply grant. Standalone windows also support an [independent model task](APPLICATION-CONTROLS.md#independent-model-tasks) with separate input, usage and Stop. Verify across physical devices before expanding automation. See [application controls](APPLICATION-CONTROLS.md#model-access-for-html-apps).
+3. **Let the user talk through the app.** Installed apps can use a dedicated conversation, with direct user sends and review for scripted proposals. The current server uses a one-reply grant and skips character tools and phrase triggers on this path. Standalone windows also support an [independent model task](APPLICATION-CONTROLS.md#independent-model-tasks) with separate input, usage and Stop. Verify across physical devices before expanding automation. See [application controls](APPLICATION-CONTROLS.md#model-access-for-html-apps).
 4. **Test a changing desktop.** [App links](APPLICATION-CONTROLS.md#app-links) support one reviewed change at a time. A letter can reveal a location on a map, change its icon and let a character respond through reviewed App chat. Undo and clear affect the host’s shared values. Apps can retain copies. Next check physical device handoff, live providers and stale approvals after reconnect. Standing subscriptions and autonomous desktop actions remain proposals.
 5. **Recover the conversation without the app.** Verified in the 320 px browser scenario after removing the app. A server test also restores the app, deletes it permanently, restarts and checks the next model request on the same branch. Repeat on the phone and laptop. Repeat with built-in layout and styling controls alone. Keep unrelated inference jobs out of the transcript.
 

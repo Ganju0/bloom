@@ -1,5 +1,15 @@
 # Continuing Bloom
 
+## Start here · 23 December
+
+**Next assignment** · [Desktop appearance inheritance](ROADMAP.md#next-pr). Use the [fresh-agent prompt](PR-GUIDE.md#prompt-for-a-fresh-agent). The owner retired Neon’s Scene mode. Skip the recovery audit and the old Scene instructions. The [radio booth](CHAT-PRESENTATION.md) is a future test of general desktop features.
+
+**Local integration** · All nine PR heads in the 23 December fetch (#59–67) are ancestors of local main through `b6a6a56`. The final #67 merge preserves speaker-aware comparisons, retry identity, branch links, valid summary references, group arrival boundaries, app copies and empty group starts. Check `git status -sb` and `git log -1 --oneline` before starting. Confirm the target checkout has `server/vault-edit.mjs` and `tests/vault-bound-chat.test.mjs` before relying on the local app work. Never overwrite pending work. GitHub publication is separate.
+
+**Preserve** · The existing composer, branch history, Live view, Canvas, Edit app, app-specific chats, Vault versions and saves must keep working. Read [the desktop code map](ROADMAP.md#virtual-desktop-audit) and [permission boundaries](APPLICATION-CONTROLS.md#chat-presentation-and-canvas). Keep new desktop settings independent of the user’s app data and permissions. Do not restore a Transcript / Scene switch.
+
+**Verify** · Start with `npm run plan:comments`, then `npm run check`, `npm run build` and `npm test`. Run `CHECK_PLAN=1 npm run test:browser` and repeat separately with `CHECK_MENUS`, `CHECK_THEME`, `CHECK_CANVAS_VAULT`, `CHECK_LINKS` and `CHECK_VIEWS`. Use disposable data. Keep LAN testing on the phone and laptop distinct from simulated Firefox checks.
+
 **22 December · Integration review** · The [roadmap](ROADMAP.md#december-integration-review) covers all 18 PRs, including #55, #57 and #58. Use [the new controls](APPLICATION-CONTROLS.md#media-and-tool-access) and run the HORDE, COMFY and ACCESS browser scenarios with simulated services before testing real providers. The base was `4f3e5eb`. Run `npm run check`, `npm run build`, `npm test` and `bash tests/publish.sh`. Run browser checks individually, starting with LINKS, CANVAS_VAULT, APPS, THEME and DIAGNOSTICS. Pause a task from another device, reconnect and compare Last run. Restart the server and refresh both clients together.
 
 **22 December · App links** · Read [the event contract](APPLICATION-CONTROLS.md#app-links). Run `node --test tests/vault-links.test.mjs` and `CHECK_LINKS=1 npm run test:browser`. The letter and map in `tests/vault-links.mjs` demonstrate separate approvals for sharing a location and asking the character about it. Restart the server and refresh both clients for the new bridge. Live provider and device checks remain due.
@@ -10,7 +20,7 @@
 
 **22 December · HTML recovery** · A shared reader in `server/canvas-html.mjs` handles fenced documents and complete raw HTML in existing replies. No migration or regeneration is needed. Restart the Node server and refresh the client together. Test with `node --test tests/canvas-html.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`.
 
-**22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This handles one owner-approved reply on the primary chat and reviewed sends. Pause covers this bridge. Assignment A now covers all six built-ins. Test LAN reconnect and real models before extending access.
+**22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This shares one reply at a time with the installed app. User-initiated sends can use a dedicated blank chat. Background proposals go to review. Pause covers this bridge. Assignment A now covers all six built-ins. Test LAN reconnect and real models before extending access.
 
 **22 December · HTML apps and wallpapers** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
 
@@ -32,7 +42,7 @@ Keep standard chat readable after a custom interface disappears. See [rooms, app
 
 See [December integration review](ROADMAP.md#december-integration-review). The combined regression in `tests/group-chat.test.mjs` covers newcomer prompts, model comparisons, repeated regenerations, cloned group history and paged speaker attribution. `tests/pages.test.mjs` checks that summary preview includes older dialogue even when it is off screen. Check these on the phone and laptop with a real provider. Voice & continuity currently targets solo chats. Group rooms use manual speakers and keep tools off.
 
-## Start here
+## Other workstreams
 
 Read the [chat extension review](CHAT-EXTENSIONS.md) before changing prompt assembly or comparison storage. One mock model with two temperature variants already works. Arbitrary context variants and per-run extension execution remain proposals. Preserve old comparison snapshots and verify Pause for every new execution path.
 

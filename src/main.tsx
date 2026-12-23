@@ -52,6 +52,7 @@ import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
 import { PopupAssistant } from './popup-assistant';
 import { isPhoneViewport } from './viewport';
+import { canCaptureScreen, captureScreenToFiles, uploadScreenshotBlob } from './screenshot';
 import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
 import './style.css';
@@ -110,12 +111,16 @@ function Bloom() {
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
   const [allWindows, windows] = useState<Win[]>([]);
+  const [appMenus, setAppMenus] = useState<Record<string, boolean>>({});
+  const [appAlerts, setAppAlerts] = useState<Record<string, boolean>>({});
   const [pop, popup] = useState(''),
     [compareSeed, setCompareSeed] = useState<CompareTarget['seed']>(),
     [error, alert] = useState(''),
     [canvas, setCanvas] = useState('');
   const appViewer = useRef<{app:AppId;leaf:string} | null>(null);
-  const [toast, notify] = useState<{ id?: string; text: string }>();
+  const shotInput = useRef<HTMLInputElement>(null);
+  const [shooting, setShooting] = useState(false);
+  const [toast, notify] = useState<{ id?: string; app?: AppId; text: string }>();
   const [info, system] = useState<SystemInfo>();
   const [swapSummary, setSwapSummary] = useState<LlamaSwapSummary>({
     configured: false,
@@ -304,8 +309,12 @@ function Bloom() {
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
   const stateRequest = useRef(Promise.resolve());
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
-  const activeApp = useRef(active?.id);
-  activeApp.current = active?.id;
+  const visibleApps = useRef<AppId[]>([]);
+  visibleApps.current = mobile
+    ? active
+      ? [active.id]
+      : []
+    : wins.filter((w) => !w.hidden).map((w) => w.id);
   const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
@@ -599,7 +608,7 @@ function Bloom() {
           requests.push(
             load(chat).then((t) => {
               const viewed = appViewer.current;
-              if (viewed && viewed.app === activeApp.current && viewed.leaf === t.chat.leaf) return;
+              if (viewed && visibleApps.current.includes(viewed.app) && viewed.leaf === t.chat.leaf) return;
               if (event === 'done' && (!visible || !open)) {
                 notify({
                   id: chat,
@@ -771,6 +780,41 @@ function Bloom() {
       }),
     );
   };
+  async function uploadPickedScreenshot(file: File) {
+    if (shooting) return;
+    setShooting(true);
+    try {
+      const saved = await uploadScreenshotBlob(file, file.name || undefined);
+      await refresh();
+      notify({ app: 'files', text: 'Saved ' + saved.name + ' to files/ · Open Files' });
+    } catch (err) {
+      errorOf(err);
+    } finally {
+      setShooting(false);
+    }
+  }
+  async function takeScreenshot() {
+    if (shooting) return;
+    if (!canCaptureScreen()) {
+      popup('');
+      shotInput.current?.click();
+      return;
+    }
+    setShooting(true);
+    popup('');
+    notify(undefined);
+    try {
+      const saved = await captureScreenToFiles();
+      if (saved) {
+        await refresh();
+        notify({ app: 'files', text: 'Saved ' + saved.name + ' to files/ · Open Files' });
+      }
+    } catch (err) {
+      errorOf(err);
+    } finally {
+      setShooting(false);
+    }
+  }
   const compareThread = owner === 'second' && other && threads[other] ? threads[other] : thread;
   const compareChat = compareThread.chat.id;
   const checked = lineups[compareChat] ?? (choice ? [choice.id] : []);
@@ -856,15 +900,28 @@ function Bloom() {
   };
   const app = (key: AppId | 'appearance', sheetMode = '') => {
     const savedApp = key !== 'appearance' && vault.get(key);
-    if (savedApp) return <StandaloneApp key={savedApp.id+':'+savedApp.version}
-      onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
-      choices={choices} preferred={choice?.id} connections={data.connections}
-      apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
-      app={savedApp} chat={thread.chat} profile={requestProfile} model={modelName}
-      paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
-      busy={data.jobs.some(j=>j.chat===id && j.status==='running')}
-      canFollow={thread.turns.some(t=>t.id===thread.chat.leaf && !!t.parent && t.role==='assistant')}
-      sync={()=>Promise.all([load(id),refresh()])} />;
+    if (savedApp) {
+      const win = wins.find(w => w.id === key);
+      const boundChat = savedApp.chatId ? chats.find(c => c.id === savedApp.chatId) : undefined;
+      const appChatId = boundChat?.id || id;
+      return <StandaloneApp key={savedApp.id+':'+savedApp.version}
+        onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
+        choices={choices} preferred={choice?.id} connections={data.connections}
+        apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
+        app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
+        openChat={cid=>{choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
+        profile={requestProfile} model={modelName}
+        paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
+        busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
+        canFollow={boundChat ? !!boundChat.leaf : thread.turns.some(t=>t.id===thread.chat.leaf && !!t.parent && t.role==='assistant')}
+        fullscreen={!!win?.fullscreen}
+        setFullscreen={v=>patch(key,{fullscreen:v})}
+        menuOpen={!!appMenus[key]}
+        setMenuOpen={v=>setAppMenus(prev=>({...prev,[key]:v}))}
+        onAlertChange={v=>setAppAlerts(prev=>prev[key]===v?prev:{...prev,[key]:v})}
+        onDeleted={title=>{close(key);notify({text:'Moved "'+title+'" to Trash. Restore from Canvas → Trash.'});}}
+        sync={(cid)=>Promise.all([load(id),...(cid && cid!==id ? [load(cid)] : []),refresh()])} />;
+    }
     switch (key) {
       case 'rooms':
         return (
@@ -956,6 +1013,7 @@ function Bloom() {
         return <Canvas roomId={room.id} selected={canvas}
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
           installedApps={data.installedApps || []}
+          onOpenApp={appId=>open('vault-'+appId)}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
@@ -1420,19 +1478,36 @@ function Bloom() {
             key={w.id}
             title={appTitle(w.id)}
             mark={vault.get(w.id)?.linkIcon}
+            themeColor={vault.get(w.id)?.themeColor}
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
             focus={() => {
               if (w !== wins.at(-1)) windows((prev) => [...prev.filter((v) => v.id !== w.id), w]);
             }}
-            close={() => close(w.id)}
+            close={() => {
+              setAppMenus((prev) => {
+                if (!prev[w.id]) return prev;
+                const next = { ...prev };
+                delete next[w.id];
+                return next;
+              });
+              close(w.id);
+            }}
             patch={(v) => patch(w.id, v)}
-            headerExtra={
+            headerLeft={
               vault.has(w.id) ? (
-                <Btn label={'Manage ' + appTitle(w.id) + ' in Canvas'} icon="PanelsTopLeft"
-                  run={() => open('canvas:' + w.id)} />
-              ) : w.id === 'ovis' &&
+                <Btn
+                  label="App menu"
+                  icon="Menu"
+                  active={!!appMenus[w.id]}
+                  cls={'appMenuBtn' + (appAlerts[w.id] ? ' hasAlert' : '')}
+                  run={() => setAppMenus((prev) => ({ ...prev, [w.id]: !prev[w.id] }))}
+                />
+              ) : undefined
+            }
+            headerExtra={
+              w.id === 'ovis' &&
               ovisQuota &&
               (ovisQuota.weekly !== null || ovisQuota.fiveHour !== null) ? (
                 <span className="ovisHeaderQuota" aria-label="Antigravity usage">
@@ -1533,6 +1608,12 @@ function Bloom() {
                   : 'System'}
           </Btn>
           <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
+          <Btn
+            label="Screenshot to Files"
+            icon="Camera"
+            disabled={shooting}
+            run={() => void takeScreenshot()}
+          />
           <Btn label="Settings" icon="Settings" run={() => open('settings')} />
           <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')} />
           <Btn
@@ -1560,6 +1641,14 @@ function Bloom() {
             <div className="row appQuick">
               <Btn icon="Image" label="Wallpaper" run={() => open('wallpaper')}>
                 Wallpaper
+              </Btn>
+              <Btn
+                icon="Camera"
+                label="Screenshot to Files"
+                disabled={shooting}
+                run={() => void takeScreenshot()}
+              >
+                Shot
               </Btn>
               <Btn
                 icon="Sparkles"
@@ -1780,10 +1869,14 @@ function Bloom() {
         <button
           className="toast"
           onClick={() => {
-            const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
-            if (c) {
-              enter(c.room);
-              choose(c.id, c.room);
+            if (toast.app) {
+              open(toast.app);
+            } else {
+              const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
+              if (c) {
+                enter(c.room);
+                choose(c.id, c.room);
+              }
             }
             notify(undefined);
           }}
@@ -1791,6 +1884,18 @@ function Bloom() {
           {toast.text}
         </button>
       )}
+      <input
+        ref={shotInput}
+        type="file"
+        accept="image/*"
+        hidden
+        aria-label="Upload screenshot to Files"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (file) void uploadPickedScreenshot(file);
+        }}
+      />
       {(error || !online) && (
         <div role="alert" className="toast">
           {error || 'Reconnecting…'}

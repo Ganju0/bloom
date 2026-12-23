@@ -1,5 +1,5 @@
 import { useEscapeLayer } from './ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { api, type VaultLauncher } from './api';
 
 export type Proposal = {action:string; name:string; json:string; icon:string};
@@ -65,6 +65,8 @@ export function LinkPanel({app,apps,proposal,inbox,close,launch,ask,sync}:Props)
   const {received}=inbox;
   const last=received?.entries[0];
   const icons=[...new Set([proposal?.icon,'📍','⭐','✉️','🔑','🌙'].filter((v):v is string=>!!v && /^\p{Extended_Pictographic}\uFE0F?$/u.test(v)))];
+  const panelRef = useRef<HTMLElement>(null);
+  useEffect(() => { panelRef.current?.focus(); }, []);
   useEscapeLayer(()=>{if(!pending)close();});
 
   async function apply(operation:'Share'|'Undo'|'Clear') {
@@ -85,7 +87,7 @@ export function LinkPanel({app,apps,proposal,inbox,close,launch,ask,sync}:Props)
     finally {wait(false);}
   }
 
-  return <section className="vaultChat taskPanel linkPanel" aria-label="App links">
+  return <section ref={panelRef} tabIndex={-1} className="vaultChat taskPanel linkPanel" aria-label="App links">
     <div className="row"><button disabled={pending} onClick={close}>{proposal&&!sent?'Cancel':'Back to app'}</button>
       <strong>{proposal&&!sent?'Share event':'App links'}</strong></div>
     {sent ? <>

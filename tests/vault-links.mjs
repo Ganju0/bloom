@@ -39,7 +39,6 @@ export async function checkLinks(p,core,shot,requests){
   assert.equal(await source.locator('#seal').evaluate(async img=>{await img.decode();return img.naturalWidth;}),1);
   const offer=async()=>{
     await source.getByText('Break the seal').tap();
-    await button('Review event').tap();
     await panel.getByText('"Silver harbor"').waitFor();
     await panel.getByLabel('Receiving app').selectOption({index:1});
     await panel.getByLabel('Launcher icon').selectOption('📍');
@@ -68,9 +67,13 @@ export async function checkLinks(p,core,shot,requests){
   await p.reload();
   await p.locator('.phone').waitFor();
   if(!await launcher.isVisible())await button('Home').tap();
+  const openLinks=async label=>{
+    await p.locator('.window:visible header button[aria-label="App menu"]').tap();
+    await p.locator('.window:visible .vaultMenu').getByRole('menuitem',{name:label}).tap();
+  };
   await launcher.tap();
   await receiver.getByText('Silver harbor').waitFor();
-  await button('Links (1)').tap();
+  await openLinks('Links (1)');
   await shot('links-received-320');
   await panel.getByText('Ask character').tap();
   const draft=p.getByLabel('Message from app');
@@ -79,11 +82,11 @@ export async function checkLinks(p,core,shot,requests){
   await draft.fill('What do we find in Silver harbor?');
   await button('Send & share reply').tap();
   await receiver.getByText('The ferry is waiting.').waitFor();
-  await p.getByText('Reply shared').waitFor();
+  assert.equal(await p.locator('.window:visible .vaultChat').count(), 0);
   assert.equal(requests.length,1);
   assert.equal(requests[0].messages.at(-1).content,'What do we find in Silver harbor?');
   await shot('links-reply-320');
-  await button('Links (1)').tap();
+  await openLinks('Links (1)');
   await panel.getByText('Undo latest',{exact:true}).tap();
   await receiver.getByText('No meeting place').waitFor();
   await panel.getByText(/No shared values/).waitFor();
@@ -104,7 +107,7 @@ export async function checkLinks(p,core,shot,requests){
   await update('seal-2','location','Whale beach');
   await receiver.getByText('Whale beach').waitFor();
   await update('seal-3','weather','Windy');
-  await button('Links (2)').tap();
+  await openLinks('Links (2)');
   await panel.getByText('Clear all changes…').tap();
   await panel.getByText('Keep changes').tap();
   await panel.getByText('Clear all changes…').tap();

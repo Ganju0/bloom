@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS vault_apps (
   state TEXT,
   source_chat TEXT REFERENCES chats ON DELETE SET NULL,
   source_turn TEXT REFERENCES turns ON DELETE SET NULL,
+  chat_id TEXT REFERENCES chats ON DELETE SET NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   deleted_at INTEGER
@@ -677,5 +678,37 @@ export function canvasBridge(state, lastResult) {
     dispatchEvent(new CustomEvent('bloom:status',{detail:status}));
   });
   window.bloom.status=window.bloom.lastResult?.status;
+  // Sandboxed frames intentionally omit allow-forms (with form-action 'none').
+  // Dispatch synthetic submit events so JS form handlers work without network submission.
+  const fireSubmit=(f,submitter)=>{
+    if(typeof f.checkValidity==='function'&&!f.checkValidity()){f.reportValidity?.();return;}
+    let ev;
+    try{ev=typeof SubmitEvent==='function'?new SubmitEvent('submit',{bubbles:true,cancelable:true,submitter:submitter||null}):new Event('submit',{bubbles:true,cancelable:true});}
+    catch{ev=new Event('submit',{bubbles:true,cancelable:true});}
+    f.dispatchEvent(ev);
+  };
+  document.addEventListener('click',e=>{
+    if(e.defaultPrevented)return;
+    const b=e.target?.closest?.('button,input');
+    if(!b||b.disabled)return;
+    const f=b.form||b.closest('form');
+    if(!f)return;
+    const raw=b.getAttribute('type');
+    const t=(raw===null?(b.tagName==='BUTTON'?'submit':''):raw).toLowerCase();
+    if(t!=='submit')return;
+    e.preventDefault();
+    fireSubmit(f,b);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key!=='Enter'||e.defaultPrevented||e.isComposing||e.shiftKey||e.ctrlKey||e.metaKey||e.altKey)return;
+    const el=e.target;
+    if(!el||el.tagName!=='INPUT')return;
+    const f=el.form||el.closest('form');
+    if(!f)return;
+    if(['button','submit','reset','checkbox','radio','file','image','range','color'].includes((el.type||'').toLowerCase()))return;
+    e.preventDefault();
+    const submitter=f.querySelector('button:not([type]),button[type="submit" i],input[type="submit" i]');
+    fireSubmit(f,submitter&&!submitter.disabled?submitter:null);
+  });
   </script>`;
 }

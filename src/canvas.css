@@ -35,7 +35,72 @@
   padding: 0;
   overflow: hidden;
 }
+.window:has(.standaloneHtml) {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  background: var(--app-theme, color-mix(in srgb, var(--paper, #14151c) 98%, #0a0b10)) !important;
+  border-color: color-mix(in srgb, var(--app-theme, var(--line)) 45%, var(--line));
+}
+.desktop .window:has(.standaloneHtml) > header {
+  height: 30px;
+  padding: 0 6px 0 8px;
+  background: color-mix(in srgb, var(--app-theme, #14151c) 88%, #090a10);
+}
+.windows:has(.window.fullscreen) {
+  inset: 0 !important;
+  height: 100dvh !important;
+  z-index: 60 !important;
+}
+main .window.fullscreen {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100dvh !important;
+  max-width: none !important;
+  max-height: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  transition: none !important;
+  z-index: 60 !important;
+}
+.window.fullscreen > header,
+.window.fullscreen > .edge {
+  display: none !important;
+}
+.vaultFsBar {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(8px, env(safe-area-inset-left));
+  z-index: 5;
+  display: flex;
+  gap: 4px;
+  opacity: 0.36;
+  transition: opacity 0.16s ease;
+}
+.vaultFsBar:hover,
+.vaultFsBar:focus-within {
+  opacity: 1;
+}
+.phone .vaultFsBar {
+  opacity: 0.62;
+}
+.vaultFsBar .vaultFsBtn {
+  width: 30px;
+  height: 30px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--app-theme, #14151c) 76%, #000);
+  border: 1px solid #ffffff24;
+  color: #fff;
+  box-shadow: 0 2px 10px #0000004d;
+}
+.phone .vaultFsBar .vaultFsBtn {
+  width: 36px;
+  height: 36px;
+}
 .standaloneHtml {
+  position: relative;
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -45,6 +110,7 @@
   flex: 1;
   width: 100%;
   min-height: 0;
+  transform: translateZ(0);
 }
 .standaloneHtml small {
   padding: 6px;
@@ -269,13 +335,24 @@ main.phone .floatingCanvasWin {
 .vaultChat {
   display: grid;
   gap: 5px;
-  padding: 4px 9px;
+  padding: 3px 8px;
   font-size: 12px;
   border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--app-theme, #14151c) 92%, #0a0b12);
   overflow: auto;
   max-height: 55%;
   flex: none;
   overflow-wrap: anywhere;
+}
+.standaloneHtml > .vaultChat:is(.vaultChatOverlay, .taskPanel) {
+  position: absolute;
+  inset: 0 0 auto 0;
+  z-index: 6;
+  max-height: 82%;
+  padding: 7px 10px;
+  background: color-mix(in srgb, var(--app-theme, #14151c) 96%, #090a10);
+  border-bottom: 1px solid var(--edge);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.58);
 }
 .vaultChat .row > span {
   flex: 1;
@@ -285,13 +362,86 @@ main.phone .floatingCanvasWin {
 }
 .vaultChat button {
   flex: none;
-  min-height: 32px;
-  padding: 4px 8px;
+  min-height: 24px;
+  padding: 2px 8px;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11.5px;
 }
-.phone .vaultChat button { min-height: 40px; }
+.phone .vaultChat button { min-height: 40px; padding: 4px 8px; font-size: 12px; }
 .vaultChat textarea { resize: vertical; }
+.appMenuBtn {
+  position: relative;
+}
+.appMenuBtn.hasAlert::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  pointer-events: none;
+}
+.vaultMenuBackdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  background: rgba(5, 6, 10, 0.36);
+}
+.vaultMenu {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  width: min(232px, calc(100% - 12px));
+  max-height: calc(100% - 12px);
+  padding: 5px;
+  gap: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--app-theme, #14151c) 96%, #090a10);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+}
+.vaultMenu .vaultMenuItem {
+  width: 100%;
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 5px 9px;
+  gap: 8px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  font-size: calc(12.5px * var(--ui, 1));
+  text-decoration: none;
+}
+.vaultMenu .vaultMenuItem:hover {
+  background: #ffffff16;
+  text-decoration: none;
+}
+.vaultMenu .vaultMenuItem > span {
+  flex: 1;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vaultMenu .vaultMenuItem > small {
+  color: var(--muted);
+  font-size: 11px;
+}
+.phone .vaultMenu .vaultMenuItem {
+  min-height: 44px;
+  padding: 8px 10px;
+  font-size: calc(13px * var(--ui, 1));
+}
+.vaultMenuDivider {
+  border: 0;
+  border-top: 1px solid var(--line);
+  margin: 3px 4px;
+}
+.vaultStatusToast {
+  padding: 4px 8px;
+}
 
 .vaultChat.taskPanel {
   grid-template-columns: minmax(0,1fr);
@@ -299,6 +449,21 @@ main.phone .floatingCanvasWin {
   padding: 8px 12px;
   gap: 8px;
   overscroll-behavior: contain;
+}
+.vaultEditPreview {
+  width: 100%;
+  height: min(44vh, 320px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #0d0e14;
+}
+.vaultChatPicker {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.vaultChatPicker select {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 .taskPanel :is(select,textarea) { width:100%; min-width:0; }
 .taskPanel label { display:flex; gap:8px; align-items:center; font-size:12px; }

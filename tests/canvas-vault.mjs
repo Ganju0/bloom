@@ -6,7 +6,7 @@ const counterCanvasHtml = `<!doctype html>
 <body style="font-family:sans-serif;margin:8px">
   <div id="val">Count: 0</div>
   <button id="inc" type="button">Add 1</button>
-  <button id="ask" onclick="window.bloom.propose('Turn the lantern on')">Ask</button>
+  <button id="ask" onclick="window.bloom.propose('Light the lantern')">Ask</button>
   <button id="task" onclick="window.bloom.proposeTask('Name the port')">Name port</button>
   <div id="port">Unnamed</div>
   <div id="scene">Idle</div>
@@ -42,6 +42,13 @@ export function canvasVaultReply(request) {
     assert.equal(request.tools,undefined);
     return Response.json({choices:[{message:{content:'<think>private</think>Driftwood'}}],
       usage:{prompt_tokens:9,completion_tokens:4}});
+  }
+  if (request.messages.some((m) => typeof m.content === 'string' && m.content.includes('Shorten the box'))) {
+    const edited = counterCanvasHtml.replace("'Count: ' + count", "'Compact: ' + count");
+    return Response.json({
+      choices: [{ message: { content: '```html\n' + edited + '\n```' } }],
+      usage: { prompt_tokens: 40, completion_tokens: 25 },
+    });
   }
   if (request.messages.at(-1).content === 'Light the lantern') {
     requests++;
@@ -130,7 +137,7 @@ export async function checkCanvasVault(p, core, shot) {
   await canvasApp.getByText(/Undid last canvas save/i).waitFor();
   await frame.getByText('Count: 1').waitFor();
 
-  // Promote to HTML Vault via Save to Apps
+  // Promote to HTML Apps via Save to Apps -> notice offers Open app directly
   await canvasApp.getByRole('button', { name: 'Save to Apps' }).tap();
   const savePanel = canvasApp.getByRole('region', { name: 'Save to Apps' });
   await savePanel.waitFor();
@@ -138,33 +145,61 @@ export async function checkCanvasVault(p, core, shot) {
   await savePanel.getByPlaceholder('Initial save or what changed').fill('First vault build');
   await savePanel.getByRole('button', { name: 'Save to Vault' }).tap();
 
-  // Verify Vault app loads in sandboxed iframe and Download href points to /api/vault-download
-  await canvasApp.getByText(/Saved "Saved Lantern" \(v1\) to HTML Vault/i).waitFor();
-  const vaultFrame = canvasApp.frameLocator('iframe[title="Saved Lantern"]');
-  await vaultFrame.getByText('Count: 1').waitFor();
-  const dlHref = await canvasApp.locator('a.button[download]').getAttribute('href');
+  await canvasApp.getByText(/Saved "Saved Lantern" \(v1\) to Apps/i).waitFor();
+  await canvasApp.getByRole('button', { name: 'Open app', exact: true }).tap();
+
+  // Standalone HTML app opens cleanly with left hamburger menu (Versions, Download HTML, Delete)
+  const launched = p.frameLocator('.standaloneHtml iframe[title="Saved Lantern"]');
+  await launched.getByText('Count: 1').waitFor();
+  const openMenu = (clickMode = false) => {
+    const btn = p.locator('.window:visible header button[aria-label="App menu"]');
+    return clickMode ? btn.click() : btn.tap();
+  };
+  await openMenu();
+  const menu = p.locator('.window:visible .vaultMenu');
+  await menu.waitFor();
+  const dlHref = await menu.locator('a[download]').getAttribute('href');
   assert.match(dlHref || '', /^\/api\/vault-download\?id=/);
   await shot('canvas-vault-saved-390');
+  await menu.getByRole('menuitem', { name: /Versions/i }).tap();
+  await p.locator('.window:visible .vaultVersions').getByText(/v1 \(current\)/).waitFor();
+  await p.locator('.window:visible .vaultVersions').getByRole('button', { name: 'Back to app' }).tap();
 
-  // Check desktop viewport layout
+  // Check desktop viewport layout (single compact chrome bar, no second toolbar row) + Full screen toggle
   await p.setViewportSize({ width: 1280, height: 800 });
   await p.waitForTimeout(150);
   await shot('canvas-vault-desktop');
+  await openMenu(true);
+  await menu.getByRole('menuitem', { name: 'Full screen' }).click();
+  await p.locator('.window.fullscreen').waitFor();
+  const fsBox = await p.locator('.window.fullscreen').boundingBox();
+  assert.ok(fsBox && fsBox.x === 0 && fsBox.y === 0 && fsBox.width === 1280 && fsBox.height === 800);
+  await shot('canvas-vault-fullscreen-desktop');
+  await p.locator('.vaultFsBar button[aria-label="Exit full screen"]').click();
+  await p.locator('.window.fullscreen').waitFor({ state: 'detached' });
   await p.setViewportSize({ width: 390, height: 844 });
+  await openMenu();
+  await menu.getByRole('menuitem', { name: 'Full screen' }).tap();
+  await p.locator('.window.fullscreen').waitFor();
+  const fsPhone = await p.locator('.window.fullscreen').boundingBox();
+  assert.ok(fsPhone && fsPhone.x === 0 && fsPhone.y === 0 && fsPhone.width === 390 && fsPhone.height === 844);
+  await p.locator('.vaultFsBar button[aria-label="Exit full screen"]').tap();
+  await p.locator('.window.fullscreen').waitFor({ state: 'detached' });
 
-  // Delete Vault app -> verify Trash notice + Undo restores it cleanly
-  await canvasApp.getByRole('button', { name: 'Delete', exact: true }).tap();
-  await canvasApp.getByText(/Moved "Saved Lantern" to Vault Trash/i).waitFor();
-  await canvasApp.getByRole('button', { name: 'Undo', exact: true }).tap();
-  await canvasApp.getByText(/Restored "Saved Lantern" from Vault Trash/i).waitFor();
-  await vaultFrame.getByText('Count: 1').waitFor();
+  // Delete standalone app from its hamburger menu -> restore cleanly from Canvas Trash
+  await openMenu();
+  await menu.getByRole('menuitem', { name: 'Delete app' }).tap();
+  await p.getByText(/Moved "Saved Lantern" to Trash/i).waitFor();
+  await p.getByRole('button', { name: 'Home', exact: true }).tap();
+  await p.getByRole('button', { name: 'Canvas', exact: true }).tap();
+  await canvasApp.getByRole('button', { name: /Trash/i }).tap();
+  await canvasApp.getByRole('region', { name: 'Canvas Trash' }).getByRole('button', { name: 'Restore' }).tap();
+  await canvasApp.getByText(/Restored "Saved Lantern" from Trash/i).waitFor();
+  await canvasApp.getByRole('button', { name: 'Open app', exact: true }).tap();
+  await launched.getByText('Count: 1').waitFor();
   await shot('canvas-vault-restored-390');
 
   const button = name => p.getByRole('button', { name, exact:true });
-  await button('Home').tap();
-  await button('Saved Lantern').tap();
-  const launched = p.frameLocator('.standaloneHtml iframe[title="Saved Lantern"]');
-  await launched.getByText('Count: 1').waitFor();
   await launched.locator('#inc').click();
   await launched.getByText('Count: 2').waitFor();
   await button('Home').tap();
@@ -218,33 +253,36 @@ export async function checkCanvasVault(p, core, shot) {
   await panel.getByRole('button',{name:'Back to app'}).tap();
   assert.equal(taskCalls,1);
   await viewer.getByText('Idle',{exact:true}).waitFor();
-  await p.setViewportSize({width:390,height:844});
+  await p.setViewportSize({width:320,height:568});
+  // Direct send on real user interaction creates a dedicated blank chat for the app (no greeting, separate from maker chat).
   await viewer.locator('#ask').tap();
   const draft = host.getByLabel('Message from app');
-  await draft.waitFor();
-  assert.equal(await draft.inputValue(),'Turn the lantern on');
-  assert.equal(requests,0);
-  await draft.fill('Light the lantern');
-  await p.setViewportSize({width:320,height:568});
-  await shot('app-chat-review-320');
-  await host.getByRole('button',{name:'Send & share reply'}).tap();
+  assert.equal(await draft.count(),0);
   await viewer.getByText('running The lantern',{exact:true}).waitFor();
-  await button('Chat').tap();
+  assert.equal(await host.count(),0);
+  await shot('app-chat-streaming-320');
+  await viewer.locator('#ask').tap();
+  assert.equal(requests,1);
+  // Maker chat stays clean; opening the app's bound chat shows the live reply with zero greeting message.
+  await openMenu();
+  await menu.getByRole('menuitem',{name:'Open app chat'}).tap();
   await p.locator('.stream .prose').getByText('The lantern',{exact:true}).waitFor();
+  assert.equal(await p.locator('.stream article').count(), 2);
   await button('Recents').tap();
   await p.locator('.pop').getByRole('button',{name:'Lantern Counter',exact:true}).tap();
   await viewer.getByText('running The lantern',{exact:true}).waitFor();
   finish();
   await viewer.getByText('done The lantern glows.',{exact:true}).waitFor();
-  await host.getByText('Reply shared').waitFor();
+  assert.equal(await host.count(),0);
   assert.equal(requests,1);
   await p.setViewportSize({width:390,height:844});
-  await host.getByText('App chat').tap();
+  await openMenu();
+  await menu.getByRole('menuitem',{name:'App chat',exact:true}).tap();
   await host.getByText('Share current reply').tap();
-  await host.getByText('Reply shared').waitFor();
+  await host.waitFor({state:'detached'});
+  await viewer.getByText('done The lantern glows.',{exact:true}).waitFor();
   assert.equal(requests,1);
-  await button('Manage Lantern Counter in Canvas').tap();
-  await canvasApp.locator('iframe[title="Lantern Counter"]').waitFor();
+  assert.equal(await p.locator('.window:visible header button[aria-label*="Manage"]').count(), 0);
   await button('Chat').tap();
   await p.locator('.composer textarea').fill('Set a live wallpaper');
   await button('Send').tap();
@@ -269,15 +307,18 @@ export async function checkCanvasVault(p, core, shot) {
   await button('Maximize Lantern Counter').click();
   await button('Restore Lantern Counter').click();
   await viewer.getByText('Unnamed',{exact:true}).waitFor();
-  await host.getByText('Model task').click();
+  await openMenu(true);
+  await menu.getByRole('menuitem',{name:'Model task'}).click();
   await panel.getByRole('button',{name:'Share result'}).click();
   await viewer.getByText('Driftwood',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'New task'}).click();
   await shot('task-desktop');
   await panel.getByRole('button',{name:'Cancel'}).click();
   assert.equal(taskCalls,1);
-  await viewer.locator('#ask').click();
+  // Background/scripted propose without a fresh user gesture falls back to the review bar (anti-loop guard).
+  await viewer.locator('body').evaluate(() => window.bloom.propose('Background ping'));
   await draft.waitFor();
+  assert.equal(await draft.inputValue(),'Background ping');
   await shot('standalone-html-desktop');
   await host.getByText('Cancel').click();
   assert.equal(requests,1);
@@ -285,8 +326,11 @@ export async function checkCanvasVault(p, core, shot) {
   await p.getByText('Chat sharing paused in Settings → Apps').waitFor();
   await viewer.locator('#ask').click();
   assert.equal(await draft.count(),0);
+  assert.equal(requests,1);
   await core.action('appPause',{id:'builtin-canvas',paused:false});
-  await host.getByText('App chat').waitFor();
+  await openMenu(true);
+  await menu.getByRole('menuitem',{name:'App chat',exact:true}).waitFor();
+  await openMenu(true);
   assert.equal(await draft.count(),0);
   await button('Wallpaper').click();
   await button('Reset wallpaper').click();
@@ -296,7 +340,8 @@ export async function checkCanvasVault(p, core, shot) {
 
   await button('Home').tap();
   await button('Lantern Counter').tap();
-  await host.getByText('Model task').tap();
+  await openMenu();
+  await menu.getByRole('menuitem',{name:'Model task'}).tap();
   await panel.getByText('Driftwood',{exact:true}).waitFor();
   await panel.getByRole('button',{name:'New task'}).tap();
   await panel.getByLabel('Task input').fill('A slow task');
@@ -304,7 +349,8 @@ export async function checkCanvasVault(p, core, shot) {
   await panel.getByText('Running',{exact:true}).waitFor();
   await shot('task-running-320');
   await panel.getByRole('button',{name:'Back to app'}).tap();
-  await host.getByText('Task running').tap();
+  await openMenu();
+  await menu.getByRole('menuitem',{name:'Task running'}).tap();
   await panel.getByRole('button',{name:'Stop'}).tap();
   await panel.getByText('Cancelled',{exact:true}).waitFor();
   await shot('task-cancelled-320');
@@ -315,6 +361,23 @@ export async function checkCanvasVault(p, core, shot) {
   assert.doesNotMatch(await panel.innerText(),/Private failure text/);
   await shot('task-failed-320');
   await panel.getByRole('button',{name:'Back to app'}).tap();
+
+  // Isolated Edit app runs outside chat history, previews, and applies as v2 without adding chat turns.
+  await openMenu();
+  await menu.getByRole('menuitem',{name:'Edit app'}).tap();
+  const editPanel = p.locator('.window:visible .vaultEditPanel');
+  await editPanel.getByLabel('Edit instruction').fill('Shorten the box');
+  await editPanel.getByRole('button',{name:'Generate edit'}).tap();
+  await editPanel.getByRole('button',{name:'Apply v2'}).waitFor();
+  await editPanel.getByRole('button',{name:'Preview'}).tap();
+  await editPanel.locator('iframe.vaultEditPreview').waitFor();
+  await editPanel.getByRole('button',{name:'Apply v2'}).tap();
+  await editPanel.waitFor({state:'detached'});
+  await viewer.getByText('Compact: 0').waitFor();
+  await openMenu();
+  await menu.getByRole('menuitem',{name:/Versions/i}).tap();
+  await p.locator('.window:visible .vaultVersions').getByText(/v2 \(current\)/).waitFor();
+  await p.locator('.window:visible .vaultVersions').getByRole('button',{name:'Back to app'}).tap();
 
   // Removing the interface on another device leaves its reviewed conversation intact.
   const removed = core.state().rooms.flatMap(r=>r.vaultApps).find(a=>a.title==='Lantern Counter');

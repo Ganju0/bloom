@@ -14,7 +14,6 @@ import {
   type Thread,
   type Turn,
   type VaultApp,
-  type VaultAppVersion,
 } from './api';
 import type { PromptProfile } from './inspector';
 import { Btn, Icon } from './ui';
@@ -420,8 +419,9 @@ export function Canvas({
   roomId,
   selected,
   libraryRevision,
+  onOpenApp,
   ...props
-}: Props & { roomId?: string; selected: string; libraryRevision?: string }) {
+}: Props & { roomId?: string; selected: string; libraryRevision?: string; onOpenApp?: (appId: string) => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -430,20 +430,16 @@ export function Canvas({
   );
 
   const [library, setLibrary] = useState<CanvasLibrary | null>(null);
-  const initial = selected.startsWith('vault-') ? 'vault:' + selected.slice(6) : selected ? 'turn:' + selected : '';
+  const initial = selected && !selected.startsWith('vault-') ? 'turn:' + selected : '';
   const [selection, setSelection] = useState(initial);
   const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
   const [fullscreen, setFullscreen] = useState(false);
   const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
-  const [vaultVersions, setVaultVersions] = useState<VaultAppVersion[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [statusMsg, setStatusMsg] = useState('');
+  const [savedAppNotice, setSavedAppNotice] = useState<{ id: string; title: string } | null>(null);
   const [errMsg, setErrMsg] = useState('');
-  const [undoAction, setUndoAction] = useState<
-    | { kind: 'unhide'; turnId: string; title: string }
-    | { kind: 'restoreVault'; appId: string; title: string }
-    | null
-  >(null);
+  const [undoAction, setUndoAction] = useState<{ kind: 'unhide'; turnId: string; title: string } | null>(null);
 
   // Save-to-Apps form state
   const [appTitle, setAppTitle] = useState('');
@@ -487,13 +483,8 @@ export function Canvas({
   const hiddenCanvases = library?.hiddenCanvases || [];
   const trashedApps = library?.trashedApps || [];
 
-  // Resolve current selection cleanly
+  // Resolve current selection cleanly (quick chat canvases & room history only; saved apps run standalone)
   const resolved = useMemo(() => {
-    if (selection.startsWith('vault:')) {
-      const appId = selection.slice(6);
-      const app = vaultApps.find((a) => a.id === appId);
-      if (app) return { kind: 'vault' as const, app };
-    }
     if (selection.startsWith('room:')) {
       const rest = selection.slice(5);
       const entry = roomCanvases.find((c) => `${c.chatId}:${c.turnId}` === rest);
@@ -505,19 +496,16 @@ export function Canvas({
       if (turn) return { kind: 'chat' as const, turn };
     }
     if (visibleChatTurns.length) return { kind: 'chat' as const, turn: visibleChatTurns[visibleChatTurns.length - 1] };
-    if (vaultApps.length) return { kind: 'vault' as const, app: vaultApps[0] };
     if (roomCanvases.length) return { kind: 'room' as const, entry: roomCanvases[0] };
     return null;
-  }, [selection, visibleChatTurns, vaultApps, roomCanvases]);
+  }, [selection, visibleChatTurns, roomCanvases]);
 
   const pickerValue =
     resolved?.kind === 'chat'
       ? `turn:${resolved.turn.id}`
-      : resolved?.kind === 'vault'
-        ? `vault:${resolved.app.id}`
-        : resolved?.kind === 'room'
-          ? `room:${resolved.entry.chatId}:${resolved.entry.turnId}`
-          : '';
+      : resolved?.kind === 'room'
+        ? `room:${resolved.entry.chatId}:${resolved.entry.turnId}`
+        : '';
 
   const [versionsState, setVersionsState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
   const [versionsError, setVersionsError] = useState('');
@@ -533,12 +521,6 @@ export function Canvas({
           turn: resolved.turn.id,
         });
         setSaveVersions(res.versions || []);
-      } else if (resolved.kind === 'vault') {
-        const res = await api<{ versions: VaultAppVersion[] }>('vaultAppVersions', {
-          room: effectiveRoom,
-          appId: resolved.app.id,
-        });
-        setVaultVersions(res.versions || []);
       } else {
         setSaveVersions([]);
       }
@@ -547,7 +529,7 @@ export function Canvas({
       setVersionsState('error');
       setVersionsError('Could not load saved versions.');
     }
-  }, [resolved, chatId, effectiveRoom]);
+  }, [resolved, chatId]);
 
   useEffect(() => {
     if (panel === 'versions') void loadVersions();
@@ -559,7 +541,7 @@ export function Canvas({
       : undefined;
 
   const openSaveToApps = () => {
-    if (!resolved || resolved.kind === 'vault') return;
+    if (!resolved) return;
     const defaultTitle =
       resolved.kind === 'chat'
         ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
@@ -573,7 +555,7 @@ export function Canvas({
   };
 
   const submitSaveToApps = async () => {
-    if (!resolved || resolved.kind === 'vault' || savingApp) return;
+    if (!resolved || savingApp) return;
     setSavingApp(true);
     setErrMsg('');
     try {
@@ -590,8 +572,9 @@ export function Canvas({
       });
       await loadLibrary();
       setPanel('none');
-      setStatusMsg(`Saved "${res.app.title}" (v${res.app.version}) to HTML Vault.`);
-      setSelection(`vault:${res.app.id}`);
+      setUndoAction(null);
+      setSavedAppNotice({ id: res.app.id, title: res.app.title });
+      setStatusMsg(`Saved "${res.app.title}" (v${res.app.version}) to Apps.`);
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Could not save app.');
     } finally {
@@ -638,43 +621,17 @@ export function Canvas({
     }
   };
 
-  const rollbackVault = async (versionId: string) => {
-    if (resolved?.kind !== 'vault') return;
-    setErrMsg('');
-    try {
-      const res = await api<{ app: VaultApp }>('vaultRollbackApp', {
-        room: effectiveRoom,
-        appId: resolved.app.id,
-        versionId,
-      });
-      setReloadKey((k) => k + 1);
-      await Promise.all([loadVersions(), loadLibrary()]);
-      setStatusMsg(`Rolled back "${res.app.title}" to v${res.app.version}.`);
-    } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : 'Could not roll back app.');
-    }
-  };
-
   const deleteCurrent = async () => {
-    if (!resolved) return;
+    if (!resolved || resolved.kind !== 'chat') return;
     setErrMsg('');
     try {
-      if (resolved.kind === 'chat') {
-        const title = titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
-        await api('canvasHide', { chat: chatId, turn: resolved.turn.id });
-        setUndoAction({ kind: 'unhide', turnId: resolved.turn.id, title });
-        setStatusMsg(`Removed "${title}" from Canvas list (chat message kept).`);
-        setPanel('none');
-        await loadLibrary();
-      } else if (resolved.kind === 'vault') {
-        const title = resolved.app.title;
-        await api('vaultDeleteApp', { room: effectiveRoom, appId: resolved.app.id, permanent: false });
-        setUndoAction({ kind: 'restoreVault', appId: resolved.app.id, title });
-        setStatusMsg(`Moved "${title}" to Vault Trash.`);
-        setPanel('none');
-        setSelection('');
-        await loadLibrary();
-      }
+      const title = titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
+      await api('canvasHide', { chat: chatId, turn: resolved.turn.id });
+      setSavedAppNotice(null);
+      setUndoAction({ kind: 'unhide', turnId: resolved.turn.id, title });
+      setStatusMsg(`Removed "${title}" from Canvas list (chat message kept).`);
+      setPanel('none');
+      await loadLibrary();
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Could not delete item.');
     }
@@ -684,18 +641,9 @@ export function Canvas({
     if (!undoAction) return;
     setErrMsg('');
     try {
-      if (undoAction.kind === 'unhide') {
-        await api('canvasUnhide', { chat: chatId, turn: undoAction.turnId });
-        setSelection(`turn:${undoAction.turnId}`);
-        setStatusMsg(`Restored "${undoAction.title}" to Canvas list.`);
-      } else {
-        const res = await api<{ app: VaultApp }>('vaultRestoreApp', {
-          room: effectiveRoom,
-          appId: undoAction.appId,
-        });
-        setSelection(`vault:${res.app.id}`);
-        setStatusMsg(`Restored "${res.app.title}" from Vault Trash.`);
-      }
+      await api('canvasUnhide', { chat: chatId, turn: undoAction.turnId });
+      setSelection(`turn:${undoAction.turnId}`);
+      setStatusMsg(`Restored "${undoAction.title}" to Canvas list.`);
       setUndoAction(null);
       await loadLibrary();
     } catch (e) {
@@ -708,19 +656,19 @@ export function Canvas({
       ? `/api/canvas-download?id=${encodeURIComponent(resolved.turn.id)}`
       : resolved?.kind === 'room'
         ? `/api/canvas-download?id=${encodeURIComponent(resolved.entry.turnId)}`
-        : resolved?.kind === 'vault'
-          ? `/api/vault-download?id=${encodeURIComponent(resolved.app.id)}`
-          : '';
+        : '';
 
   const trashCount = hiddenCanvases.length + trashedApps.length;
 
   if (!resolved) {
     return (
       <div className="stack fill canvasApp">
-        <p>Ask for a game or widget in a fenced HTML block. Saved canvases and HTML Vault apps will appear here.</p>
+        <p>
+          Quick one-off HTML games and widgets from chats appear here. Saved standalone apps launch from Home / Apps.
+        </p>
         {trashCount > 0 && (
           <div className="stack compact canvasPanel">
-            <strong>Removed items ({trashCount})</strong>
+            <strong>Trash ({trashCount})</strong>
             {hiddenCanvases.map((h) => (
               <div className="row canvasVersionRow" key={h.turnId}>
                 <span>{h.title}</span>
@@ -739,14 +687,14 @@ export function Canvas({
             ))}
             {trashedApps.map((a) => (
               <div className="row canvasVersionRow" key={a.id}>
-                <span>{a.title} (Vault)</span>
+                <span>{a.title} (App)</span>
                 <i />
                 <button
                   type="button"
                   onClick={async () => {
                     await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
-                    setSelection(`vault:${a.id}`);
                     await loadLibrary();
+                    onOpenApp?.(a.id);
                   }}
                 >
                   Restore
@@ -782,15 +730,6 @@ export function Canvas({
                 ))}
               </optgroup>
             )}
-            {vaultApps.length > 0 && (
-              <optgroup label="HTML Vault (Saved apps)">
-                {vaultApps.map((a) => (
-                  <option key={a.id} value={`vault:${a.id}`}>
-                    {a.title} (v{a.version})
-                  </option>
-                ))}
-              </optgroup>
-            )}
             {roomCanvases.length > 0 && (
               <optgroup label="Room history">
                 {roomCanvases.map((c) => (
@@ -811,7 +750,7 @@ export function Canvas({
         </div>
 
         <div className="canvasActions">
-          {(resolved.kind === 'chat' || resolved.kind === 'vault') && (
+          {resolved.kind === 'chat' && (
             <button
               type="button"
               aria-expanded={panel === 'versions'}
@@ -819,27 +758,24 @@ export function Canvas({
             >
               <Icon name="RotateCcw" />
               Versions
-              {resolved.kind === 'chat' && currentChatMeta?.versionCount ? ` (${currentChatMeta.versionCount})` : ''}
-              {resolved.kind === 'vault' ? ` (v${resolved.app.version})` : ''}
+              {currentChatMeta?.versionCount ? ` (${currentChatMeta.versionCount})` : ''}
             </button>
           )}
-          {resolved.kind !== 'vault' && (
-            <button
-              type="button"
-              aria-expanded={panel === 'saveApp'}
-              onClick={openSaveToApps}
-            >
-              <Icon name="AppWindow" />
-              Save to Apps
-            </button>
-          )}
+          <button
+            type="button"
+            aria-expanded={panel === 'saveApp'}
+            onClick={openSaveToApps}
+          >
+            <Icon name="AppWindow" />
+            Save to Apps
+          </button>
           {downloadHref && (
             <a className="button" download href={downloadHref}>
               <Icon name="Download" />
               HTML
             </a>
           )}
-          {(resolved.kind === 'chat' || resolved.kind === 'vault') && (
+          {resolved.kind === 'chat' && (
             <button type="button" aria-label="Delete" onClick={deleteCurrent}>
               <Icon name="Trash2" />
               Delete
@@ -861,6 +797,18 @@ export function Canvas({
         <div className="row canvasNotice" role="status">
           <small>{statusMsg}</small>
           <i />
+          {savedAppNotice && onOpenApp && (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                onOpenApp(savedAppNotice.id);
+                setSavedAppNotice(null);
+              }}
+            >
+              Open app
+            </button>
+          )}
           {undoAction && (
             <button type="button" className="primary" onClick={runUndo}>
               Undo
@@ -872,6 +820,7 @@ export function Canvas({
             onClick={() => {
               setStatusMsg('');
               setUndoAction(null);
+              setSavedAppNotice(null);
             }}
           >
             <Icon name="X" />
@@ -939,39 +888,7 @@ export function Canvas({
         </section>
       )}
 
-      {panel === 'versions' && resolved.kind === 'vault' && (
-        <section className="stack compact canvasPanel" aria-label="Vault app versions">
-          <div className="row">
-            <strong>{resolved.app.title} · Versions</strong>
-          </div>
-          {!vaultVersions.length ? (
-            <small>No version history recorded.</small>
-          ) : (
-            <div className="stack compact canvasVersionList">
-              {vaultVersions.map((v) => (
-                <div className="row canvasVersionRow" key={v.id}>
-                  <div className="stack compact canvasVersionMeta">
-                    <span>
-                      v{v.version} {v.current ? '(current) ' : ''}· {v.note || v.title}
-                    </span>
-                    <small>
-                      {formatTime(v.createdAt)} · {v.chars} chars
-                    </small>
-                  </div>
-                  <i />
-                  {!v.current && (
-                    <button type="button" onClick={() => rollbackVault(v.id)}>
-                      Rollback
-                    </button>
-                  )}
-                </div>
-              ))}
-            </div>
-          )}
-        </section>
-      )}
-
-      {panel === 'saveApp' && resolved.kind !== 'vault' && (
+      {panel === 'saveApp' && (
         <section className="stack compact canvasPanel" aria-label="Save to Apps">
           <strong>Save to Apps (HTML Vault)</strong>
           <small>
@@ -1069,9 +986,10 @@ export function Canvas({
                 type="button"
                 onClick={async () => {
                   await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
-                  setSelection(`vault:${a.id}`);
                   setPanel('none');
                   await loadLibrary();
+                  setSavedAppNotice({ id: a.id, title: a.title });
+                  setStatusMsg(`Restored "${a.title}" from Trash.`);
                 }}
               >
                 Restore
@@ -1117,25 +1035,12 @@ export function Canvas({
         </>
       )}
 
-      {!fullscreen && resolved.kind === 'vault' && (
-        <VaultFrame
-          roomId={effectiveRoom}
-          app={resolved.app}
-          reloadKey={reloadKey}
-          onSaved={() => {
-            void loadLibrary();
-          }}
-        />
-      )}
-
       {fullscreen && (
         <FloatingHtmlWindow
           title={
             resolved.kind === 'chat'
               ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
-              : resolved.kind === 'vault'
-                ? resolved.app.title
-                : resolved.entry.title
+              : resolved.entry.title
           }
           onClose={() => setFullscreen(false)}
         >
@@ -1157,16 +1062,6 @@ export function Canvas({
               sandbox="allow-scripts"
               key={`room-fs:${resolved.entry.turnId}`}
               src={'/canvas?id=' + encodeURIComponent(resolved.entry.turnId)}
-            />
-          )}
-          {resolved.kind === 'vault' && (
-            <VaultFrame
-              roomId={effectiveRoom}
-              app={resolved.app}
-              reloadKey={reloadKey}
-              onSaved={() => {
-                void loadLibrary();
-              }}
             />
           )}
         </FloatingHtmlWindow>

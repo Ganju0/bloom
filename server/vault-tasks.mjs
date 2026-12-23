@@ -38,18 +38,33 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
   `);
   const active = new Map();
 
+  function themeColorOf(html) {
+    if (typeof html !== 'string') return undefined;
+    const head = html.slice(0, 4096);
+    const m =
+      head.match(/<meta\b[^>]*name\s*=\s*["']theme-color["'][^>]*content\s*=\s*["'](#[0-9a-f]{6})["'][^>]*>/i) ||
+      head.match(/<meta\b[^>]*content\s*=\s*["'](#[0-9a-f]{6})["'][^>]*name\s*=\s*["']theme-color["'][^>]*>/i);
+    return m ? m[1] : undefined;
+  }
+
   // One indexed lookup per launcher within one statement. Never send input,
   // output or the connection profile on the state feed.
   function launchers() {
-    return all(`SELECT a.id,a.room,a.title,a.version,a.source_turn AS sourceTurn,
+    return all(`SELECT a.id,a.room,a.title,a.version,a.source_turn AS sourceTurn,a.chat_id AS chatId,a.html,
       t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
       t.output_tokens AS outputTokens,t.result IS NOT NULL AS available
       FROM vault_apps a LEFT JOIN vault_tasks t ON t.rowid=(
         SELECT rowid FROM vault_tasks WHERE app=a.id AND version=a.version ORDER BY rowid DESC LIMIT 1
       ) WHERE a.deleted_at IS NULL ORDER BY a.created_at,a.id`).map(
-      ({id,room,title,version,sourceTurn,taskId,...metadata})=>({
-        id,room,title,version,sourceTurn,...(taskId && {task:{id:taskId,...metadata}}),
-      }),
+      ({id,room,title,version,sourceTurn,chatId,html,taskId,...metadata})=>{
+        const themeColor = themeColorOf(html);
+        return {
+          id,room,title,version,sourceTurn,
+          ...(chatId && {chatId}),
+          ...(themeColor && {themeColor}),
+          ...(taskId && {task:{id:taskId,...metadata}}),
+        };
+      },
     );
   }
 

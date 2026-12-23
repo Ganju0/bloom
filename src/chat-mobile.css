@@ -159,6 +159,10 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   color: #ffb8bd;
   font-weight: 600;
 }
+.phone .chat .composer button.stopCompose {
+  min-height: 44px;
+  min-width: 44px;
+}
 .chat .composer button.stopCompose:hover {
   background: #d139485c;
   color: #ffffff;

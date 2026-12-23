@@ -139,6 +139,12 @@ export function trees({ one, all, run, tests }) {
   function setContext(chat, values) {
     const { persona, personaBio, personaSettings, system, note, depth, edits, revisions, rules } = chat;
     values = { persona, personaBio, personaSettings, system, note, depth, edits, revisions, rules, ...values };
+    if (!chat.leaf) {
+      run('UPDATE chats SET persona=?,note=? WHERE id=?', values.persona ?? 'You', values.note ?? '', chat.id);
+      run('INSERT OR REPLACE INTO instructions VALUES(?,?,?)', chat.id, values.system ?? '', values.depth ?? 4);
+      run('INSERT OR REPLACE INTO persona_details VALUES(?,?)', chat.id, values.personaBio ?? '');
+      return;
+    }
     if (chat.summaries && !values.summaries)
       values.summaries = validSummaries(chat, values.edits, values.revisions);
     run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);
