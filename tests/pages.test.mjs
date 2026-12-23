@@ -88,7 +88,7 @@ test('Deferred assistant canvas turns use canvas-stripped bodyChars and searchTu
   }));
   const { chat } = await f.act('importChat', { room, title: 'Canvas & label chat', messages });
   const full = f.core().thread(chat);
-  await f.act('label', { chat, turn: full.turns[0].id, name: 'UNIQUE_LABEL_ZEBRA' });
+  await f.act('branchLabel', { chat, turn: full.turns[0].id, name: 'UNIQUE_LABEL_ZEBRA' });
   const compact10 = f.core().thread(chat, { compact: true, pageSize: 10 });
   const canvasTurn = compact10.turns[1];
   assert.equal(canvasTurn.bodyDeferred, true);
