@@ -137,6 +137,8 @@ export function ChatExtensions({
 
   const runDialogueComparison = async () => {
     if (
+      comparing ||
+      comparingDialogue ||
       !validDialogue ||
       !latestAssistant ||
       !profile.connection ||
@@ -180,6 +182,8 @@ export function ChatExtensions({
         ],
       });
       if (res) close();
+    } catch (e) {
+      setError(String(e));
     } finally {
       setComparingDialogue(false);
     }
@@ -382,6 +386,7 @@ export function ChatExtensions({
               type="button"
               className="primary"
               disabled={
+                comparing ||
                 comparingDialogue ||
                 running ||
                 paused ||
