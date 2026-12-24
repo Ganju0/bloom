@@ -263,6 +263,18 @@ else ready();
         compact: url.searchParams.get('compact') === '1',
         pageSize: url.searchParams.get('pageSize') || undefined,
       }));
+      if (path === '/api/turn-bodies') {
+        const chatId = url.searchParams.get('chat') || id;
+        if (!chatId) return json({ error: 'Missing chat parameter.' }, 400);
+        const idsParam = url.searchParams.get('ids');
+        const ids = idsParam ? idsParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+        return json(core.turnBodies(chatId, {
+          leaf: url.searchParams.get('leaf') || undefined,
+          ids,
+          before: url.searchParams.get('before') || undefined,
+          limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined,
+        }));
+      }
       if (path === '/api/system') return json(await systemInfo());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
       if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, null)))

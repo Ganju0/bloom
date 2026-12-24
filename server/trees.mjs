@@ -264,6 +264,32 @@ export function trees({ one, all, run, tests }) {
     );
   }
 
+  function turnBodiesBefore(chat, beforeId, limit = DEFAULT_MESSAGE_PAGE_SIZE) {
+    const cap = Math.max(1, Math.min(100, Number(limit) || DEFAULT_MESSAGE_PAGE_SIZE));
+    const parents = new Map(
+      all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map((r) => [r.id, r.parent]),
+    );
+    if (!beforeId || !parents.has(beforeId)) {
+      return { turns: [], hasMore: false, nextBefore: null };
+    }
+    const batch = [];
+    const seen = new Set([beforeId]);
+    let cur = parents.get(beforeId);
+    while (cur && !seen.has(cur) && batch.length < cap) {
+      seen.add(cur);
+      batch.push(cur);
+      cur = parents.get(cur);
+    }
+    batch.reverse();
+    const hasMore = !!(cur && !seen.has(cur));
+    const turns = batch.length ? turnPage(chat, batch) : [];
+    return {
+      turns,
+      hasMore,
+      nextBefore: batch.length ? batch[0] : null,
+    };
+  }
+
   function searchTurns(chat, query, limit = 200) {
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return { total: 0, matches: [] };
@@ -695,6 +721,7 @@ export function trees({ one, all, run, tests }) {
     resolve,
     transcript,
     turnPage,
+    turnBodiesBefore,
     searchTurns,
     revise,
     history,

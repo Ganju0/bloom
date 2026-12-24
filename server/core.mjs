@@ -4786,6 +4786,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     uploadMedia: (room, name, bytes, mime) => media.saveUploadedMedia(room, name, bytes, mime),
     state,
     thread,
+    turnBodies: (chatId, opts = {}) => {
+      const base = baseline(chatId);
+      const leaf = opts.leaf ? getTurn(base.id, opts.leaf).id : base.leaf;
+      const chat = tree.context({ ...base, leaf });
+      if (Array.isArray(opts.ids) && opts.ids.length) {
+        const cleanIds = opts.ids
+          .map((x) => String(x || '').trim())
+          .filter(Boolean)
+          .slice(0, 100);
+        return { turns: tree.turnPage(chat, cleanIds), hasMore: false, nextBefore: null };
+      }
+      if (opts.before) {
+        return tree.turnBodiesBefore(chat, String(opts.before).trim(), opts.limit);
+      }
+      return { turns: [], hasMore: false, nextBefore: null };
+    },
     canvas: (id) => {
       const row = one(
         'SELECT t.id,t.chat,t.content,g.state FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.id=?',
