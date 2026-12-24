@@ -177,14 +177,17 @@ export function answerAssistantQuestion({
 
   const wantsContextHelp =
     lower.includes('long chat') ||
-    lower.includes('warning') ||
+    lower.includes('context warning') ||
+    lower.includes('context limit') ||
+    lower.includes('context budget') ||
+    lower.includes('context window') ||
     lower.includes('sliding') ||
-    lower.includes('window') ||
-    lower.includes('context') ||
+    lower.includes('too large') ||
+    lower.includes('branch summary') ||
+    lower.includes('note depth') ||
+    lower.includes('token limit') ||
     lower.includes('trim') ||
-    lower.includes('summary') ||
-    lower.includes('budget') ||
-    lower.includes('too large');
+    (lower.includes('warning') && (lower.includes('context') || lower.includes('chat') || lower.includes('token') || lower.includes('limit')));
 
   const matchedTopic = HELP_TOPICS.find((t) => t.keys.some((k) => lower.includes(k)));
   const connCount = Number(settingsSummary.connections ?? 0);

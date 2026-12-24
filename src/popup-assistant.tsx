@@ -37,7 +37,7 @@ type Props = {
   open?: boolean;
   onOpenChange?: (next: boolean) => void;
   hideTrigger?: boolean;
-  onJumpToApp?: (app: string) => void;
+  onJumpToApp?: (app: string, section?: string) => void;
 };
 
 const QUICK_QUESTIONS = [
@@ -81,6 +81,10 @@ export function PopupAssistant({
     if (config?.name) setName(config.name);
     if (config?.instructions) setInstructions(config.instructions);
   }, [config?.name, config?.instructions]);
+
+  useEffect(() => {
+    setAppliedIds({});
+  }, [chatId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -143,18 +147,28 @@ export function PopupAssistant({
     }
   }
 
-  async function approveProposal(prop: Proposal) {
-    if (busy || appliedIds[prop.id]) return;
+  function proposalKey(replyIndex: number, prop: Proposal) {
+    return `${replyIndex}:${prop.chat}:${prop.leaf || ''}:${prop.id}`;
+  }
+
+  async function approveProposal(replyIndex: number, prop: Proposal) {
+    const key = proposalKey(replyIndex, prop);
+    if (busy || appliedIds[key]) return;
     setBusy(true);
     setErr('');
     try {
-      await api('assistantApplyProposal', {
+      const res = (await api('assistantApplyProposal', {
         proposalKind: prop.kind,
         chat: prop.chat,
         leaf: prop.leaf,
         params: prop.params,
-      });
-      setAppliedIds((prev) => ({ ...prev, [prop.id]: true }));
+      })) as { applied?: boolean; action?: string; jumpTarget?: JumpTarget };
+      if (res?.action === 'open_summary') {
+        setOpen(false);
+        onJumpToApp?.(res.jumpTarget?.app || 'limits', res.jumpTarget?.section || 'summary');
+      } else if (res?.applied) {
+        setAppliedIds((prev) => ({ ...prev, [key]: true }));
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not apply proposal.');
     } finally {
@@ -265,7 +279,7 @@ export function PopupAssistant({
                             className="quiet"
                             onClick={() => {
                               setOpen(false);
-                              onJumpToApp(r.jumpTarget!.app);
+                              onJumpToApp(r.jumpTarget!.app, r.jumpTarget!.section);
                             }}
                           >
                             {r.jumpTarget.label}
@@ -274,21 +288,25 @@ export function PopupAssistant({
                       )}
                       {r.proposals && r.proposals.length > 0 && (
                         <div className="stack compact" style={{ marginTop: '6px' }}>
-                          {r.proposals.map((prop) => (
-                            <div key={prop.id} className="row" style={{ justifyContent: 'space-between', gap: '8px' }}>
-                              <small>
-                                <strong>{prop.title}</strong> — {prop.description}
-                              </small>
-                              <button
-                                type="button"
-                                className="quiet"
-                                disabled={busy || !!appliedIds[prop.id]}
-                                onClick={() => void approveProposal(prop)}
-                              >
-                                {appliedIds[prop.id] ? 'Applied' : 'Approve & apply'}
-                              </button>
-                            </div>
-                          ))}
+                          {r.proposals.map((prop) => {
+                            const key = proposalKey(i, prop);
+                            const done = !!appliedIds[key];
+                            return (
+                              <div key={key} className="row" style={{ justifyContent: 'space-between', gap: '8px' }}>
+                                <small>
+                                  <strong>{prop.title}</strong> — {prop.description}
+                                </small>
+                                <button
+                                  type="button"
+                                  className="quiet"
+                                  disabled={busy || done}
+                                  onClick={() => void approveProposal(i, prop)}
+                                >
+                                  {done ? 'Applied' : prop.kind === 'open_summary' ? 'Open tool' : 'Approve & apply'}
+                                </button>
+                              </div>
+                            );
+                          })}
                         </div>
                       )}
                     </div>

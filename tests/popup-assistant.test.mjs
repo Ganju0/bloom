@@ -136,6 +136,7 @@ test('scoped settings lookup and branch-specific context-change proposals requir
   const f = await fixture(t);
 
   const beforeDepth = f.thread().chat.depth;
+  assert.notEqual(beforeDepth, 2, 'initial depth must differ from proposed depth to verify zero auto-apply');
   const res = await f.act('assistantAsk', {
     question: 'Why am I getting a long chat context warning?',
     activeApp: 'chat',
@@ -144,25 +145,50 @@ test('scoped settings lookup and branch-specific context-change proposals requir
   assert.equal(res.conversationLoaded, false);
   assert.equal(res.operatorPrivileges, false);
   assert.equal(res.jumpTarget?.app, 'settings');
+  assert.equal(res.jumpTarget?.section, 'context');
   assert.ok(Array.isArray(res.proposals) && res.proposals.length >= 2);
   assert.ok(res.proposals.every((p) => p.autoApplied === false));
   // Zero auto-apply during Ask
   assert.equal(f.thread().chat.depth, beforeDepth);
 
   const depthProp = res.proposals.find((p) => p.kind === 'set_note_depth');
+  const summaryProp = res.proposals.find((p) => p.kind === 'open_summary');
   assert.ok(depthProp);
+  assert.ok(summaryProp);
 
-  // Stale leaf guard rejects mismatched leaf
-  await assert.rejects(
-    f.act('assistantApplyProposal', {
-      proposalKind: depthProp.kind,
-      chat: depthProp.chat,
-      leaf: 'stale-leaf-id',
-      params: depthProp.params,
-    }),
-    /branch changed/i,
-  );
+  // Stale leaf guard rejects mismatched, omitted, or null leaf when chat.leaf is set
+  for (const badLeaf of ['stale-leaf-id', undefined, null]) {
+    if (f.thread().chat.leaf) {
+      await assert.rejects(
+        f.act('assistantApplyProposal', {
+          proposalKind: depthProp.kind,
+          chat: depthProp.chat,
+          ...(badLeaf !== undefined ? { leaf: badLeaf } : {}),
+          params: depthProp.params,
+        }),
+        /branch changed/i,
+      );
+    }
+  }
   assert.equal(f.thread().chat.depth, beforeDepth);
+
+  // open_summary returns navigation action without falsely reporting server mutation
+  const openRes = await f.act('assistantApplyProposal', {
+    proposalKind: summaryProp.kind,
+    chat: summaryProp.chat,
+    leaf: summaryProp.leaf,
+  });
+  assert.equal(openRes.applied, false);
+  assert.equal(openRes.action, 'open_summary');
+
+  // Non-context topic mentioning "window" must not be shadowed by context warning help
+  const shortcutRes = await f.act('assistantAsk', {
+    question: 'What keyboard shortcuts close a window?',
+    activeApp: 'chat',
+    chat: f.chat,
+  });
+  assert.match(shortcutRes.answer, /Alt\+K/i);
+  assert.equal(shortcutRes.proposals, undefined);
 
   // Explicit owner approval on current branch applies cleanly
   const applied = await f.act('assistantApplyProposal', {

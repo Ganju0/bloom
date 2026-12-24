@@ -4173,13 +4173,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let branchMeta = null;
       if (chatRow) {
         const ctx = getChat(chatRow.id);
-        const turnCount = Number(one('SELECT COUNT(*) AS n FROM turns WHERE chat=?', chatRow.id)?.n || 0);
+        const turnCount = ctx.leaf ? pathTo(ctx.id, ctx.leaf, ctx).length : 0;
         branchMeta = {
           chatId: ctx.id,
           leaf: ctx.leaf || null,
           turnCount,
           summaryCount: Array.isArray(ctx.summaries) ? ctx.summaries.length : 0,
-          depth: Number(ctx.depth ?? 4),
         };
       }
       result = answerAssistantQuestion({
@@ -4195,18 +4194,31 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         branchMeta,
       });
     } else if (type === 'assistantApplyProposal') {
+      ensure(p.chat, 'Chat required.');
       const chat = getChat(p.chat);
-      if (p.leaf !== undefined && p.leaf !== null && p.leaf !== chat.leaf) {
-        ensure(false, 'This branch changed since the proposal was made. Ask again on the current branch.');
-      }
+      ensure(chat, 'Chat not found.');
+      const currentLeaf = chat.leaf || null;
+      ensure(
+        p.leaf === currentLeaf,
+        'This branch changed since the proposal was made. Ask again on the current branch.',
+      );
       const kind = clean(p.proposalKind, 60);
       if (kind === 'set_note_depth') {
-        const depth = Number(p.params?.depth ?? 2);
-        ensure(Number.isInteger(depth) && depth >= 0 && depth <= 100, 'Choose a note depth from 0 to 100.');
+        const depth = p.params?.depth;
+        ensure(
+          typeof depth === 'number' && Number.isInteger(depth) && depth >= 0 && depth <= 100,
+          'Choose a note depth from 0 to 100.',
+        );
         transaction(() => tree.setContext(chat, { depth }));
+        changed();
         result = { applied: true, proposalKind: kind, depth };
       } else if (kind === 'open_summary') {
-        result = { applied: true, proposalKind: kind, action: 'open_summary' };
+        result = {
+          applied: false,
+          proposalKind: kind,
+          action: 'open_summary',
+          jumpTarget: { app: 'limits', section: 'summary', label: 'Open Context & Summary' },
+        };
       } else {
         ensure(false, 'Unsupported assistant proposal.');
       }

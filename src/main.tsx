@@ -2260,6 +2260,7 @@ function Bloom() {
         config={data.assistantConfig}
         open={askOpen}
         onOpenChange={setAskOpen}
+        onJumpToApp={(app, section) => open(section === 'context' || section === 'summary' ? 'limits' : app)}
         hideTrigger
       />
     </main>
