@@ -17,7 +17,10 @@ CREATE TABLE IF NOT EXISTS group_members (
   joined_at INTEGER NOT NULL,
   arrival_chat TEXT,
   arrival_turn TEXT,
-  allow_earlier_history INTEGER NOT NULL DEFAULT 0
+  allow_earlier_history INTEGER NOT NULL DEFAULT 0,
+  model_connection TEXT,
+  model_id TEXT,
+  model_preset TEXT
 );
 CREATE INDEX IF NOT EXISTS group_members_room ON group_members(room, position);
 CREATE TABLE IF NOT EXISTS turn_speakers (
@@ -61,13 +64,21 @@ export function createGroupStore({ one, all, run }) {
       arrivalChat: row.arrival_chat || null,
       arrivalTurn: row.arrival_turn || null,
       allowEarlierHistory: !!row.allow_earlier_history,
+      modelOverride:
+        (row.model_connection && row.model_id) || row.model_preset
+          ? {
+              connection: row.model_connection || null,
+              model: row.model_id || null,
+              preset: row.model_preset || null,
+            }
+          : null,
     };
   }
 
   function listMembers(roomId, { includeInactive = false } = {}) {
     const rows = all(
       `SELECT id, room, source_room, name, card, (image IS NOT NULL AND length(image) > 0) AS hasImage,
-              position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history
+              position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history, model_connection, model_id, model_preset
        FROM group_members
        WHERE room=? ${includeInactive ? '' : 'AND active=1'}
        ORDER BY position ASC, joined_at ASC`,
@@ -80,7 +91,7 @@ export function createGroupStore({ one, all, run }) {
     if (!memberId) return null;
     const row = one(
       `SELECT id, room, source_room, name, card, (image IS NOT NULL AND length(image) > 0) AS hasImage,
-              position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history
+              position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history, model_connection, model_id, model_preset
        FROM group_members WHERE room=? AND id=?`,
       roomId,
       memberId,
@@ -97,16 +108,26 @@ export function createGroupStore({ one, all, run }) {
     run('INSERT OR IGNORE INTO group_rooms (room, created_at) VALUES (?, ?)', roomId, Date.now());
   }
 
-  function addMember(roomId, { sourceRoomId, card, image, arrivalChat = null, arrivalTurn = null, allowEarlierHistory = false }) {
+  function normalizeOverride(raw) {
+    if (!raw || typeof raw !== 'object') return { connection: null, model: null, preset: null };
+    const connection = typeof raw.connection === 'string' && raw.connection.trim() ? raw.connection.trim().slice(0, 120) : null;
+    const model = typeof raw.model === 'string' && raw.model.trim() ? raw.model.trim().slice(0, 240) : null;
+    const preset = typeof raw.preset === 'string' && raw.preset.trim() ? raw.preset.trim().slice(0, 120) : null;
+    if (!preset && !(connection && model)) return { connection: null, model: null, preset: null };
+    return { connection, model, preset };
+  }
+
+  function addMember(roomId, { sourceRoomId, card, image, arrivalChat = null, arrivalTurn = null, allowEarlierHistory = false, modelOverride = null }) {
     const parsed = parseCardJson(card);
     const name = cardName(parsed);
     const nextPos = (one('SELECT COALESCE(MAX(position), -1) AS m FROM group_members WHERE room=?', roomId)?.m ?? -1) + 1;
     const id = uid();
     const now = Date.now();
+    const ov = normalizeOverride(modelOverride);
     run(
       `INSERT INTO group_members
-        (id, room, source_room, name, card, image, position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+        (id, room, source_room, name, card, image, position, active, joined_at, arrival_chat, arrival_turn, allow_earlier_history, model_connection, model_id, model_preset)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       roomId,
       sourceRoomId || null,
@@ -118,6 +139,9 @@ export function createGroupStore({ one, all, run }) {
       arrivalChat || null,
       arrivalTurn || null,
       allowEarlierHistory ? 1 : 0,
+      ov.connection,
+      ov.model,
+      ov.preset,
     );
     return getMember(roomId, id);
   }
@@ -150,11 +174,18 @@ export function createGroupStore({ one, all, run }) {
       patch.allowEarlierHistory !== undefined
         ? patch.allowEarlierHistory ? 1 : 0
         : existing.allowEarlierHistory ? 1 : 0;
+    const ov =
+      patch.modelOverride === undefined
+        ? normalizeOverride(existing.modelOverride)
+        : normalizeOverride(patch.modelOverride);
     run(
-      'UPDATE group_members SET name=?, card=?, allow_earlier_history=? WHERE room=? AND id=?',
+      'UPDATE group_members SET name=?, card=?, allow_earlier_history=?, model_connection=?, model_id=?, model_preset=? WHERE room=? AND id=?',
       nextName,
       JSON.stringify(card),
       allow,
+      ov.connection,
+      ov.model,
+      ov.preset,
       roomId,
       memberId,
     );

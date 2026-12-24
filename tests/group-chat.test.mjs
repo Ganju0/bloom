@@ -628,3 +628,154 @@ test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejec
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('per-member model and custom preset overrides in group rooms, regen/inspect resolution, fallback on delete, clone and restart', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-group-models-'));
+  const dbPath = join(dir, 'bloom.db');
+  const captured = [];
+  const fetcher = async (url, init) => {
+    const u = String(url);
+    if (u.endsWith('/models')) {
+      return new Response(
+        JSON.stringify({ data: [{ id: 'default-model' }, { id: 'alice-model' }, { id: 'bob-model' }] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      );
+    }
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body);
+      captured.push(body);
+      const reply = `Spoken by ${body.model}`;
+      const sse =
+        `data: ${JSON.stringify({ choices: [{ delta: { content: reply } }] })}\n\n` +
+        `data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 30, completion_tokens: 4 } })}\n\n` +
+        `data: [DONE]\n\n`;
+      return new Response(sse, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
+    }
+    return new Response('{}', { status: 404 });
+  };
+  let app = createCore(dbPath, { fetcher });
+  try {
+    const conn = await app.action('connect', {
+      name: 'Multi',
+      url: 'https://multi.invalid/v1',
+      provider: 'compatible',
+      key: '',
+    });
+    const defaultProfile = {
+      connection: conn.connection,
+      model: 'default-model',
+      context: 8192,
+      reserve: 512,
+      pre: '',
+      system: '',
+      post: '',
+    };
+    const rA = await app.action('saveCard', { version: 2, fields: { name: 'Alice', first_mes: 'Alice waves.' } });
+    const rB = await app.action('saveCard', { version: 2, fields: { name: 'Bob', first_mes: 'Bob nods.' } });
+    const created = await app.action('groupCreate', { name: 'Model Group', members: [rA.room, rB.room] });
+    const getGroup = () => app.state().rooms.find((r) => r.id === created.room).group;
+    const alice = getGroup().members.find((m) => m.name === 'Alice');
+    const bob = getGroup().members.find((m) => m.name === 'Bob');
+
+    // Create a custom model preset for Alice
+    const presetRes = await app.action('saveCustomModel', {
+      name: 'Alice Custom',
+      connection: conn.connection,
+      model: 'alice-model',
+      tuning: { system: 'ALICE_PRESET_SYS', params: { temperature: 0.42 } },
+    });
+    const presetId = presetRes.customModel.id;
+
+    // Assign custom preset to Alice and base model override to Bob
+    await app.action('groupUpdateMember', {
+      room: created.room,
+      memberId: alice.id,
+      modelOverride: { connection: conn.connection, model: 'alice-model', preset: presetId },
+    });
+    await app.action('groupUpdateMember', {
+      room: created.room,
+      memberId: bob.id,
+      modelOverride: { connection: conn.connection, model: 'bob-model', preset: null },
+    });
+
+    // Alice turn uses alice-model + preset tuning
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: app.thread(created.chat).chat.leaf,
+      text: 'Hello cast',
+      speakerId: alice.id,
+      profile: defaultProfile,
+    });
+    await waitForIdle(app, created.chat);
+    assert.equal(captured.at(-1).model, 'alice-model');
+    assert.equal(captured.at(-1).temperature, 0.42);
+    assert.match(JSON.stringify(captured.at(-1).messages), /ALICE_PRESET_SYS/);
+
+    // Bob turn uses bob-model
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: app.thread(created.chat).chat.leaf,
+      mode: 'speak',
+      speakerId: bob.id,
+      profile: defaultProfile,
+    });
+    await waitForIdle(app, created.chat);
+    assert.equal(captured.at(-1).model, 'bob-model');
+
+    // Inspect for Bob shows bob-model
+    const bobInspect = await app.action('inspect', {
+      chat: created.chat,
+      leaf: app.thread(created.chat).chat.leaf,
+      speakerId: bob.id,
+      profile: defaultProfile,
+    });
+    assert.equal(bobInspect.model, 'bob-model');
+
+    // Regen on Bob's turn (without explicit speakerId) keeps bob-model
+    const bobLeaf = app.thread(created.chat).chat.leaf;
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: bobLeaf,
+      turn: bobLeaf,
+      mode: 'regen',
+      profile: defaultProfile,
+    });
+    await waitForIdle(app, created.chat);
+    assert.equal(captured.at(-1).model, 'bob-model');
+
+    // Clone group preserves modelOverride
+    const cloned = await app.action('groupClone', { sourceRoom: created.room, sourceChat: created.chat, name: 'Cloned Models' });
+    const clonedBob = app.state().rooms.find((r) => r.id === cloned.room).group.members.find((m) => m.name === 'Bob');
+    assert.equal(clonedBob.modelOverride?.model, 'bob-model');
+
+    // Deleting Alice's custom preset falls back cleanly to default-model on inspect and generate
+    await app.action('deleteCustomModel', { id: presetId, expectedUpdated: presetRes.customModel.updated });
+    const aliceFallbackInspect = await app.action('inspect', {
+      chat: created.chat,
+      leaf: app.thread(created.chat).chat.leaf,
+      speakerId: alice.id,
+      profile: defaultProfile,
+    });
+    assert.equal(aliceFallbackInspect.model, 'default-model');
+    assert.equal(aliceFallbackInspect.speakerModelFallback, true);
+
+    await app.action('generate', {
+      chat: created.chat,
+      leaf: app.thread(created.chat).chat.leaf,
+      mode: 'speak',
+      speakerId: alice.id,
+      profile: defaultProfile,
+    });
+    await waitForIdle(app, created.chat);
+    assert.equal(captured.at(-1).model, 'default-model');
+
+    // Restart persists Bob's override
+    app.close();
+    app = createCore(dbPath, { fetcher });
+    const bobAfterRestart = app.state().rooms.find((r) => r.id === created.room).group.members.find((m) => m.name === 'Bob');
+    assert.equal(bobAfterRestart.modelOverride?.model, 'bob-model');
+  } finally {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

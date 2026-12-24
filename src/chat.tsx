@@ -2015,6 +2015,7 @@ export function ChatPane(p: ChatProps) {
             <GroupCastModal
               room={room}
               rooms={p.rooms || [room]}
+              choices={p.choices || []}
               chatId={thread.chat.id}
               act={act}
               close={closeMenu}

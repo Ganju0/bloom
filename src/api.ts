@@ -300,6 +300,11 @@ export type GroupMember = {
   personality?: string;
   scenario?: string;
   system_prompt?: string;
+  modelOverride?: {
+    connection: string | null;
+    model: string | null;
+    preset: string | null;
+  } | null;
 };
 export type GroupInfo = {
   isGroup: true;
