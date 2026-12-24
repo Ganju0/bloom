@@ -709,7 +709,8 @@ export function assemble(
     for (let i = entries.length - 1; i >= 0; i--) {
       const { turn, source, item, changed } = entries[i];
       const overContext = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
-      const overDialogue = dialogueBudget !== null && dialogueTokens + item.tokens > dialogueBudget;
+      const isDialogue = !turn.position;
+      const overDialogue = isDialogue && dialogueBudget !== null && dialogueTokens + item.tokens > dialogueBudget;
       if ((overContext || overDialogue || i < minimumTrim) && kept >= required) {
         trimmed = i + 1;
         omissions.push(
@@ -721,8 +722,10 @@ export function assemble(
       if (turn.picture && mode === 'continue')
         omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
       input += item.tokens;
-      dialogueTokens += item.tokens;
-      if (!turn.position) kept++;
+      if (isDialogue) {
+        dialogueTokens += item.tokens;
+        kept++;
+      }
       history.push({
         ...item,
         changed: changed || undefined,
@@ -732,23 +735,26 @@ export function assemble(
     history.reverse();
   } else {
     const selected = new Set();
-    const fits = (tokens) =>
+    const fits = (tokens, isDialogue = true) =>
       (reserve ? input + tokens + reserve <= context : input + tokens < context) &&
-      (dialogueBudget === null || dialogueTokens + tokens <= dialogueBudget);
+      (!isDialogue || dialogueBudget === null || dialogueTokens + tokens <= dialogueBudget);
     for (let i = entries.length - 1; i >= 0 && kept < required; i--) {
       const { turn, item } = entries[i];
       selected.add(i);
       input += item.tokens;
-      dialogueTokens += item.tokens;
-      if (!turn.position) kept++;
+      if (!turn.position) {
+        dialogueTokens += item.tokens;
+        kept++;
+      }
     }
     const omittedPinned = [];
     for (let i = entries.length - 1; i >= 0; i--) {
       if (selected.has(i) || !entries[i].turn.pinned) continue;
-      if (fits(entries[i].item.tokens)) {
+      const isDlg = !entries[i].turn.position;
+      if (fits(entries[i].item.tokens, isDlg)) {
         selected.add(i);
         input += entries[i].item.tokens;
-        dialogueTokens += entries[i].item.tokens;
+        if (isDlg) dialogueTokens += entries[i].item.tokens;
       } else {
         omittedPinned.push(entries[i].turn.number);
         trimmed++;
@@ -758,14 +764,15 @@ export function assemble(
     let stop = false;
     for (let i = entries.length - 1; i >= 0; i--) {
       if (selected.has(i) || entries[i].turn.pinned) continue;
-      if (stop || !fits(entries[i].item.tokens) || i < minimumTrim) {
+      const isDlg = !entries[i].turn.position;
+      if (stop || !fits(entries[i].item.tokens, isDlg) || i < minimumTrim) {
         stop = true;
         omittedUnpinned.push(entries[i]);
         trimmed++;
       } else {
         selected.add(i);
         input += entries[i].item.tokens;
-        dialogueTokens += entries[i].item.tokens;
+        if (isDlg) dialogueTokens += entries[i].item.tokens;
       }
     }
     if (omittedUnpinned.length) {

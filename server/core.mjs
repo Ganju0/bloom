@@ -4639,8 +4639,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const voiceCue = p.voiceCue === true;
           const voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
           let dialogueBudget = null;
-          if (p.dialogueBudget !== null && p.dialogueBudget !== undefined && p.dialogueBudget !== '') {
-            const parsed = Number(p.dialogueBudget);
+          const rawBudget = typeof p.dialogueBudget === 'string' ? p.dialogueBudget.trim() : p.dialogueBudget;
+          if (rawBudget !== null && rawBudget !== undefined && rawBudget !== '') {
+            const parsed = Number(rawBudget);
             ensure(
               Number.isInteger(parsed) && parsed >= 50 && parsed <= 200000,
               'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
