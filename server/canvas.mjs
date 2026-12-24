@@ -633,7 +633,19 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   function createWorldSave({ name, initialState = null }) {
     const cleanName = String(name || '').trim().slice(0, 80);
     check(cleanName.length > 0, 'Enter a name for the shared world save.');
-    const encoded = initialState == null ? null : (typeof initialState === 'string' ? initialState : JSON.stringify(initialState));
+    let encoded = null;
+    if (initialState != null) {
+      if (typeof initialState === 'string') {
+        try {
+          JSON.parse(initialState);
+        } catch {
+          check(false, 'Shared world save initial state must be valid JSON.');
+        }
+        encoded = initialState;
+      } else {
+        encoded = JSON.stringify(initialState);
+      }
+    }
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'Shared world save too large.');
     const id = randomUUID();
     const now = Date.now();

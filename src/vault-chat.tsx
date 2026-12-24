@@ -761,6 +761,16 @@ function ChatBar({
           <button
             type="button"
             role="menuitem"
+            className="vaultMenuItem"
+            disabled={forking}
+            onClick={() => void forkApp()}
+          >
+            <Icon name="GitBranch" size={14} />
+            <span>{forking ? 'Forking…' : 'Fork independent copy'}</span>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
             className="vaultMenuItem danger"
             disabled={deleting}
             onClick={() => void deleteApp()}
