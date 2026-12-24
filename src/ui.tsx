@@ -109,7 +109,7 @@ export function Badge({ id, title, mark, large = false }: { id: AppId; title?: s
       {mark || initials.toUpperCase()}
     </span>;
   }
-  const [, icon, color] = appList[id as keyof typeof appList];
+  const [, icon, color] = appList[(id.startsWith('canvas-') ? 'canvas' : id) as keyof typeof appList];
   return (
     <span className={large ? 'badge' : 'glyph'} style={{ color, borderColor: color + '60' }}>
       <Icon name={icon} size={large ? 22 : 16} />

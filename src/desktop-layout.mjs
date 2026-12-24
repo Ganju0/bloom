@@ -80,3 +80,21 @@ export function cycleWindowFocus(wins, direction = 1) {
   const last = rotated[rotated.length - 1];
   return [...rotated.slice(0, -1), { ...last, hidden: false }];
 }
+
+export function canvasWindowId(turnId) {
+  return `canvas-${turnId}`;
+}
+
+export function isCanvasWindowId(id) {
+  return typeof id === 'string' && id.startsWith('canvas-') && id.length > 7;
+}
+
+export function canvasTurnFromWindowId(id) {
+  return isCanvasWindowId(id) ? id.slice(7) : '';
+}
+
+export function titleOfHtml(content, fallback = 'Canvas') {
+  const m = String(content || '').match(/<title>([\s\S]*?)<\/title>/i);
+  const cleaned = m?.[1]?.replace(/\s+/g, ' ').trim();
+  return cleaned ? cleaned.slice(0, 48) : fallback;
+}

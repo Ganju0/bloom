@@ -420,8 +420,9 @@ export function Canvas({
   selected,
   libraryRevision,
   onOpenApp,
+  onPopOut,
   ...props
-}: Props & { roomId?: string; selected: string; libraryRevision?: string; onOpenApp?: (appId: string) => void }) {
+}: Props & { roomId?: string; selected: string; libraryRevision?: string; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -774,6 +775,16 @@ export function Canvas({
               <Icon name="Download" />
               HTML
             </a>
+          )}
+          {resolved.kind === 'chat' && onPopOut && (
+            <button
+              type="button"
+              aria-label="Pop out into new window"
+              onClick={() => onPopOut(resolved.turn.id)}
+            >
+              <Icon name="ExternalLink" />
+              Pop out
+            </button>
           )}
           {resolved.kind === 'chat' && (
             <button type="button" aria-label="Delete" onClick={deleteCurrent}>

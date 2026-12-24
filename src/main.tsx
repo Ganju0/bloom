@@ -13,7 +13,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
-import { cycleWindowFocus, gridRects } from './desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
@@ -150,8 +150,20 @@ function Bloom() {
   const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
-  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id);
-  const appTitle = (id: AppId) => vault.get(id)?.title ?? builtins[id as keyof typeof builtins][0];
+  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id) || isCanvasWindowId(id);
+  const appTitle = (id: AppId) => {
+    const v = vault.get(id);
+    if (v) return v.title;
+    if (isCanvasWindowId(id)) {
+      const turnId = canvasTurnFromWindowId(id);
+      for (const t of Object.values(threads)) {
+        const hit = t?.turns.find((x) => x.id === turnId);
+        if (hit) return titleOfHtml(hit.content, 'Canvas');
+      }
+      return 'Canvas';
+    }
+    return builtins[id as keyof typeof builtins][0];
+  };
   const wins = allWindows.filter(w => installed(w.id));
   useEffect(() => {
     if (room && wins.length !== allWindows.length)
@@ -932,6 +944,7 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
+  const mobileReturnToChat = useRef(false);
   const close = (key: AppId) => {
     if (key === 'models' && !canLeaveModels()) return;
     if ((key === 'notes' || key === 'files') && !canLeaveEditor(key)) return;
@@ -939,6 +952,10 @@ function Bloom() {
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
     windows((prev) => prev.filter((w) => w.id !== key));
+    if (mobile && (key === 'canvas' || isCanvasWindowId(key)) && mobileReturnToChat.current) {
+      mobileReturnToChat.current = false;
+      setSheet('full');
+    }
   };
   const quietRefreshCatalog = () => {
     void api<{ changed?: boolean }>('refreshAll', { minAgeMs: 10000 })
@@ -975,13 +992,16 @@ function Bloom() {
       return;
     }
     popup('');
-    const [name, selected] = value.split(':'),
-      key = name as AppId;
+    const [name, selected] = value.split(':');
+    const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
-    if (key === 'canvas' || key === 'chats')
+    if (key === 'canvas' || key === 'chats' || isCanvasWindowId(key))
       assign((prev) => ({ ...prev, [key]: source }));
-    if (selected) setCanvas(selected);
-    if (mobile && sheet === 'full') setSheet('peek');
+    if (name === 'canvas' && selected) setCanvas(selected);
+    if (mobile && sheet === 'full') {
+      if (name === 'canvas') mobileReturnToChat.current = true;
+      setSheet('peek');
+    }
     windows((prev) => {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
@@ -1173,6 +1193,27 @@ function Bloom() {
         onDeleted={title=>{close(key);notify({text:'Moved "'+title+'" to Trash. Restore from Canvas → Trash.'});}}
         sync={(cid)=>Promise.all([load(id),...(cid && cid!==id ? [load(cid)] : []),refresh()])} />;
     }
+    if (key !== 'appearance' && isCanvasWindowId(key)) {
+      const turnId = canvasTurnFromWindowId(key);
+      const pinnedThread =
+        (!mobile && appOwners[key] === 'second' && other && threads[other]) || threads[id];
+      return (
+        <Canvas
+          key={key}
+          roomId={room.id}
+          selected={turnId}
+          libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
+          thread={pinnedThread}
+          character={room.card.name}
+          act={act}
+          profile={requestProfile}
+          model={modelName}
+          installedApps={data.installedApps || []}
+          onOpenApp={(appId) => open('vault-' + appId)}
+          busy={data.jobs.some((job) => job.chat === pinnedThread.chat.id && job.status === 'running')}
+        />
+      );
+    }
     switch (key) {
       case 'rooms':
         return (
@@ -1265,6 +1306,7 @@ function Bloom() {
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
+          onPopOut={!mobile ? (turnId) => open('canvas:' + turnId, appOwners.canvas || '') : undefined}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
