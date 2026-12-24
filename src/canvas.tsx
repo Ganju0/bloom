@@ -277,13 +277,17 @@ export function Game({
 export function VaultFrame({
   roomId,
   app,
+  chatId,
+  leafId,
   reloadKey,
   onSaved,
   onPort,
 }: {
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultApp,'id'|'title'|'version'>;
+  app: Pick<VaultApp,'id'|'title'|'version'|'branchLinked'>;
+  chatId?: string;
+  leafId?: string;
   reloadKey: number;
   onSaved?: () => void;
 }) {
@@ -315,7 +319,13 @@ export function VaultFrame({
       try {
         const encoded = JSON.stringify(e.data.state);
         if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
-        await api('vaultSaveState', { room: roomId, appId: app.id, version: app.version, state: JSON.parse(encoded) });
+        await api('vaultSaveState', {
+          room: roomId,
+          appId: app.id,
+          version: app.version,
+          ...(app.branchLinked && chatId && leafId ? { chat: chatId, leaf: leafId } : {}),
+          state: JSON.parse(encoded),
+        });
         if (!stopped) {
           setError('');
           onSaved?.();
@@ -329,7 +339,7 @@ export function VaultFrame({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, app.version, onSaved]);
+  }, [roomId, app.id, app.version, app.branchLinked, chatId, leafId, onSaved]);
 
   return (
     <>
@@ -337,8 +347,8 @@ export function VaultFrame({
         title={app.title}
         sandbox="allow-scripts"
         ref={frame}
-        key={`vault:${app.id}:${app.version}:${reloadKey}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
+        key={`vault:${app.id}:${app.version}:${reloadKey}:${app.branchLinked ? `${chatId || ''}:${leafId || ''}` : ''}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
       />
       {error && <small role="alert">{error}</small>}
     </>

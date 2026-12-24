@@ -339,3 +339,89 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('branch-linked vault app saves isolate story branches, inherit ancestors, and survive tree backup/restore', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-branch-save-'));
+  const { fetcher } = makeFetcher('Found gold.');
+  const core = createCore(join(dir, 'bloom.db'), { fetcher });
+  try {
+    const initialChat = core.state().chats[0];
+    const room = initialChat.room;
+    const chatId = initialChat.id;
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['canvas-model'] });
+    const modelRef = { profile: { connection: conn.connection, model: 'canvas-model', context: 16384, reserve: 128 } };
+    const rootLeaf = core.thread(chatId).chat.leaf;
+
+    const saved = await core.action('vaultSaveApp', {
+      room,
+      title: 'Quest Log',
+      html: '<!doctype html><html><body>Quest</body></html>',
+    });
+    const appId = saved.app.id;
+
+    // Seed global save first
+    await core.action('vaultSaveState', { room, appId, version: 1, state: { gold: 10, branch: 'root' } });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId).state), { gold: 10, branch: 'root' });
+
+    // Enable branch-linked saves -> seeds rootLeaf with current global state
+    const linked = await core.action('vaultSetBranchLinked', {
+      room,
+      appId,
+      branchLinked: true,
+      chat: chatId,
+      leaf: rootLeaf,
+    });
+    assert.equal(linked.app.branchLinked, true);
+
+    // Create branch A (child of rootLeaf) and branch B (sibling child of rootLeaf)
+    await sendMsg(core, chatId, 'Go North', modelRef);
+    const turnsAfterA = core.thread(chatId).turns;
+    const northUser = turnsAfterA.find((t) => t.content === 'Go North');
+    const northReply = turnsAfterA.find((t) => t.parent === northUser.id);
+    assert.ok(northUser && northReply);
+
+    await core.action('select', { chat: chatId, turn: rootLeaf });
+    await sendMsg(core, chatId, 'Go South', modelRef);
+    const turnsAfterB = core.thread(chatId).turns;
+    const southUser = turnsAfterB.find((t) => t.content === 'Go South');
+    const southReply = turnsAfterB.find((t) => t.parent === southUser.id);
+    assert.ok(southUser && southReply);
+
+    // Before saving on branches, both inherit ancestor rootLeaf state
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northReply.id).state), { gold: 10, branch: 'root' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, southReply.id).state), { gold: 10, branch: 'root' });
+
+    // Save distinct states on northUser and southReply
+    await core.action('vaultSaveState', { room, appId, version: 1, chat: chatId, leaf: northUser.id, state: { gold: 99, branch: 'north' } });
+    await core.action('vaultSaveState', { room, appId, version: 1, chat: chatId, leaf: southReply.id, state: { gold: 5, branch: 'south' } });
+
+    // Child northReply inherits northUser's save; southReply has its own save
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northReply.id).state), { gold: 99, branch: 'north' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, southReply.id).state), { gold: 5, branch: 'south' });
+
+    // Tree backup and restore preserves branch-linked saves on remapped turns
+    const bk = await core.action('backupTree', { chat: chatId });
+    await core.action('restoreTree', { chat: chatId, id: bk.id });
+    const restoredTurns = core.thread(chatId).turns;
+    const restoredNorth = restoredTurns.find((t) => t.content === 'Go North');
+    const restoredSouth = restoredTurns.find((t) => t.content === 'Go South');
+    const restoredSouthReply = restoredTurns.find((t) => t.parent === restoredSouth.id);
+    assert.ok(restoredNorth && restoredSouthReply);
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, restoredNorth.id).state), { gold: 99, branch: 'north' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, restoredSouthReply.id).state), { gold: 5, branch: 'south' });
+
+    // Disabling branch-linked promotes active branch state back to global state
+    const unlinked = await core.action('vaultSetBranchLinked', {
+      room,
+      appId,
+      branchLinked: false,
+      chat: chatId,
+      leaf: restoredNorth.id,
+    });
+    assert.equal(unlinked.app.branchLinked, false);
+    assert.deepEqual(JSON.parse(core.vaultApp(appId).state), { gold: 99, branch: 'north' });
+  } finally {
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -141,6 +141,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'chat_id')) {
     run('ALTER TABLE vault_apps ADD COLUMN chat_id TEXT REFERENCES chats ON DELETE SET NULL');
   }
+  if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'branch_linked')) {
+    run('ALTER TABLE vault_apps ADD COLUMN branch_linked INTEGER NOT NULL DEFAULT 0');
+  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -4095,7 +4098,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version));
+      return transaction(() => {
+        const appRow = canvas.getVaultApp(p.appId);
+        if (appRow && appRow.branch_linked && p.chat && p.leaf) {
+          return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
+        }
+        return canvas.saveVaultState(p.room, p.appId, p.state, p.version);
+      });
+    } else if (type === 'vaultSetBranchLinked') {
+      getRoom(p.room);
+      const app = transaction(() =>
+        canvas.setVaultBranchLinked(p.room, p.appId, Boolean(p.branchLinked), p.chat || null, p.leaf || null),
+      );
+      changed();
+      return { app };
     } else if (type === 'vaultDeleteApp') {
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
@@ -4800,9 +4816,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(roomId);
       return canvas.listLibrary(roomId, chatId || '');
     },
-    vaultApp: (appId) => {
+    vaultApp: (appId, chatId = '', leafId = '') => {
       const app = canvas.getVaultApp(appId);
-      return app && !app.deleted_at ? app : null;
+      if (!app || app.deleted_at) return null;
+      if (app.branch_linked && chatId && leafId) {
+        return { ...app, state: canvas.readBranchState(appId, chatId, leafId) };
+      }
+      return app;
     },
     canvasDownload: (turnId) => {
       const row = one('SELECT t.id,t.chat,t.content FROM turns t WHERE t.id=?', turnId);
