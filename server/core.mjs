@@ -4110,7 +4110,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultFileList') {
       getRoom(p.room);
-      return { files: canvas.listVaultAppFiles(p.appId) };
+      return { files: canvas.listVaultAppFiles(p.room, p.appId) };
     } else if (type === 'vaultFilePut') {
       getRoom(p.room);
       const file = transaction(() =>
@@ -4830,7 +4830,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     },
     vaultApp: (appId) => {
       const app = canvas.getVaultApp(appId);
-      return app && !app.deleted_at ? app : null;
+      if (!app || app.deleted_at) return null;
+      return { ...app, html: canvas.rewriteBundleHtml(app.id, app.html) };
     },
     vaultAppFile: (appId, filePath) => canvas.getVaultAppFile(appId, filePath),
     canvasDownload: (turnId) => {

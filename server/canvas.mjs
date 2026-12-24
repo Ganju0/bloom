@@ -614,16 +614,35 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return { deleted: true, permanent: false };
   }
 
-  function listVaultAppFiles(appId) {
+  function listVaultAppFiles(roomId, appId) {
+    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(app && !app.deleted_at, 'Saved app not found in this room.');
     return all(
       'SELECT path, mime, length(content) AS bytes, updated_at FROM vault_app_files WHERE app_id=? ORDER BY path ASC',
-      appId,
+      app.id,
     ).map((r) => ({
       path: r.path,
       mime: r.mime,
       bytes: Number(r.bytes || 0),
       updatedAt: r.updated_at,
     }));
+  }
+
+  function rewriteBundleHtml(appId, html) {
+    const files = all('SELECT path FROM vault_app_files WHERE app_id=?', appId);
+    if (!files.length) return html;
+    const fileSet = new Set(files.map((f) => f.path));
+    return String(html || '').replace(
+      /\b(src|href)=("([^"]+)"|'([^']+)')/gi,
+      (match, attr, _quoted, dq, sq) => {
+        const rawVal = dq !== undefined ? dq : sq;
+        const cleaned = normalizeBundlePath(rawVal.replace(/^\.\//, ''));
+        if (!cleaned || !fileSet.has(cleaned)) return match;
+        const quote = dq !== undefined ? '"' : "'";
+        const rewritten = `/vault-app-asset?id=${encodeURIComponent(appId)}&path=${encodeURIComponent(cleaned)}`;
+        return `${attr}=${quote}${rewritten}${quote}`;
+      },
+    );
   }
 
   function getVaultAppFile(appId, rawPath) {
@@ -716,6 +735,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       html: bundle.html,
     });
     for (const f of files) {
+      check(f && typeof f === 'object', 'Each bundle file entry must be an object.');
       putVaultAppFile(roomId, saved.id, {
         path: f.path,
         mime: f.mime,
@@ -817,6 +837,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     saveVaultState,
     listVaultAppFiles,
     getVaultAppFile,
+    rewriteBundleHtml,
     putVaultAppFile,
     deleteVaultAppFile,
     exportVaultBundle,

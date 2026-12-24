@@ -397,6 +397,19 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
       /Unsupported bundle file type/i,
     );
 
+    // Cross-room vaultFileList must reject
+    await assert.rejects(
+      core.action('vaultFileList', { room: r2.room, appId }),
+      /not found in this room/i,
+    );
+
+    // Rendered /vault-app rewrites relative bundle URLs to /vault-app-asset
+    const renderedRes = await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}`);
+    assert.equal(renderedRes.status, 200);
+    const renderedHtml = await renderedRes.text();
+    assert.ok(renderedHtml.includes(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles%2Fmain.css`));
+    assert.ok(renderedHtml.includes(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`));
+
     // Live HTTP /vault-app-asset check with sandbox headers
     const assetRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
     assert.equal(assetRes.status, 200);
