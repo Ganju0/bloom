@@ -620,18 +620,25 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
-            disabled={!effectiveChat?.leaf}
-            title={!effectiveChat?.leaf ? 'Send a message first to link saves to a branch' : undefined}
+            disabled={!app.branchLinked ? (!boundChat || !boundChat.leaf) : !effectiveChat?.leaf}
+            title={
+              !app.branchLinked && !boundChat
+                ? 'Open or bind an app chat before linking saves to a branch'
+                : !effectiveChat?.leaf
+                  ? 'Send a message first to link saves to a branch'
+                  : undefined
+            }
             onClick={async () => {
-              if (!effectiveChat?.leaf) return;
+              const targetChat = !app.branchLinked ? boundChat : effectiveChat;
+              if (!targetChat?.leaf) return;
               setMenuOpen(false);
               try {
                 await api('vaultSetBranchLinked', {
                   room: app.room,
                   appId: app.id,
                   branchLinked: !app.branchLinked,
-                  chat: effectiveChat.id,
-                  leaf: effectiveChat.leaf || undefined,
+                  chat: targetChat.id,
+                  leaf: targetChat.leaf || undefined,
                 });
                 await sync();
               } catch (e) {
