@@ -1314,18 +1314,32 @@ function Bloom() {
                   });
                 }}
                 hasDefaultTheme={Boolean(data.desktopAppearances?.global?.revision)}
-                onSaveDefaultTheme={() => {
-                  void act('desktopSaveDefaultTheme', {
-                    sourceScope: themeScope,
-                    room: room.id,
-                    chat: id,
-                    expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                  }).then(() => notify({ text: 'Saved as Bloom default theme. Existing room and chat overrides stay intact.' }));
-                }}
+                onSaveDefaultTheme={
+                  rid
+                    ? () => {
+                        void act('desktopSaveDefaultTheme', {
+                          sourceScope: themeScope === 'chat' && id ? 'chat' : 'room',
+                          room: rid,
+                          chat: id || undefined,
+                          expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                        })
+                          .then(() =>
+                            notify({ text: 'Saved as Bloom default theme. Existing room and chat overrides stay intact.' }),
+                          )
+                          .catch((e: unknown) =>
+                            notify({ text: e instanceof Error ? e.message : 'Could not save default theme.' }),
+                          );
+                      }
+                    : undefined
+                }
                 onResetDefaultTheme={() => {
                   void act('desktopResetDefaultTheme', {
                     expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                  }).then(() => notify({ text: 'Bloom default theme reset to Auto.' }));
+                  })
+                    .then(() => notify({ text: 'Bloom default theme reset to Auto.' }))
+                    .catch((e: unknown) =>
+                      notify({ text: e instanceof Error ? e.message : 'Could not reset default theme.' }),
+                    );
                 }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}

@@ -1013,9 +1013,11 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ...pickKeys(rData.theme, GLOBAL_THEME_CHROME_KEYS),
       ...pickKeys(cData.theme, GLOBAL_THEME_CHROME_KEYS),
     };
-    const payload = {};
+    const payload = { ...gData };
     if (Object.keys(mergedLook).length) payload.look = mergedLook;
+    else delete payload.look;
     if (Object.keys(mergedTheme).length) payload.theme = mergedTheme;
+    else delete payload.theme;
     const revision = uid();
     const now = Date.now();
     run(
@@ -1029,11 +1031,26 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   }
 
   function resetDefaultTheme(p = {}) {
-    const existingGlobal = one("SELECT revision FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+    const existingGlobal = one("SELECT data, revision FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
     if (p.expectedRevision !== undefined) {
       ensure((existingGlobal?.revision ?? null) === p.expectedRevision, 'Bloom default theme changed elsewhere. Reload and try again.');
     }
-    run("DELETE FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+    if (existingGlobal) {
+      const remaining = JSON.parse(existingGlobal.data || '{}');
+      delete remaining.look;
+      delete remaining.theme;
+      if (Object.keys(remaining).length) {
+        const revision = uid();
+        run(
+          "UPDATE desktop_appearances SET data=?, revision=?, updated=? WHERE scope_type='global' AND scope_id='bloom'",
+          JSON.stringify(remaining),
+          revision,
+          Date.now(),
+        );
+      } else {
+        run("DELETE FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+      }
+    }
     return { scopeType: 'global', scopeId: 'bloom', cleared: true };
   }
 
