@@ -862,7 +862,7 @@ export function ChatPane(p: ChatProps) {
     const el = compactReplyRef.current;
     if (!compact || !el) return;
     el.scrollTop = el.scrollHeight;
-  }, [compact, compactReplyText, running, thread.chat.id, thread.chat.leaf]);
+  }, [compact, compactReplyText, thread.chat.id, thread.chat.leaf]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
   const groupMembers = room.group?.members || [];
