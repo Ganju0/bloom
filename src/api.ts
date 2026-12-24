@@ -475,7 +475,7 @@ export type ViewBlock = {
   type:'text'|'stat'|'meter'|'field'|'image'|'list'|'choices'|'map';
   points?:{name:string;x:number;y:number}[];
   label?:string; text?:string; value?:number; max?:number; items?:string[];
-  source?:'portrait'|'wallpaper'; wide?:boolean;
+  source?:'portrait'|'wallpaper'; wide?:boolean; bind?:string;
 };
 export type Scene = {
   id:string;revision:number;title:string;theme:string;layout:'stack'|'columns';blocks:ViewBlock[];
@@ -503,6 +503,7 @@ export type Thread = {
   pagedBodies?: boolean;
   pageSize?: number;
   liveView?:{enabled:true;revision:string;scene:Scene|null}|null;
+  displayValues?:{revision:number;values:Record<string,string|number>;bindings:{decoration:string[];view:string[]}};
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];
   fileProposals?: FileProposal[];
@@ -795,10 +796,53 @@ export type EventRuleRun = {
   eventId?: string | null;
 };
 
+export type DesktopScope = 'chat' | 'room' | 'global';
+export type DesktopAppearanceEntry = {
+  data: { look?: Partial<Look>; theme?: Record<string, unknown> };
+  revision: string;
+  updated: number;
+};
+export type DesktopAppearancesState = {
+  global: DesktopAppearanceEntry | null;
+  rooms: Record<string, DesktopAppearanceEntry>;
+  chats: Record<string, DesktopAppearanceEntry>;
+};
+export type ScopedWallpaper = {
+  scopeType: 'global' | 'chat';
+  scopeId: string;
+  room: string | null;
+  view: 'desktop' | 'mobile';
+  revision: string;
+  live?: number;
+};
+export type DesktopDecorationMeta = {
+  scopeType: 'room' | 'chat';
+  scopeId: string;
+  room: string;
+  revision: string;
+  updated: number;
+  bindings?: string[];
+};
+export type DesktopHistoryEntry = {
+  id: string;
+  scopeType: 'room' | 'chat';
+  scopeId: string;
+  room: string;
+  actor: string;
+  actorKind: 'user' | 'ai';
+  action: string;
+  summary: string;
+  chatTurn?: string | null;
+  created: number;
+};
 export type Data = {
   assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string; live?: number }[];
+  desktopAppearances?: DesktopAppearancesState;
+  scopedWallpapers?: ScopedWallpaper[];
+  desktopDecorations?: DesktopDecorationMeta[];
+  desktopHistoryVersion?: string;
   modelStats?: ModelStats[];
   personas?: Persona[];
   comfy?: {

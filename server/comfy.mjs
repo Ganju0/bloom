@@ -1438,7 +1438,7 @@ export const comfyTools = [
           },
           wait: {
             type: 'boolean',
-            description: 'Optional: set true to wait for generation to finish and return the saved Gallery media IDs and /api/media?id=... URLs so you can immediately embed them in an HTML Canvas app, visual novel, or HTML wallpaper in the same reply.',
+            description: 'Optional: set true to wait for generation to finish and return the saved Gallery media IDs and /api/media?id=... URLs for use in the same reply.',
           },
         },
         required: ['workflowId'],

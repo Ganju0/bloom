@@ -117,7 +117,7 @@ test('rolling chunked summary executes sequentially, carries running summary, su
   const sendProfile = {
     connection: conn.connection,
     model: 'small-ctx',
-    context: 4096,
+    context: 8192,
     reserve: 256,
     params: {},
   };

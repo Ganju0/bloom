@@ -454,6 +454,7 @@ export function trees({ one, all, run, tests }) {
       (SELECT hidden_at FROM canvas_hidden WHERE turn=t.id) AS canvasHiddenAt,
       (SELECT document FROM live_views WHERE turn=t.id) AS liveView,
       (SELECT json_group_array(document) FROM view_updates WHERE turn=t.id) AS viewUpdates,
+      (SELECT document FROM display_values WHERE turn=t.id) AS displayValues,
       (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       ts.speaker_id AS speakerId, ts.speaker_name AS speakerName
       FROM turns t LEFT JOIN games g ON t.id=g.turn
@@ -628,6 +629,7 @@ export function trees({ one, all, run, tests }) {
       if (t.liveView) run('INSERT INTO live_views VALUES(?,?)',id,t.liveView);
       for (const document of JSON.parse(t.viewUpdates || '[]'))
         run('INSERT INTO view_updates VALUES(?,?,?)',id,JSON.parse(document).revision,document);
+      if (t.displayValues) run('INSERT INTO display_values VALUES(?,?)',id,t.displayValues);
       if (t.loreEvents) run('INSERT INTO lore_events VALUES(?,?)', id, t.loreEvents);
       if (t.state != null) run('INSERT INTO games VALUES(?,?)', id, t.state);
       if (t.canvasHiddenAt != null)

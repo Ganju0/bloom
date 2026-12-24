@@ -91,8 +91,18 @@ test('pinning protects older turns from sliding-window trimming and matches insp
   const firstUser = path[1]; // #2
   assert.match(firstUser.content, /lighthouse key/);
 
-  // Tight context window that fits system + latest draft + ~2 turns, trimming #1-#4.
-  const tight = { ...profile, context: 760, reserve: 100 };
+  // Tight context window that fits system + tools + latest draft + ~2 turns, trimming #1-#4.
+  const baseline = await core.action('inspect', {
+    chat,
+    leaf: thread.chat.leaf,
+    text: 'Where is the key?',
+    profile,
+  });
+  const tight = {
+    ...profile,
+    context: baseline.messages[0].tokens + (baseline.toolTokens || 0) + 100 + 260,
+    reserve: 100,
+  };
   const before = await core.action('inspect', {
     chat,
     leaf: thread.chat.leaf,

@@ -59,15 +59,15 @@ const BUILTIN_APPS = [
     kind: 'hybrid',
     version: '1.0.0',
     author: 'Bloom',
-    description: 'Lets models inspect and patch the active branch scene when granted per chat.',
+    description: 'Lets models build and patch structured native live views (meters, stats, maps, lists, and choices) and update named shared display values above or beside chat by default.',
     rules: [
       {
-        trigger: 'Model view patch tool call',
-        condition: 'Live view grant active on the current chat',
-        effect: 'Apply atomic, constrained scene updates to the branch view',
+        trigger: 'Model view create/patch or shared value tool call',
+        condition: 'Ordinary solo chat; Live views is not paused (shared values also need Desktop styling)',
+        effect: 'Apply atomic, constrained scene updates to the branch view or named values to bound fields after a reply',
       },
     ],
-    access: ['Branch scene state (opt-in per chat)'],
+    access: ['Branch scene state and shared display values (on by default, pausable)'],
   },
   {
     id: 'builtin-canvas',
@@ -154,6 +154,22 @@ const BUILTIN_APPS = [
     ],
     access: ['Selected shared .md/.txt files (opt-in)', 'Activity receipts & File History'],
   },
+  {
+    id: 'builtin-desktop-styling',
+    name: 'Desktop styling',
+    kind: 'background',
+    version: '1.0.0',
+    author: 'Bloom',
+    description: 'Lets models cosmetically style this chat or room desktop (palette, wallpaper, transparent HTML decorations, and named shared display values bound into them) by default. Every change is versioned with Undo.',
+    rules: [
+      {
+        trigger: 'Model calls desktop_read, desktop_update or shared value tools',
+        condition: 'Ordinary solo chat; Desktop styling is not paused (shared values also need Live views)',
+        effect: 'Applies cosmetic styling or bound value updates with a versioned snapshot for 1-tap Undo',
+      },
+    ],
+    access: ['Desktop appearance, wallpaper, decoration HTML and bound shared display values in this chat or room. Changes have Undo.'],
+  },
 ];
 
 function req(ok, message) {
@@ -209,6 +225,11 @@ export function installedAppsStore({ one, all, run }) {
   const canvas = BUILTIN_APPS.find(app => app.id === 'builtin-canvas');
   run('UPDATE installed_apps SET description=?,rules_json=?,access_json=? WHERE id=? AND builtin=1',
     canvas.description, JSON.stringify(canvas.rules), JSON.stringify(canvas.access), canvas.id);
+  for (const id of ['builtin-live-views', 'builtin-desktop-styling']) {
+    const app = BUILTIN_APPS.find(entry => entry.id === id);
+    run('UPDATE installed_apps SET description=?,rules_json=?,access_json=? WHERE id=? AND builtin=1',
+      app.description, JSON.stringify(app.rules), JSON.stringify(app.access), app.id);
+  }
 
   function format(row) {
     let rules = [];
@@ -255,7 +276,7 @@ export function installedAppsStore({ one, all, run }) {
                OR (a.status='staged' AND d.status='pending' AND j.status='done')
              ))`)?.at || null,
       'builtin-live-views':
-        one("SELECT MAX(at) AS at FROM app_activity WHERE (tool='view_read' AND status='ok') OR (tool IN ('view_create','view_patch') AND status='saved')")?.at || null,
+        one("SELECT MAX(at) AS at FROM app_activity WHERE (tool IN ('view_read','values_read') AND status='ok') OR (tool IN ('view_create','view_patch','values_set') AND status='saved')")?.at || null,
       'builtin-media-studio':
         one(`SELECT MAX(a.at) AS at
           FROM app_activity a

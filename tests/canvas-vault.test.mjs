@@ -304,7 +304,9 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     const policy = live.headers.get('content-security-policy');
     assert.match(policy, /sandbox allow-scripts;/);
     assert.match(policy, /default-src 'none'/);
-    assert.equal((await live.text()).trim(), diceHtmlV1);
+    const liveBody = (await live.text()).trim();
+    assert.match(liveBody, /color-scheme:\s*dark/i);
+    assert.ok(liveBody.includes('<h1>Dice v1</h1>'));
     assert.equal((await get('/api/background' + target)).status, 404);
 
     const vaultRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}`);

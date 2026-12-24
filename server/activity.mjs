@@ -26,6 +26,8 @@ const actions = {
   view_read: 'Read live view',
   view_create: 'Create live view',
   view_patch: 'Update live view',
+  values_read: 'Read display values',
+  values_set: 'Set display values',
   canvas_result: 'Offer Canvas result',
   canvas_dismiss: 'Dismiss Canvas result',
   vault_follow: 'Share one reply with a saved app',
@@ -34,6 +36,20 @@ const actions = {
   files_list: 'List permitted files',
   files_read: 'Read file',
   files_edit: 'Edit file',
+  desktop_read: 'Read desktop settings',
+  desktop_update: 'Style desktop',
+};
+
+const valueReasons = {
+  invalid_values: 'invalid values',
+  stale_revision: 'stale revision',
+  invalid_arguments: 'invalid arguments',
+  too_many_values: 'too many values',
+  values_too_large: 'too large',
+  paused: 'paused',
+  unavailable: 'not offered',
+  conflicting_call: 'conflicting call',
+  failed: 'rejected',
 };
 
 export function appHistory({all,run}) {
@@ -43,18 +59,26 @@ export function appHistory({all,run}) {
     const known=Object.hasOwn(actions,tool);
     let summary=known ? actions[tool] : 'Unknown action';
     if(status==='ok') {
+      if(tool==='desktop_read' && detail.readDecoration) summary='Read decoration HTML';
+      if(tool==='desktop_update' && ['Edit chat decoration','Edit room decoration','Clear chat decoration',
+        'Clear room decoration','Decoration unchanged','Update desktop settings'].includes(detail.summary)) summary=detail.summary;
       if(tool==='memory_search') summary+=' · '+detail.results.length+' found';
       if(tool==='memory_save' && detail.duplicate) summary+=' · already saved';
-      if(tool==='view_create' || tool==='view_patch' || tool==='character_propose') status='staged';
+      if(tool==='view_create' || tool==='view_patch' || tool==='values_set' || tool==='character_propose') status='staged';
+    } else if (tool === 'values_set') {
+      const reason = valueReasons[detail.code];
+      if (reason) summary += ' · ' + reason;
     }
     const media=(tool==='comfy_generate' || tool==='horde_generate') && detail.media;
     run('INSERT INTO app_activity VALUES(?,?,?,?,?,?,?,?)',chat,job,turn,
       known?tool:'unknown',status,summary,Date.now(),media?JSON.stringify({media}):'[]');
   }
 
-  function finishViews(job,saved) {
+  function finishViews(job,saved,valuesSaved=false) {
     run("UPDATE app_activity SET status=? WHERE job=? AND status='staged' AND tool IN ('view_create','view_patch')",
       saved?'saved':'discarded',job);
+    run("UPDATE app_activity SET status=? WHERE job=? AND status='staged' AND tool='values_set'",
+      valuesSaved?'saved':'discarded',job);
   }
 
   function recent(chat) {

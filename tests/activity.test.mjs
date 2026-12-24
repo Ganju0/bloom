@@ -40,7 +40,7 @@ test('App history is scoped, redacted and independent of prompts, grants and Not
   const {id}=await act('backupTree',{chat});
   const copy=await act('restoreTree',{chat,id});
   assert.deepEqual(thread(copy.chat).recentActions,[]);
-  assert.equal(thread(copy.chat).liveView,null);
+  assert.equal(thread(copy.chat).liveView?.scene?.title,'Private map');
   f.script(()=>reply);
   await f.send();await f.done();
   assert.doesNotMatch(JSON.stringify(f.requests.at(-1)),/Unknown action|Save memory|Private memory|Private orchard|recentActions/);
@@ -48,6 +48,51 @@ test('App history is scoped, redacted and independent of prompts, grants and Not
   await act('deleteChat',{chat});
   assert.throws(()=>thread());
   assert.deepEqual(thread(other).recentActions,[]);
+});
+
+test('Shared value writes record safe activity reasons and distinguish staged, saved and discarded outcomes', async (t) => {
+  const f = await fixture(t);
+  await f.act('desktopDecoration', {
+    scope: 'chat',
+    room: f.room,
+    chat: f.chat,
+    html: '<p data-bloom="label">Waiting</p>',
+  });
+  // Blocked write: the action keeps only a safe reason, never the arguments.
+  f.script((body) => results(body).length ? reply : tools(
+    call('values_set', { revision: 0, set: { label: 'x'.repeat(201) } }, 'bad'),
+  ));
+  await f.send();
+  await f.done();
+  let action = f.thread().recentActions.find((a) => a.tool === 'values_set');
+  assert.equal(action.status, 'blocked');
+  assert.equal(action.summary, 'Set display values · invalid values');
+  assert.doesNotMatch(JSON.stringify(f.thread().recentActions), /x{20}/);
+
+  // Committed write becomes saved after the successful reply.
+  f.script((body) => results(body).length ? reply : tools(
+    call('values_set', { revision: 0, set: { label: 'Fine' } }, 'ok'),
+  ));
+  await f.send();
+  await f.done();
+  action = f.thread().recentActions.find((a) => a.tool === 'values_set');
+  assert.equal(action.status, 'saved');
+  assert.equal(action.summary, 'Set display values');
+  assert.equal(f.thread().displayValues.values.label, 'Fine');
+
+  // Pausing before the reply discards the staged write and keeps the saved value.
+  f.script(async (body) => {
+    if (!results(body).length) return tools(call('values_set', { revision: 1, set: { label: 'Late' } }, 'late'));
+    await f.act('appPause', { id: 'builtin-desktop-styling', paused: true });
+    return reply;
+  });
+  await f.send();
+  await f.done();
+  action = f.thread().recentActions.find((a) => a.tool === 'values_set');
+  assert.equal(action.status, 'discarded');
+  assert.equal(action.summary, 'Set display values');
+  assert.equal(f.thread().displayValues.values.label, 'Fine');
+  await f.act('appPause', { id: 'builtin-desktop-styling', paused: false });
 });
 
 test('Recent actions preserve per-reply identity across siblings and cap the combined list independently',async t=>{

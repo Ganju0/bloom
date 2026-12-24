@@ -5,6 +5,7 @@ import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
 import { builtInFonts, type CustomFont } from './fonts';
+import { ScopeBar, type ScopeInfo } from './theme';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { ModelDetail } from './model-detail';
 import { useEffect, useState, type FormEvent } from 'react';
@@ -789,6 +790,10 @@ export function Appearance({
   uploadFont,
   switchGlass,
   set,
+  scopeInfo,
+  decoration,
+  reducedMotion,
+  clearDecoration,
 }: {
   look: Look;
   accent: string;
@@ -799,6 +804,10 @@ export function Appearance({
   uploadFont: (file: File) => Promise<CustomFont | undefined>;
   switchGlass: (mode: 'openbloom' | 'room' | 'classic') => void;
   set: (look: Look) => void;
+  scopeInfo?: ScopeInfo;
+  decoration?: { source: 'chat' | 'room'; url: string; revision: string } | null;
+  reducedMotion?: boolean;
+  clearDecoration?: () => void;
 }) {
   const [uploading, setUploading] = useState(false);
   const [fontError, setFontError] = useState('');
@@ -868,6 +877,20 @@ export function Appearance({
   return (
     <Pages labels={['Chat', 'Framing & text']}>
       <div className="stack compact">
+        {scopeInfo && <ScopeBar {...scopeInfo} />}
+        {decoration && (
+          <div className="row decoBar">
+            <small>
+              Ambient decoration · {reducedMotion ? 'Off (Reduce motion)' : decoration.source === 'chat' ? 'This chat' : 'Room'}
+            </small>
+            <i />
+            {clearDecoration && (
+              <button type="button" className="quiet" onClick={clearDecoration}>
+                Clear
+              </button>
+            )}
+          </div>
+        )}
         <div className="row">
           <button aria-pressed={look.cards} onClick={() => set({ ...look, cards: true })}>
             Cards

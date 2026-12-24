@@ -142,7 +142,7 @@ test('draft inspection matches the request without sending, saving or publishing
   assert.doesNotMatch(JSON.stringify(preview), /private-test-string|Private feedback|example.invalid/);
   assert.equal(
     preview.input,
-    preview.messages.reduce((n, m) => n + m.tokens, 0),
+    preview.messages.reduce((n, m) => n + m.tokens, 0) + (preview.toolTokens || 0),
   );
   assert.equal(preview.reserve, 1024);
   assert.deepEqual(
@@ -165,8 +165,8 @@ test('the inspector reserves the reply, explains trimming and exposes an oversiz
   await done();
   const before = core.thread(chat);
   const draft = { chat, leaf: before.chat.leaf, text: 'Another cup', profile };
-  const { messages } = await core.action('inspect', draft);
-  profile.context = profile.reserve + messages[0].tokens + messages.at(-1).tokens;
+  const { messages, toolTokens = 0 } = await core.action('inspect', draft);
+  profile.context = profile.reserve + toolTokens + messages[0].tokens + messages.at(-1).tokens;
   const fits = await core.action('inspect', draft);
   assert.equal(fits.trimmed, 3);
   assert.equal(budgetStatus(fits).warning, 'trim');
@@ -886,7 +886,7 @@ test('generation settings are translated per request, bounded to sampler fields 
   const { runs } = reopened.thread(chat);
   for (const [index, id] of [first, second].entries()) {
     const settings = runs.find((r) => r.id === id).settings;
-    const { model, stream, stream_options, prompt, messages, ...params } = requests[index].body;
+    const { model, stream, stream_options, prompt, messages, tools, tool_choice, ...params } = requests[index].body;
     assert.deepEqual(settings.params, params);
     assert.equal(settings.context, index ? 12000 : 32000);
     assert.equal(settings.reserve, index ? 500 : 1024);
@@ -2082,7 +2082,7 @@ test('persona position and role in Inspect match the actual request with indepen
     assert.equal(text.match(/About Rin: Rin knows Sakura/g).length, 1);
     assert.equal(text.indexOf('About Rin') < text.indexOf('A gardener.'), position === 'before_char');
     assert.equal(messages.find((m) => m.content.includes('About Rin')).role, role);
-    assert.equal(report.input, report.messages.reduce((sum, m) => sum + m.tokens, 0));
+    assert.equal(report.input, report.messages.reduce((sum, m) => sum + m.tokens, 0) + (report.toolTokens || 0));
     assert.doesNotMatch(JSON.stringify(report), /base64|portrait/);
     if (position === 'at_depth') {
       assert.equal(messages.at(-4).content, 'Fog');

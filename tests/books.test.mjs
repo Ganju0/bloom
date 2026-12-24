@@ -109,7 +109,7 @@ test('bounded linked lore, group priority, budget, chance and depth agree across
   for(const pattern of [/group/,/budget/,/probability/]) assert.match(report.omissions.join(' '),pattern);
   const thread=core.thread(chat);
   const card=core.state().rooms.find(r=>r.id===room).card;
-  assert.deepEqual(providerMessages(draftPrompt(card,thread.chat,thread.turns,profile,'Moon')),providerMessages(report));
+  assert.deepEqual(providerMessages(draftPrompt(card,thread.chat,thread.turns,profile,'Moon',false,null,null,null,null,thread.liveView,null,null,{enabled:true},thread.displayValues)),providerMessages(report));
   await act('generate',{...branch(chat),profile,text:'Moon'});
   for(let i=0;i<100 && core.state().jobs.some(j=>j.status==='running');i++) await sleep(5);
   assert.deepEqual(calls[0].messages,providerMessages(report));
@@ -177,7 +177,7 @@ test('branch timers start once on success, survive restart, recover and stay off
   assert.deepEqual(lore(await inspect(copy,'sun')),['Glow']);
   const thread=core.thread(chat);
   const card=core.state().rooms.find(r=>r.id===room).card;
-  const draft=draftPrompt(card,thread.chat,thread.turns.filter(m=>m.id!==original),profile,'sun');
+  const draft=draftPrompt(card,thread.chat,thread.turns.filter(m=>m.id!==original),profile,'sun',false,null,null,null,null,thread.liveView,null,null,{enabled:true},thread.displayValues);
   assert.deepEqual(lore(draft),['Glow']);
   assert.deepEqual(providerMessages(draft),providerMessages(await inspect(chat,'sun',{profile})));
   await send('sun');

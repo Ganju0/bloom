@@ -62,7 +62,7 @@ function setup(t, discover = () => catalog([model]), file = ':memory:') {
     await new Promise((resolve) => setImmediate(resolve));
     const turn = core.thread(chat).turns.at(-1);
     const { body, url } = requests.at(-1);
-    const { model: requested, messages, prompt, stream, stream_options, ...sent } = body;
+    const { model: requested, messages, prompt, stream, stream_options, tools, tool_choice, ...sent } = body;
     assert.equal(requested, choice.model);
     if (mode === 'continue') assert.ok(prompt.endsWith('Hello'));
     else assert.equal(prompt, undefined);

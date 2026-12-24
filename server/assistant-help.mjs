@@ -64,9 +64,9 @@ const HELP_TOPICS = [
       'App and Notes access start off by default. Manage grants in Settings → Apps or the chat menu; every grant can be scoped (next reply, this chat, or all chats with a character) and revoked at any time.',
   },
   {
-    keys: ['canvas', 'live view', 'view', 'html', 'game'],
+    keys: ['canvas', 'live view', 'view', 'html', 'game', 'shared value', 'display value'],
     answer:
-      'Sandboxed HTML Canvas saves stay private to their branch and never enter model prompts until you approve a result. Live Views are opt-in per chat and let tool-capable models patch an interactive scene.',
+      'Live view is a panel that updates with the conversation. Bloom places it automatically. Choices fill your draft. Named shared values can update bound panel blocks and decoration elements together without rewriting the layout or HTML. Canvas runs interactive HTML attached to a reply. Its saved state stays private until you share a result. Both can appear together. Desktop styling changes the background and adds visual effects behind windows.',
   },
   {
     keys: ['file', 'files', 'note', 'notes', 'markdown', 'trash'],

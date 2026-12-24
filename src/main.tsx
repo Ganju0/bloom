@@ -14,7 +14,9 @@ import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects } from './desktop-layout.mjs';
-import { Theme, Wallpaper, chromeDefaults, type Chrome } from './theme';
+import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
+import { resolveDesktopAppearance } from './desktop-appearance.mjs';
+import { DecorationFrame } from './decoration-frame';
 import { useEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { availableFields } from '../server/providers.mjs';
@@ -30,6 +32,7 @@ import {
   usePref,
   type AppId,
   type Data,
+  type DesktopScope,
   type Comparison,
   type ModelChoice,
   type ComfyStudioDraft,
@@ -83,6 +86,15 @@ function Bloom() {
   const [surfaces, saveSurfaces] = usePref<Record<string, Chrome>>('surfaces', {});
   const [looks, setLooks] = usePref<Record<string, Look>>('appearance', {});
   const [originals, setOriginals] = usePref<Record<string, boolean>>('openbloom', {});
+  const [appearanceScope, setAppearanceScope] = useState<DesktopScope>('chat');
+  const [themeScope, setThemeScope] = useState<DesktopScope>('room');
+  const [wallScope, setWallScope] = useState<DesktopScope>('room');
+  const [optimisticAppear, setOptimisticAppear] = useState<
+    Record<string, { look?: Partial<Look>; theme?: Partial<Chrome> }>
+  >({});
+  const appearQueue = useRef(new Map<string, Promise<void>>());
+  const appearPending = useRef(new Map<string, number>());
+  const appearRev = useRef(new Map<string, string>());
   const [savedPrefs, setPrefs] = usePref('ui', uiDefaults);
   const prefs = {
     ...uiDefaults,
@@ -175,30 +187,266 @@ function Bloom() {
   const hidden = hiddenApps[rid] || [];
   const original = room?.original;
   const fromBloom =
-    original?.palette && original.look && (originals[rid] ?? (!looks[rid] && original.configured));
+    original?.palette &&
+    original.look &&
+    (originals[rid] ??
+      (!looks[rid] &&
+        !data?.desktopAppearances?.rooms?.[rid] &&
+        !data?.desktopAppearances?.chats?.[id || ''] &&
+        original.configured));
   const appearanceKey = fromBloom ? 'openbloom:' + rid : rid;
-  const saved = looks[appearanceKey];
-  const theme = { ...chromeDefaults, ...surfaces[rid] };
-  const updateLook = (l: Look) => setLooks((prev) => ({ ...prev, [appearanceKey]: l }));
-  const look = {
-    ...lookDefaults,
-    ...(fromBloom && original.look),
-    ...saved,
-    autoTint:
-      saved?.autoTint ??
-      (!fromBloom && (!saved || saved.accent === lookDefaults.accent || saved.accent === '#ff9a64')),
-  };
   const view = mobile ? 'mobile' : 'desktop';
-  const custom = data?.wallpapers?.find((w) => w.room === rid && w.view === view);
-  const live = custom ? !!custom.live : original?.live && !original[view];
-  const wallpaper =
-    !room || live
-      ? ''
-      : custom
-        ? '/api/background?id=' + rid + '&view=' + view + '&v=' + custom.revision
-        : original?.[view]
-          ? '/api/art?id=' + rid + '&view=' + view
-          : art(room);
+  const resolved = resolveDesktopAppearance({
+    data,
+    room,
+    chatId: id,
+    view,
+    localLook: looks[appearanceKey],
+    localSurface: surfaces[rid],
+    fromBloom: !!fromBloom,
+    optimistic: {
+      global: optimisticAppear['global'],
+      room: rid ? optimisticAppear['room:' + rid] : undefined,
+      chat: id ? optimisticAppear['chat:' + id] : undefined,
+    },
+  });
+  const theme = resolved.theme as Chrome;
+  const look = resolved.look as Look;
+  const live = !!resolved.wallpaper.live;
+  const wallpaper = !room || live ? '' : resolved.wallpaper.url;
+  const custom = resolved.wallpaper.custom;
+  const scopeKeyOf = (scope: DesktopScope, r = rid, c = id) =>
+    scope === 'global' ? 'global' : scope === 'room' ? 'room:' + r : 'chat:' + (c || '');
+  const mergeOpt = (
+    base: { look?: Partial<Look>; theme?: Partial<Chrome> } | undefined,
+    patch: { look?: Record<string, unknown>; theme?: Partial<Chrome> },
+  ) => {
+    const out: { look?: Partial<Look>; theme?: Partial<Chrome> } = { ...(base || {}) };
+    if (patch.look) {
+      const nextLook: Record<string, unknown> = { ...(base?.look || {}) };
+      const { frames: patchFrames, ...rest } = patch.look;
+      Object.assign(nextLook, rest);
+      if (patchFrames && typeof patchFrames === 'object') {
+        const nextFrames: Record<string, unknown> = { ...((base?.look?.frames as Record<string, unknown>) || {}) };
+        for (const v of ['desktop', 'mobile']) {
+          const fv = (patchFrames as Record<string, unknown>)[v];
+          if (fv === null) delete nextFrames[v];
+          else if (fv && typeof fv === 'object') nextFrames[v] = { ...((nextFrames[v] as Record<string, unknown>) || {}), ...fv };
+        }
+        if (Object.keys(nextFrames).length) nextLook.frames = nextFrames;
+        else delete nextLook.frames;
+      }
+      out.look = nextLook as Partial<Look>;
+    }
+    if (patch.theme) {
+      out.theme = { ...(base?.theme || {}), ...patch.theme };
+    }
+    return out;
+  };
+  const diffLook = (base: Look, next: Look): Record<string, unknown> | null => {
+    const delta: Record<string, unknown> = {};
+    const keys: (keyof Look)[] = [
+      'adaptive', 'autoTint', 'opacity', 'mobile', 'blur', 'bubble', 'frost',
+      'size', 'font', 'x', 'y', 'zoom', 'fit', 'accent', 'icons', 'cards',
+      'scene', 'sceneStrength',
+    ];
+    for (const k of keys) {
+      if (next[k] !== base[k]) delta[k] = next[k];
+    }
+    if (next.autoTint === false && base.autoTint !== false && delta.accent === undefined) {
+      delta.accent = next.accent;
+    }
+    const baseFrames = base.frames || {};
+    const nextFrames = next.frames || {};
+    const frameDelta: Record<string, unknown> = {};
+    for (const v of ['desktop', 'mobile'] as const) {
+      const bf = baseFrames[v];
+      const nf = nextFrames[v];
+      if (bf && !nf) {
+        frameDelta[v] = null;
+      } else if (nf && (!bf || bf.x !== nf.x || bf.y !== nf.y || bf.zoom !== nf.zoom || bf.fit !== nf.fit)) {
+        frameDelta[v] = nf;
+      }
+    }
+    if (Object.keys(frameDelta).length) delta.frames = frameDelta;
+    return Object.keys(delta).length ? delta : null;
+  };
+  const diffTheme = (base: Chrome, next: Chrome): Partial<Chrome> | null => {
+    const delta: Partial<Chrome> = {};
+    for (const k of ['surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur'] as const) {
+      if (next[k] !== base[k]) (delta as Record<string, unknown>)[k] = next[k];
+    }
+    return Object.keys(delta).length ? delta : null;
+  };
+  const serverEntryFor = (scope: DesktopScope, r = rid, c = id) => {
+    const store = data?.desktopAppearances;
+    if (!store) return null;
+    if (scope === 'global') return store.global || null;
+    if (scope === 'room') return r ? store.rooms?.[r] || null : null;
+    return c ? store.chats?.[c] || null : null;
+  };
+  const saveScopedAppearance = (
+    scope: DesktopScope,
+    patch: { look?: Record<string, unknown>; theme?: Partial<Chrome> },
+    targetRoomId = rid,
+    targetChatId = id,
+  ) => {
+    if (scope !== 'global' && !targetRoomId) return;
+    if (scope === 'chat' && !targetChatId) return;
+    const key = scopeKeyOf(scope, targetRoomId, targetChatId);
+    const serverEntry = serverEntryFor(scope, targetRoomId, targetChatId);
+    setOptimisticAppear((prev) => ({
+      ...prev,
+      [key]: mergeOpt(prev[key] ?? serverEntry?.data, patch),
+    }));
+    if (scope === 'room') {
+      if (looks[appearanceKey]) {
+        setLooks((prev) => {
+          const next = { ...prev };
+          delete next[appearanceKey];
+          return next;
+        });
+      }
+      if (surfaces[targetRoomId]) {
+        saveSurfaces((prev) => {
+          const next = { ...prev };
+          delete next[targetRoomId];
+          return next;
+        });
+      }
+    }
+    appearPending.current.set(key, (appearPending.current.get(key) || 0) + 1);
+    const prevChain = appearQueue.current.get(key) || Promise.resolve();
+    const initialRev = serverEntry?.revision || 'initial';
+    const nextChain = prevChain
+      .catch(() => {})
+      .then(async () => {
+        const expectedRevision = appearRev.current.get(key) ?? initialRev;
+        try {
+          const res = await api<{
+            scopeType: DesktopScope;
+            scopeId: string;
+            data: { look?: Partial<Look>; theme?: Partial<Chrome> };
+            revision: string;
+            updated: number;
+          }>('desktopAppearance', {
+            scope,
+            room: targetRoomId,
+            ...(scope === 'chat' ? { chat: targetChatId } : {}),
+            ...(patch.look !== undefined ? { look: patch.look } : {}),
+            ...(patch.theme !== undefined ? { theme: patch.theme } : {}),
+            expectedRevision,
+          });
+          appearRev.current.set(key, res.revision);
+          setData((prev) => {
+            if (!prev) return prev;
+            const cur = prev.desktopAppearances || { global: null, rooms: {}, chats: {} };
+            const entry =
+              res.data && Object.keys(res.data).length
+                ? { data: res.data, revision: res.revision, updated: res.updated }
+                : null;
+            if (res.scopeType === 'global') {
+              return { ...prev, desktopAppearances: { ...cur, global: entry } };
+            }
+            if (res.scopeType === 'room') {
+              const rooms = { ...cur.rooms };
+              if (entry) rooms[res.scopeId] = entry;
+              else delete rooms[res.scopeId];
+              return { ...prev, desktopAppearances: { ...cur, rooms } };
+            }
+            const chatsMap = { ...cur.chats };
+            if (entry) chatsMap[res.scopeId] = entry;
+            else delete chatsMap[res.scopeId];
+            return { ...prev, desktopAppearances: { ...cur, chats: chatsMap } };
+          });
+          const remaining = (appearPending.current.get(key) || 1) - 1;
+          appearPending.current.set(key, Math.max(0, remaining));
+          if (remaining <= 0) {
+            appearRev.current.delete(key);
+            setOptimisticAppear((prev) => {
+              if (!(key in prev)) return prev;
+              const next = { ...prev };
+              delete next[key];
+              return next;
+            });
+            void refresh();
+          }
+        } catch (err) {
+          appearPending.current.set(key, 0);
+          appearRev.current.delete(key);
+          setOptimisticAppear((prev) => {
+            if (!(key in prev)) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+          errorOf(err);
+          void refresh();
+        }
+      });
+    appearQueue.current.set(key, nextChain);
+  };
+  const resetScopedDesktop = async (scope: DesktopScope, targetRoomId = rid, targetChatId = id) => {
+    if (scope !== 'global' && !targetRoomId) return;
+    if (scope === 'chat' && !targetChatId) return;
+    const key = scopeKeyOf(scope, targetRoomId, targetChatId);
+    const serverEntry = serverEntryFor(scope, targetRoomId, targetChatId);
+    const expectedRevision = appearRev.current.get(key) ?? serverEntry?.revision ?? 'initial';
+    appearPending.current.set(key, 0);
+    appearRev.current.delete(key);
+    setOptimisticAppear((prev) => {
+      if (!(key in prev)) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
+    if (scope === 'room') {
+      setLooks((prev) => {
+        if (!prev[targetRoomId] && !prev['openbloom:' + targetRoomId]) return prev;
+        const next = { ...prev };
+        delete next[targetRoomId];
+        delete next['openbloom:' + targetRoomId];
+        return next;
+      });
+      saveSurfaces((prev) => {
+        if (!prev[targetRoomId]) return prev;
+        const next = { ...prev };
+        delete next[targetRoomId];
+        return next;
+      });
+      setOriginals((prev) => {
+        if (!prev[targetRoomId]) return prev;
+        const next = { ...prev };
+        delete next[targetRoomId];
+        return next;
+      });
+    }
+    await act('resetDesktopAppearance', {
+      scope,
+      room: targetRoomId,
+      ...(scope === 'chat' ? { chat: targetChatId } : {}),
+      expectedRevision,
+    });
+  };
+  const makeScopeInfo = (scope: DesktopScope, setScope: (s: DesktopScope) => void): ScopeInfo => ({
+    scope,
+    setScope,
+    hasChat: resolved.hasChatOverride,
+    hasRoom: resolved.hasRoomOverride,
+    onResetDesktop: (s) => void resetScopedDesktop(s),
+  });
+  const historyRevision = [
+    data?.desktopHistoryVersion || '',
+    resolved.revisions.room,
+    resolved.revisions.chat,
+    resolved.wallpaper.revision,
+    resolved.decoration?.revision || '',
+  ].join(':');
+  useEffect(() => {
+    setAppearanceScope('chat');
+    setThemeScope('room');
+    setWallScope('room');
+  }, [rid]);
   const glass = useGlass(
     wallpaper,
     look,
@@ -720,6 +968,9 @@ function Bloom() {
       return;
     }
     if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
+      if (value === 'wallpaper') {
+        setWallScope(resolved.wallpaper.source === 'chat' ? 'chat' : 'room');
+      }
       popup((v) => (v === value && owner === source ? '' : value));
       return;
     }
@@ -1030,7 +1281,9 @@ function Bloom() {
             refresh={refresh}
           />
         );
-      case 'settings':
+      case 'settings': {
+        const themeLook = resolved.scopeLook(themeScope) as Look;
+        const themeChrome = resolved.scopeTheme(themeScope) as Chrome;
         return (
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
@@ -1043,11 +1296,25 @@ function Bloom() {
             eventRuleRuns={data.eventRuleRuns || []}
             theme={
               <Theme
-                look={look}
-                update={updateLook}
-                theme={theme}
-                accent={glass.accent}
-                save={(value) => saveSurfaces({ ...surfaces, [rid]: value })}
+                look={themeLook}
+                update={(next) => {
+                  const delta = diffLook(themeLook, next);
+                  if (delta) saveScopedAppearance(themeScope, { look: delta });
+                }}
+                theme={themeChrome}
+                accent={themeScope === 'chat' ? glass.accent : themeLook.autoTint ? glass.accent : themeLook.accent}
+                save={(next) => {
+                  const delta = diffTheme(themeChrome, next);
+                  if (delta) saveScopedAppearance(themeScope, { theme: delta });
+                }}
+                applyBoth={(nextTheme, nextLook) => {
+                  saveScopedAppearance(themeScope, {
+                    theme: nextTheme,
+                    look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
+                  });
+                }}
+                scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
+                historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
               />
             }
             room={room.card.name}
@@ -1058,30 +1325,49 @@ function Bloom() {
             open={open}
           />
         );
-      case 'appearance':
+      }
+      case 'appearance': {
+        const appLook = resolved.scopeLook(appearanceScope) as Look;
         return (
           <Appearance
             mobile={mobile}
             frameView={view as 'desktop' | 'mobile'}
-            look={look}
-            accent={glass.accent}
+            look={appLook}
+            accent={appearanceScope === 'chat' ? glass.accent : appLook.autoTint ? glass.accent : appLook.accent}
             fonts={data.fonts || []}
             uploadFont={async (file) => {
               const added = await api<CustomFont>('font-upload?name=' + encodeURIComponent(file.name), file);
               await refresh();
               return added;
             }}
-            set={updateLook}
+            set={(next) => {
+              const delta = diffLook(appLook, next);
+              if (delta) saveScopedAppearance(appearanceScope, { look: delta });
+            }}
+            scopeInfo={makeScopeInfo(appearanceScope, setAppearanceScope)}
+            decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string } | null}
+            reducedMotion={prefs.reduced}
+            clearDecoration={
+              resolved.decoration
+                ? () =>
+                    void act('desktopDecoration', {
+                      scope: resolved.decoration!.source,
+                      room: rid,
+                      ...(resolved.decoration!.source === 'chat' ? { chat: id } : {}),
+                      html: '',
+                    })
+                : undefined
+            }
             original={original?.palette && original.look ? !!fromBloom : undefined}
             switchGlass={(mode) => {
               setOriginals({ ...originals, [rid]: mode === 'openbloom' });
               if (mode !== 'openbloom') {
-                const custom = { ...lookDefaults, ...looks[rid] };
-                setLooks({ ...looks, [rid]: { ...custom, adaptive: mode === 'room' } });
+                saveScopedAppearance(appearanceScope, { look: { adaptive: mode === 'room' } });
               }
             }}
           />
         );
+      }
     }
   };
   async function toggleSplit() {
@@ -1166,8 +1452,13 @@ function Bloom() {
               : undefined,
           }
         : undefined;
+    // A reference pane can have a different background from the active desktop.
+    const paneWall = secondary && t.liveView?.scene
+      ? resolveDesktopAppearance({ data, room, chatId: t.chat.id, view, localLook: looks[appearanceKey], localSurface: surfaces[rid] }).wallpaper
+      : resolved.wallpaper;
     return (
       <ChatPane
+        wallpaper={paneWall.live ? '' : paneWall.url}
         key={rid + (secondary ? 'second' : 'first')}
         frame={desktop.frame(secondary ? 1 : 0)}
         owner={secondary ? 'second' : 'first'}
@@ -1377,12 +1668,28 @@ function Bloom() {
   const wallZoom = savedFrame?.zoom ?? look.zoom;
   const wallFit: 'cover' | 'contain' =
     (savedFrame?.fit || look.fit || (fromBloom && !custom ? original.fit : 'cover')) as 'cover' | 'contain';
-  const updateFrame = (patch: Partial<{ x: number; y: number; zoom: number; fit: '' | 'cover' | 'contain' }>) => {
-    const nextFrames = {
-      ...(look.frames || {}),
-      [frameView]: { x: wallX, y: wallY, zoom: wallZoom, fit: savedFrame?.fit ?? look.fit ?? '', ...patch },
-    };
-    updateLook({ ...look, frames: nextFrames });
+  const wallLook = resolved.scopeLook(wallScope) as Look;
+  const wallEntry = resolved.scopeWallpaper(wallScope);
+  const wallSavedFrame = wallLook.frames?.[frameView];
+  const wallScopeX = wallSavedFrame?.x ?? wallLook.x;
+  const wallScopeY = wallSavedFrame?.y ?? wallLook.y;
+  const wallScopeZoom = wallSavedFrame?.zoom ?? wallLook.zoom;
+  const wallScopeFit: 'cover' | 'contain' =
+    (wallSavedFrame?.fit || wallLook.fit || (fromBloom && !wallEntry ? original.fit : 'cover')) as 'cover' | 'contain';
+  const updateWallFrame = (patch: Partial<{ x: number; y: number; zoom: number; fit: '' | 'cover' | 'contain' }>) => {
+    saveScopedAppearance(wallScope, {
+      look: {
+        frames: {
+          [frameView]: {
+            x: wallScopeX,
+            y: wallScopeY,
+            zoom: wallScopeZoom,
+            fit: wallSavedFrame?.fit ?? wallLook.fit ?? '',
+            ...patch,
+          },
+        },
+      },
+    });
   };
   const vars = {
     ...glass.vars,
@@ -1411,7 +1718,7 @@ function Bloom() {
     '--pop-blur': theme.popBlur + 'px',
     '--fit': wallFit,
     '--position': wallX + '% ' + wallY + '%',
-    '--zoom': custom?.live ? 1 : wallZoom / 100,
+    '--zoom': live ? 1 : wallZoom / 100,
     '--blur': look.blur + 'px',
     '--frost': look.frost + 'px',
     '--size': look.size + 'px',
@@ -1442,19 +1749,29 @@ function Bloom() {
       {live ? (
         <iframe
           className="wall"
-          key={custom?.revision || rid}
+          key={(resolved.wallpaper.revision || resolved.wallpaper.source) + ':' + rid + ':' + (id || '')}
           title="Room wallpaper"
           tabIndex={-1}
           aria-hidden="true"
           inert
           sandbox="allow-scripts"
-          src={'/api/wallpaper?id=' + rid + (custom ? '&view='+view+'&v='+custom.revision : '')}
+          src={resolved.wallpaper.url}
         />
       ) : (
         <div className="wall" />
       )}
       {look.scene && (
         <div className="atmosphere" data-scene={look.scene} aria-hidden="true" />
+      )}
+      {resolved.decoration && !prefs.reduced && (
+        <DecorationFrame
+          key={resolved.decoration.revision + ':' + rid + ':' + (id || '')}
+          room={rid}
+          chatId={id || ''}
+          decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string; bindings?: string[] }}
+          values={thread?.displayValues?.values || {}}
+          revision={thread?.displayValues?.revision || 0}
+        />
       )}
       {(mobile ? !active : look.icons) && (
         <div
@@ -1787,22 +2104,56 @@ function Bloom() {
         <Pop title={room.card.name + ' · Wallpaper'} close={() => popup('')}>
           <Wallpaper
             room={rid}
+            chatId={id}
+            scope={wallScope}
+            scopeInfo={makeScopeInfo(wallScope, setWallScope)}
+            historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
+            activeSource={resolved.wallpaper.source}
+            decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string } | null}
+            clearDecoration={
+              resolved.decoration
+                ? () =>
+                    void act('desktopDecoration', {
+                      scope: resolved.decoration!.source,
+                      room: rid,
+                      ...(resolved.decoration!.source === 'chat' ? { chat: id } : {}),
+                      html: '',
+                    })
+                : undefined
+            }
             view={frameView}
-            custom={!!custom}
-            live={!!custom?.live}
-            frame={{ x: wallX, y: wallY, zoom: wallZoom, fit: wallFit }}
-            updateFrame={updateFrame}
+            custom={!!wallEntry}
+            live={!!wallEntry?.live}
+            frame={{ x: wallScopeX, y: wallScopeY, zoom: wallScopeZoom, fit: wallScopeFit }}
+            updateFrame={updateWallFrame}
             act={act}
             reset={(restore) => {
-              const nextFrames = { ...(look.frames || {}) };
-              delete nextFrames[frameView];
-              updateLook({
-                ...look,
-                frames: nextFrames,
-                x: restore ? (original?.look?.x ?? 50) : 50,
-                y: restore ? (original?.look?.y ?? 42) : 50,
-                zoom: restore ? (original?.look?.zoom ?? 100) : 100,
-                fit: '',
+              if (wallScope === 'chat') {
+                const chatEntry = serverEntryFor('chat', rid, id)?.data?.look;
+                const hasChatFrame = !!chatEntry?.frames?.[frameView];
+                if (restore) {
+                  if (hasChatFrame) {
+                    saveScopedAppearance('chat', { look: { frames: { [frameView]: null } } });
+                  }
+                } else {
+                  saveScopedAppearance('chat', {
+                    look: { frames: { [frameView]: { x: 50, y: 50, zoom: 100, fit: 'cover' } } },
+                  });
+                }
+                return;
+              }
+              const roomLook = serverEntryFor('room', rid, id)?.data?.look;
+              if (restore && !roomLook?.frames?.[frameView] && !roomLook?.fit && roomLook?.x === undefined && roomLook?.y === undefined && roomLook?.zoom === undefined) {
+                return;
+              }
+              saveScopedAppearance(wallScope, {
+                look: {
+                  frames: { [frameView]: null },
+                  x: restore ? (original?.look?.x ?? 50) : 50,
+                  y: restore ? (original?.look?.y ?? 42) : 50,
+                  zoom: restore ? (original?.look?.zoom ?? 100) : 100,
+                  fit: '',
+                },
               });
             }}
             close={() => popup('')}

@@ -1,10 +1,14 @@
 # Bloom PR assignments
 
-23 December 2026 · The current assignment is [desktop appearance inheritance](ROADMAP.md#next-pr). Assignments A–E below are complete and remain as regression references.
+**Choose one assignment.** To implement compact desktop chat with automated checks, use the [remote assignment and copyable prompt](REMOTE-AGENT.md). For an audit alone, use the verification prompt below. Both leave automatic events and general desktop touch support undecided.
+
+23 December 2026 · [Shared desktop values](INTERACTIVE-DESKTOP.md) PR 1 is implemented in this checkout. Verify it on the physical phone and laptop with a live tool-capable model and review the open questions before assigning PR 2. Assignments A–E below are complete and remain as regression references.
 
 ## Prompt for a fresh agent
 
-> Work in Bloom on the single PR under “Next PR” in `docs/ROADMAP.md`. Read `AGENTS.md`, `docs/HANDOFF.md`, the design summary and the Project Plan first. Check the actual checkout and pending changes. Preserve the #67 integration and independent Canvas and installed-app work. Implement the three-chat inheritance test first, then persistence and the existing UI controls. Verify scope, restart, reset, mobile use and isolation. Leave the retired Scene mode and deferred recovery audit alone. Follow the roadmap’s stopping point. Update the design and companion docs, regenerate the plan, run the handoff checks and list any real-device gaps. Prepare one focused PR. Do not publish or merge it.
+> Continue in the existing bloom-a working tree. Read AGENTS.md and the top of docs/HANDOFF.md, then docs/INTERACTIVE-DESKTOP.md, docs/TOOL-FEEDBACK-REVIEW.md and the linked design and plan. Preserve uncommitted files. Shared values, feedback and Playwright recording are implemented. Extend tests/shared-values.mjs to reproduce a panel-only meter disappearing when chat closes while a bound desktop text field remains. Check reopening and phone sheet behavior. Record the test with RECORD_VIDEO=1 CHECK_VALUES=1 and SHOTS outside the repo. Distinguish saved, mounted, visible and interactive. Compare real model actions with the phone and laptop when available. Report automated and live evidence separately. Document outstanding choices before PR 2. Leave product behavior, personal chats, the existing VN and the inert iframe boundary intact. No new Scene mode, model screen access, retention audit or publishing.
+
+**Earlier prompt (PR 1, complete)** · In Bloom, read AGENTS.md, docs/HANDOFF.md, docs/INTERACTIVE-DESKTOP.md and the linked design and plan. Implement only PR 1 from the brief. Verify the checkout has the desktop appearance changes and preserve pending work. Start with a failing test in a disposable room. Make one named value update a native Live view and an HTML decoration in place. Preserve branch isolation, history, Stop, Pause, sandboxing and the normal composer. Keep this generic. Do not build a special VN, restore Scene mode, enable unrestricted iframe interaction or start the retention audit. Update the plan and design, rebuild, run the handoff checks and report what was actually tested. Leave one focused PR ready for review without publishing.
 
 ## Assignments and merge order
 

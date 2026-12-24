@@ -94,7 +94,7 @@ test('role presets default memory on for assistants and off for characters, with
   });
   await waitForJob(core, chat.id);
   const reqOff = requests.at(-1);
-  assert.equal(reqOff.tools, undefined);
+  assert.equal(reqOff.tools?.some((t) => t.function.name.startsWith('memory_')) ?? false, false);
   assert.doesNotMatch(reqOff.messages[0].content, /Memory is enabled/);
   assert.doesNotMatch(JSON.stringify(reqOff.messages), /oolong tea/i);
 

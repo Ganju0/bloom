@@ -111,7 +111,7 @@ test('scoped file access supports read-only, reviewed proposals (with stale prot
   const profile = {
     connection: conn.connection,
     model: 'tool-model',
-    context: 4096,
+    context: 8192,
     reserve: 256,
     params: {},
   };

@@ -19,7 +19,7 @@ type Props = {
 
 const names: Record<string,string> = {
   notes:'Notes', files:'Scoped Files', character:'Character', view:'Live view', memory:'Memory',
-  comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', job:'Job diagnostics', unknown:'Other',
+  comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', desktop:'Desktop styling', job:'Job diagnostics', unknown:'Other',
 };
 
 function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {
@@ -29,8 +29,8 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
   const studio=room.comfy;
   const paused=pausedBuiltins(installedApps);
   const duration={once:'Next reply',chat:'This chat',room:'All chats'};
-  const tools=model && !comparing ? promptTools(room.memory,studio?.active ? studio : null,
-    supported,note,card,thread.liveView,paused,fileAccess).tools : null;
+  const tools=model && !comparing && !room.group ? promptTools(room.memory,studio?.active ? studio : null,
+    supported,note,card,thread.liveView,paused,fileAccess,{enabled:true},thread.displayValues).tools : null;
   const availability=comparing ? 'Comparisons run without tools.' :
     !model ? 'Choose a model to use tools.' :
     supported && !supported.includes('tools') ? 'This model reports no tool support.' :
@@ -53,10 +53,9 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
       : card ? card.images?'Card + images':'Card only' : 'Off',
       'When enabled, the provider can read saved fields including prompts and creator notes, across all chats. Image access adds Gallery references and artwork proposals. You review each edit in chat.',
       'Settings → Apps → AI character editing'],
-    ['Live view',paused.view ? (thread.liveView ? 'Paused · grant kept' : 'Paused')
-      : thread.liveView ? 'This chat' : 'Off',
-      'When enabled, the provider receives a scene outline. The model can read and change the scene on each branch. Only successful replies save changes. Private fields stay local unless you add them to a message and send it.',
-      'Chat menu → Live view'],
+    ['Live view',paused.view ? 'Paused' : 'On by default',
+      'The model can build and update structured native views (meters, stats, maps, lists, and choices) and named shared display values on each branch. Only successful replies save changes. Private fields stay local unless you add them to a message and send it.',
+      'Settings → Apps → Live views'],
     ['Memory',paused.memory ? (room.memory?.enabled ? 'Paused · grant kept' : 'Paused')
       : room.memory?.enabled?'All chats':'Off',
       'When enabled, the provider receives your memory instructions. The model can search, save, change and delete memories across this character’s chats. Searches can send matching entries to the provider. This grants no transcript access.',
@@ -73,6 +72,9 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
     ['Canvas',paused.canvas ? 'Paused' : 'Review each time',
       'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
       'Review below the widget'],
+    ['Desktop styling',paused.desktop ? 'Paused' : 'On by default',
+      'Cosmetic only. Models can style this chat or room (palette, glass, font, Gallery or live HTML wallpaper, ambient transparent decoration and bound shared display values). Every change is versioned with Undo.',
+      'Wallpaper → Theme & desktop history'],
   ];
   return <>
     <small>{model && !comparing && <strong>{model} · </strong>}{availability} Hiding apps leaves access unchanged.</small>

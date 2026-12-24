@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { pausedBuiltins } from '../server/app-tools.mjs';
 import { art, type InstalledApp, type ModelChoice, type Room, type Thread, type Scene, type Action, type Turn, type ViewBlock } from './api';
 import { Btn, Icon } from './ui';
-import { Switch } from './menus';
 import './live-view.css';
 
 type Mode='auto'|'focus'|'inline'|'hidden';
@@ -98,24 +97,15 @@ export function ViewSettings({thread,layout,act,close,supported,choices,running,
   const access=thread.liveView;
   const scene=access?.scene;
   const paused=pausedBuiltins(installedApps).view;
-  const [busy,wait]=useState(false);
   const [editing,edit]=useState(false);
   if(editing && scene) return <ViewUpdate
     key={[thread.chat.id,thread.chat.leaf,thread.chat.contextId,access.revision,scene.id,scene.revision].join(':')}
     thread={thread} act={act} choices={choices} running={running} paused={paused} close={close} back={()=>edit(false)}/>;
-  async function toggle(enabled:boolean) {
-    if(busy) return;
-    wait(true);
-    const result=await act('viewAccess',{chat:thread.chat.id,enabled,expected:access?.revision??null});
-    if(enabled && result) layout.set('auto');
-    wait(false);
-  }
   return <div className="stack viewPrefs">
-    <Switch label="Allow live views" checked={!!access} change={toggle} icon="PanelsTopLeft" detail="This chat and its branches"/>
-    <small>The model can build and update a view and read its displayed content. Choices and fields go into your draft only when you add them.</small>
+    <small>Live views are on by default. The model can build and update meters, stats, maps, lists, and choices above or beside chat. Choices and fields only add text to your draft.</small>
     {paused && <small role="alert">Live views is paused in Apps. Saved views stay visible, and updates resume when unpaused.</small>}
     {supported && !supported.includes('tools') && <small role="alert">Choose a model that supports tools to create or update views.</small>}
-    {access && !scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
+    {!scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
     {scene && <>
       <strong>{scene.title} · v{scene.revision}</strong>
       <button onClick={()=>edit(true)}>Update with a helper</button>
@@ -124,19 +114,9 @@ export function ViewSettings({thread,layout,act,close,supported,choices,running,
           <button key={mode} aria-pressed={layout.mode===mode}
             onClick={()=>{layout.set(mode);close();}}>{label}</button>)}
       </div>
-      <small>Automatic places the view beside chat when there’s space. Hiding it leaves updates on. Turn off access to pause updates and keep the saved view.</small>
+      <small>Automatic places the view beside chat when there’s space. Hiding it leaves updates on. Pause Live views in Settings → Apps to stop updates while keeping the saved view.</small>
     </>}
   </div>;
-}
-
-function image(room:Room,block:ViewBlock,mobile:boolean) {
-  const view=mobile?'mobile':'desktop';
-  const custom=room.backgrounds?.[view];
-  if(block.source==='wallpaper') {
-    if(custom) return '/api/background?id='+room.id+'&view='+view+'&v='+custom;
-    if(room.original?.[view]) return '/api/art?id='+room.id+'&view='+view;
-  }
-  return art(room);
 }
 
 function RouteMap({block}:{block:ViewBlock}) {
@@ -164,17 +144,22 @@ function RouteMap({block}:{block:ViewBlock}) {
   </div>;
 }
 
-type BlockProps={value:string;edit:(value:string)=>void;block:ViewBlock;room:Room;mobile:boolean;append:(text:string)=>void;disabled:boolean};
-function Block({block:b,room,mobile,append,disabled,value,edit}:BlockProps) {
-  const src=b.type==='image' && image(room,b,mobile);
+type BlockProps={value:string;edit:(value:string)=>void;block:ViewBlock;room:Room;wallpaper:string;append:(text:string)=>void;disabled:boolean;values?:Record<string,string|number>};
+function Block({block:b,room,wallpaper,append,disabled,value,edit,values}:BlockProps) {
+  const src=b.type==='image' && (b.source==='wallpaper' && wallpaper ? wallpaper : art(room));
+  // A bound shared value replaces authored content as plain text. Authored text
+  // and meter values stay as the fallback whenever the name is unbound.
+  const bound=b.bind && values && Object.hasOwn(values,b.bind) ? values[b.bind] : undefined;
+  const shown=bound!==undefined ? String(bound) : b.text;
+  const meter=typeof bound==='number' ? Math.max(0,Math.min(b.max ?? 0,bound)) : b.value;
   return <div className={'viewBlock vb-'+b.type+(b.wide?' wide':'')} data-block={b.id}>
     {b.label && b.type!=='field' && b.type!=='choices' && <small>{b.label}</small>}
-    {b.type==='stat' && <strong>{b.text}</strong>}
-    {b.type==='text' && <p>{b.text}</p>}
+    {b.type==='stat' && <strong data-bind={b.bind}>{shown}</strong>}
+    {b.type==='text' && <p data-bind={b.bind}>{shown}</p>}
     {b.type==='image' && (src?<img src={src} alt={b.label||room.card.name}/>:<strong>{room.card.name}</strong>)}
     {b.type==='meter' && <>
-      <span>{b.value} <small>/ {b.max}</small></span>
-      <progress aria-label={b.label} value={b.value} max={b.max}/>
+      <span data-bind={b.bind}>{meter} <small>/ {b.max}</small></span>
+      <progress aria-label={b.label} value={meter} max={b.max}/>
     </>}
     {b.type==='map' && <RouteMap block={b}/>}
     {b.type==='list' && <ul>{b.items?.map((item,i)=><li key={i}>{item}</li>)}</ul>}
@@ -196,11 +181,11 @@ function Block({block:b,room,mobile,append,disabled,value,edit}:BlockProps) {
 }
 
 type Props={
-  path:Turn[];scene:Scene;room:Room;layout:Layout;mobile:boolean;split:boolean;
+  path:Turn[];scene:Scene;room:Room;wallpaper:string;layout:Layout;mobile:boolean;split:boolean;
   frame:import('./desktop').ChatFrame;append:(text:string)=>void;
-  disabled:boolean;reply:string;open:()=>void;
+  disabled:boolean;reply:string;open:()=>void;values?:Record<string,string|number>;
 };
-export function LiveView({path,scene,room,layout,mobile,split,frame,reply,append,disabled,open}:Props) {
+export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,reply,append,disabled,open,values}:Props) {
   const left=Number(frame.style.left);
   const side=!mobile && !split && layout.mode==='auto' && left>=322;
   const focus=layout.mode==='focus';
@@ -285,7 +270,7 @@ export function LiveView({path,scene,room,layout,mobile,split,frame,reply,append
       {focus && reply && <div className="viewReply"><small>{room.card.name}</small><p>{reply}</p></div>}
       <div className={'viewGrid '+scene.layout}>
         {scene.blocks.map(block=><Block key={block.id} block={block} room={room}
-          mobile={mobile} append={append} disabled={disabled}
+          wallpaper={wallpaper} append={append} disabled={disabled} values={values}
           value={Object.hasOwn(local.values,block.id)?local.values[block.id]:''}
           edit={value=>setLocal(prev=>({...prev,values:{...prev.values,[block.id]:value}}))}/>)}
       </div>

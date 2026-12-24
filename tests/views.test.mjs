@@ -21,12 +21,11 @@ async function setup(t) {
   return {...f,allow,scene,ask};
 }
 
-test('Live views are opt-in with exact tool pricing. Ten small changes survive restart and backup without inheriting grants',async t=>{
+test('Live views are on by default with exact tool pricing. Ten small changes survive restart and backup',async t=>{
   const f=await setup(t);
-  const {chat,thread,act,allow,scene,ask}=f;
-  assert.equal(thread().liveView,null);
-  assert.ok(!(await act('inspect',f.prompt())).viewEnabled);
-  await allow();
+  const {chat,thread,act,scene,ask}=f;
+  assert.equal(thread().liveView?.enabled,true);
+  assert.equal(thread().liveView?.scene,null);
   const preview=await act('inspect',f.prompt());
   const [created]=await ask([call('view_create',start)]);
   assert.equal(created.revision,1);
@@ -45,11 +44,7 @@ test('Live views are opt-in with exact tool pricing. Ten small changes survive r
   assert.deepEqual(scene(),saved);
   const {id:backup}=await act('backupTree',{chat});
   const {chat:copy}=await act('restoreTree',{chat,id:backup});
-  assert.equal(thread(copy).liveView,null);
-  await allow(true,copy);
   assert.deepEqual(thread(copy).liveView.scene,saved);
-  await allow(false);
-  assert.equal(thread().liveView,null);
   assert.equal(thread(copy).liveView.scene.id,id);
 });
 
@@ -82,8 +77,6 @@ test('View patches are atomic, idempotent, constrained and visible to the model 
   assert.equal(f.scene().theme,'forest');
   assert.equal(f.scene().blocks.at(-1).id,'new');
   const {chat:other}=await f.act('new',{room:f.room});
-  assert.equal(f.thread(other).liveView,null);
-  await f.allow(true,other);
   assert.equal(f.thread(other).liveView.scene,null);
   f.script(()=>reply);
   await f.send({profile:{...f.profile,model:'basic'}});await f.done();
@@ -126,28 +119,24 @@ test('Stopping or revoking an in-flight grant prevents publication',async t=>{
   assert.equal(f.scene(),null);
   f.script(async body=>{
     if(!results(body).length) return tools(call('view_create',start));
-    await f.allow(false);await f.allow();
+    await f.act('appPause',{id:'builtin-live-views',paused:true});
     return reply;
   });
   await f.send();await f.done();
   assert.equal(f.scene(),null);
+  await f.act('appPause',{id:'builtin-live-views',paused:false});
 });
 
-test('A failed final response leaves the previous scene intact. Older settings cannot undo revocation',async t=>{
+test('A failed final response leaves the previous scene intact',async t=>{
   const f=await setup(t);
-  await f.allow();
   await f.ask([call('view_create',start)]);
   const saved=f.scene();
-  const expected=f.thread().liveView.revision;
   f.script(body=>results(body).length ? {content:''} :
     tools(call('view_patch',{revision:1,changes:[{id:'light',value:1}]})));
   await f.send();
   await assert.rejects(f.done(),/No visible answer/);
   assert.equal(f.thread().recentActions[0].status,'discarded');
   assert.deepEqual(f.scene(),saved);
-  await f.allow(false);
-  await assert.rejects(f.act('viewAccess',{chat:f.chat,enabled:true,expected}),/access changed/);
-  assert.equal(f.thread().liveView,null);
 });
 
 async function withHelper(t) {
@@ -189,15 +178,13 @@ test('One explicit helper call receives only one block, keeps dialogue and persi
   assert.deepEqual(f.scene(),saved);
   const {id}=await f.act('backupTree',{chat:f.chat});
   const {chat}=await f.act('restoreTree',{chat:f.chat,id});
-  assert.equal(f.thread(chat).liveView,null);
-  await f.allow(true,chat);
   assert.deepEqual(f.thread(chat).liveView.scene,saved);
 });
 
 test('Helpers reject stale targets, fields and unsupported models. A fork keeps its own updates',async t=>{
   const f=await withHelper(t);
   const original=f.input();
-  for(const p of [{leaf:'old'},{contextId:'old'},{scene:'other'},{revision:0},{expected:null},
+  for(const p of [{leaf:'old'},{contextId:'old'},{scene:'other'},{revision:0},
     {block:'note'},{model:'basic'},{instruction:' '}]) await assert.rejects(f.update(p));
   assert.equal(f.requests.length,2);
   await f.update(); await f.done();
@@ -294,4 +281,58 @@ test('Helpers can move a marker and replace text or choices without changing lay
     {id:'action',type:'choices',items:['Sail','Rest']},
   ]);
   assert.deepEqual(f.thread().turns,original);
+});
+
+test('Live view creation and patching normalize benign local-model formatting quirks while rejecting unsafe fields',async t=>{
+  const f=await setup(t);
+  const [created]=await f.ask([call('view_create',{
+    title:'Cozy Room HUD',
+    theme:'sakura-night',
+    layout:null,
+    blocks:[
+      {id:'1 mood',type:'meter',value:'75',text:'',items:[],source:''},
+      {id:'clock',type:'stat',label:'Clock',value:'10:30 PM',items:[]},
+    ],
+  })]);
+  assert.equal(created.revision,1);
+  assert.equal(f.scene().theme,'room');
+  assert.equal(f.scene().layout,'stack');
+  assert.deepEqual(f.scene().blocks,[
+    {id:'b_1_mood',type:'meter',label:'B 1 mood',value:75,max:100},
+    {id:'clock',type:'stat',label:'Clock',text:'10:30 PM'},
+  ]);
+  const [patched]=await f.ask([call('view_patch',{
+    revision:'1',
+    theme:null,
+    changes:[
+      {id:'b_1_mood',value:'90',text:''},
+      {id:'clock',value:'10:45 PM'},
+    ],
+  })]);
+  assert.equal(patched.revision,2);
+  assert.equal(f.scene().blocks[0].value,90);
+  assert.equal(f.scene().blocks[1].text,'10:45 PM');
+});
+
+test('one reply can combine desktop decoration, a branch panel and an interactive Canvas without a genre rule',async t=>{
+  const f=await setup(t);
+  const html='<button>Inspect</button>';
+  const decoration='<div style="opacity:.5">✦</div>';
+  f.script(body=>results(body).length
+    ? {content:'Here it is.\n```html\n'+html+'\n```'}
+    : tools(call('desktop_update',{decoration},'background'),call('view_create',start,'panel')));
+  await f.send({text:'Combine a background effect, a persistent readout and an interactive detail.'});
+  await f.done();
+  const messages=f.requests[0].messages.map(m=>m.content).join('\n');
+  assert.doesNotMatch(messages,/VN, tool, tracker|whenever asked for a live view|clock\/time display/);
+  assert.match(messages,/combine/i);
+  assert.equal(f.scene()?.blocks[0].value,10);
+  assert.equal(f.core().decoration(f.room,'chat',f.chat)?.html,decoration);
+  const leaf=f.thread().chat.leaf;
+  assert.ok(f.core().canvasDownload(leaf).html.includes(html));
+  await f.restart();
+  assert.equal(f.thread().chat.leaf,leaf);
+  assert.equal(f.scene()?.blocks[0].value,10);
+  assert.equal(f.core().decoration(f.room,'chat',f.chat)?.html,decoration);
+  assert.ok(f.core().canvasDownload(leaf).html.includes(html));
 });

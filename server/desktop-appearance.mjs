@@ -1,0 +1,994 @@
+import { createHash, randomUUID as uid } from 'node:crypto';
+import { decorationBindings } from './values.mjs';
+
+export const desktopAppearanceSchema = `
+CREATE TABLE IF NOT EXISTS desktop_appearances (
+  scope_type TEXT NOT NULL CHECK(scope_type IN ('global','room','chat')),
+  scope_id TEXT NOT NULL,
+  room TEXT REFERENCES rooms ON DELETE CASCADE,
+  data TEXT NOT NULL DEFAULT '{}',
+  revision TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  PRIMARY KEY (scope_type, scope_id)
+);
+CREATE INDEX IF NOT EXISTS desktop_appearances_room ON desktop_appearances(room);
+
+CREATE TABLE IF NOT EXISTS scoped_wallpapers (
+  scope_type TEXT NOT NULL CHECK(scope_type IN ('global','chat')),
+  scope_id TEXT NOT NULL,
+  room TEXT REFERENCES rooms ON DELETE CASCADE,
+  view TEXT NOT NULL CHECK(view IN ('desktop','mobile')),
+  revision TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  bytes BLOB NOT NULL,
+  PRIMARY KEY (scope_type, scope_id, view)
+);
+CREATE INDEX IF NOT EXISTS scoped_wallpapers_room ON scoped_wallpapers(room);
+
+CREATE TABLE IF NOT EXISTS desktop_decorations (
+  scope_type TEXT NOT NULL CHECK(scope_type IN ('room','chat')),
+  scope_id TEXT NOT NULL,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  revision TEXT NOT NULL,
+  html TEXT NOT NULL,
+  updated INTEGER NOT NULL,
+  PRIMARY KEY (scope_type, scope_id)
+);
+CREATE INDEX IF NOT EXISTS desktop_decorations_room ON desktop_decorations(room);
+
+CREATE TABLE IF NOT EXISTS desktop_blobs (
+  hash TEXT PRIMARY KEY,
+  mime TEXT NOT NULL,
+  bytes BLOB NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS desktop_history (
+  id TEXT PRIMARY KEY,
+  scope_type TEXT NOT NULL CHECK(scope_type IN ('room','chat')),
+  scope_id TEXT NOT NULL,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  actor TEXT NOT NULL,
+  actor_kind TEXT NOT NULL CHECK(actor_kind IN ('user','ai')),
+  action TEXT NOT NULL,
+  summary TEXT NOT NULL,
+  before_json TEXT NOT NULL,
+  after_json TEXT NOT NULL,
+  chat_turn TEXT,
+  created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS desktop_history_room ON desktop_history(room, created DESC);
+CREATE INDEX IF NOT EXISTS desktop_history_scope ON desktop_history(scope_type, scope_id, created DESC);
+`;
+
+export const DESKTOP_PRESETS = {
+  catppuccin: {
+    look: { accent: '#cba6f7', autoTint: false },
+    theme: { surface: '#1e1e2e', popup: '#181825', menuOpacity: 90, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+  },
+  gruvbox: {
+    look: { accent: '#fabd2f', autoTint: false },
+    theme: { surface: '#282828', popup: '#1d2021', menuOpacity: 92, popOpacity: 95, menuBlur: 20, popBlur: 22 },
+  },
+  nord: {
+    look: { accent: '#88c0d0', autoTint: false },
+    theme: { surface: '#2e3440', popup: '#242933', menuOpacity: 90, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+  },
+  dracula: {
+    look: { accent: '#bd93f9', autoTint: false },
+    theme: { surface: '#282a36', popup: '#1e1f29', menuOpacity: 90, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+  },
+  'tokyo-night': {
+    look: { accent: '#7aa2f7', autoTint: false },
+    theme: { surface: '#1a1b26', popup: '#16161e', menuOpacity: 90, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+  },
+  'one-dark': {
+    look: { accent: '#61afef', autoTint: false },
+    theme: { surface: '#282c34', popup: '#21252b', menuOpacity: 91, popOpacity: 95, menuBlur: 20, popBlur: 22 },
+  },
+  solarized: {
+    look: { accent: '#2aa198', autoTint: false },
+    theme: { surface: '#073642', popup: '#002b36', menuOpacity: 92, popOpacity: 95, menuBlur: 20, popBlur: 22 },
+  },
+  auto: {
+    look: { autoTint: true, adaptive: true, scene: '' },
+    theme: { surface: '', popup: '', menuOpacity: 89, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+  },
+};
+
+const clamp = (n, min, max) => Math.max(min, Math.min(max, Math.round(n)));
+const validHex = (v) => v === '' || /^#[0-9a-f]{6}$/i.test(v);
+const SCENES = new Set(['', 'vignette', 'hearth', 'paper', 'crt']);
+const FITS = new Set(['', 'cover', 'contain']);
+const MAX_DECORATION_BYTES = 128 * 1024;
+const MAX_HTML_WALLPAPER_BYTES = 256 * 1024;
+
+function sanitizeFrame(raw) {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out = {};
+  if (Number.isFinite(Number(raw.x))) out.x = clamp(Number(raw.x), 0, 100);
+  if (Number.isFinite(Number(raw.y))) out.y = clamp(Number(raw.y), 0, 100);
+  if (Number.isFinite(Number(raw.zoom))) out.zoom = clamp(Number(raw.zoom), 100, 250);
+  if (typeof raw.fit === 'string' && FITS.has(raw.fit)) out.fit = raw.fit;
+  return Object.keys(out).length ? out : undefined;
+}
+
+function sanitizeLook(raw, base = {}) {
+  if (!raw || typeof raw !== 'object') return base;
+  const next = { ...base };
+  const numRanges = {
+    opacity: [0, 100],
+    mobile: [0, 100],
+    blur: [0, 42],
+    bubble: [0, 100],
+    frost: [0, 42],
+    size: [11, 24],
+    x: [0, 100],
+    y: [0, 100],
+    zoom: [100, 250],
+    sceneStrength: [0, 100],
+  };
+  for (const [k, [min, max]] of Object.entries(numRanges)) {
+    if (raw[k] !== undefined && Number.isFinite(Number(raw[k]))) {
+      next[k] = clamp(Number(raw[k]), min, max);
+    }
+  }
+  for (const k of ['autoTint', 'adaptive', 'cards', 'icons']) {
+    if (typeof raw[k] === 'boolean') next[k] = raw[k];
+  }
+  if (typeof raw.accent === 'string' && validHex(raw.accent.trim())) {
+    const hex = raw.accent.trim();
+    if (hex) next.accent = hex;
+  }
+  if (typeof raw.font === 'string') {
+    next.font = raw.font.trim().slice(0, 120);
+  }
+  if (typeof raw.scene === 'string' && SCENES.has(raw.scene)) {
+    next.scene = raw.scene;
+  }
+  if (typeof raw.fit === 'string' && FITS.has(raw.fit)) {
+    next.fit = raw.fit;
+  }
+  if (raw.frames && typeof raw.frames === 'object') {
+    const mergedFrames = { ...(base.frames || {}) };
+    for (const view of ['desktop', 'mobile']) {
+      if (raw.frames[view] === null) {
+        delete mergedFrames[view];
+      } else if (raw.frames[view] !== undefined) {
+        const clean = sanitizeFrame({ ...(mergedFrames[view] || {}), ...raw.frames[view] });
+        if (clean) mergedFrames[view] = clean;
+      }
+    }
+    if (Object.keys(mergedFrames).length) next.frames = mergedFrames;
+    else delete next.frames;
+  }
+  return next;
+}
+
+function sanitizeTheme(raw, base = {}) {
+  if (!raw || typeof raw !== 'object') return base;
+  const next = { ...base };
+  for (const k of ['surface', 'popup']) {
+    if (typeof raw[k] === 'string' && validHex(raw[k].trim())) {
+      next[k] = raw[k].trim();
+    }
+  }
+  const numRanges = {
+    menuOpacity: [0, 100],
+    popOpacity: [0, 100],
+    menuBlur: [0, 42],
+    popBlur: [0, 42],
+  };
+  for (const [k, [min, max]] of Object.entries(numRanges)) {
+    if (raw[k] !== undefined && Number.isFinite(Number(raw[k]))) {
+      next[k] = clamp(Number(raw[k]), min, max);
+    }
+  }
+  return next;
+}
+
+function cleanSummary(text, fallback) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+  return s || fallback;
+}
+
+export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) {
+  function resolveTarget(p) {
+    const scopeType = p.scope || 'room';
+    ensure(['global', 'room', 'chat'].includes(scopeType), 'Unknown desktop scope.');
+    if (scopeType === 'global') {
+      return { scopeType: 'global', scopeId: 'bloom', roomId: null };
+    }
+    const room = getRoom(p.room);
+    ensure(!one('SELECT 1 FROM room_trash WHERE room=?', room.id), 'Restore this character from Trash first.');
+    if (scopeType === 'room') {
+      return { scopeType: 'room', scopeId: room.id, roomId: room.id };
+    }
+    const chat = getChat(p.chat);
+    ensure(chat.room === room.id, 'Choose a chat from this room.');
+    return { scopeType: 'chat', scopeId: chat.id, roomId: room.id };
+  }
+
+  function checkRevision(existing, expectedRevision) {
+    if (expectedRevision === undefined) return;
+    const current = existing?.revision || 'initial';
+    ensure(
+      current === expectedRevision,
+      'Desktop appearance changed on another device. Reload the latest settings before saving.',
+    );
+  }
+
+  function storeBlob(mime, bytes) {
+    const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
+    const hash = createHash('sha256').update(String(mime || '')).update('\0').update(buf).digest('hex');
+    run('INSERT OR IGNORE INTO desktop_blobs(hash,mime,bytes) VALUES(?,?,?)', hash, mime, buf);
+    return { hash, mime };
+  }
+
+  function loadBlob(hash) {
+    return one('SELECT mime,bytes FROM desktop_blobs WHERE hash=?', hash);
+  }
+
+  function captureSnapshot(scopeType, scopeId, roomId) {
+    if (scopeType === 'global') return null;
+    const appear = one(
+      'SELECT data FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
+      scopeType,
+      scopeId,
+    );
+    const data = appear ? JSON.parse(appear.data || '{}') : {};
+    const wallpapers = {};
+    for (const view of ['desktop', 'mobile']) {
+      const row =
+        scopeType === 'room'
+          ? one('SELECT mime,bytes FROM wallpapers WHERE room=? AND view=?', roomId, view)
+          : one(
+              'SELECT mime,bytes FROM scoped_wallpapers WHERE scope_type=? AND scope_id=? AND view=?',
+              scopeType,
+              scopeId,
+              view,
+            );
+      if (row) {
+        wallpapers[view] = storeBlob(row.mime, row.bytes);
+      }
+    }
+    const deco = one(
+      'SELECT html FROM desktop_decorations WHERE scope_type=? AND scope_id=?',
+      scopeType,
+      scopeId,
+    );
+    const decoration = deco ? storeBlob('text/html', Buffer.from(deco.html, 'utf8')) : null;
+    return { data, wallpapers, decoration };
+  }
+
+  function applySnapshot(scopeType, scopeId, roomId, snap) {
+    const now = Date.now();
+    const data = snap?.data && typeof snap.data === 'object' ? snap.data : {};
+    const revision = Object.keys(data).length ? uid() : 'initial';
+    if (Object.keys(data).length) {
+      run(
+        'INSERT OR REPLACE INTO desktop_appearances(scope_type,scope_id,room,data,revision,updated) VALUES(?,?,?,?,?,?)',
+        scopeType,
+        scopeId,
+        roomId,
+        JSON.stringify(data),
+        revision,
+        now,
+      );
+    } else {
+      run('DELETE FROM desktop_appearances WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+    }
+
+    const walls = snap?.wallpapers && typeof snap.wallpapers === 'object' ? snap.wallpapers : {};
+    for (const view of ['desktop', 'mobile']) {
+      const ref = walls[view];
+      const blob = ref?.hash ? loadBlob(ref.hash) : null;
+      if (scopeType === 'room') {
+        if (blob) {
+          run(
+            'INSERT OR REPLACE INTO wallpapers(room,view,revision,mime,bytes) VALUES(?,?,?,?,?)',
+            roomId,
+            view,
+            uid(),
+            blob.mime,
+            blob.bytes,
+          );
+        } else {
+          run('DELETE FROM wallpapers WHERE room=? AND view=?', roomId, view);
+        }
+      } else {
+        if (blob) {
+          run(
+            'INSERT OR REPLACE INTO scoped_wallpapers(scope_type,scope_id,room,view,revision,mime,bytes) VALUES(?,?,?,?,?,?,?)',
+            scopeType,
+            scopeId,
+            roomId,
+            view,
+            uid(),
+            blob.mime,
+            blob.bytes,
+          );
+        } else {
+          run(
+            'DELETE FROM scoped_wallpapers WHERE scope_type=? AND scope_id=? AND view=?',
+            scopeType,
+            scopeId,
+            view,
+          );
+        }
+      }
+    }
+
+    const decoBlob = snap?.decoration?.hash ? loadBlob(snap.decoration.hash) : null;
+    if (decoBlob) {
+      run(
+        'INSERT OR REPLACE INTO desktop_decorations(scope_type,scope_id,room,revision,html,updated) VALUES(?,?,?,?,?,?)',
+        scopeType,
+        scopeId,
+        roomId,
+        uid(),
+        Buffer.from(decoBlob.bytes).toString('utf8'),
+        now,
+      );
+    } else {
+      run('DELETE FROM desktop_decorations WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+    }
+    return revision;
+  }
+
+  function recordHistory({
+    scopeType,
+    scopeId,
+    roomId,
+    actor = 'You',
+    actorKind = 'user',
+    action = 'style',
+    summary = 'Updated desktop',
+    before,
+    after,
+    chatTurn = null,
+  }) {
+    if (scopeType === 'global' || !roomId || !before || !after) return null;
+    const beforeJson = JSON.stringify(before);
+    const afterJson = JSON.stringify(after);
+    if (beforeJson === afterJson) return null;
+    const now = Date.now();
+    // Coalesce rapid manual slider drags on the same scope within 2 seconds.
+    if (actorKind === 'user' && action === 'style') {
+      const latest = one(
+        `SELECT id,actor_kind,action,created FROM desktop_history
+         WHERE scope_type=? AND scope_id=? ORDER BY created DESC, rowid DESC LIMIT 1`,
+        scopeType,
+        scopeId,
+      );
+      if (latest && latest.actor_kind === 'user' && latest.action === 'style' && now - latest.created < 2000) {
+        run(
+          'UPDATE desktop_history SET summary=?, after_json=?, created=? WHERE id=?',
+          cleanSummary(summary, 'Updated desktop'),
+          afterJson,
+          now,
+          latest.id,
+        );
+        return latest.id;
+      }
+    }
+    const id = uid();
+    run(
+      `INSERT INTO desktop_history(id,scope_type,scope_id,room,actor,actor_kind,action,summary,before_json,after_json,chat_turn,created)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+      id,
+      scopeType,
+      scopeId,
+      roomId,
+      String(actor || (actorKind === 'ai' ? 'Assistant' : 'You')).slice(0, 80),
+      actorKind,
+      action,
+      cleanSummary(summary, 'Updated desktop'),
+      beforeJson,
+      afterJson,
+      chatTurn,
+      now,
+    );
+    return id;
+  }
+
+  function save(p, meta = {}) {
+    const { scopeType, scopeId, roomId } = resolveTarget(p);
+    const existing = one(
+      'SELECT data,revision FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
+      scopeType,
+      scopeId,
+    );
+    checkRevision(existing, p.expectedRevision);
+    const before = captureSnapshot(scopeType, scopeId, roomId);
+    const prev = existing ? JSON.parse(existing.data || '{}') : {};
+    const nextData = {};
+    const look = p.look === null
+      ? undefined
+      : p.look !== undefined
+        ? sanitizeLook(p.look, p.replace ? {} : prev.look || {})
+        : prev.look;
+    const theme = p.theme === null
+      ? undefined
+      : p.theme !== undefined
+        ? sanitizeTheme(p.theme, p.replace ? {} : prev.theme || {})
+        : prev.theme;
+    if (look && Object.keys(look).length) nextData.look = look;
+    if (theme && Object.keys(theme).length) nextData.theme = theme;
+
+    const revision = uid();
+    const updated = Date.now();
+    if (!Object.keys(nextData).length) {
+      run('DELETE FROM desktop_appearances WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+      const after = captureSnapshot(scopeType, scopeId, roomId);
+      const historyId = recordHistory({
+        scopeType,
+        scopeId,
+        roomId,
+        actor: meta.actor || 'You',
+        actorKind: meta.actorKind || 'user',
+        action: meta.action || 'style',
+        summary: meta.summary || 'Updated appearance',
+        before,
+        after,
+        chatTurn: meta.chatTurn || null,
+      });
+      return { scopeType, scopeId, data: {}, revision: 'initial', updated, historyId };
+    }
+    run(
+      'INSERT OR REPLACE INTO desktop_appearances(scope_type,scope_id,room,data,revision,updated) VALUES(?,?,?,?,?,?)',
+      scopeType,
+      scopeId,
+      roomId,
+      JSON.stringify(nextData),
+      revision,
+      updated,
+    );
+    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const historyId = recordHistory({
+      scopeType,
+      scopeId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: meta.action || 'style',
+      summary: meta.summary || 'Updated appearance',
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { scopeType, scopeId, data: nextData, revision, updated, historyId };
+  }
+
+  function reset(p, meta = {}) {
+    const { scopeType, scopeId, roomId } = resolveTarget(p);
+    const existing = one(
+      'SELECT revision FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
+      scopeType,
+      scopeId,
+    );
+    checkRevision(existing, p.expectedRevision);
+    const before = captureSnapshot(scopeType, scopeId, roomId);
+    run('DELETE FROM desktop_appearances WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+    if (scopeType !== 'global') {
+      run('DELETE FROM desktop_decorations WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+    }
+    if (p.includeWallpaper !== false) {
+      if (scopeType === 'room') {
+        run('DELETE FROM wallpapers WHERE room=?', roomId);
+      } else {
+        run('DELETE FROM scoped_wallpapers WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+      }
+    }
+    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const historyId = recordHistory({
+      scopeType,
+      scopeId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: 'reset',
+      summary: meta.summary || (scopeType === 'chat' ? 'Returned chat to room default' : 'Reset room desktop'),
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { scopeType, scopeId, revision: 'initial', historyId };
+  }
+
+  function setScopedWallpaper({ scopeType, scopeId, roomId, view, mime, bytes }, meta = {}) {
+    ensure(['desktop', 'mobile'].includes(view), 'Unknown display.');
+    ensure(scopeType === 'chat', 'Wallpapers can only be scoped to a room or chat.');
+    const before = captureSnapshot(scopeType, scopeId, roomId);
+    let out;
+    if (bytes === null) {
+      run(
+        'DELETE FROM scoped_wallpapers WHERE scope_type=? AND scope_id=? AND view=?',
+        scopeType,
+        scopeId,
+        view,
+      );
+      out = { cleared: true };
+    } else {
+      const revision = uid();
+      run(
+        'INSERT OR REPLACE INTO scoped_wallpapers(scope_type,scope_id,room,view,revision,mime,bytes) VALUES(?,?,?,?,?,?,?)',
+        scopeType,
+        scopeId,
+        roomId,
+        view,
+        revision,
+        mime,
+        bytes,
+      );
+      out = { revision };
+    }
+    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const historyId = recordHistory({
+      scopeType,
+      scopeId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: 'wallpaper',
+      summary: meta.summary || (bytes === null ? `Reset ${view} wallpaper` : `Updated ${view} wallpaper`),
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { ...out, historyId };
+  }
+
+  function setRoomWallpaper({ roomId, views, mime, bytes }, meta = {}) {
+    const before = captureSnapshot('room', roomId, roomId);
+    let lastRev = null;
+    for (const view of views) {
+      ensure(['desktop', 'mobile'].includes(view), 'Unknown display.');
+      if (bytes === null) {
+        run('DELETE FROM wallpapers WHERE room=? AND view=?', roomId, view);
+      } else {
+        lastRev = uid();
+        run('INSERT OR REPLACE INTO wallpapers(room,view,revision,mime,bytes) VALUES(?,?,?,?,?)', roomId, view, lastRev, mime, bytes);
+      }
+    }
+    const after = captureSnapshot('room', roomId, roomId);
+    const historyId = recordHistory({
+      scopeType: 'room',
+      scopeId: roomId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: 'wallpaper',
+      summary: meta.summary || (bytes === null ? 'Reset room wallpaper' : 'Updated room wallpaper'),
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { revision: lastRev, cleared: bytes === null, historyId };
+  }
+
+  function setChatWallpapers({ chatId, roomId, views, mime, bytes }, meta = {}) {
+    const before = captureSnapshot('chat', chatId, roomId);
+    let lastRev = null;
+    for (const view of views) {
+      ensure(['desktop', 'mobile'].includes(view), 'Unknown display.');
+      if (bytes === null) {
+        run("DELETE FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=? AND view=?", chatId, view);
+      } else {
+        lastRev = uid();
+        run(
+          'INSERT OR REPLACE INTO scoped_wallpapers(scope_type,scope_id,room,view,revision,mime,bytes) VALUES(?,?,?,?,?,?,?)',
+          'chat',
+          chatId,
+          roomId,
+          view,
+          lastRev,
+          mime,
+          bytes,
+        );
+      }
+    }
+    const after = captureSnapshot('chat', chatId, roomId);
+    const historyId = recordHistory({
+      scopeType: 'chat',
+      scopeId: chatId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: 'wallpaper',
+      summary: meta.summary || (bytes === null ? 'Reset chat wallpaper' : 'Updated chat wallpaper'),
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { revision: lastRev, cleared: bytes === null, historyId };
+  }
+
+  function readScopedWallpaper(scopeType, scopeId, roomId, view) {
+    if (!['desktop', 'mobile'].includes(view)) return null;
+    if (scopeType === 'chat') {
+      if (!scopeId || !roomId) return null;
+      const chat = one('SELECT room FROM chats WHERE id=?', scopeId);
+      if (!chat || chat.room !== roomId) return null;
+      return one(
+        "SELECT mime,bytes FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=? AND room=? AND view=?",
+        scopeId,
+        roomId,
+        view,
+      );
+    }
+    return null;
+  }
+
+  function validateHtml(html, maxBytes, label) {
+    const text = String(html || '').trim();
+    ensure(text.length > 0, `${label} HTML cannot be empty.`);
+    ensure(Buffer.byteLength(text, 'utf8') <= maxBytes, `${label} HTML is too large (max ${Math.round(maxBytes / 1024)} KB).`);
+    ensure(/<[a-z]/i.test(text), `${label} must contain HTML markup.`);
+    return text;
+  }
+
+  function setDecoration(p, meta = {}) {
+    const scope = p.scope || 'chat';
+    ensure(scope === 'room' || scope === 'chat', 'Decorations can only be scoped to a room or chat.');
+    const { scopeType, scopeId, roomId } = resolveTarget({ ...p, scope });
+    const before = captureSnapshot(scopeType, scopeId, roomId);
+    const clearing = p.html === null || p.html === undefined || String(p.html).trim() === '';
+    let revision = null;
+    if (clearing) {
+      run('DELETE FROM desktop_decorations WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+    } else {
+      const html = validateHtml(p.html, MAX_DECORATION_BYTES, 'Decoration');
+      revision = uid();
+      run(
+        'INSERT OR REPLACE INTO desktop_decorations(scope_type,scope_id,room,revision,html,updated) VALUES(?,?,?,?,?,?)',
+        scopeType,
+        scopeId,
+        roomId,
+        revision,
+        html,
+        Date.now(),
+      );
+    }
+    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const historyId = recordHistory({
+      scopeType,
+      scopeId,
+      roomId,
+      actor: meta.actor || 'You',
+      actorKind: meta.actorKind || 'user',
+      action: 'decoration',
+      summary: meta.summary || (clearing ? 'Cleared decoration' : 'Updated decoration'),
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    return { scopeType, scopeId, revision, cleared: clearing, historyId };
+  }
+
+  function readDecoration(scopeType, scopeId, roomId) {
+    if (!roomId) return null;
+    if (scopeType === 'chat') {
+      if (!scopeId) return null;
+      const chat = one('SELECT room FROM chats WHERE id=?', scopeId);
+      if (!chat || chat.room !== roomId) return null;
+      return one(
+        "SELECT html,revision FROM desktop_decorations WHERE scope_type='chat' AND scope_id=? AND room=?",
+        scopeId,
+        roomId,
+      );
+    }
+    if (scopeType === 'room') {
+      return one(
+        "SELECT html,revision FROM desktop_decorations WHERE scope_type='room' AND scope_id=? AND room=?",
+        roomId,
+        roomId,
+      );
+    }
+    return null;
+  }
+
+  // Only metadata enters the normal prompt. Source is fetched explicitly by a scoped tool.
+  function promptAccess(chat) {
+    const active = one(
+      `SELECT scope_type, html FROM desktop_decorations WHERE room=? AND
+       ((scope_type='chat' AND scope_id=?) OR (scope_type='room' AND scope_id=?))
+       ORDER BY scope_type='chat' DESC LIMIT 1`,
+      chat.room, chat.id, chat.room,
+    );
+    // A reply can narrate an action that never happened. Check only this branch tip.
+    const unwritten = active && chat.leaf && one(
+      `SELECT j.target FROM jobs j WHERE j.chat=? AND j.target=? AND j.status='done'
+       AND j.mode IN ('send','regen','guided','correct','retry')
+       AND NOT EXISTS (SELECT 1 FROM app_activity a WHERE a.job=j.id AND a.tool='values_set')
+       AND NOT EXISTS (SELECT 1 FROM app_activity a WHERE a.job=j.id AND a.tool='desktop_update')
+       ORDER BY j.at DESC LIMIT 1`, chat.id, chat.leaf,
+    );
+    return {
+      enabled: true,
+      decorationScope: active?.scope_type,
+      decorationBindings: decorationBindings(active?.html || ''),
+      noUpdateTurn: unwritten?.target,
+    };
+  }
+
+  function effectiveDecoration(scope, room, chat) {
+    ensure(scope === 'chat' || scope === 'room', 'Choose chat or room decoration.');
+    if (scope === 'chat') {
+      const own = readDecoration('chat', chat, room);
+      if (own) return { ...own, source: 'chat' };
+    }
+    const shared = readDecoration('room', room, room);
+    return shared ? { ...shared, source: 'room' } : null;
+  }
+
+  function decorationPage(chat, scope, offset = 0) {
+    const current = effectiveDecoration(scope, chat.room, chat.id);
+    ensure(current, 'No decoration in that scope. Use desktop_update with decoration to create one.');
+    const { html, revision, source } = current;
+    ensure(Number.isSafeInteger(offset) && offset >= 0 && offset < html.length, 'Invalid decoration offset.');
+    let end = Math.min(offset + 6144, html.length);
+    if (end < html.length && /[\uD800-\uDBFF]/.test(html[end - 1])) end--;
+    return { source, revision, html: html.slice(offset, end), ...(end < html.length && { nextOffset: end }) };
+  }
+
+  function patchDecoration(current, revision, edits) {
+    ensure(current && revision === current.revision, 'Decoration changed or revision missing. Read it again with desktop_read.');
+    ensure(Array.isArray(edits) && edits.length > 0 && edits.length <= 32, 'Supply 1–32 decoration edits.');
+    const { html } = current;
+    const spans = edits.map(edit => {
+      ensure(typeof edit?.find === 'string' && edit.find && typeof edit.replace === 'string',
+        'Each edit needs nonempty find text and a replacement string.');
+      const start = html.indexOf(edit.find);
+      ensure(start >= 0 && start === html.lastIndexOf(edit.find),
+        'Each find must match exactly once. Read the decoration and include enough surrounding markup.');
+      return { start, end: start + edit.find.length, replace: edit.replace };
+    }).sort((a,b) => a.start - b.start);
+    let cursor = 0;
+    let result = '';
+    for (const span of spans) {
+      ensure(span.start >= cursor, 'Decoration edits must not overlap.');
+      result += html.slice(cursor, span.start) + span.replace;
+      cursor = span.end;
+    }
+    result = validateHtml(result + html.slice(cursor), MAX_DECORATION_BYTES, 'Decoration');
+    ensure(result !== html, 'The decoration is unchanged.');
+    return result;
+  }
+
+  function listHistory(roomId, chatId = null, limit = 60) {
+    const room = getRoom(roomId);
+    const max = Math.max(1, Math.min(200, Number(limit) || 60));
+    const rows = chatId
+      ? all(
+          `SELECT id,scope_type AS scopeType,scope_id AS scopeId,room,actor,actor_kind AS actorKind,action,summary,chat_turn AS chatTurn,created
+           FROM desktop_history
+           WHERE room=? AND (scope_type='room' OR (scope_type='chat' AND scope_id=?))
+           ORDER BY created DESC, rowid DESC LIMIT ?`,
+          room.id,
+          chatId,
+          max,
+        )
+      : all(
+          `SELECT id,scope_type AS scopeType,scope_id AS scopeId,room,actor,actor_kind AS actorKind,action,summary,chat_turn AS chatTurn,created
+           FROM desktop_history
+           WHERE room=?
+           ORDER BY created DESC, rowid DESC LIMIT ?`,
+          room.id,
+          max,
+        );
+    return rows;
+  }
+
+  function undo(p) {
+    const room = getRoom(p.room);
+    ensure(!one('SELECT 1 FROM room_trash WHERE room=?', room.id), 'Restore this character from Trash first.');
+    let row;
+    if (p.entryId) {
+      row = one('SELECT * FROM desktop_history WHERE id=? AND room=?', p.entryId, room.id);
+      ensure(row, 'That desktop history version was not found in this room.');
+      if (row.scope_type === 'chat' && p.chat) {
+        ensure(row.scope_id === p.chat, 'Choose a desktop version from this chat.');
+      }
+    } else {
+      const scopeType = p.scope || 'chat';
+      ensure(scopeType === 'room' || scopeType === 'chat', 'Choose this chat or room default.');
+      const scopeId = scopeType === 'room' ? room.id : getChat(p.chat).id;
+      if (scopeType === 'chat') {
+        ensure(getChat(scopeId).room === room.id, 'Choose a chat from this room.');
+      }
+      row = one(
+        `SELECT * FROM desktop_history WHERE scope_type=? AND scope_id=? AND room=?
+         ORDER BY created DESC, rowid DESC LIMIT 1`,
+        scopeType,
+        scopeId,
+        room.id,
+      );
+      ensure(row, 'No desktop changes to undo yet.');
+    }
+    const mode = p.mode === 'restore' ? 'restore' : 'undo';
+    const targetSnap = JSON.parse(mode === 'restore' ? row.after_json : row.before_json);
+    const currentBefore = captureSnapshot(row.scope_type, row.scope_id, room.id);
+    const revision = applySnapshot(row.scope_type, row.scope_id, room.id, targetSnap);
+    const currentAfter = captureSnapshot(row.scope_type, row.scope_id, room.id);
+    const historyId = recordHistory({
+      scopeType: row.scope_type,
+      scopeId: row.scope_id,
+      roomId: room.id,
+      actor: 'You',
+      actorKind: 'user',
+      action: mode,
+      summary: mode === 'restore' ? `Restored: ${row.summary}` : `Undid: ${row.summary}`,
+      before: currentBefore,
+      after: currentAfter,
+    });
+    return { scopeType: row.scope_type, scopeId: row.scope_id, revision, historyId };
+  }
+
+  function state() {
+    const rows = all(
+      `SELECT scope_type,scope_id,data,revision,updated FROM desktop_appearances
+       WHERE room IS NULL OR room NOT IN (SELECT room FROM room_trash)`,
+    );
+    let global = null;
+    const rooms = {};
+    const chats = {};
+    for (const row of rows) {
+      const entry = { data: JSON.parse(row.data || '{}'), revision: row.revision, updated: row.updated };
+      if (row.scope_type === 'global') global = entry;
+      else if (row.scope_type === 'room') rooms[row.scope_id] = entry;
+      else if (row.scope_type === 'chat') chats[row.scope_id] = entry;
+    }
+    const scopedWallpapers = all(
+      `SELECT scope_type AS scopeType,scope_id AS scopeId,room,view,revision,mime='text/html' AS live
+       FROM scoped_wallpapers
+       WHERE room IS NULL OR room NOT IN (SELECT room FROM room_trash)`,
+    );
+    const desktopDecorations = all(
+      `SELECT scope_type AS scopeType,scope_id AS scopeId,room,revision,updated,html
+       FROM desktop_decorations
+       WHERE room NOT IN (SELECT room FROM room_trash)`,
+    ).map(({ html, ...meta }) => ({ ...meta, bindings: decorationBindings(html) }));
+    const histMeta = one(
+      `SELECT count(*) AS count, coalesce(max(rowid), 0) AS latest
+       FROM desktop_history
+       WHERE room NOT IN (SELECT room FROM room_trash)`,
+    );
+    return {
+      desktopAppearances: { global, rooms, chats },
+      scopedWallpapers,
+      desktopDecorations,
+      desktopHistoryVersion: `${histMeta?.count || 0}:${histMeta?.latest || 0}`,
+    };
+  }
+
+  function onChatDeleted(chatId) {
+    run("DELETE FROM desktop_appearances WHERE scope_type='chat' AND scope_id=?", chatId);
+    run("DELETE FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=?", chatId);
+    run("DELETE FROM desktop_decorations WHERE scope_type='chat' AND scope_id=?", chatId);
+    run("DELETE FROM desktop_history WHERE scope_type='chat' AND scope_id=?", chatId);
+  }
+
+  function applyComposite(
+    { scope = 'chat', room, chat, look, theme, wallpaper, decoration, decorationRevision, decorationEdits },
+    meta = {},
+  ) {
+    ensure(scope === 'room' || scope === 'chat', 'Desktop updates can only target this chat or room default.');
+    const { scopeType, scopeId, roomId } = resolveTarget({ scope, room, chat });
+    const before = captureSnapshot(scopeType, scopeId, roomId);
+    let revision = one(
+      'SELECT revision FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
+      scopeType,
+      scopeId,
+    )?.revision || 'initial';
+
+    if (look !== undefined || theme !== undefined) {
+      const existing = one(
+        'SELECT data FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
+        scopeType,
+        scopeId,
+      );
+      const prev = existing ? JSON.parse(existing.data || '{}') : {};
+      const nextData = {};
+      const nextLook = look === null ? undefined : look !== undefined ? sanitizeLook(look, prev.look || {}) : prev.look;
+      const nextTheme = theme === null ? undefined : theme !== undefined ? sanitizeTheme(theme, prev.theme || {}) : prev.theme;
+      if (nextLook && Object.keys(nextLook).length) nextData.look = nextLook;
+      if (nextTheme && Object.keys(nextTheme).length) nextData.theme = nextTheme;
+      const now = Date.now();
+      if (!Object.keys(nextData).length) {
+        run('DELETE FROM desktop_appearances WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+        revision = 'initial';
+      } else {
+        revision = uid();
+        run(
+          'INSERT OR REPLACE INTO desktop_appearances(scope_type,scope_id,room,data,revision,updated) VALUES(?,?,?,?,?,?)',
+          scopeType,
+          scopeId,
+          roomId,
+          JSON.stringify(nextData),
+          revision,
+          now,
+        );
+      }
+    }
+
+    if (wallpaper) {
+      const { views, mime, bytes } = wallpaper;
+      for (const view of views) {
+        ensure(['desktop', 'mobile'].includes(view), 'Unknown display.');
+        if (scopeType === 'room') {
+          if (bytes === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', roomId, view);
+          else run('INSERT OR REPLACE INTO wallpapers(room,view,revision,mime,bytes) VALUES(?,?,?,?,?)', roomId, view, uid(), mime, bytes);
+        } else {
+          if (bytes === null) run("DELETE FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=? AND view=?", scopeId, view);
+          else run('INSERT OR REPLACE INTO scoped_wallpapers(scope_type,scope_id,room,view,revision,mime,bytes) VALUES(?,?,?,?,?,?,?)', 'chat', scopeId, roomId, view, uid(), mime, bytes);
+        }
+      }
+    }
+
+    if (decorationEdits !== undefined) {
+      ensure(decoration === undefined, 'Choose a full decoration or targeted edits, not both.');
+      decoration = patchDecoration(effectiveDecoration(scope, roomId, chat), decorationRevision, decorationEdits);
+    } else if (decorationRevision !== undefined) {
+      ensure(decoration !== undefined && effectiveDecoration(scope, roomId, chat)?.revision === decorationRevision,
+        'Decoration changed. Read the decoration before replacing it.');
+    }
+    if (decoration !== undefined) {
+      const clearing = decoration === null || String(decoration).trim() === '';
+      if (clearing) {
+        run('DELETE FROM desktop_decorations WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
+      } else {
+        const html = validateHtml(decoration, MAX_DECORATION_BYTES, 'Decoration');
+        run(
+          'INSERT OR REPLACE INTO desktop_decorations(scope_type,scope_id,room,revision,html,updated) VALUES(?,?,?,?,?,?)',
+          scopeType,
+          scopeId,
+          roomId,
+          uid(),
+          html,
+          Date.now(),
+        );
+      }
+    }
+
+    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const historyId = recordHistory({
+      scopeType,
+      scopeId,
+      roomId,
+      actor: meta.actor || 'Assistant',
+      actorKind: meta.actorKind || 'ai',
+      action: meta.action || 'style',
+      summary: meta.summary || 'Styled desktop',
+      before,
+      after,
+      chatTurn: meta.chatTurn || null,
+    });
+    const result = { scopeType, scopeId, revision, historyId };
+    if (decoration !== undefined) {
+      result.decorationRevision = readDecoration(scopeType, scopeId, roomId)?.revision ?? null;
+      result.decorationChanged = before.decoration?.hash !== after.decoration?.hash;
+    }
+    return result;
+  }
+
+  return {
+    resolveTarget,
+    save,
+    reset,
+    applyComposite,
+    setScopedWallpaper,
+    setRoomWallpaper,
+    setChatWallpapers,
+    readScopedWallpaper,
+    setDecoration,
+    readDecoration,
+    promptAccess,
+    decorationPage,
+    listHistory,
+    undo,
+    validateHtml,
+    MAX_HTML_WALLPAPER_BYTES,
+    state,
+    onChatDeleted,
+  };
+}

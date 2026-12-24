@@ -20,10 +20,39 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
-  const grants = promptTools(room.memory, room.comfy?.active ? room.comfy : null, preview.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(preview.installedApps));
+  const grants = room.group
+    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, tools: null }
+    : promptTools(
+        room.memory,
+        room.comfy?.active ? room.comfy : null,
+        preview.supported,
+        notesGrant(room.noteGrants, thread.chat.id),
+        room.characterGrant,
+        thread.liveView,
+        pausedBuiltins(preview.installedApps),
+        null,
+        { enabled: true },
+        thread.displayValues,
+      );
   const report =
     include && ready
-      ? draftPrompt(room.card, thread.chat, branch(thread), requestProfile, draft?.text, !!draft?.image, grants.memory, grants.comfy, grants.notes, grants.character, grants.view)
+      ? draftPrompt(
+          room.card,
+          thread.chat,
+          branch(thread),
+          requestProfile,
+          draft?.text,
+          !!draft?.image,
+          grants.memory,
+          grants.comfy,
+          grants.notes,
+          grants.character,
+          grants.view,
+          grants.files,
+          null,
+          grants.desktop,
+          grants.values,
+        )
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;
   const body = JSON.stringify(completionBody(requestProfile.model, params, messages, false, grants.tools), null, 2);

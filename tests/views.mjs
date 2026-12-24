@@ -42,6 +42,12 @@ export async function checkViews(p,core,shot,requests) {
     for(const width of process.env.FAST_VIEWS?[390]:widths) {
       await screen(width);
       await p.locator(selector).first().waitFor();
+      if(name==='scene') {
+        const src=new URL(await pane.locator('[data-block="banner"] img').evaluate(img=>img.src));
+        assert.equal(src.searchParams.get('scope'),'chat');
+        assert.equal(src.searchParams.get('chat'),chat.id);
+        assert.equal(src.searchParams.get('view'),width<=640?'mobile':'desktop');
+      }
       if(name==='map') {
         await p.waitForTimeout(180);
         await pane.locator('.viewScroll').evaluate(el=>el.scrollTop=el.scrollHeight);
@@ -58,13 +64,16 @@ export async function checkViews(p,core,shot,requests) {
   };
   const open=async()=>{await tap('Chat menu');await tap('Live view');};
   await core.action('connect',{name:'Test',url:'https://view.invalid/v1'});
+  const room=core.state().rooms[0];
+  const chat=core.state().chats.find(c=>c.room===room.id);
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==','base64');
+  const media=core.uploadMedia(room.id,'branch.png',png,'image/png');
+  for(const view of ['mobile','desktop'])
+    await core.action('wallpaper',{scope:'chat',room:room.id,chat:chat.id,view,mediaId:media.id});
   await screen(390);
   await p.goto('https://127.0.0.1:3003/');
-  await open();
-  await capture('access','.viewPrefs');
-  await access[press]();
-  await p.getByText(/Try asking/).waitFor();
-  await shot('enabled-390');
+  await tap('Chat menu');
+  assert.equal(await p.getByRole('button',{name:'Live view',exact:true}).count(),0,'Live view button must stay hidden in Chat menu when no view is hidden');
   await tap('Dismiss');
   await composer.fill('Create a live view of our journey.');
   await tap('Send');
@@ -193,9 +202,8 @@ export async function checkViews(p,core,shot,requests) {
   await p.reload();
   await pane.getByText('19 coins').waitFor();
   await tap('Live view settings');
-  await access[press]();
+  await tap('Hide on this device');
   await pane.waitFor({state:'hidden'});
-  await tap('Dismiss');
   assert.equal(await composer.inputValue(),'Destination — Private destination');
   assert.equal(requests.length,7);
 }

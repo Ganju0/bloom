@@ -1,10 +1,12 @@
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits } from './vault-edit.mjs';
+import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
 import { liveViews, viewSchema } from './views.mjs';
+import { displayValues, displayValuesSchema, viewBindings, augmentViewRead } from './values.mjs';
 import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
 import { characterEdits, characterSchema } from './character-edits.mjs';
 import { appAccess, accessSchema } from './app-access.mjs';
@@ -32,7 +34,7 @@ import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensio
 import { consistencySchema, createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
 import { groupSchema, createGroupStore, cardName } from './groups.mjs';
 import { planStorage } from './plan.mjs';
-import { metricsSchema, modelStats, migrate, saveMetrics } from './metrics.mjs';
+import { metricsSchema, modelStats, migrate, saveMetrics, mergeUsage } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -122,8 +124,10 @@ ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
 ${viewSchema}
+${displayValuesSchema}
 ${diagnosticsSchema}
 ${installedAppsSchema}
+${desktopAppearanceSchema}
 `;
 
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null, hordeOptions = {} } = {}) {
@@ -392,6 +396,35 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'Message not found in this chat.',
     );
   const viewer = vaultChat({db,one,run,getChat,getRoom,getTurn,tree,checkBranchVersion,history,installedApps});
+  const desktopAppearance = desktopAppearances({ one, all, run, getRoom, getChat, ensure });
+  const values = displayValues({
+    one,
+    run,
+    isPaused: () =>
+      installedApps.isPaused(BUILTIN_APP_IDS.view) || installedApps.isPaused(BUILTIN_APP_IDS.desktop),
+  });
+  // Only server-generated summaries from this branch's own turns enter prompts.
+  function lastDisplayOutcome(chat, leaf = chat.leaf) {
+    if (!chat?.id || !leaf) return null;
+    const row = one(`WITH RECURSIVE path(id) AS (
+      SELECT ? UNION ALL SELECT t.parent FROM turns t JOIN path p ON t.id=p.id
+      WHERE t.chat=? AND t.parent IS NOT NULL
+    ) SELECT tool,status,summary FROM app_activity
+    WHERE chat=? AND turn IN (SELECT id FROM path)
+      AND tool IN ('values_set','view_create','view_patch','desktop_update')
+    ORDER BY at DESC,rowid DESC LIMIT 1`, leaf, chat.id, chat.id);
+    return row ? { tool: row.tool, status: row.status, summary: row.summary } : null;
+  }
+  function valuesAccess(chat, leaf, scene) {
+    const current = values.current(chat, leaf);
+    const { decorationBindings } = desktopAppearance.promptAccess(chat);
+    return {
+      revision: current.revision,
+      values: current.values,
+      bindings: { decoration: decorationBindings || [], view: viewBindings(scene) },
+      last: lastDisplayOutcome(chat, leaf),
+    };
+  }
   const recordCanvasRun = at => installedApps.recordRun(BUILTIN_APP_IDS.canvas, at);
   const links = vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun});
   const tasks = vaultTasks({recordCanvasRun,db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
@@ -432,11 +465,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (onPath(chat, target)) return chat;
     return tree.context({ ...baseline(chat.id), leaf: target });
   }
-  function finishJob(job, status, error, restarted = false, viewSaved = false) {
+  function finishJob(job, status, error, restarted = false, viewSaved = false, valuesSaved = false) {
     access.finish(job);
     fileToolsAccess.finish(job);
     if (status !== 'done') fileToolsAccess.discardJob(job);
-    history.finishViews(job,viewSaved);
+    history.finishViews(job,viewSaved,valuesSaved);
     edits.finish(job,status);
     const request = one('SELECT chat,mode,target FROM jobs WHERE id=?', job);
     let recovery = request.target;
@@ -528,6 +561,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO pictures SELECT ?,mime,bytes FROM pictures WHERE turn=?', id, turn.id);
     run('INSERT INTO live_views SELECT ?,document FROM live_views WHERE turn=?',id,turn.id);
     run('INSERT INTO view_updates SELECT ?,revision,document FROM view_updates WHERE turn=?',id,turn.id);
+    run('INSERT INTO display_values SELECT ?,document FROM display_values WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     canvas.copySaveHistory(turn.id, chat.id, id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
@@ -709,9 +743,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     // Waiting batches have no inference job yet. Advertise a stoppable
     // handle without creating a fake generation in statistics or history.
     const waiting = [...live.values()].map(t => t.waiting).filter(Boolean);
+    const desktopState = desktopAppearance.state();
     return {
       modelStats: all(modelStats),
       wallpapers,
+      desktopAppearances: desktopState.desktopAppearances,
+      scopedWallpapers: desktopState.scopedWallpapers,
+      desktopDecorations: desktopState.desktopDecorations,
+      desktopHistoryVersion: desktopState.desktopHistoryVersion,
       trashedRooms: all(`SELECT t.room AS id,t.token,t.at,
         coalesce(json_extract(r.card,'$.data.name'),json_extract(r.card,'$.name')) AS name,
         (SELECT count(*) FROM chats WHERE room=t.room) AS chats
@@ -903,6 +942,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       chat: withBooks(chat),
       canvasVersion: canvas.version(chat),
       liveView: views.access(chat),
+      displayValues: valuesAccess(chat, chat.leaf, views.access(chat).scene),
       characterEdits: edits.list(chat),
       fileProposals: fileToolsAccess.pendingProposals(id),
       appActivity: access.activity(id),
@@ -1430,9 +1470,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ? getTurn(chat.id,options.turn || chat.leaf).parent
       : mode==='retry' ? options.turn : chat.leaf;
     let viewGrant=appTools ? views.access(chat,viewBase) : null;
+    let valuesGrant=appTools ? valuesAccess(chat,viewBase,viewGrant?.scene) : null;
+    const desktopGrant = appTools ? desktopAppearance.promptAccess(chat) : null;
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission);
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -1520,6 +1562,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             parentTurn = chosenTurn;
             if (appTools) {
               viewGrant = views.access(chat, chosenTurn);
+              valuesGrant = valuesAccess(chat, chosenTurn, viewGrant?.scene);
               ({
                 view: viewForPrompt,
                 character: characterForPrompt,
@@ -1527,6 +1570,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 memory: memoryForPrompt,
                 comfy: comfyForPrompt,
                 files: filesForPrompt,
+                desktop: desktopForPrompt,
+                values: valuesForPrompt,
                 tools: activeTools,
               } = promptTools(
                 memProfile,
@@ -1534,7 +1579,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 supported,
                 notePermission,
                 characterPermission,
-                viewGrant, installedApps.pausedBuiltins(), filePermission,
+                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant,
               ));
             }
           }
@@ -1613,6 +1658,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         viewForPrompt,
         filesForPrompt,
         groupContext,
+        desktopForPrompt,
+        valuesForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -1749,7 +1796,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         record();
         last = Date.now();
         if (auxiliary || (continuing && !text.trim())) return;
-        const stats = JSON.stringify({ usage, ms: last - started, params: profile.params });
+        const stats = JSON.stringify({
+          usage,
+          ms: last - started,
+          params: profile.params,
+          ...(modelRounds ? { timings: { providerMs, toolMs, rounds: modelRounds, calls: totalCalls } } : {}),
+        });
         if (info.revised) {
           // Stream into a new version. The previous version may be shared by another path.
           if (!continuedVersion)
@@ -1795,31 +1847,29 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const fileSession = fileToolsAccess.session(chat,job,answer,info.report.filesEnabled ? filePermission : null,controller.signal);
       const recordCall=entry=>{
         apps.log.push(entry);
-        history.record(chat.id,job,answer,entry.tool,entry.status);
+        history.record(chat.id,job,answer,entry.tool,entry.status,entry);
       };
       const characterSession=edits.session(chat,job,answer,info.report.characterEnabled ? characterPermission : null,controller.signal,recordCall,info.report.messages);
       const viewSession=views.session(chat,answer,info.report.viewEnabled ? viewGrant : null,controller.signal,recordCall);
+      const valuesSession=values.session(chat,answer,info.report.valuesEnabled ? valuesGrant : null,controller.signal,recordCall,
+        ()=>({
+          decoration: desktopAppearance.promptAccess(chat).decorationBindings || [],
+          view: viewBindings(viewSession.scene()),
+          scene: viewSession.scene(),
+          last: lastDisplayOutcome(chat, chat.leaf),
+        }));
       const memoryCalls = [];
       const comfyCalls = [];
+      const stagedActions = [];
+      const failedActions = [];
       let roundTools = activeTools;
       // Enabling mid-turn cannot extend this reply. Turning off takes effect immediately.
       let unlimited = !!toolOptions(chat.room)?.unlimited;
+      const MAX_ROUNDS = 4, MAX_CALLS = 8;
       let rounds = 0, totalCalls = 0;
+      let providerMs = 0, toolMs = 0, modelRounds = 0;
       let releaseNotesGrant = false;
-      const sumUsage = (base, next) => {
-        if (!next) return base;
-        if (!base) return { ...next };
-        const add = (k) =>
-          typeof base[k] === 'number' || typeof next[k] === 'number'
-            ? (base[k] || 0) + (next[k] || 0)
-            : undefined;
-        const merged = { ...base, ...next };
-        for (const key of ['prompt_tokens', 'completion_tokens', 'total_tokens', 'input_tokens', 'output_tokens']) {
-          const v = add(key);
-          if (v !== undefined) merged[key] = v;
-        }
-        return merged;
-      };
+      const sumUsage = mergeUsage;
       let committedUsage;
       try {
         if (slot?.ready) {
@@ -1919,6 +1969,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools=roundTools?.filter(tool=>!tool.function.name.startsWith('view_'));
             if (!roundTools?.length) roundTools=null;
           }
+          if (info.report.valuesEnabled && !valuesSession.valid()) {
+            ensure(!apps.log.some(entry=>entry.tool.startsWith('values_') && entry.status==='ok'),
+              'Shared display values changed. Send again to continue.');
+            roundTools=roundTools?.filter(tool=>!tool.function.name.startsWith('values_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (info.report.characterEnabled && !characterSession.valid()) {
             ensure(!apps.log.some(entry=>entry.tool.startsWith('character_') && entry.status==='ok'),
               'Character or access changed. Send again to continue.');
@@ -1936,8 +1992,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('memory_'));
             if (!roundTools?.length) roundTools=null;
           }
+          if (info.report.desktopEnabled && installedApps.isPaused(BUILTIN_APP_IDS.desktop)) {
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('desktop_'));
+            if (!roundTools?.length) roundTools=null;
+          }
+          if (info.report.valuesEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.desktop) || installedApps.isPaused(BUILTIN_APP_IDS.view))) {
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('values_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
-          if (!unlimited && (rounds>=4 || totalCalls>=8)) roundTools=null;
+          if (!unlimited && (rounds>=MAX_ROUNDS || totalCalls>=MAX_CALLS)) roundTools=null;
           if (info.report.comfyEnabled && roundTools) {
             const current = studioGrant(chat.room);
             const allowed = promptTools(null,current.active ? current : null, null, null, null, null,
@@ -1960,6 +2024,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             viewer.checkApp(vaultRequest);
             task.vaultWaiting = false;
           }
+          const providerStart = Date.now();
           const outcome = await complete(
             fetcher,
             conn,
@@ -2003,6 +2068,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             },
             { tools: roundTools },
           );
+          providerMs += Date.now() - providerStart;
+          modelRounds++;
           if (roundUsage) {
             committedUsage = sumUsage(committedUsage, roundUsage);
             usage = committedUsage;
@@ -2019,6 +2086,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
           if (!calls.length) break;
           rounds++;
+          const callsAfterRound = totalCalls + calls.length;
+          const roundsRemaining = Math.max(0, MAX_ROUNDS - rounds);
+          const callsRemaining = Math.max(0, MAX_CALLS - callsAfterRound);
+          const nextPassFinal = !unlimited && (roundsRemaining <= 0 || callsRemaining <= 0);
+          const budget = unlimited
+            ? { unlimited: true, toolsNextPass: true }
+            : {
+                roundsRemaining,
+                callsRemaining,
+                toolsNextPass: !nextPassFinal,
+                ...(nextPassFinal
+                  ? { warning: 'Next pass is final: no further tool calls will run in this reply.' }
+                  : {}),
+              };
           conversation.push({
             role: 'assistant',
             content: roundText || null,
@@ -2026,6 +2107,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           });
           const notices = [];
           let mutatedMemory = false;
+          const toolsStart = Date.now();
           for (const call of calls) {
             controller.signal.throwIfAborted();
             const fn = call.function?.name || '';
@@ -2040,7 +2122,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             const isNotesTool = fn.startsWith('notes_');
             if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
             totalCalls++;
-            const overBudget = !unlimited && (totalCalls>8 || rounds>4);
+            const overBudget = !unlimited && (totalCalls>MAX_CALLS || rounds>MAX_ROUNDS);
             const offered = !overBudget && roundTools.some(tool=>tool.function.name===fn);
             const liveProfile = memory.profile(chat.room);
             const liveComfy = isComfyTool ? studioGrant(chat.room) : null;
@@ -2048,8 +2130,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             let entryLog;
             const isCharacterTool=fn.startsWith('character_');
             const isViewTool=fn.startsWith('view_');
-            if (isViewTool) {
+            const isDesktopTool=fn.startsWith('desktop_');
+            const isValuesTool=fn.startsWith('values_');
+            if (isValuesTool) {
+              payload=valuesSession.execute(call,parseError ? null : args,offered);
+            } else if (isViewTool) {
               payload=viewSession.execute(call,parseError ? null : args,offered);
+              if (fn==='view_read' && payload && !payload.error) {
+                payload=augmentViewRead(payload, valuesSession.document() || valuesGrant || values.current(chat, chat.leaf), valuesSession.staged());
+              }
+              if (payload.staged && info.report.desktopEnabled && !installedApps.isPaused(BUILTIN_APP_IDS.desktop)) {
+                payload = { ...payload, target: 'Live view panel', decoration: 'unchanged by this call' };
+              }
             } else if (isCharacterTool) {
               payload=characterSession.execute(call,parseError ? null : args,offered);
             } else if (isNotesTool) {
@@ -2057,6 +2149,175 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             } else if (fn.startsWith('files_')) {
               payload=await fileSession.execute(call,parseError ? null : args,offered);
               if (fileSession.log.length) apps.log.push(fileSession.log.at(-1));
+            } else if (isDesktopTool) {
+              if (parseError) {
+                payload = { error: parseError };
+                entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+              } else if (installedApps.isPaused(BUILTIN_APP_IDS.desktop)) {
+                payload = { error: 'Desktop styling is paused.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (overBudget) {
+                payload = { error: 'Tool call limit reached for this turn.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (!offered) {
+                payload = { error: 'This action was not offered for this reply.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else {
+                try {
+                  const actorName = getRoom(chat.room).card.name || 'Assistant';
+                  const meta = { actor: actorName, actorKind: 'ai', chatTurn: answer };
+                  if (fn === 'desktop_read' && args.decoration != null) {
+                    payload = desktopAppearance.decorationPage(chat, args.decoration, args.offset);
+                    installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+                    entryLog = { tool: fn, status: 'ok', summary: 'Read decoration HTML', readDecoration: true, at: Date.now() };
+                  } else if (fn === 'desktop_read') {
+                    const st = desktopAppearance.state();
+                    const { decorationScope, decorationBindings } = desktopAppearance.promptAccess(chat);
+                    const galleryImages = media
+                      .listRoomMedia(chat.room, 20)
+                      .filter((a) => a.kind === 'image')
+                      .map((a) => ({
+                        id: a.id,
+                        url: '/api/media?id=' + encodeURIComponent(a.id),
+                        prompt: a.prompt || '',
+                        createdAt: a.createdAt,
+                      }));
+                    payload = {
+                      room: chat.room,
+                      chat: chat.id,
+                      presets: Object.keys(DESKTOP_PRESETS),
+                      ...(decorationScope && { activeDecoration: {
+                        source: decorationScope,
+                        boundNames: decorationBindings || [],
+                        read: { name: 'desktop_read', arguments: { decoration: 'chat' } },
+                        edit: 'This result is metadata only. Read the HTML, then call desktop_update with decorationRevision and decorationEdits. view_patch only changes the separate panel; values_set updates bound data-bloom elements without editing the HTML.',
+                      } }),
+                      appearance: {
+                        room: st.desktopAppearances.rooms[chat.room]?.data || null,
+                        chat: st.desktopAppearances.chats[chat.id]?.data || null,
+                      },
+                      wallpapers: {
+                        room: all("SELECT view,revision,mime='text/html' AS live FROM wallpapers WHERE room=?", chat.room),
+                        chat: st.scopedWallpapers.filter((w) => w.scopeType === 'chat' && w.scopeId === chat.id),
+                      },
+                      decorations: {
+                        room: st.desktopDecorations.find((d) => d.scopeType === 'room' && d.scopeId === chat.room) || null,
+                        chat: st.desktopDecorations.find((d) => d.scopeType === 'chat' && d.scopeId === chat.id) || null,
+                      },
+                      galleryImages,
+                    };
+                    installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+                    entryLog = { tool: fn, status: 'ok', summary: 'Read desktop settings', at: Date.now() };
+                  } else if (fn === 'desktop_update') {
+                    const scope = args.scope === 'room' ? 'room' : 'chat';
+                    const preset = typeof args.preset === 'string' && Object.hasOwn(DESKTOP_PRESETS, args.preset)
+                      ? DESKTOP_PRESETS[args.preset]
+                      : null;
+                    const styleObj = args.style && typeof args.style === 'object' ? args.style : {};
+                    const lookPatch = { ...(preset?.look || {}) };
+                    const themePatch = { ...(preset?.theme || {}) };
+                    for (const k of ['accent', 'autoTint', 'adaptive', 'opacity', 'mobile', 'blur', 'bubble', 'frost', 'cards', 'font', 'size', 'scene', 'sceneStrength']) {
+                      if (styleObj[k] !== undefined) lookPatch[k] = styleObj[k];
+                    }
+                    if (styleObj.accent !== undefined && styleObj.autoTint === undefined) lookPatch.autoTint = false;
+                    for (const k of ['surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur']) {
+                      if (styleObj[k] !== undefined) themePatch[k] = styleObj[k];
+                    }
+                    let wallpaperSpec = null;
+                    if (args.wallpaper && typeof args.wallpaper === 'object') {
+                      const wp = args.wallpaper;
+                      const display = ['desktop', 'mobile', 'both'].includes(wp.display) ? wp.display : 'both';
+                      const views = display === 'both' ? ['desktop', 'mobile'] : [display];
+                      if (wp.action === 'reset') {
+                        wallpaperSpec = { views, mime: '', bytes: null };
+                      } else if (wp.action === 'gallery') {
+                        ensure(typeof wp.mediaId === 'string' && wp.mediaId.trim(), 'Provide a Gallery mediaId.');
+                        const found = validateWallpaperAsset(chat.room, wp.mediaId.trim());
+                        wallpaperSpec = { views, mime: found.asset.mime, bytes: found.bytes };
+                      } else if (wp.action === 'html') {
+                        const html = desktopAppearance.validateHtml(
+                          wp.html,
+                          desktopAppearance.MAX_HTML_WALLPAPER_BYTES,
+                          'Wallpaper',
+                        );
+                        wallpaperSpec = { views, mime: 'text/html', bytes: Buffer.from(html, 'utf8') };
+                      } else {
+                        throw Error('Choose wallpaper action "gallery", "html", or "reset".');
+                      }
+                      const framePatch = {};
+                      if (wp.fit !== undefined) framePatch.fit = wp.fit;
+                      if (wp.x !== undefined) framePatch.x = wp.x;
+                      if (wp.y !== undefined) framePatch.y = wp.y;
+                      if (wp.zoom !== undefined) framePatch.zoom = wp.zoom;
+                      if (Object.keys(framePatch).length && wp.action !== 'reset') {
+                        lookPatch.frames = Object.fromEntries(views.map((v) => [v, framePatch]));
+                      }
+                    }
+                    const hasDeco = args.decoration !== undefined || args.decorationEdits !== undefined;
+                    const hasLook = Object.keys(lookPatch).length > 0;
+                    const hasTheme = Object.keys(themePatch).length > 0;
+                    ensure(hasLook || hasTheme || wallpaperSpec || hasDeco, 'Provide preset, style, wallpaper, or decoration.');
+                    const actionKind =
+                      wallpaperSpec && !hasLook && !hasTheme && !hasDeco
+                        ? 'wallpaper'
+                        : hasDeco && !hasLook && !hasTheme && !wallpaperSpec
+                          ? 'decoration'
+                          : 'style';
+                    const fallbackSummary =
+                      args.preset
+                        ? `Applied ${args.preset} theme`
+                        : wallpaperSpec
+                          ? wallpaperSpec.bytes === null
+                            ? 'Reset wallpaper'
+                            : wallpaperSpec.mime === 'text/html'
+                              ? 'Applied live HTML wallpaper'
+                              : 'Applied Gallery wallpaper'
+                          : args.decorationEdits !== undefined
+                            ? 'Edited desktop decoration'
+                          : hasDeco
+                            ? !String(args.decoration || '').trim()
+                              ? 'Cleared decoration'
+                              : 'Added ambient decoration'
+                            : 'Styled desktop';
+                    const summary = args.summary || fallbackSummary;
+                    const saved = transaction(() => {
+                      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.desktop), 'Desktop styling is paused.');
+                      return desktopAppearance.applyComposite(
+                        {
+                          scope,
+                          room: chat.room,
+                          chat: chat.id,
+                          ...(hasLook ? { look: lookPatch } : {}),
+                          ...(hasTheme ? { theme: themePatch } : {}),
+                          ...(wallpaperSpec ? { wallpaper: wallpaperSpec } : {}),
+                          decoration: args.decoration,
+                          decorationRevision: args.decorationRevision,
+                          decorationEdits: args.decorationEdits,
+                        },
+                        { ...meta, action: actionKind, summary },
+                      );
+                    });
+                    mutatedMemory = true;
+                    installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+                    const receipt = hasDeco
+                      ? !saved.decorationChanged ? 'Decoration unchanged'
+                        : (saved.decorationRevision ? 'Edit ' : 'Clear ') + scope + ' decoration'
+                      : 'Update desktop settings';
+                    payload = { ok: true, scope, revision: saved.revision, historyId: saved.historyId,
+                      summary: receipt, decorationChanged: !!saved.decorationChanged,
+                      ...(hasDeco && { decorationRevision: saved.decorationRevision }) };
+                    entryLog = { tool: fn, status: 'ok', summary: receipt, at: Date.now() };
+                  } else {
+                    payload = { error: 'Unknown desktop tool: ' + fn };
+                    entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
+                  }
+                } catch (toolError) {
+                  const msg = toolError instanceof Error ? toolError.message : String(toolError);
+                  payload = { error: msg };
+                  entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
+                }
+              }
+              if (entryLog) apps.log.push(entryLog);
             } else if (parseError) {
               payload = { error: parseError };
               entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -2524,13 +2785,40 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
               history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
             if (isComfyTool) comfyCalls.push(entryLog);
-            else if (!isNotesTool && !isCharacterTool && !isViewTool) memoryCalls.push(entryLog);
+            else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool) memoryCalls.push(entryLog);
+            if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
+              payload = { ...payload, budget };
+            }
+            if (payload && typeof payload === 'object' && !Array.isArray(payload)) {
+              if (payload.staged) {
+                stagedActions.push({ tool: fn, revision: Number.isInteger(payload.revision) ? payload.revision : null });
+                if (stagedActions.length > 8) stagedActions.shift();
+              }
+              if (payload.error) {
+                failedActions.push({ tool: fn, code: typeof payload.code === 'string' ? payload.code : 'blocked' });
+                if (failedActions.length > 8) failedActions.shift();
+              }
+            }
             conversation.push({
               role: 'tool',
               tool_call_id: call.id,
               name: fn,
               content: JSON.stringify(payload),
             });
+          }
+          toolMs += Date.now() - toolsStart;
+          if (nextPassFinal) {
+            const parts = ['Tool budget reached for this reply; no further tool calls will run.'];
+            if (stagedActions.length) {
+              parts.push('Staged changes (saved only if the final answer succeeds): ' +
+                stagedActions.slice(-4).map((a) => a.tool + (a.revision != null ? ' revision ' + a.revision : '')).join(', ') + '.');
+            }
+            if (failedActions.length) {
+              parts.push('Rejected or blocked calls: ' +
+                failedActions.slice(-4).map((a) => a.tool + ' (' + a.code + ')').join(', ') + '.');
+            }
+            parts.push('Write your final reply now; do not claim those actions succeeded unless they were saved.');
+            conversation.push({ role: 'system', content: parts.join(' ') });
           }
           if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls, appCalls:apps.log });
           for (const notice of notices) changed(chat.id, 'memory', notice);
@@ -2577,7 +2865,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             fileToolsAccess.release(job);
           }
           const viewSaved = status==='done' && viewSession.commit();
-          finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved);
+          const valuesSaved = status==='done' && valuesSession.commit();
+          finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved, valuesSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
         if (!auxiliary && !text.trim() && (!continuing || info.fork)) prompts.forget(answer);
@@ -3264,6 +3553,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               if (gm) run('INSERT INTO games VALUES(?,?)', newTid, gm.state);
               const lv = one('SELECT document FROM live_views WHERE turn=?', t.id);
               if (lv) run('INSERT INTO live_views VALUES(?,?)', newTid, lv.document);
+              const dv = one('SELECT document FROM display_values WHERE turn=?', t.id);
+              if (dv) run('INSERT INTO display_values VALUES(?,?)', newTid, dv.document);
               const csvRows = all('SELECT state,summary,kind,created_at FROM canvas_save_versions WHERE turn=? ORDER BY rowid', t.id);
               for (const sv of csvRows) {
                 run('INSERT INTO canvas_save_versions(id,chat,turn,state,summary,kind,created_at) VALUES(?,?,?,?,?,?,?)', uid(), newChatId, newTid, sv.state, sv.summary, sv.kind, sv.created_at);
@@ -3411,20 +3702,73 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(typeof p.reviewedHtml === 'string', 'Review the wallpaper first.');
       const bytes = Buffer.from(reviewedCanvas(p));
       ensure(bytes.length <= 512 * 1024, 'Keep HTML wallpapers under 512 KB.');
-      transaction(() => {
-        for (const view of p.view === 'both' ? ['desktop','mobile'] : [p.view])
-          run("INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,'text/html',?)",p.room,view,uid(),bytes);
-      });
+      const views = p.view === 'both' ? ['desktop','mobile'] : [p.view];
+      result = transaction(() =>
+        desktopAppearance.setRoomWallpaper(
+          { roomId: p.room, views, mime: 'text/html', bytes },
+          { summary: 'Applied HTML wallpaper' },
+        ),
+      );
+    } else if (type === 'desktopAppearance') {
+      result = transaction(() => desktopAppearance.save(p));
+    } else if (type === 'resetDesktopAppearance') {
+      result = transaction(() => desktopAppearance.reset(p));
+    } else if (type === 'desktopDecoration') {
+      result = transaction(() => desktopAppearance.setDecoration(p));
+    } else if (type === 'desktopUndo') {
+      result = transaction(() => desktopAppearance.undo(p));
     } else if (type === 'wallpaper') {
-      getRoom(p.room);
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
-      if (p.image === null) run('DELETE FROM wallpapers WHERE room=? AND view=?', p.room, p.view);
-      else if (p.mediaId) {
-        const found = validateWallpaperAsset(p.room, p.mediaId);
-        run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), found.asset.mime, found.bytes);
+      const scope = p.scope || 'room';
+      if (scope === 'room') {
+        getRoom(p.room);
+        if (p.image === null) {
+          result = transaction(() =>
+            desktopAppearance.setRoomWallpaper(
+              { roomId: p.room, views: [p.view], mime: '', bytes: null },
+              { summary: `Reset ${p.view} wallpaper` },
+            ),
+          );
+        } else if (p.mediaId) {
+          const found = validateWallpaperAsset(p.room, p.mediaId);
+          result = transaction(() =>
+            desktopAppearance.setRoomWallpaper(
+              { roomId: p.room, views: [p.view], mime: found.asset.mime, bytes: found.bytes },
+              { summary: `Updated ${p.view} wallpaper` },
+            ),
+          );
+        } else {
+          const { mime, bytes } = parseImage(p.image);
+          result = transaction(() =>
+            desktopAppearance.setRoomWallpaper(
+              { roomId: p.room, views: [p.view], mime, bytes },
+              { summary: `Updated ${p.view} wallpaper` },
+            ),
+          );
+        }
       } else {
-        const { mime, bytes } = parseImage(p.image);
-        run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', p.room, p.view, uid(), mime, bytes);
+        ensure(scope === 'chat', 'Wallpapers can only be scoped to a room or chat.');
+        const target = desktopAppearance.resolveTarget({ ...p, scope });
+        if (p.image === null) {
+          result = transaction(() =>
+            desktopAppearance.setScopedWallpaper({ ...target, view: p.view, mime: '', bytes: null }),
+          );
+        } else if (p.mediaId) {
+          const found = validateWallpaperAsset(target.roomId, p.mediaId);
+          result = transaction(() =>
+            desktopAppearance.setScopedWallpaper({
+              ...target,
+              view: p.view,
+              mime: found.asset.mime,
+              bytes: found.bytes,
+            }),
+          );
+        } else {
+          const { mime, bytes } = parseImage(p.image);
+          result = transaction(() =>
+            desktopAppearance.setScopedWallpaper({ ...target, view: p.view, mime, bytes }),
+          );
+        }
       }
     } else if (type === 'persona') result = transaction(() => personas.save(p));
     else if (type === 'defaultPersona') personas.setDefault(p);
@@ -3889,10 +4233,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const speaker = (p.speakerId && allMembers.find((m) => m.id === p.speakerId && m.active)) || activeMembers[0] || null;
           if (speaker) groupContext = { speaker, members: allMembers };
         }
+        const inspectView = views.access(chat);
         const preview = isGroupRoom
-          ? { memory: null, comfy: null, notes: null, character: null, view: null }
+          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
           : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), views.access(chat), installedApps.pausedBuiltins(), fileToolsAccess.grant(chat));
+              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene));
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -3907,6 +4252,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.view,
           preview.files,
           groupContext,
+          preview.desktop,
+          preview.values,
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
@@ -3984,15 +4331,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const cg = studioGrant(chat.room);
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
+        const consistencyView = views.access(chat);
         const preview = promptTools(
           memory.profile(chat.room),
           cg.active ? cg : null,
           Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
           access.grant(chat),
           edits.grant(chat.room),
-          views.access(chat),
+          consistencyView,
           installedApps.pausedBuiltins(),
           fileToolsAccess.grant(chat),
+          desktopAppearance.promptAccess(chat),
+          valuesAccess(chat, chat.leaf, consistencyView.scene),
         );
         return draftPrompt(
           getRoom(chat.room).card,
@@ -4007,6 +4357,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.character,
           preview.view,
           preview.files,
+          null,
+          preview.desktop,
+          preview.values,
         );
       }
       if (type === 'consistencyTry') {
@@ -4201,6 +4554,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const deleted = transaction(() => {
           memory.onChatDeleted(chat.id);
           media.onChatDeleted(chat.id);
+          desktopAppearance.onChatDeleted(chat.id);
           run('DELETE FROM reply_recovery WHERE chat=?', chat.id);
           run('DELETE FROM pending_replies WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
           run('DELETE FROM continuation_forks WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
@@ -4486,11 +4840,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         };
       }),
     importProfiles,
-    background: (id, view) =>
-      one("SELECT mime,bytes FROM wallpapers WHERE room=? AND view=? AND mime LIKE 'image/%'", id, view),
-    wallpaper: (id, view) => view
-      ? one("SELECT bytes FROM wallpapers WHERE room=? AND view=? AND mime='text/html'",id,view)?.bytes
-      : one('SELECT live FROM openbloom WHERE room=?', id)?.live,
+    background: (id, view, scope = 'room', chatId = '') => {
+      if (scope === 'chat' || scope === 'global') {
+        const row = desktopAppearance.readScopedWallpaper(scope, scope === 'global' ? 'bloom' : chatId, id, view);
+        return row && String(row.mime || '').startsWith('image/') ? row : undefined;
+      }
+      return one("SELECT mime,bytes FROM wallpapers WHERE room=? AND view=? AND mime LIKE 'image/%'", id, view);
+    },
+    wallpaper: (id, view, scope = 'room', chatId = '') => {
+      if (scope === 'chat' || scope === 'global') {
+        const row = desktopAppearance.readScopedWallpaper(scope, scope === 'global' ? 'bloom' : chatId, id, view);
+        return row && row.mime === 'text/html' ? row.bytes : undefined;
+      }
+      return view
+        ? one("SELECT bytes FROM wallpapers WHERE room=? AND view=? AND mime='text/html'", id, view)?.bytes
+        : one('SELECT live FROM openbloom WHERE room=?', id)?.live;
+    },
+    decoration: (id, scope = 'chat', chatId = '') =>
+      desktopAppearance.readDecoration(scope, scope === 'room' ? id : chatId, id),
+    desktopHistory: (id, chatId = '', limit = 60) =>
+      desktopAppearance.listHistory(id, chatId || null, limit),
     groupMemberArt: (id) => groups.getMemberImage(id),
     art: (id, view) => {
       if (view === 'mobile') return one('SELECT mobile FROM openbloom WHERE room=?', id)?.mobile;

@@ -1,4 +1,4 @@
-import { api, type Action, type Look, type MediaAsset, type WallFit } from './api';
+import { api, type Action, type DesktopHistoryEntry, type DesktopScope, type Look, type MediaAsset, type WallFit } from './api';
 import { Switch, trackFill } from './menus';
 import { useEffect, useState } from 'react';
 export const chromeDefaults = {
@@ -10,6 +10,65 @@ export const chromeDefaults = {
   popBlur: 24,
 };
 export type Chrome = typeof chromeDefaults;
+export type ScopeInfo = {
+  scope: DesktopScope;
+  setScope: (scope: DesktopScope) => void;
+  hasChat: boolean;
+  hasRoom: boolean;
+  onResetDesktop?: (scope: DesktopScope) => void;
+  showReset?: boolean;
+};
+export function ScopeBar({
+  scope,
+  setScope,
+  hasChat,
+  hasRoom,
+  onResetDesktop,
+  showReset = true,
+}: ScopeInfo) {
+  const status =
+    scope === 'chat'
+      ? hasChat
+        ? 'Customizing this chat'
+        : 'Inheriting room default'
+      : hasRoom
+        ? 'Customizing room default'
+        : 'Automatic glass';
+  const canClearScope = (scope === 'chat' && hasChat) || (scope === 'room' && hasRoom);
+  return (
+    <div className="stack compact scopeBar">
+      <div className="scopeSeg" role="group" aria-label="Appearance scope">
+        {(
+          [
+            ['chat', 'This chat', hasChat],
+            ['room', 'Room default', hasRoom],
+          ] as const
+        ).map(([id, label, activeDot]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={scope === id}
+            onClick={() => setScope(id)}
+          >
+            <span>{label}</span>
+            {activeDot && <i className="scopeDot" aria-hidden="true" />}
+          </button>
+        ))}
+      </div>
+      {showReset && (
+        <div className="row scopeStatus">
+          <small>{status}</small>
+          <i />
+          {canClearScope && onResetDesktop && (
+            <button type="button" className="quiet" onClick={() => onResetDesktop(scope)}>
+              {scope === 'chat' ? 'Use room default' : 'Reset desktop'}
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 export type ThemePreset = Chrome & {
   id: string;
   name: string;
@@ -94,32 +153,141 @@ export const themePresets: ThemePreset[] = [
     popBlur: 22,
   },
 ];
+export function DesktopHistory({
+  room,
+  chatId,
+  revision,
+  act,
+  onCount,
+}: {
+  room: string;
+  chatId?: string;
+  revision: string;
+  act: Action;
+  onCount?: (count: number) => void;
+}) {
+  const [items, setItems] = useState<DesktopHistoryEntry[]>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState('');
+  useEffect(() => {
+    let active = true;
+    setError('');
+    api<DesktopHistoryEntry[]>(
+      'desktop-history?id=' +
+        encodeURIComponent(room) +
+        (chatId ? '&chat=' + encodeURIComponent(chatId) : '') +
+        '&limit=40',
+    )
+      .then((rows) => {
+        if (active) {
+          setItems(rows);
+          onCount?.(rows.length);
+        }
+      })
+      .catch(() => {
+        if (active) setError('Could not load desktop history.');
+      });
+    return () => {
+      active = false;
+    };
+  }, [room, chatId, revision]);
+  const latestByScope = new Map<string, string>();
+  for (const item of items || []) {
+    const key = item.scopeType + ':' + item.scopeId;
+    if (!latestByScope.has(key)) latestByScope.set(key, item.id);
+  }
+  const runRevert = async (item: DesktopHistoryEntry, mode: 'undo' | 'restore') => {
+    setBusy(item.id);
+    setError('');
+    try {
+      await act('desktopUndo', {
+        room,
+        ...(item.scopeType === 'chat' ? { chat: item.scopeId } : {}),
+        entryId: item.id,
+        mode,
+      });
+    } finally {
+      setBusy('');
+    }
+  };
+  return (
+    <div className="stack compact desktopHistory">
+      {error && <small role="alert">{error}</small>}
+      {!items && !error && <small>Loading history…</small>}
+      {items && !items.length && <small>No desktop changes yet.</small>}
+      {items &&
+        items.map((item) => {
+          const isLatest = latestByScope.get(item.scopeType + ':' + item.scopeId) === item.id;
+          const mode: 'undo' | 'restore' = isLatest ? 'undo' : 'restore';
+          return (
+            <div className="row historyRow" key={item.id}>
+              <div className="historyMeta">
+                <strong>{item.summary}</strong>
+                <small>
+                  {item.actor} · {item.scopeType === 'chat' ? 'This chat' : 'Room default'} ·{' '}
+                  {new Date(item.created).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                </small>
+              </div>
+              <button
+                type="button"
+                className="quiet"
+                disabled={busy === item.id}
+                onClick={() => void runRevert(item, mode)}
+              >
+                {isLatest ? 'Undo' : 'Restore'}
+              </button>
+            </div>
+          );
+        })}
+    </div>
+  );
+}
 export function Theme({
   theme,
   save,
   look,
   accent,
   update,
+  applyBoth,
+  scopeInfo,
+  historyProps,
 }: {
   theme: Chrome;
   save: (v: Chrome) => void;
   look: Look;
   accent: string;
   update: (v: Look) => void;
+  applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
+  scopeInfo?: ScopeInfo;
+  historyProps?: { room: string; chatId?: string; revision: string; act: Action };
 }) {
+  const [historyCount, setHistoryCount] = useState<number>();
   const applyPreset = (preset: ThemePreset) => {
-    save({
+    const nextTheme = {
       surface: preset.surface,
       popup: preset.popup,
       menuOpacity: preset.menuOpacity,
       popOpacity: preset.popOpacity,
       menuBlur: preset.menuBlur,
       popBlur: preset.popBlur,
-    });
-    update({ ...look, accent: preset.accent, autoTint: false });
+    };
+    const nextLook = { ...look, accent: preset.accent, autoTint: false };
+    if (applyBoth) {
+      applyBoth(nextTheme, nextLook);
+    } else {
+      save(nextTheme);
+      update(nextLook);
+    }
   };
   return (
     <>
+      {scopeInfo && <ScopeBar {...scopeInfo} />}
+      {historyProps && (
+        <details className="desktopHistoryBox">
+          <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
+          <DesktopHistory {...historyProps} onCount={setHistoryCount} />
+        </details>
+      )}
       <div className="stack compact">
         <small>Presets</small>
         <div className="themePresets" role="group" aria-label="Theme presets">
@@ -240,6 +408,13 @@ export function Theme({
 type GalleryPage = { items: MediaAsset[]; next: string | null };
 export function Wallpaper({
   room,
+  chatId,
+  scope = 'room',
+  scopeInfo,
+  historyProps,
+  activeSource,
+  decoration,
+  clearDecoration,
   live,
   view,
   act,
@@ -250,6 +425,13 @@ export function Wallpaper({
   close,
 }: {
   room: string;
+  chatId?: string;
+  scope?: DesktopScope;
+  scopeInfo?: ScopeInfo;
+  historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  activeSource?: string;
+  decoration?: { source: 'chat' | 'room'; url: string; revision: string } | null;
+  clearDecoration?: () => void;
   view: 'desktop' | 'mobile';
   act: Action;
   reset: (restore: boolean) => void;
@@ -262,6 +444,7 @@ export function Wallpaper({
   const [error, warn] = useState('');
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [historyCount, setHistoryCount] = useState<number>();
   const [cursors, setCursors] = useState(['']);
   const [gallery, setGallery] = useState<GalleryPage>();
   useEffect(() => {
@@ -286,11 +469,15 @@ export function Wallpaper({
       active = false;
     };
   }, [picking, room, cursors]);
+  const scopePayload =
+    scope === 'chat'
+      ? { scope: 'chat', room, chat: chatId }
+      : { scope: 'room', room };
   const apply = async (image: string | null) => {
     setBusy(true);
     warn('');
     try {
-      if (await act('wallpaper', { room, view, image })) {
+      if (await act('wallpaper', { ...scopePayload, view, image })) {
         reset(image === null);
         close();
       }
@@ -302,7 +489,7 @@ export function Wallpaper({
     setBusy(true);
     warn('');
     try {
-      if (await act('wallpaper', { room, view, mediaId })) {
+      if (await act('wallpaper', { ...scopePayload, view, mediaId })) {
         reset(false);
         close();
       }
@@ -310,10 +497,43 @@ export function Wallpaper({
       setBusy(false);
     }
   };
+  const sourceLabel =
+    live
+      ? 'HTML wallpaper'
+      : custom
+        ? 'Custom image'
+        : scope === 'chat'
+          ? 'Inherited wallpaper'
+          : 'Original scene';
   return (
     <div className="stack">
+      {scopeInfo && <ScopeBar {...scopeInfo} />}
+      {historyProps && (
+        <details className="desktopHistoryBox">
+          <summary>Theme & desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
+          <DesktopHistory {...historyProps} onCount={setHistoryCount} />
+        </details>
+      )}
+      {scope === 'room' && activeSource === 'chat' && scopeInfo && (
+        <div className="row decoBar">
+          <small>This chat has its own wallpaper.</small>
+          <i />
+          <button type="button" className="quiet" onClick={() => scopeInfo.setScope('chat')}>
+            Edit chat
+          </button>
+        </div>
+      )}
+      {decoration && clearDecoration && (
+        <div className="row decoBar">
+          <small>Ambient decoration · {decoration.source === 'chat' ? 'This chat' : 'Room'}</small>
+          <i />
+          <button type="button" className="quiet" onClick={clearDecoration}>
+            Clear
+          </button>
+        </div>
+      )}
       <small>
-        {view === 'mobile' ? 'Phone' : 'Desktop'} · {live ? 'HTML wallpaper' : custom ? 'Custom image' : 'Original scene'}
+        {view === 'mobile' ? 'Phone' : 'Desktop'} · {sourceLabel}
       </small>
       <div className="wallActions">
         <label className="button">

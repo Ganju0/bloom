@@ -20,12 +20,15 @@ test('Notes are opt-in per chat. Inspect and the device preview match the actual
   assert.equal(report.notesEnabled,true);
   assert.doesNotMatch(JSON.stringify(report),/Moon gate|Never share|Foreign orchard/);
   const r=profileRoom();
-  const grants=promptTools(r.memory,null,undefined,notesGrant(r.noteGrants,chat));
-  const device=draftPrompt(r.card,thread().chat,thread().turns,f.profile,prompt().text,false,null,null,grants.notes);
+  const grants=promptTools(r.memory,null,undefined,notesGrant(r.noteGrants,chat),null,thread().liveView,null,null,{enabled:true},thread().displayValues);
+  const device=draftPrompt(r.card,thread().chat,thread().turns,f.profile,prompt().text,false,null,null,grants.notes,null,grants.view,null,null,grants.desktop,grants.values);
   assert.equal(device.input,report.input);
   await send();await done();
   assert.deepEqual(requests[0].messages,providerMessages(report));
-  assert.deepEqual(requests[0].tools.map(t=>t.function.name),['notes_list','notes_read']);
+  assert.deepEqual(
+    requests[0].tools.map(t=>t.function.name).filter(n=>n.startsWith('notes_')),
+    ['notes_list','notes_read'],
+  );
   assert.deepEqual(thread().appActivity,[]);
   await f.restart();
   assert.ok((await act('inspect',prompt())).notesEnabled);
@@ -66,7 +69,7 @@ test('one reply can list and read with Memory off. Redacted receipts persist and
   assert.equal(f.thread().appActivity.length,5);
   f.script(()=>reply);
   await f.send();await f.done();
-  assert.equal(f.requests.at(-1).tools,undefined);
+  assert.equal(f.requests.at(-1).tools?.some(t=>t.function.name.startsWith('notes_')) ?? false,false);
 });
 
 test('a note edit invalidates the listed revision and old contents do not reach the provider',async t=>{
@@ -98,7 +101,7 @@ test('revoking and regranting during a reply cannot revive its previous authoriz
   });
   await f.send();await f.done();
   assert.match(results(f.requests.at(-1))[0].error,/unavailable/);
-  assert.equal(f.requests.at(-1).tools,undefined);
+  assert.equal(f.requests.at(-1).tools?.some(t=>t.function.name.startsWith('notes_')) ?? false,false);
   assert.equal(f.thread().appActivity[0].status,'blocked');
 });
 

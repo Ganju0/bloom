@@ -10,6 +10,7 @@ import { homedir, freemem, totalmem, cpus, loadavg, uptime } from 'node:os';
 import { join, extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
 import { eventStream } from './events.mjs';
@@ -79,6 +80,67 @@ export function app({
       res.setHeader('X-Content-Type-Options', 'nosniff');
       const url = new URL(req.url, 'http://local');
       const path = url.pathname;
+      const injectHead = (source, headSnippet) => {
+        const html = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
+        if (/<head\b[^>]*>/i.test(html)) {
+          return html.replace(/<head\b[^>]*>/i, (m) => m + headSnippet);
+        }
+        if (/<html\b[^>]*>/i.test(html)) {
+          return html.replace(/<html\b[^>]*>/i, (m) => m + '<head>' + headSnippet + '</head>');
+        }
+        if (/<!doctype\b[^>]*>/i.test(html)) {
+          return html.replace(/<!doctype\b[^>]*>/i, (m) => m + headSnippet);
+        }
+        return '<!doctype html><html><head>' + headSnippet + '</head><body>' + html + '</body></html>';
+      };
+      const injectTail = (source, snippet) => /<\/body\s*>/i.test(source)
+        ? source.replace(/<\/body\s*>/i, (m) => snippet + m)
+        : source + snippet;
+      // Only named values bound in this frame's markup are ever posted to it.
+      // The frame validates its parent, identity, session and revision before
+      // writing textContent. Scripts cannot reach Bloom's state directly.
+      const decorationValuesScript = (room, scope, chatId) => {
+        const boot = JSON.stringify({ room, scope, chat: scope === 'chat' ? chatId : '', session: randomUUID() }).replace(/</g, '\\u003c');
+        return `<script data-bloom-values>(function(){
+var boot=${boot};
+var NAME=/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/;
+function collect(){
+  var nodes=document.querySelectorAll('[data-bloom]');
+  var names=Object.create(null);
+  for(var i=0;i<nodes.length;i++){
+    var name=nodes[i].getAttribute('data-bloom');
+    if(name&&NAME.test(name))names[name]=true;
+  }
+  return {nodes:nodes,names:names};
+}
+function apply(data){
+  if(!data||data.type!=='bloom:values')return;
+  if(data.session!==boot.session||data.room!==boot.room||data.scope!==boot.scope||data.chat!==boot.chat)return;
+  if(!Number.isInteger(data.revision)||data.revision<0)return;
+  var values=data.values;
+  if(!values||typeof values!=='object'||Array.isArray(values))return;
+  var bound=collect();
+  for(var name in values){
+    if(!Object.prototype.hasOwnProperty.call(values,name)||!bound.names[name])continue;
+    var value=values[name];
+    if(typeof value!=='string'&&typeof value!=='number')continue;
+    var text=String(value);
+    for(var j=0;j<bound.nodes.length;j++){
+      if(bound.nodes[j].getAttribute('data-bloom')===name)bound.nodes[j].textContent=text;
+    }
+  }
+}
+window.addEventListener('message',function(event){
+  if(event.source!==window.parent)return;
+  apply(event.data);
+});
+function ready(){
+  window.parent.postMessage({type:'bloom:values-ready',room:boot.room,scope:boot.scope,chat:boot.chat,session:boot.session},'*');
+}
+if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',ready);
+else ready();
+})();</script>`;
+      };
       // CSP ignores query strings. Give each room its own media path instead of
       // opening the general Gallery endpoint to scripts in an opaque frame.
       const renderCanvas = (room, source, bridge = '') => {
@@ -249,15 +311,33 @@ export function app({
         return res.end(png);
       }
       if (path === '/api/card') return json(JSON.parse(core.exportCard(id)));
+      if (path === '/api/desktop-history') {
+        return json(core.desktopHistory(id, url.searchParams.get('chat') || '', url.searchParams.get('limit')));
+      }
+      if (path === '/api/decoration') {
+        const scope = url.searchParams.get('scope') || 'chat';
+        const chatId = url.searchParams.get('chat') || '';
+        const deco = core.decoration(id, scope, chatId);
+        if (!deco) return json({ error: 'No desktop decoration.' }, 404);
+        const transparentHead =
+          '<meta name="color-scheme" content="dark"><style>:root,html,body{color-scheme:dark!important;background:transparent!important;background-color:transparent!important;overflow:hidden!important;pointer-events:none!important;margin:0;width:100%;height:100%;}</style>';
+        return renderCanvas(id, injectTail(injectHead(deco.html, transparentHead), decorationValuesScript(id, scope, chatId)));
+      }
       if (path === '/api/wallpaper') {
-        const scene = core.wallpaper(id, url.searchParams.get('view'));
+        const scope = url.searchParams.get('scope') || 'room';
+        const chatId = url.searchParams.get('chat') || '';
+        const scene = core.wallpaper(id, url.searchParams.get('view'), scope, chatId);
         if (!scene) return json({ error: 'No live wallpaper.' }, 404);
-        return renderCanvas(id,scene);
+        const wallHead =
+          '<meta name="color-scheme" content="dark"><style>:root,html,body{color-scheme:dark;margin:0;width:100%;height:100%;overflow:hidden;}</style>';
+        return renderCanvas(id, injectHead(scene, wallHead));
       }
       if (['/api/picture', '/api/background', '/api/portrait'].includes(path)) {
+        const scope = url.searchParams.get('scope') || 'room';
+        const chatId = url.searchParams.get('chat') || '';
         const image =
           path === '/api/background'
-            ? core.background(id, url.searchParams.get('view'))
+            ? core.background(id, url.searchParams.get('view'), scope, chatId)
             : path === '/api/portrait' ? core.portrait(id) : core.picture(id);
         if (!image) return json({ error: 'Image unavailable.' }, 404);
         res.writeHead(200, { 'Content-Type': image.mime });

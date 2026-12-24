@@ -1,5 +1,6 @@
 import { activityReply, checkActivity } from './activity.mjs';
 import { checkViews, viewReply } from './views.mjs';
+import { checkValues, valuesReply } from './shared-values.mjs';
 import { canvasReply, checkCanvas } from './canvas.mjs';
 import { canvasVaultReply, checkCanvasVault } from './canvas-vault.mjs';
 import { checkCharacter, characterReply } from './character.mjs';
@@ -32,6 +33,10 @@ if (process.env.CHECK_OUTPUTS) process.env.CHECK_COMFY = '1';
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
 const shots = process.env.SHOTS || directory;
 mkdirSync(shots, { recursive: true });
+const videoDir = process.env.RECORD_VIDEO
+  ? process.env.VIDEO_DIR || (process.env.SHOTS ? shots + '/video' : mkdtempSync(tmpdir() + '/bloom-a-video-'))
+  : null;
+if (videoDir) mkdirSync(videoDir, { recursive: true });
 const requests = [];
 const story = storyProvider();
 const tuningCatalog = {};
@@ -457,6 +462,7 @@ const service = app({
       });
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     if (process.env.CHECK_VIEWS) return viewReply(JSON.parse(options.body),requests);
+    if (process.env.CHECK_VALUES) return valuesReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_CANVAS) return canvasReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_LINKS) {
       requests.push(JSON.parse(options.body));
@@ -543,6 +549,7 @@ const service = app({
 const browser = await firefox.launch();
 const browserContext = await browser.newContext({
   viewport: { width: 1366, height: 820 },
+  ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
   hasTouch: !!(
     process.env.CHECK_COMPARE ||
     process.env.CHECK_REGEN ||
@@ -556,7 +563,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PROMPT ||
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
-    (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_LINKS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
+    (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_LINKS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
     process.env.CHECK_ACTIVITY ||
     process.env.CHECK_MEMORY ||
     process.env.CHECK_PERSONAS ||
@@ -679,7 +686,7 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_VIEWS || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
+  if (process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
     const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer,.game,.canvasResult,.liveView) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
@@ -2156,16 +2163,21 @@ async function checkDefault() {
     await proseContrast();
   }
   assert.ok(amounts[0] < 0.48 && amounts[1] > 0.48);
-  // Existing per-room choices predate adaptive glass.
-  await p.evaluate(() => {
-    const prefs = JSON.parse(localStorage.getItem('bloom-a.appearance'));
-    const look = Object.values(prefs)[0];
+  // Existing pre-upgrade device-local room choices predate server desktop appearance and adaptive glass.
+  const legacyRoomId = service.core.state().rooms[0].id;
+  const legacyChatId = service.core.state().chats.find((c) => c.room === legacyRoomId).id;
+  await service.core.action('resetDesktopAppearance', { scope: 'chat', room: legacyRoomId, chat: legacyChatId, includeWallpaper: false });
+  await service.core.action('resetDesktopAppearance', { scope: 'room', room: legacyRoomId, includeWallpaper: false });
+  await p.evaluate((rid) => {
+    const prefs = JSON.parse(localStorage.getItem('bloom-a.appearance') || '{}');
+    const look = { ...(prefs[rid] || {}) };
     delete look.adaptive;
     delete look.autoTint;
     look.accent = '#82edcb';
     look.mobile = 31;
+    prefs[rid] = look;
     localStorage.setItem('bloom-a.appearance', JSON.stringify(prefs));
-  });
+  }, legacyRoomId);
   await p.reload();
   await chat.waitFor();
   await click('Chat menu');
@@ -2865,6 +2877,7 @@ try {
   else if (process.env.CHECK_LORE) await (await import('./lore.mjs')).checkLore(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_PERSONAS) await (await import('./personas.mjs')).checkPersonas(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_VIEWS) await checkViews(p,service.core,shot,requests);
+  else if (process.env.CHECK_VALUES) await checkValues(p,service.core,shot);
   else if (process.env.CHECK_CANVAS) await checkCanvas(p,service.core,shot,requests);
   else if (process.env.CHECK_LINKS) await (await import('./vault-links.mjs')).checkLinks(p,service.core,shot,requests);
   else if (process.env.CHECK_CANVAS_VAULT) await checkCanvasVault(p,service.core,shot);
@@ -2883,6 +2896,7 @@ try {
   else if (process.env.CHECK_CONNECTIONS) await (await import('./connection-editing.mjs')).checkConnectionEditing(p, service.core, shot);
   else if (process.env.CHECK_PROVIDERS) await checkProviders();
   else if (process.env.CHECK_THEME) await (await import('./theme-wallpaper.mjs')).checkThemeWallpaper(p, service.core, shot);
+  else if (process.env.CHECK_DESKTOP_APPEARANCE) await (await import('./desktop-appearance.mjs')).checkDesktopAppearance(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_OPENBLOOM) await checkOpenBloom();
   else if (process.env.CHECK_SSE) await checkSseFallback();
   else await checkDefault();
@@ -2894,6 +2908,13 @@ try {
   await shot('failed').catch(() => {});
 } finally {
   events.emit('close');
+  const video = videoDir ? p.video() : null;
+  if (videoDir) await browserContext.close().catch(() => {});
+  let videoFile = null;
+  try {
+    videoFile = video ? await video.path() : null;
+  } catch {}
+  if (videoFile) console.log('Recorded video:', videoFile);
   await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 2500))]);
   await service.close();
   rmSync(directory, { recursive: true, force: true });

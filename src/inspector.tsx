@@ -46,6 +46,7 @@ export type Prompt = {
   speaker?: { id: string; name: string };
   rolls?: { expr: string; rolls: number[]; modifier: number; total: number }[];
   viewEnabled?:boolean;
+  desktopEnabled?:boolean;
   characterEnabled?:boolean;
   notesEnabled?: boolean;
   appCalls?: AppCall[];
@@ -233,6 +234,7 @@ export function PromptInspector({
   return (
     <PromptView
       result={result}
+      sent={!!job}
       title={title}
       edit={!job && thread && act && profile ? edit : undefined}
       openMemory={!job && room && act ? () => setShowMemory(true) : undefined}
@@ -246,6 +248,7 @@ export function PromptInspector({
 }
 
 function PromptView({
+  sent,
   summaryActions,
   result,
   title,
@@ -259,6 +262,7 @@ function PromptView({
 }: {
   proposed?: boolean;
   summaryActions?: React.ReactNode;
+  sent?:boolean;
   result: Prompt;
   title: string;
   edit?: (id: string) => void;
@@ -314,6 +318,8 @@ function PromptView({
         </div>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
+      {sent && result.desktopEnabled && !result.appCalls?.some(c=>c.tool==='desktop_update') &&
+        <small>This reply made no desktop update request.</small>}
       {result.viewEnabled && !result.appCalls?.some(c=>c.tool.startsWith('view_')) &&
         <small>Live view enabled. No view tools used.</small>}
       {result.characterEnabled && !result.appCalls?.some(c=>c.tool.startsWith('character_')) &&
@@ -332,7 +338,7 @@ function PromptView({
       )}
       {!!result.appCalls?.length && <div className="stack compact">
         <strong>{result.appCalls.some(c=>!c.tool.startsWith('notes_'))?'App activity':'Notes activity'}</strong>
-        {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary}</small>)}
+        {result.appCalls.map((call,i)=><small key={i}>{call.tool} · {call.summary || call.status}</small>)}
       </div>}
       {result.contextRules && (result.contextRules.matched.length > 0 || result.contextRules.skipped.length > 0) && (
         <div className="stack compact" aria-label="Conditional context rules">

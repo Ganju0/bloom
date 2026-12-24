@@ -12,6 +12,29 @@ avg(firstMs) firstMs, max(at) latest,
 nullif(sum(elapsed) FILTER (WHERE elapsed>0 AND status='done' AND output IS NOT NULL),0) AS speed
 FROM runs WHERE status!='running' GROUP BY coalesce(reported,model),provider ORDER BY latest DESC`;
 const count = (n) => (Number.isSafeInteger(n) && n >= 0 ? n : null);
+
+// Provider usage spans every round of a tool loop. Add counters, nested token
+// details and timing totals; keep averages, rates and flags as reported last.
+export function mergeUsage(base, next) {
+  const merge = (a, b, key = '') => {
+    if (b === undefined) return a;
+    if (a === undefined) return b;
+    if (typeof a === 'number' && typeof b === 'number') {
+      if (/(^|_)(avg|average|rate|ratio|speed|ttft|first|per_)/i.test(key) || /_(avg|average|rate|ratio|speed|ttft|per)$/i.test(key))
+        return b;
+      return a + b;
+    }
+    if (a && b && typeof a === 'object' && typeof b === 'object' && !Array.isArray(a) && !Array.isArray(b)) {
+      const out = { ...a };
+      for (const name of Object.keys(b)) out[name] = merge(a[name], b[name], name);
+      return out;
+    }
+    return b;
+  };
+  if (!next) return base;
+  if (!base) return merge({}, next);
+  return merge(base, next);
+}
 export function saveMetrics(
   run,
   job,

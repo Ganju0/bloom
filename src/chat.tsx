@@ -48,6 +48,7 @@ export { Canvas, htmlOf } from './canvas';
 
 export type Sheet = 'peek' | 'half' | 'full';
 export type ChatProps = {
+  wallpaper: string;
   frame: import('./desktop').ChatFrame;
   owner: string;
 
@@ -1086,8 +1087,8 @@ export function ChatPane(p: ChatProps) {
     )
       return;
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null }
-      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id));
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1102,6 +1103,8 @@ export function ChatPane(p: ChatProps) {
       grants.view,
       grants.files,
       room.group && activeSpeaker ? { speaker: activeSpeaker, members: groupMembers } : null,
+      grants.desktop,
+      grants.values,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -1124,6 +1127,7 @@ export function ChatPane(p: ChatProps) {
     p.installedApps,
     room.characterGrant,
     thread.liveView,
+    thread.displayValues,
     p.supported,
     room.group,
     activeSpeaker,
@@ -1596,7 +1600,8 @@ export function ChatPane(p: ChatProps) {
         )}
       </div>
       {scene && <LiveView key={thread.chat.id+scene.id}
-        scene={scene} path={path} layout={viewLayout} room={room} mobile={mobile} split={p.split}
+        scene={scene} wallpaper={p.wallpaper} path={path} layout={viewLayout} room={room} mobile={mobile} split={p.split}
+        values={thread.displayValues?.values}
         frame={p.frame} reply={recent?.role==='assistant'?visibleReply(recent.content):''}
         open={()=>setMenu('Live view')} disabled={p.restoring}
         append={value=>setDraft(draft+(draft && !draft.endsWith('\n')?'\n':'')+value)}
@@ -1957,10 +1962,14 @@ export function ChatPane(p: ChatProps) {
                 run={() => setMenu('System prompt & author’s note')}
               />
               <RegenCount key={thread.chat.id} regens={p.regens} setRegens={p.setRegens} />
-              <div className="viewLinks">
-                <LinkRow icon="PanelsTopLeft" label="Live view" run={()=>setMenu('Live view')}/>
+              {scene && viewLayout.mode === 'hidden' ? (
+                <div className="viewLinks">
+                  <LinkRow icon="PanelsTopLeft" label="Live view" run={() => setMenu('Live view')} />
+                  <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
+                </div>
+              ) : (
                 <LinkRow icon="Palette" label="Appearance" run={() => go('appearance')} />
-              </div>
+              )}
             </div>
           ) : menu === 'Extensions' ? (
             <ChatExtensions

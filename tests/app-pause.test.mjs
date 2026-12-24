@@ -556,7 +556,7 @@ test('Second client pausing Notes propagates over SSE and blocks first client pr
   const note = await post('note', { room: room.id, title: 'Harbor', body: 'harbor-secret-42' });
   await post('notesAccess', { room: room.id, chat: chat.id, scope: 'chat', notes: [note.id], expected: (room.noteGrants || []).map((g) => g.revision) });
 
-  const profile = { connection, model: 'm1', context: 4096, reserve: 512, pre: '', system: '', post: '' };
+  const profile = { connection, model: 'm1', context: 8192, reserve: 512, pre: '', system: '', post: '' };
   const beforePreview = await post('inspect', { chat: chat.id, leaf, text: 'Hi', profile });
   assert.equal(Boolean(beforePreview.notesEnabled), true, JSON.stringify(beforePreview));
 
