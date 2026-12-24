@@ -4634,7 +4634,23 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'The chat was renamed on another device. Check the latest title.',
         );
         run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
-      } else if (type === 'context')
+      } else if (type === 'contextVoiceBudget')
+        transaction(() => {
+          const voiceCue = p.voiceCue === true;
+          const voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
+          let dialogueBudget = null;
+          if (p.dialogueBudget !== null && p.dialogueBudget !== undefined && p.dialogueBudget !== '') {
+            const parsed = Number(p.dialogueBudget);
+            ensure(
+              Number.isInteger(parsed) && parsed >= 50 && parsed <= 200000,
+              'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
+            );
+            dialogueBudget = parsed;
+          }
+          tree.setContext(chat, { voiceCue, voiceCueText, dialogueBudget });
+          result = { voiceCue, voiceCueText, dialogueBudget };
+        });
+      else if (type === 'context')
         transaction(() => {
           const depth = Number(p.depth ?? 4);
           ensure(

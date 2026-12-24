@@ -340,3 +340,94 @@ test('discard and refinement without active trial reject cleanly, and keep retur
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('branch-scoped Voice Reminder & Dialogue Budget controls (off by default, visible in inspect, isolated per branch)', async (t) => {
+  const f = await fixture(t);
+  // Seed several verbose turns so dialogueBudget has material to trim
+  for (let i = 1; i <= 4; i++) {
+    f.script(() => reply(`Assistant verbose turn ${i}: ` + 'the clockwork gears turn steadily in the workshop. '.repeat(12)));
+    await f.send({ text: `User verbose turn ${i}: ` + 'tell me more about the brass mechanism and its history. '.repeat(10) });
+    await f.done();
+  }
+  const branchA = f.thread().chat;
+
+  // Off by default
+  const defaultReport = await f.act('inspect', {
+    chat: branchA.id,
+    leaf: branchA.leaf,
+    mode: 'send',
+    text: 'What next?',
+    profile: f.profile,
+  });
+  assert.equal(defaultReport.voiceCueActive, undefined);
+  assert.equal(defaultReport.dialogueBudget, undefined);
+  assert.equal(
+    defaultReport.messages.some((m) => m.parts.some((part) => part.source === 'Voice reminder')),
+    false,
+  );
+
+  // Enable voiceCue + separate dialogueBudget on branch A
+  const updated = await f.act('contextVoiceBudget', {
+    chat: branchA.id,
+    voiceCue: true,
+    voiceCueText: 'Keep replies crisp, dry, and observant.',
+    dialogueBudget: 180,
+  });
+  assert.equal(updated.voiceCue, true);
+  assert.equal(updated.dialogueBudget, 180);
+
+  const reportA = await f.act('inspect', {
+    chat: branchA.id,
+    leaf: branchA.leaf,
+    mode: 'send',
+    text: 'What next?',
+    profile: f.profile,
+  });
+  assert.equal(reportA.voiceCueActive, true);
+  assert.equal(reportA.dialogueBudget, 180);
+  assert.ok(reportA.dialogueTokens <= 180, `Expected dialogueTokens (${reportA.dialogueTokens}) <= 180`);
+  assert.ok(reportA.trimmed > 0, 'Older dialogue turns should be trimmed to fit dialogueBudget');
+  assert.ok(
+    reportA.omissions.some((o) => o.includes('dialogue budget')),
+    'Omission note should explain dialogue budget trimming',
+  );
+  const cueMsg = reportA.messages.find((m) => m.parts.some((part) => part.source === 'Voice reminder'));
+  assert.ok(cueMsg, 'Voice reminder must appear in inspect messages');
+  assert.ok(cueMsg.parts.some((part) => part.text.includes('Keep replies crisp, dry, and observant.')));
+
+  // Fork to branch B and disable voiceCue + clear dialogueBudget; branch A must remain intact
+  const firstUserTurn = f.thread().turns.find((x) => x.role === 'user');
+  await f.act('branch', { chat: branchA.id, turn: firstUserTurn.id });
+  const branchB = f.thread().chat;
+  assert.notEqual(branchB.leaf, branchA.leaf);
+
+  await f.act('contextVoiceBudget', {
+    chat: branchB.id,
+    voiceCue: false,
+    voiceCueText: '',
+    dialogueBudget: null,
+  });
+
+  const reportB = await f.act('inspect', {
+    chat: branchB.id,
+    leaf: branchB.leaf,
+    mode: 'send',
+    text: 'Branch B check',
+    profile: f.profile,
+  });
+  assert.equal(reportB.voiceCueActive, undefined);
+  assert.equal(reportB.dialogueBudget, undefined);
+
+  // Switch back to branch A leaf and verify voiceCue & dialogueBudget are still active there
+  await f.act('select', { chat: branchA.id, turn: branchA.leaf });
+  const reportAAgain = await f.act('inspect', {
+    chat: branchA.id,
+    leaf: branchA.leaf,
+    mode: 'send',
+    text: 'Branch A check',
+    profile: f.profile,
+  });
+  assert.equal(reportAAgain.voiceCueActive, true);
+  assert.equal(reportAAgain.dialogueBudget, 180);
+});

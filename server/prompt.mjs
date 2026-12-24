@@ -271,6 +271,19 @@ export function suggestedTitle(text) {
 
 export const MAX_SUMMARY_CHUNKS = 16;
 
+export function buildVoiceCue(card, customText = '') {
+  const manual = String(customText || '').trim().slice(0, 400);
+  if (manual) return manual;
+  const name = String(card?.name || 'Character').trim() || 'Character';
+  const personality = String(card?.personality || '').replace(/\s+/g, ' ').trim();
+  const desc = String(card?.description || '').replace(/\s+/g, ' ').trim();
+  const firstSentence = desc ? (desc.match(/^[^.!?]+[.!?]?/)?.[0] || desc).slice(0, 180).trim() : '';
+  const traits = [personality.slice(0, 160), firstSentence].filter(Boolean).join(' — ');
+  return traits
+    ? `Voice reminder for ${name}: Stay in character with their distinct voice, tone, and cadence (${traits}).`
+    : `Voice reminder for ${name}: Stay in character with their distinct voice, tone, and cadence.`;
+}
+
 export function summaryPrompt(rows, profile, runningSummary = '') {
   if (!runningSummary) {
     const instruction =
@@ -583,6 +596,11 @@ export function assemble(
     );
   if (profile.post)
     after.push(message('system', [{ source: 'Global post-history', text: render(profile.post) }]));
+  const voiceCueActive = chat.voiceCue === true;
+  if (voiceCueActive) {
+    const cueText = render(buildVoiceCue(card, chat.voiceCueText));
+    after.push(message('system', [{ source: 'Voice reminder', text: cueText }]));
+  }
   if (mode === 'guided' || mode === 'correct') {
     const correct = mode === 'correct';
     const prefix = correct
@@ -679,24 +697,31 @@ export function assemble(
     );
     return { turn, source, item, changed };
   });
+  const dialogueBudget =
+    typeof chat.dialogueBudget === 'number' && Number.isFinite(chat.dialogueBudget) && chat.dialogueBudget > 0
+      ? Math.floor(chat.dialogueBudget)
+      : null;
+  let dialogueTokens = 0;
   const hasPinned = entries.some((e) => e.turn.pinned);
   let kept = 0,
     trimmed = 0;
   if (!hasPinned) {
     for (let i = entries.length - 1; i >= 0; i--) {
       const { turn, source, item, changed } = entries[i];
-      const over = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
-      if ((over || i < minimumTrim) && kept >= required) {
+      const overContext = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
+      const overDialogue = dialogueBudget !== null && dialogueTokens + item.tokens > dialogueBudget;
+      if ((overContext || overDialogue || i < minimumTrim) && kept >= required) {
         trimmed = i + 1;
         omissions.push(
           (turn.position ? source : turn.number > 1 ? 'Messages #1–' + turn.number : 'Message #1') +
-            ' omitted to fit the context.',
+            (overDialogue && !overContext ? ' omitted to fit the dialogue budget.' : ' omitted to fit the context.'),
         );
         break;
       }
       if (turn.picture && mode === 'continue')
         omissions.push('Image in message #' + turn.number + ' omitted for text continuation.');
       input += item.tokens;
+      dialogueTokens += item.tokens;
       if (!turn.position) kept++;
       history.push({
         ...item,
@@ -708,11 +733,13 @@ export function assemble(
   } else {
     const selected = new Set();
     const fits = (tokens) =>
-      reserve ? input + tokens + reserve <= context : input + tokens < context;
+      (reserve ? input + tokens + reserve <= context : input + tokens < context) &&
+      (dialogueBudget === null || dialogueTokens + tokens <= dialogueBudget);
     for (let i = entries.length - 1; i >= 0 && kept < required; i--) {
       const { turn, item } = entries[i];
       selected.add(i);
       input += item.tokens;
+      dialogueTokens += item.tokens;
       if (!turn.position) kept++;
     }
     const omittedPinned = [];
@@ -721,6 +748,7 @@ export function assemble(
       if (fits(entries[i].item.tokens)) {
         selected.add(i);
         input += entries[i].item.tokens;
+        dialogueTokens += entries[i].item.tokens;
       } else {
         omittedPinned.push(entries[i].turn.number);
         trimmed++;
@@ -737,6 +765,7 @@ export function assemble(
       } else {
         selected.add(i);
         input += entries[i].item.tokens;
+        dialogueTokens += entries[i].item.tokens;
       }
     }
     if (omittedUnpinned.length) {
@@ -798,6 +827,8 @@ export function assemble(
     reserve,
     input,
     ...(toolTokens ? { toolTokens } : {}),
+    ...(voiceCueActive ? { voiceCueActive: true } : {}),
+    ...(dialogueBudget !== null ? { dialogueBudget, dialogueTokens } : {}),
     trimmed,
     omissions,
     ...(recordedRolls.length ? { rolls: recordedRolls } : {}),
