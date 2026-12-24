@@ -8,6 +8,8 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 
 ### Next PR
 
+**Independent Pi Agent assignment** · [Standalone Pi Agent](PI-AGENT.md) is available for a separate contributor. The app should open from every desktop with its own default persona. Start with the native app and resumable sessions, then add the restricted Pi integration, one reviewed task on a selected item, Stop and recovery. Verify switching rooms without leaking context or redirecting the task. The elevated operator remains deferred. Coordinate shared launcher edits with the compact chat contributor.
+
 **Remote work option** · The [compact desktop chat assignment](REMOTE-AGENT.md) can be assigned separately from the audit. It uses existing native actions and simulated providers. It does not depend on new desktop events. The live checks below remain due before expanding model capabilities.
 
 **Diagnostic review** · [Display tool feedback](TOOL-FEEDBACK-REVIEW.md) includes an offline reproduction and recommendations; the first four are implemented — see [the completed follow-up](#completed-followup--display-tool-feedback). Run `node scripts/check-display-feedback.mjs` to inspect the new snapshot.

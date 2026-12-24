@@ -1,5 +1,9 @@
 # How characters should operate Bloom
 
+## Pi Agent · planned
+
+Bring up the same app from any desktop. Opening Pi does not authorize reading the foreground room. The proposed first version uses its own sessions and only the inputs explicitly shared into a task. Bind work to the selected item, source room, revision and session. Switching desktops cannot redirect a running task. Recheck scope, Pause and source revision at dispatch and apply. Show the target and proposed changes before applying. Keep Stop available. A persona, model, pasted instruction, cloned card or generated app cannot confer owner rights. Do not expose Ovis, Herdr or host execution to the model in this build. See the [Pi Agent assignment](PI-AGENT.md).
+
 ## Files and active jobs · 23 December
 
 Settings → Apps → Permissions & activity → Files access lets the owner select text files and grant one use, this chat or this room. Read only omits edit tools. Reviewed proposals require the owner to apply the change against the expected revision. Direct edits archive the prior text in History. Pause and revocation apply on the server. This permission covers Bloom Files and gives no terminal access. A group clone never inherits it.
@@ -29,7 +33,7 @@ The [coding tool roadmap](ROADMAP.md#app-builder-with-interchangeable-coding-too
 
 ## Profile boundary
 
-Reserve future agent mode for one designated Pi power-user profile. Omit it from the ordinary chat menu and app settings. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.
+Pi Agent is planned as a standalone app with a default persona on every desktop. Keep agent mode out of ordinary chat menus and app settings. Reserve future elevated access for one designated Pi power-user profile. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.
 
 ### Character and Assistant presets
 

@@ -2,6 +2,8 @@
 
 ## Start here · 23 December 2026, evening
 
+**Pi Agent assignment** · For the standalone agent, start with [Pi Agent](PI-AGENT.md) and its copyable prompt. The owner wants one app with a default persona available from every desktop. The brief proposes independent sessions and one scoped task. This is a separate assignment from compact desktop chat. The app remains planned. The documentation update passed the build, TypeScript, all 72 test files and Firefox Project Plan checks. Pi runtime and device testing await implementation.
+
 **For a remote coding agent** · Choose the [implementation assignment](REMOTE-AGENT.md) to build compact desktop chat, or the [audit prompt](PR-GUIDE.md#prompt-for-a-fresh-agent) to verify current behavior only. When assigned the implementation, use its finish line. The local checkout notes below describe the pre-publication state. A GitHub clone containing these files can work independently.
 
 **Release rehearsal** · Built an isolated copy of the publish list. TypeScript, all 72 test files, display diagnostic and Firefox VALUES, COMPOSER, RECOVERY, DESKTOP_APPEARANCE, VIEWS and PLAN passed before the proposed implementation. npm registry DNS was unavailable. Used a copy of the installed modules matching the declared direct versions and the installed Firefox runtime. A network install on a fresh runner remains unverified.

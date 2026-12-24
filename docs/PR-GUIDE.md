@@ -1,5 +1,7 @@
 # Bloom PR assignments
 
+**Pi Agent** · Use the [standalone app assignment](PI-AGENT.md#paste-this-into-a-coding-agent) for the integrated Pi project. It has its own finish line and requires no compact chat work.
+
 **Choose one assignment.** To implement compact desktop chat with automated checks, use the [remote assignment and copyable prompt](REMOTE-AGENT.md). For an audit alone, use the verification prompt below. Both leave automatic events and general desktop touch support undecided.
 
 23 December 2026 · [Shared desktop values](INTERACTIVE-DESKTOP.md) PR 1 is implemented in this checkout. Verify it on the physical phone and laptop with a live tool-capable model and review the open questions before assigning PR 2. Assignments A–E below are complete and remain as regression references.

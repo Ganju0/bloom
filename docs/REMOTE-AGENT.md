@@ -1,5 +1,7 @@
 # Remote assignment · Use chat while the desktop stays visible
 
+Looking for the integrated agent? Use the separate [Pi Agent assignment](PI-AGENT.md) instead. Each brief covers one independently reviewable milestone.
+
 **Proposed implementation assignment.** Use this brief when the owner assigns it. The shorter [verification prompt](PR-GUIDE.md#prompt-for-a-fresh-agent) is for an audit alone. This assignment covers the existing [chat presentation goal](PROJECT-PLAN.md#chat-on-the-desktop). It does not authorize new model permissions, automatic events or general interaction inside wallpaper HTML.
 
 ## Paste this into the coding agent
