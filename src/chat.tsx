@@ -964,7 +964,7 @@ export function ChatPane(p: ChatProps) {
       stick.current = true;
       setStuck(true);
     }
-  }, [thread, path, start, p.sheet, job, sending, draft, imageURL]);
+  }, [thread, path, start, p.sheet, compact, job, sending, draft, imageURL]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
@@ -981,7 +981,7 @@ export function ChatPane(p: ChatProps) {
     });
     observe.observe(el);
     return () => observe.disconnect();
-  }, []);
+  }, [compact]);
   useEffect(() => {
     const el = stream.current;
     if (!mobile || !el) return;
@@ -1097,7 +1097,7 @@ export function ChatPane(p: ChatProps) {
       }
       panel.classList.remove('moving');
     };
-  }, [mobile]);
+  }, [mobile, compact]);
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
   const imagePending = !!p.image;

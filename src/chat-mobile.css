@@ -533,6 +533,7 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   pointer-events: auto;
 }
 .phone .chat.compact {
+  gap: 0;
   height: auto;
   max-height: min(58dvh, calc(var(--phone-height, 100dvh) - 44px));
   border-radius: 12px 12px 0 0;

@@ -120,7 +120,7 @@ function Bloom() {
   const splitRead = useRef(0);
   const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>('full');
   const chatOpen = chatMode !== 'hidden';
-  const setChatOpen = (next: boolean) => setChatMode(next ? 'full' : 'hidden');
+  const setChatOpen = (next: boolean) => setChatMode((m) => (next ? (m === 'hidden' ? 'full' : m) : 'hidden'));
   const [askOpen, setAskOpen] = useState(false);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);

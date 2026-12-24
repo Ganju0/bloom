@@ -98,7 +98,7 @@ export async function valuesReply(body, requests) {
     const enc = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
-        const chunks = ['Streaming ', 'segment ', 'one ', 'and ', 'two ', 'while ', 'switching ', 'views...'];
+        const chunks = Array.from({ length: 40 }, (_, i) => `segment-${i + 1} `);
         for (const piece of chunks) {
           controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`));
           await new Promise((r) => setTimeout(r, 140));
