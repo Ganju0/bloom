@@ -1,3 +1,12 @@
+import {
+  DEFAULT_OVIS_QUICK_ACTIONS,
+  addQuickAction,
+  buildOvisRunLog,
+  normalizeQuickActions,
+  removeQuickAction,
+  type OvisQuickAction,
+  type OvisRunLogCategory,
+} from './ovis-dashboard';
 import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { usePref } from './api';
 import { prose } from './prose';
@@ -477,7 +486,16 @@ export function Ovis({
     (id: string) => setPaneByMachine((current) => ({ ...current, [machineId]: id })),
     [machineId, setPaneByMachine],
   );
-  const [mode, setMode] = useState<'chat' | 'terminal'>('chat');
+  const [mode, setMode] = useState<'chat' | 'terminal' | 'runlog'>('chat');
+  const [runLogFilter, setRunLogFilter] = useState<OvisRunLogCategory>('all');
+  const [rawQuickActions, setRawQuickActions] = usePref<OvisQuickAction[]>(
+    'ovisQuickActions',
+    DEFAULT_OVIS_QUICK_ACTIONS,
+  );
+  const quickActions = useMemo(() => normalizeQuickActions(rawQuickActions), [rawQuickActions]);
+  const [editingQuick, setEditingQuick] = useState(false);
+  const [qaLabel, setQaLabel] = useState('');
+  const [qaPrompt, setQaPrompt] = useState('');
   const [conversation, setConversation] = useState<Conversation>();
   const [promptState, setPromptState] = useState<PromptState>();
   const [read, setRead] = useState('');
@@ -791,6 +809,11 @@ export function Ovis({
 
   // Transcript availability controls the rendering, never the input transport.
   const showTerminal = !pane?.agent || mode === 'terminal';
+  const showRunLog = !!pane?.agent && mode === 'runlog';
+  const runLogEntries = useMemo(
+    () => buildOvisRunLog(conversation?.turns, runLogFilter),
+    [conversation?.turns, runLogFilter],
+  );
   const codexFallback = screenOnly && pane?.agent?.toLowerCase() === 'codex';
   const visibleTurns = useMemo(() => {
     const native = conversation?.turns || [];
@@ -1291,7 +1314,41 @@ export function Ovis({
               )}
             </div>
           )}
-          {showTerminal ? (
+          {showRunLog ? (
+            <div className="ovisRunLog" aria-label="Ovis chronological run log">
+              <div className="ovisRunLogBar" role="group" aria-label="Filter run log">
+                {(['all', 'tools', 'errors'] as const).map((cat) => (
+                  <button
+                    key={cat}
+                    type="button"
+                    className={runLogFilter === cat ? 'primary' : 'quiet'}
+                    aria-pressed={runLogFilter === cat}
+                    onClick={() => setRunLogFilter(cat)}
+                  >
+                    {cat === 'all' ? 'All' : cat === 'tools' ? 'Tools & Shell' : 'Errors'}
+                  </button>
+                ))}
+                <small style={{ marginLeft: 'auto' }}>
+                  {runLogEntries.length} {runLogEntries.length === 1 ? 'entry' : 'entries'}
+                </small>
+              </div>
+              {runLogEntries.length === 0 ? (
+                <p className="ovisNotice">No matching run log entries yet.</p>
+              ) : (
+                <div className="ovisRunLogList">
+                  {runLogEntries.map((entry) => (
+                    <div key={entry.id} className={'ovisRunLogItem ' + entry.kind}>
+                      <div className="ovisRunLogHead">
+                        <strong>{entry.title}</strong>
+                        <small>{entry.status}{entry.ts ? ' · ' + entry.ts : ''}</small>
+                      </div>
+                      {entry.detail && <pre className="ovisRunLogDetail">{entry.detail}</pre>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : showTerminal ? (
             <pre
               ref={termRef}
               className="ovisTerminal"
@@ -1352,6 +1409,74 @@ export function Ovis({
                   )}
                 </div>
               ))}
+            </div>
+          )}
+          {!showTerminal && (
+            <div className="ovisQuickBar" aria-label="Quick actions dashboard">
+              <div className="ovisQuickChips">
+                {quickActions.map((qa) => (
+                  <span key={qa.id} className="ovisQuickChipWrap">
+                    <button
+                      type="button"
+                      className="ovisQuickChip"
+                      title="Prefill draft (never auto-runs shell commands)"
+                      onClick={() => {
+                        setDraft(qa.prompt);
+                        if (mode === 'runlog') setMode('chat');
+                      }}
+                    >
+                      {qa.label}
+                    </button>
+                    {editingQuick && (
+                      <button
+                        type="button"
+                        className="quiet ovisQuickDel"
+                        aria-label={'Remove ' + qa.label}
+                        onClick={() => setRawQuickActions(removeQuickAction(quickActions, qa.id))}
+                      >
+                        ×
+                      </button>
+                    )}
+                  </span>
+                ))}
+                <button
+                  type="button"
+                  className="quiet ovisQuickToggle"
+                  onClick={() => setEditingQuick((v) => !v)}
+                >
+                  {editingQuick ? 'Done' : 'Customize'}
+                </button>
+              </div>
+              {editingQuick && (
+                <div className="ovisQuickEditor">
+                  <input
+                    type="text"
+                    aria-label="Quick action label"
+                    placeholder="Button label"
+                    value={qaLabel}
+                    onChange={(e) => setQaLabel(e.target.value)}
+                  />
+                  <input
+                    type="text"
+                    aria-label="Quick action draft prompt"
+                    placeholder="Draft text to prefill (never auto-executed)"
+                    value={qaPrompt}
+                    onChange={(e) => setQaPrompt(e.target.value)}
+                  />
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={!qaLabel.trim() || !qaPrompt.trim()}
+                    onClick={() => {
+                      setRawQuickActions(addQuickAction(quickActions, { label: qaLabel, prompt: qaPrompt }));
+                      setQaLabel('');
+                      setQaPrompt('');
+                    }}
+                  >
+                    Add
+                  </button>
+                </div>
+              )}
             </div>
           )}
           {showTerminal && (
@@ -1788,6 +1913,16 @@ export function Ovis({
               void loadAgyUsage(true);
             }}
           />
+          {pane?.agent && (
+            <Btn
+              label={mode === 'runlog' ? 'Show chat' : 'Run log'}
+              icon={mode === 'runlog' ? 'MessageCircle' : 'List'}
+              run={() => {
+                chatStick.current = true;
+                setMode((value) => (value === 'runlog' ? 'chat' : 'runlog'));
+              }}
+            />
+          )}
           {pane?.agent && (
             <Btn
               label={mode === 'terminal' ? 'Show chat' : 'Show terminal'}
