@@ -27,6 +27,7 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
   db.exec(`
     CREATE TABLE IF NOT EXISTS vault_tasks(
       id TEXT PRIMARY KEY, app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+      room TEXT NOT NULL DEFAULT '',
       version INTEGER NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
       connection TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, settings TEXT NOT NULL,
       created INTEGER NOT NULL, finished INTEGER, input_tokens INTEGER, output_tokens INTEGER, result TEXT
@@ -36,6 +37,12 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
     CREATE TRIGGER IF NOT EXISTS clear_old_task_results AFTER UPDATE OF version ON vault_apps
       BEGIN UPDATE vault_tasks SET result=NULL WHERE app=NEW.id; END;
   `);
+  const vtCols = all('PRAGMA table_info(vault_tasks)').map(c => c.name);
+  if (!vtCols.includes('room')) {
+    db.exec("ALTER TABLE vault_tasks ADD COLUMN room TEXT NOT NULL DEFAULT ''");
+    db.exec("UPDATE vault_tasks SET room = COALESCE((SELECT room FROM vault_apps WHERE id = vault_tasks.app), '') WHERE room = ''");
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS vault_tasks_app_room ON vault_tasks(app,room,version)');
   const active = new Map();
 
   function themeColorOf(html) {
@@ -57,7 +64,7 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
       FROM vault_app_availability av
       JOIN vault_apps a ON a.id = av.app_id
       LEFT JOIN vault_tasks t ON t.rowid=(
-        SELECT rowid FROM vault_tasks WHERE app=a.id AND version=a.version ORDER BY rowid DESC LIMIT 1
+        SELECT rowid FROM vault_tasks WHERE app=a.id AND room=av.room AND version=a.version ORDER BY rowid DESC LIMIT 1
       ) WHERE av.enabled = 1 AND a.deleted_at IS NULL ORDER BY a.created_at,a.id,av.room`).map(
       ({id,room,homeRoom,title,version,sourceTurn,chatId,html,taskId,...metadata})=>{
         const themeColor = themeColorOf(html);
@@ -99,20 +106,21 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
       requireValue(existing.fingerprint===fingerprint,'This approval was already used. Review the new task.');
       return {id:p.id};
     }
-    requireValue(!active.has(p.appId),'A task is already running in this app.');
+    const activeKey = `${p.appId}:${p.room}`;
+    requireValue(!active.has(activeKey),'A task is already running in this app.');
     const resolved = resolve(p);
     const {conn,profile,label} = resolved;
     const settings = JSON.stringify(profile.params);
     transaction(()=>{
-      run(`INSERT INTO vault_tasks(id,app,version,fingerprint,status,connection,model,label,settings,created)
-        VALUES(?,?,?,?,'queued',?,?,?,?,?)`,p.id,p.appId,p.version,fingerprint,conn.id,p.model,label,settings,Date.now());
+      run(`INSERT INTO vault_tasks(id,app,room,version,fingerprint,status,connection,model,label,settings,created)
+        VALUES(?,?,?,?,?,'queued',?,?,?,?,?)`,p.id,p.appId,p.room,p.version,fingerprint,conn.id,p.model,label,settings,Date.now());
       // The host can reshare just the last result. Keep older usage receipts for replay protection.
-      run('UPDATE vault_tasks SET result=NULL WHERE app=? AND id<>? AND result IS NOT NULL',p.appId,p.id);
+      run('UPDATE vault_tasks SET result=NULL WHERE app=? AND room=? AND id<>? AND result IS NOT NULL',p.appId,p.room,p.id);
     });
     const controller = new AbortController();
     const {signal} = controller;
     const task = {controller,p};
-    active.set(p.appId,task);
+    active.set(activeKey,task);
     const slot = modelQueue.acquire([{resolved}],signal,modelQueue.ticket(),conn.router!=='llama-swap');
     function recheck() {
       signal.throwIfAborted();
@@ -157,7 +165,7 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
         finish(signal.aborted ? signal.reason===shutdown ? 'interrupted' : 'cancelled' : 'failed');
       } finally {
         if (slot.entry) slot.release();
-        active.delete(p.appId);
+        active.delete(activeKey);
         changed();
       }
     })();
@@ -167,7 +175,7 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
 
   async function stop(p) {
     viewer.checkApp(p);
-    const task = active.get(p.appId);
+    const task = active.get(`${p.appId}:${p.room}`);
     requireValue(task && task.p.id===p.id,'This task has ended.');
     task.controller.abort();
     await task.done;
@@ -176,8 +184,8 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
 
   function result(p) {
     viewer.checkApp(p);
-    const row = one("SELECT result FROM vault_tasks WHERE id=? AND app=? AND version=? AND status='done'",
-      p.id,p.appId,p.version);
+    const row = one("SELECT result FROM vault_tasks WHERE id=? AND app=? AND room=? AND version=? AND status='done'",
+      p.id,p.appId,p.room,p.version);
     requireValue(row?.result,'Result unavailable. Check the latest task.');
     return {text:row.result,status:'done'};
   }

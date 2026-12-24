@@ -26,6 +26,7 @@ type Props = TaskProps & {
   setMenuOpen: (open: boolean) => void;
   onAlertChange?: (alert: boolean) => void;
   onDeleted?: (title: string) => void;
+  onRemoved?: (title: string) => void;
   onFollowing: (leaf: string) => void;
   sync: (chatId?: string) => Promise<unknown>;
 };
@@ -83,11 +84,14 @@ function ChatBar({
   setMenuOpen,
   onAlertChange,
   onDeleted,
+  onRemoved,
 }: Props & { port: MessagePort | null; inbox: ReturnType<typeof useReceived> }) {
   const [proposal, proposeEvent] = useState<Proposal>();
   const [links, showLinks] = useState(false);
   const [taskDraft, openTask] = useState<string>();
   const [editOpen, setEditOpen] = useState(false);
+  const [confirmUnshare, setConfirmUnshare] = useState(false);
+  const [unsharingApp, setUnsharingApp] = useState(false);
   const [bindingChat, setBindingChat] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<VaultAppVersion[]>([]);
@@ -558,7 +562,7 @@ function ChatBar({
                   </small>
                 </div>
                 <i />
-                {!v.current && (
+                {!v.current && !app.shared && (
                   <button
                     type="button"
                     disabled={versionsBusy}
@@ -595,7 +599,7 @@ function ChatBar({
             <Icon name={fullscreen ? 'Minimize2' : 'Maximize'} size={14} />
             <span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
-          {!paused && (
+          {!paused && !app.shared && (
             <button
               type="button"
               role="menuitem"
@@ -609,25 +613,49 @@ function ChatBar({
               <span>Edit app</span>
             </button>
           )}
-          {app.shared && (
+          {app.shared && !confirmUnshare && (
             <button
               type="button"
               role="menuitem"
-              className="vaultMenuItem"
-              onClick={async () => {
-                setMenuOpen(false);
-                try {
-                  await api('vaultUnshareApp', { appId: app.id, room: app.room });
-                  await sync();
-                  onDeleted?.(app.title);
-                } catch (e) {
-                  report(e instanceof Error ? e.message : 'Could not remove shared app from room.');
-                }
-              }}
+              className="vaultMenuItem danger"
+              disabled={unsharingApp}
+              onClick={() => setConfirmUnshare(true)}
             >
               <Icon name="X" size={14} />
               <span>Remove from this room</span>
             </button>
+          )}
+          {app.shared && confirmUnshare && (
+            <div className="vaultMenuConfirm">
+              <small>Remove “{app.title}” and its local save from this room? The home room keeps its own copy.</small>
+              <div className="row">
+                <button
+                  type="button"
+                  className="danger"
+                  disabled={unsharingApp}
+                  onClick={async () => {
+                    if (unsharingApp) return;
+                    setUnsharingApp(true);
+                    try {
+                      await api('vaultUnshareApp', { appId: app.id, room: app.room });
+                      setConfirmUnshare(false);
+                      setMenuOpen(false);
+                      onRemoved ? onRemoved(app.title) : onDeleted?.(app.title);
+                      void sync().catch(() => {});
+                    } catch (e) {
+                      report(e instanceof Error ? e.message : 'Could not remove shared app from room.');
+                    } finally {
+                      setUnsharingApp(false);
+                    }
+                  }}
+                >
+                  {unsharingApp ? 'Removing…' : 'Confirm remove'}
+                </button>
+                <button type="button" disabled={unsharingApp} onClick={() => setConfirmUnshare(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
           )}
           <hr className="vaultMenuDivider" />
           {!paused && port && (

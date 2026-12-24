@@ -572,8 +572,14 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null } = {}) {
     const app = one('SELECT * FROM vault_apps WHERE id=? AND deleted_at IS NULL', appId);
     check(app, 'Saved app not found.');
-    const target = one('SELECT id FROM rooms WHERE id=?', targetRoomId);
+    check(targetRoomId !== app.room, 'App is already in its home room.');
+    const target = one('SELECT id FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', targetRoomId);
     check(target, 'Target room not found.');
+    const sourceRoom = fromRoom || app.room;
+    if (copyState) {
+      const src = one('SELECT id FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', sourceRoom);
+      check(src && isAvailableInRoom(app.id, sourceRoom), 'Source room does not have this app.');
+    }
     const now = Date.now();
     run(
       `INSERT INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
@@ -585,7 +591,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
     );
     if (copyState) {
-      const sourceState = readRoomState(app.id, fromRoom || app.room);
+      const sourceState = readRoomState(app.id, sourceRoom);
       if (sourceState != null) {
         run(
           `INSERT INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
@@ -597,6 +603,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
           sourceState,
           now,
         );
+      } else {
+        run('DELETE FROM vault_app_saves WHERE app_id=? AND room=?', app.id, targetRoomId);
       }
     }
     return formatVaultApp(app, targetRoomId);
@@ -607,6 +615,10 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(app, 'Saved app not found.');
     check(app.room !== roomId, 'Use Trash to remove an app from its home room.');
     run('DELETE FROM vault_app_availability WHERE app_id=? AND room=?', app.id, roomId);
+    run('DELETE FROM vault_app_saves WHERE app_id=? AND room=?', app.id, roomId);
+    try {
+      run('UPDATE vault_links SET value=NULL WHERE (source=? OR target=?) AND room=? AND value IS NOT NULL', app.id, app.id, roomId);
+    } catch {}
     return { unshared: true, appId: app.id, room: roomId };
   }
 

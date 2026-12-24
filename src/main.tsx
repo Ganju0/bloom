@@ -1171,6 +1171,7 @@ function Bloom() {
         setMenuOpen={v=>setAppMenus(prev=>({...prev,[key]:v}))}
         onAlertChange={v=>setAppAlerts(prev=>prev[key]===v?prev:{...prev,[key]:v})}
         onDeleted={title=>{close(key);notify({text:'Moved "'+title+'" to Trash. Restore from Canvas → Trash.'});}}
+        onRemoved={title=>{close(key);notify({text:'Removed "'+title+'" from this room.'});}}
         sync={(cid)=>Promise.all([load(id),...(cid && cid!==id ? [load(cid)] : []),refresh()])} />;
     }
     switch (key) {
