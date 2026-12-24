@@ -301,8 +301,10 @@ export type GroupMember = {
   scenario?: string;
   system_prompt?: string;
 };
+export type GroupTurnOrder = 'manual' | 'round_robin' | 'least_recent';
 export type GroupInfo = {
   isGroup: true;
+  turnOrder?: GroupTurnOrder;
   members: GroupMember[];
 };
 export interface Room {

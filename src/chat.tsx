@@ -842,16 +842,54 @@ export function ChatPane(p: ChatProps) {
   useEffect(() => setMenu(''), [thread.chat.id]);
   const groupMembers = room.group?.members || [];
   const activeMembers = useMemo(() => groupMembers.filter((m) => m.active), [room.group]);
-  const [speakerId, setSpeakerId] = useState<string>(() => activeMembers[0]?.id || '');
+  const turnOrder = room.group?.turnOrder || 'manual';
+  const suggestedSpeakerId = useMemo(() => {
+    if (!room.group || !activeMembers.length) return '';
+    if (turnOrder === 'manual') return activeMembers[0]?.id || '';
+    const activeSet = new Set(activeMembers.map((m) => m.id));
+    const recentIds: string[] = [];
+    for (const t of thread.turns) {
+      if (t.role === 'assistant' && t.speakerId && activeSet.has(t.speakerId)) {
+        recentIds.push(t.speakerId);
+      }
+    }
+    if (turnOrder === 'round_robin') {
+      const lastId = recentIds[recentIds.length - 1];
+      if (!lastId) return activeMembers[0].id;
+      const idx = activeMembers.findIndex((m) => m.id === lastId);
+      return activeMembers[(idx + 1) % activeMembers.length].id;
+    }
+    if (turnOrder === 'least_recent') {
+      const lastIndex = new Map<string, number>();
+      recentIds.forEach((id, idx) => lastIndex.set(id, idx));
+      let best = activeMembers[0];
+      let bestIdx = lastIndex.has(best.id) ? lastIndex.get(best.id)! : -1;
+      for (let i = 1; i < activeMembers.length; i++) {
+        const m = activeMembers[i];
+        const idx = lastIndex.has(m.id) ? lastIndex.get(m.id)! : -1;
+        if (idx < bestIdx) {
+          best = m;
+          bestIdx = idx;
+        }
+      }
+      return best.id;
+    }
+    return activeMembers[0].id;
+  }, [room.group, activeMembers, turnOrder, thread.turns]);
+  const [speakerId, setSpeakerId] = useState<string>(() => suggestedSpeakerId || activeMembers[0]?.id || '');
   useEffect(() => {
     if (!room.group) {
       if (speakerId) setSpeakerId('');
       return;
     }
+    if (turnOrder !== 'manual' && suggestedSpeakerId) {
+      setSpeakerId(suggestedSpeakerId);
+      return;
+    }
     if (!activeMembers.some((m) => m.id === speakerId)) {
       setSpeakerId(activeMembers[0]?.id || '');
     }
-  }, [room.id, room.group, activeMembers, speakerId]);
+  }, [room.id, room.group, turnOrder, suggestedSpeakerId, thread.chat.leaf, activeMembers]);
   const activeSpeaker = activeMembers.find((m) => m.id === speakerId) || activeMembers[0];
   const closeMenu = () => setMenu('');
   const go = (app: string) => {
@@ -1755,9 +1793,13 @@ export function ChatPane(p: ChatProps) {
             className="quiet"
             disabled={!activeSpeaker || running || sending || tooLarge}
             onClick={speakNext}
-            title="Have the selected character reply without sending a user message"
+            title={
+              turnOrder === 'manual'
+                ? 'Have the selected character reply without sending a user message'
+                : `Advance turn (${turnOrder === 'round_robin' ? 'round-robin' : 'least recent'}) without sending a user message`
+            }
           >
-            Reply
+            {turnOrder === 'manual' ? 'Reply' : 'Next speaker'}
           </button>
           <button
             type="button"
