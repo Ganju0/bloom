@@ -281,6 +281,18 @@ else ready();
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         return renderCanvas(app.room,app.html,canvasBridge(app.state, null) + bridge);
       }
+      if (path === '/vault-app-asset') {
+        const file = core.vaultAppFile(id, url.searchParams.get('path') || '');
+        if (!file) return json({ error: 'App asset not found.' }, 404);
+        res.writeHead(200, {
+          'content-type': file.mime,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+        });
+        res.end(file.content);
+        return;
+      }
       if (path === '/vault-edit-preview') {
         const preview = core.vaultEditPreview(id, url.searchParams.get('room') || '');
         if (!preview) return json({ error: 'Edit preview unavailable.' }, 404);

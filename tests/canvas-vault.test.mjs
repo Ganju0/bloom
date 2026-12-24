@@ -339,3 +339,103 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('multi-file HTML Vault bundles, path validation, bundle import/export, and sandboxed /vault-app-asset', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-bundle-'));
+  const service = createServer({ directory: dir });
+  const { core } = service;
+  const httpServer = createHttpServer(service.handle);
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+  const srv = { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => httpServer.close(r)) };
+  try {
+    const r1 = await core.action('room', { name: 'Builder' });
+    const r2 = await core.action('room', { name: 'Player' });
+    const saved = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Sprite Studio',
+      html: '<html><head><link rel="stylesheet" href="styles/main.css"></head><body><script src="app.js"></script></body></html>',
+    });
+    const appId = saved.app.id;
+
+    // Add CSS, JS, and JSON bundle files
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'styles/main.css',
+      content: 'body { color: #fabd2f; }',
+    });
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'app.js',
+      content: 'console.log("bundle ready");',
+    });
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'data/config.json',
+      content: JSON.stringify({ theme: 'retro' }),
+    });
+
+    const listed = await core.action('vaultFileList', { room: r1.room, appId });
+    assert.equal(listed.files.length, 3);
+    assert.deepEqual(listed.files.map((f) => f.path), ['app.js', 'data/config.json', 'styles/main.css']);
+
+    // Reject traversal & unsafe paths & unsupported extensions
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: '../escape.js', content: 'x' }),
+      /Invalid bundle file path/i,
+    );
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: '/etc/passwd', content: 'x' }),
+      /Invalid bundle file path/i,
+    );
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: 'evil.exe', content: 'x' }),
+      /Unsupported bundle file type/i,
+    );
+
+    // Live HTTP /vault-app-asset check with sandbox headers
+    const assetRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    assert.equal(assetRes.status, 200);
+    assert.match(assetRes.headers.get('content-type') || '', /text\/css/i);
+    assert.equal(assetRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(assetRes.headers.get('content-security-policy') || '', /sandbox/i);
+    assert.equal(await assetRes.text(), 'body { color: #fabd2f; }');
+
+    // Traversal over HTTP returns 404
+    const badRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=../secret.css`);
+    assert.equal(badRes.status, 404);
+
+    // Export bundle and import into room 2
+    const exported = await core.action('vaultBundleExport', { room: r1.room, appId });
+    assert.equal(exported.bundle.format, 'bloom-vault-bundle');
+    assert.equal(exported.bundle.version, 1);
+    assert.equal(exported.bundle.files.length, 3);
+
+    const imported = await core.action('vaultBundleImport', { room: r2.room, bundle: exported.bundle });
+    assert.equal(imported.fileCount, 3);
+    assert.equal(imported.app.room, r2.room);
+    assert.equal(imported.app.fileCount, 3);
+
+    const impAsset = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(imported.app.id)}&path=data/config.json`);
+    assert.equal(impAsset.status, 200);
+    assert.deepEqual(await impAsset.json(), { theme: 'retro' });
+
+    // Delete a file & verify 404
+    await core.action('vaultFileDelete', { room: r1.room, appId, path: 'app.js' });
+    const afterDel = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`);
+    assert.equal(afterDel.status, 404);
+
+    // Trashing the app hides its assets over HTTP
+    await core.action('vaultDeleteApp', { room: r1.room, appId });
+    const trashedRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    assert.equal(trashedRes.status, 404);
+  } finally {
+    await srv.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
