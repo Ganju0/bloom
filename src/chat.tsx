@@ -830,6 +830,8 @@ export function ChatPane(p: ChatProps) {
         : '';
   const guideable = recent?.role === 'assistant' && recent.parent;
 
+  const chatPanel = useRef<HTMLElement>(null);
+  const compactReplyRef = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -843,8 +845,9 @@ export function ChatPane(p: ChatProps) {
   // Clip Home at the moving sheet edge so icons never show through translucent chat.
   useLayoutEffect(() => {
     if (!mobile) return;
-    const panel = stream.current!.closest<HTMLElement>('.chat')!;
-    const root = panel.closest('main')!;
+    const panel = chatPanel.current || stream.current?.closest<HTMLElement>('.chat') || null;
+    const root = panel?.closest('main') || null;
+    if (!panel || !root) return;
     const measure = () => root.style.setProperty('--sheet-height', panel.offsetHeight + 'px');
     const observer = new ResizeObserver(measure);
     measure();
@@ -853,7 +856,13 @@ export function ChatPane(p: ChatProps) {
       observer.disconnect();
       root.style.removeProperty('--sheet-height');
     };
-  }, [mobile]);
+  }, [mobile, compact]);
+
+  useLayoutEffect(() => {
+    const el = compactReplyRef.current;
+    if (!compact || !el) return;
+    el.scrollTop = el.scrollHeight;
+  }, [compact, compactReplyText, running, thread.chat.id, thread.chat.leaf]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
   const groupMembers = room.group?.members || [];
@@ -1332,6 +1341,7 @@ export function ChatPane(p: ChatProps) {
             : p.frame.style
       }
       onPointerDownCapture={mobile || compact ? undefined : p.frame.focus}
+      ref={chatPanel}
       className={'chat ' + (mobile ? p.sheet : '') + (compact ? ' compact' : '')}
       aria-label={secondary ? 'Second chat' : 'Chat'}
     >
@@ -1506,7 +1516,7 @@ export function ChatPane(p: ChatProps) {
       {compact ? (
         <>
           {(compactReplyText || running) && (
-            <div className="compactReply" aria-label="Latest reply">
+            <div ref={compactReplyRef} className="compactReply" aria-label="Latest reply">
               <div className="compactReplyBody">
                 {compactReplyText ? prose(compactReplyText) : <p className="muted">Waiting for the model…</p>}
               </div>

@@ -565,7 +565,7 @@ function Bloom() {
       ? [active.id]
       : []
     : wins.filter((w) => !w.hidden).map((w) => w.id);
-  const right = chatMode === 'full' ? width + 12 + (other ? 376 : 0) : other ? 376 + 12 : 0;
+  const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
   const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
