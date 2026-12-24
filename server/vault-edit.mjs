@@ -34,8 +34,9 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
     scriptCount++;
     try {
       if (scriptType === 'module') {
-        // Strip import/export keywords for syntax-only check in vm.Script
-        new vm.Script(body.replace(/^\s*(import|export)\b.*$/gm, ''), { filename: `script-${scriptCount}.js` });
+        // ES modules support multi-line import/export, top-level await, and import.meta
+        // which classic vm.Script cannot accurately parse; skip classic-script syntax check.
+        continue;
       } else {
         new vm.Script(body, { filename: `script-${scriptCount}.js` });
       }

@@ -242,7 +242,8 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
             <button
               type="button"
               className="primary"
-              disabled={pending}
+              disabled={pending || job?.validation?.valid === false}
+              title={job?.validation?.valid === false ? 'Fix reported syntax errors before applying' : undefined}
               onClick={() => void applyEdit()}
             >
               {pending ? 'Applying…' : `Apply v${app.version + 1}`}
