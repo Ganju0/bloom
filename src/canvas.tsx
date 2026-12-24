@@ -419,10 +419,12 @@ export function Canvas({
   roomId,
   selected,
   libraryRevision,
+  pinned = false,
   onOpenApp,
   onPopOut,
+  onCloseWindow,
   ...props
-}: Props & { roomId?: string; selected: string; libraryRevision?: string; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void }) {
+}: Props & { roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -496,10 +498,11 @@ export function Canvas({
       const turn = visibleChatTurns.find((t) => t.id === turnId);
       if (turn) return { kind: 'chat' as const, turn };
     }
+    if (pinned) return null;
     if (visibleChatTurns.length) return { kind: 'chat' as const, turn: visibleChatTurns[visibleChatTurns.length - 1] };
     if (roomCanvases.length) return { kind: 'room' as const, entry: roomCanvases[0] };
     return null;
-  }, [selection, visibleChatTurns, roomCanvases]);
+  }, [selection, visibleChatTurns, roomCanvases, pinned]);
 
   const pickerValue =
     resolved?.kind === 'chat'
@@ -662,6 +665,25 @@ export function Canvas({
   const trashCount = hiddenCanvases.length + trashedApps.length;
 
   if (!resolved) {
+    if (pinned) {
+      return (
+        <div className="stack fill pad canvasEmpty">
+          <p className="empty">This canvas is no longer visible on its original turn.</p>
+          <div className="row">
+            {undoAction && (
+              <button type="button" onClick={runUndo}>
+                Undo delete
+              </button>
+            )}
+            {onCloseWindow && (
+              <button type="button" onClick={onCloseWindow}>
+                Close window
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="stack fill canvasApp">
         <p>
@@ -712,35 +734,41 @@ export function Canvas({
     <div className="stack fill canvasApp">
       <div className="canvasToolbar">
         <div className="canvasTopRow">
-          <select
-            className="canvasPicker"
-            value={pickerValue}
-            aria-label="Canvas"
-            onChange={(e) => {
-              setSelection(e.target.value);
-              setPanel('none');
-              setErrMsg('');
-            }}
-          >
-            {visibleChatTurns.length > 0 && (
-              <optgroup label="This chat">
-                {visibleChatTurns.map((m, i) => (
-                  <option key={m.id} value={`turn:${m.id}`}>
-                    {titleOfTurn(m, i)}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {roomCanvases.length > 0 && (
-              <optgroup label="Room history">
-                {roomCanvases.map((c) => (
-                  <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
-                    {c.title} · {c.chatTitle}
-                  </option>
-                ))}
-              </optgroup>
-            )}
-          </select>
+          {pinned ? (
+            <strong className="canvasPicker">
+              {resolved.kind === 'chat' ? titleOfTurn(resolved.turn, 0) : resolved.entry.title}
+            </strong>
+          ) : (
+            <select
+              className="canvasPicker"
+              value={pickerValue}
+              aria-label="Canvas"
+              onChange={(e) => {
+                setSelection(e.target.value);
+                setPanel('none');
+                setErrMsg('');
+              }}
+            >
+              {visibleChatTurns.length > 0 && (
+                <optgroup label="This chat">
+                  {visibleChatTurns.map((m, i) => (
+                    <option key={m.id} value={`turn:${m.id}`}>
+                      {titleOfTurn(m, i)}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+              {roomCanvases.length > 0 && (
+                <optgroup label="Room history">
+                  {roomCanvases.map((c) => (
+                    <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
+                      {c.title} · {c.chatTitle}
+                    </option>
+                  ))}
+                </optgroup>
+              )}
+            </select>
+          )}
           <Btn
             icon="Maximize2"
             label="Fullscreen HTML"

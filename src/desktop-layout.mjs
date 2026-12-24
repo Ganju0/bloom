@@ -18,9 +18,12 @@ export function gridRects(count, areaWidth, areaHeight, mode) {
   const usableW = Math.max(240, areaWidth - gap * 2);
   const usableH = Math.max(200, areaHeight - gap * 2);
 
+  const minCellW = 320;
+  const maxColsForWidth = Math.max(1, Math.floor((usableW + gap) / (minCellW + gap)));
+
   if (mode === 'grid4') {
-    const cols = n === 1 ? 1 : 2;
-    const rows = n <= 2 ? 1 : Math.ceil(n / 2);
+    const cols = Math.min(n === 1 ? 1 : 2, maxColsForWidth);
+    const rows = Math.ceil(n / cols);
     const cellW = Math.floor((usableW - gap * (cols - 1)) / cols);
     const cellH = Math.floor((usableH - gap * (rows - 1)) / rows);
     return Array.from({ length: n }, (_, i) => {
@@ -35,7 +38,7 @@ export function gridRects(count, areaWidth, areaHeight, mode) {
     });
   }
 
-  const cols = Math.max(1, Math.min(3, Number(mode) || 1));
+  const cols = Math.min(Math.max(1, Math.min(3, Number(mode) || 1)), maxColsForWidth);
   const rows = Math.ceil(n / cols);
   const cellW = Math.floor((usableW - gap * (cols - 1)) / cols);
   const cellH = Math.floor((usableH - gap * (rows - 1)) / rows);

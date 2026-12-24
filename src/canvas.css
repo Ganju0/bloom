@@ -159,13 +159,10 @@ main .window.fullscreen {
 }
 .canvasActions {
   display: flex;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   align-items: center;
   gap: 5px;
   min-width: 0;
-  overflow-x: auto;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
 }
 .canvasActions::-webkit-scrollbar {
   display: none;

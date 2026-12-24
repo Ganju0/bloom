@@ -229,6 +229,7 @@ export function Window({
   headerLeft,
   headerExtra,
   themeColor,
+  zIndex,
 }: {
   win: Win;
   mark?: string;
@@ -242,6 +243,7 @@ export function Window({
   headerLeft?: ReactNode;
   headerExtra?: ReactNode;
   themeColor?: string;
+  zIndex?: number;
 }) {
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
@@ -311,6 +313,7 @@ export function Window({
           top: Math.max(0, Math.min(y, innerHeight - h - 34)),
           width: w,
           height: h,
+          ...(zIndex !== undefined ? { zIndex } : {}),
           ...(themeColor ? ({ '--app-theme': themeColor } as React.CSSProperties) : {}),
         }}
         onPointerDownCapture={focus}

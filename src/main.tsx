@@ -141,6 +141,10 @@ function Bloom() {
   const [swapTab, setSwapTab] = useState({ page: 0, seq: 0, connection: '' });
   const jobStartedAt = useRef(new Map<string, number>());
   const activeJob = useRef(false);
+  const mobileReturnToChat = useRef<string | null>(null);
+  const [canvasOrigins, setCanvasOrigins] = useState<
+    Record<string, { chatId: string; leaf?: string; thread?: Thread; title?: string }>
+  >({});
   const [ovisQuota, setOvisQuota] = useState<{
     weekly: number | null;
     fiveHour: number | null;
@@ -156,6 +160,11 @@ function Bloom() {
     if (v) return v.title;
     if (isCanvasWindowId(id)) {
       const turnId = canvasTurnFromWindowId(id);
+      const origin = canvasOrigins[id];
+      const originThread = origin ? threads[origin.chatId] || origin.thread : undefined;
+      const originHit = originThread?.turns.find((x) => x.id === turnId);
+      if (originHit) return titleOfHtml(originHit.content, origin?.title || 'Canvas');
+      if (origin?.title) return origin.title;
       for (const t of Object.values(threads)) {
         const hit = t?.turns.find((x) => x.id === turnId);
         if (hit) return titleOfHtml(hit.content, 'Canvas');
@@ -722,6 +731,8 @@ function Bloom() {
     setCanvas('');
     attachTo('');
     assign({});
+    setCanvasOrigins({});
+    mobileReturnToChat.current = null;
     setSplit('');
     splitRead.current++;
     setSplitLeaf('');
@@ -944,17 +955,33 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
-  const mobileReturnToChat = useRef(false);
+  const focusWindow = (key: AppId) => {
+    windows((prev) => {
+      const target = prev.find((w) => w.id === key);
+      if (!target) return prev;
+      return [...prev.filter((w) => w.id !== key), { ...target, hidden: false }];
+    });
+  };
   const close = (key: AppId) => {
     if (key === 'models' && !canLeaveModels()) return;
     if ((key === 'notes' || key === 'files') && !canLeaveEditor(key)) return;
     if (key === 'lorebooks' && !canLeaveBooks()) return;
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
+    if (isCanvasWindowId(key)) {
+      setCanvasOrigins((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
     windows((prev) => prev.filter((w) => w.id !== key));
-    if (mobile && (key === 'canvas' || isCanvasWindowId(key)) && mobileReturnToChat.current) {
-      mobileReturnToChat.current = false;
+    if (mobile && mobileReturnToChat.current === key && sheet === 'peek') {
+      mobileReturnToChat.current = null;
       setSheet('full');
+    } else if (mobileReturnToChat.current === key) {
+      mobileReturnToChat.current = null;
     }
   };
   const quietRefreshCatalog = () => {
@@ -995,11 +1022,25 @@ function Bloom() {
     const [name, selected] = value.split(':');
     const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
-    if (key === 'canvas' || key === 'chats' || isCanvasWindowId(key))
+    if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
-    if (name === 'canvas' && selected) setCanvas(selected);
+    if (isCanvasWindowId(key) && selected) {
+      const originThread =
+        !mobile && source === 'second' && other && otherThread ? otherThread : thread;
+      const hit = originThread?.turns.find((x) => x.id === selected);
+      setCanvasOrigins((prev) => ({
+        ...prev,
+        [key]: {
+          chatId: originThread.chat.id,
+          leaf: originThread.chat.leaf || undefined,
+          thread: originThread,
+          title: hit ? titleOfHtml(hit.content, 'Canvas') : prev[key]?.title || 'Canvas',
+        },
+      }));
+    }
+    if (key === 'canvas' && selected) setCanvas(selected);
     if (mobile && sheet === 'full') {
-      if (name === 'canvas') mobileReturnToChat.current = true;
+      mobileReturnToChat.current = name === 'canvas' ? key : null;
       setSheet('peek');
     }
     windows((prev) => {
@@ -1195,13 +1236,17 @@ function Bloom() {
     }
     if (key !== 'appearance' && isCanvasWindowId(key)) {
       const turnId = canvasTurnFromWindowId(key);
+      const origin = canvasOrigins[key];
       const pinnedThread =
-        (!mobile && appOwners[key] === 'second' && other && threads[other]) || threads[id];
+        (origin?.leaf && origin.chatId === other && origin.leaf === splitLeaf && splitThread) ||
+        (origin ? threads[origin.chatId] || origin.thread : undefined) ||
+        threads[id];
       return (
         <Canvas
           key={key}
           roomId={room.id}
           selected={turnId}
+          pinned
           libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
           thread={pinnedThread}
           character={room.card.name}
@@ -1210,6 +1255,7 @@ function Bloom() {
           model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={(appId) => open('vault-' + appId)}
+          onCloseWindow={() => close(key)}
           busy={data.jobs.some((job) => job.chat === pinnedThread.chat.id && job.status === 'running')}
         />
       );
@@ -1832,7 +1878,9 @@ function Bloom() {
         </div>
       )}
       <div className="windows">
-        {wins.map((w) => (
+        {[...wins]
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((w) => (
           <Window
             key={w.id}
             title={appTitle(w.id)}
@@ -1841,6 +1889,7 @@ function Bloom() {
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
+            zIndex={wins.indexOf(w) + 1}
             focus={() => {
               if (w !== wins.at(-1)) windows((prev) => [...prev.filter((v) => v.id !== w.id), w]);
             }}
@@ -1893,6 +1942,7 @@ function Bloom() {
             label="Home"
             icon="House"
             run={() => {
+              mobileReturnToChat.current = null;
               windows(wins.map((w) => ({ ...w, hidden: true })));
               setSheetHeight(null);
               setSheet('peek');
@@ -1904,6 +1954,7 @@ function Bloom() {
             icon="MessageCircle"
             active={visible}
             run={() => {
+              mobileReturnToChat.current = null;
               setSheetHeight(null);
               setSheet(sheet === 'peek' ? 'full' : 'peek');
             }}
@@ -1942,8 +1993,10 @@ function Bloom() {
                     pin(arr);
                   }}
                   onClick={() =>
-                    win && !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
-                      ? patch(key, { hidden: true })
+                    win
+                      ? !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
+                        ? patch(key, { hidden: true })
+                        : focusWindow(key)
                       : open(key)
                   }
                 >
@@ -2030,7 +2083,7 @@ function Bloom() {
               .reverse()
               .map((w) => (
                 <div className="row" key={w.id}>
-                  <button className="line" onClick={() => open(w.id)}>
+                  <button className="line" onClick={() => { popup(''); focusWindow(w.id); }}>
                     <Badge id={w.id} mark={vault.get(w.id)?.linkIcon} title={appTitle(w.id)} />
                     {appTitle(w.id)}
                   </button>
