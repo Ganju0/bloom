@@ -339,3 +339,77 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('shared vault apps across rooms keep single app code/versions with isolated per-room saves and groupClone sharing', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-shared-apps-'));
+  const { fetcher } = makeFetcher('ok');
+  const core = createCore(join(dir, 'bloom.db'), { fetcher });
+  try {
+    const chatA = core.state().chats[0].id;
+    const roomA = core.state().chats[0].room;
+    const roomBRes = await core.action('saveCard', { version: 2, fields: { name: 'Tavern', first_mes: 'Welcome.', description: 'A tavern.' } });
+    const roomB = roomBRes.room;
+
+    // Create Vault app in Room A with initial save state
+    const saved = await core.action('vaultSaveApp', {
+      room: roomA,
+      title: 'Shared Tracker',
+      html: '<!doctype html><html><body>v1</body></html>',
+    });
+    const appId = saved.app.id;
+    await core.action('vaultSaveState', { room: roomA, appId, version: 1, state: { hp: 100, where: 'roomA' } });
+
+    // Share into Room B without duplicating app code/versions
+    const shared = await core.action('vaultShareApp', { appId, targetRoom: roomB, fromRoom: roomA, copyState: true });
+    assert.equal(shared.app.id, appId);
+    assert.equal(shared.app.room, roomB);
+    assert.equal(shared.app.homeRoom, roomA);
+    assert.equal(shared.app.shared, true);
+
+    // Room B gets copied initial save, then diverges cleanly without affecting Room A
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, roomB).state), { hp: 100, where: 'roomA' });
+    await core.action('vaultSaveState', { room: roomB, appId, version: 1, state: { hp: 42, where: 'roomB' } });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, roomA).state), { hp: 100, where: 'roomA' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, roomB).state), { hp: 42, where: 'roomB' });
+
+    // Updating code in home Room A updates version seen by Room B (single source of truth)
+    await core.action('vaultSaveApp', {
+      room: roomA,
+      appId,
+      title: 'Shared Tracker',
+      html: '<!doctype html><html><body>v2</body></html>',
+      note: 'Upgrade to v2',
+    });
+    assert.equal(core.vaultApp(appId, roomB).version, 2);
+    assert.ok(core.vaultApp(appId, roomB).html.includes('v2'));
+
+    // Launchers expose app in both rooms with distinct shared flags
+    const st = core.state();
+    const launcherA = st.rooms.find((r) => r.id === roomA).vaultApps.find((a) => a.id === appId);
+    const launcherB = st.rooms.find((r) => r.id === roomB).vaultApps.find((a) => a.id === appId);
+    assert.ok(launcherA && !launcherA.shared);
+    assert.ok(launcherB && launcherB.shared && launcherB.homeRoom === roomA);
+
+    // groupClone with apps:true shares the same appId instead of duplicating HTML
+    const cloned = await core.action('groupClone', {
+      sourceRoom: roomA,
+      sourceChat: chatA,
+      name: 'Party Room',
+      members: [roomA, roomB],
+      options: { apps: true },
+    });
+    const groupRoom = cloned.room;
+    const groupLauncher = core.state().rooms.find((r) => r.id === groupRoom).vaultApps.find((a) => a.id === appId);
+    assert.ok(groupLauncher, 'groupClone should share the existing appId into the new group room');
+    assert.equal(groupLauncher.shared, true);
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, groupRoom).state), { hp: 100, where: 'roomA' });
+
+    // Unsharing from Room B removes it there while leaving Room A intact
+    await core.action('vaultUnshareApp', { appId, room: roomB });
+    assert.equal(core.vaultApp(appId, roomB), null);
+    assert.ok(core.vaultApp(appId, roomA));
+  } finally {
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

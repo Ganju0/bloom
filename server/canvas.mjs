@@ -57,6 +57,29 @@ CREATE TABLE IF NOT EXISTS vault_app_versions (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS vault_app_versions_app ON vault_app_versions(app_id, version DESC);
+
+CREATE TABLE IF NOT EXISTS vault_app_availability (
+  app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  chat_id TEXT REFERENCES chats ON DELETE SET NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (app_id, room)
+);
+CREATE INDEX IF NOT EXISTS vault_app_availability_room ON vault_app_availability(room, enabled);
+
+CREATE TABLE IF NOT EXISTS vault_app_saves (
+  id TEXT PRIMARY KEY,
+  app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  chat_id TEXT REFERENCES chats ON DELETE SET NULL,
+  label TEXT NOT NULL DEFAULT 'Default',
+  state TEXT,
+  updated_at INTEGER NOT NULL,
+  UNIQUE (app_id, room)
+);
+CREATE INDEX IF NOT EXISTS vault_app_saves_room ON vault_app_saves(room, app_id);
 `;
 
 const MAX_SAVE_VERSIONS = 50;
@@ -398,16 +421,40 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
 
   // --- HTML Vault (Save to Apps) ---
 
-  function formatVaultApp(row) {
+  function readRoomState(appId, roomId) {
+    const row = one('SELECT state FROM vault_app_saves WHERE app_id=? AND room=?', appId, roomId);
+    if (row) return row.state;
+    const app = one('SELECT room, state FROM vault_apps WHERE id=?', appId);
+    if (app && app.room === roomId) return app.state ?? null;
+    return null;
+  }
+
+  function isAvailableInRoom(appId, roomId) {
+    const app = one('SELECT id, room, deleted_at FROM vault_apps WHERE id=?', appId);
+    if (!app || app.deleted_at) return false;
+    if (app.room === roomId) return true;
+    return Boolean(one('SELECT 1 FROM vault_app_availability WHERE app_id=? AND room=? AND enabled=1', appId, roomId));
+  }
+
+  function formatVaultApp(row, forRoom = null) {
     if (!row) return null;
+    const room = forRoom || row.room;
+    const roomState = readRoomState(row.id, room);
+    const sharedRooms = all(
+      'SELECT room FROM vault_app_availability WHERE app_id=? AND enabled=1 ORDER BY created_at',
+      row.id,
+    ).map((r) => r.room);
     return {
       id: row.id,
-      room: row.room,
+      room,
+      homeRoom: row.room,
+      shared: room !== row.room,
+      sharedRooms: sharedRooms.length ? sharedRooms : [row.room],
       title: row.title,
       description: row.description,
       version: row.version,
       bytes: Buffer.byteLength(row.html || ''),
-      hasState: row.state != null,
+      hasState: roomState != null,
       sourceChat: row.source_chat || undefined,
       sourceTurn: row.source_turn || undefined,
       createdAt: row.created_at,
@@ -456,7 +503,14 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         cleanNote || `Updated to v${nextVersion}`,
         now,
       );
-      return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', existing.id));
+      run(
+        'INSERT OR IGNORE INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at) VALUES(?,?,1,NULL,?,?)',
+        existing.id,
+        roomId,
+        now,
+        now,
+      );
+      return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', existing.id), roomId);
     }
 
     const id = randomUUID();
@@ -484,15 +538,81 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       cleanNote || 'Saved from Canvas',
       now,
     );
-    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', id));
+    run(
+      'INSERT OR IGNORE INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at) VALUES(?,?,1,NULL,?,?)',
+      id,
+      roomId,
+      now,
+      now,
+    );
+    if (initialState != null) {
+      run(
+        'INSERT OR REPLACE INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at) VALUES(?,?,?,NULL,?,?,?)',
+        randomUUID(),
+        id,
+        roomId,
+        'Default',
+        initialState,
+        now,
+      );
+    }
+    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', id), roomId);
   }
 
-  function getVaultApp(appId) {
-    return one('SELECT * FROM vault_apps WHERE id=?', appId);
+  function getVaultApp(appId, roomId = '') {
+    const app = one('SELECT * FROM vault_apps WHERE id=?', appId);
+    if (!app || app.deleted_at) return app;
+    if (roomId) {
+      if (!isAvailableInRoom(appId, roomId)) return null;
+      return { ...app, room: roomId, homeRoom: app.room, state: readRoomState(appId, roomId) };
+    }
+    return { ...app, homeRoom: app.room, state: readRoomState(appId, app.room) };
+  }
+
+  function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null } = {}) {
+    const app = one('SELECT * FROM vault_apps WHERE id=? AND deleted_at IS NULL', appId);
+    check(app, 'Saved app not found.');
+    const target = one('SELECT id FROM rooms WHERE id=?', targetRoomId);
+    check(target, 'Target room not found.');
+    const now = Date.now();
+    run(
+      `INSERT INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
+       VALUES(?,?,1,NULL,?,?)
+       ON CONFLICT(app_id,room) DO UPDATE SET enabled=1, updated_at=excluded.updated_at`,
+      app.id,
+      targetRoomId,
+      now,
+      now,
+    );
+    if (copyState) {
+      const sourceState = readRoomState(app.id, fromRoom || app.room);
+      if (sourceState != null) {
+        run(
+          `INSERT INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
+           VALUES(?,?,?,NULL,'Default',?,?)
+           ON CONFLICT(app_id,room) DO UPDATE SET state=excluded.state, updated_at=excluded.updated_at`,
+          randomUUID(),
+          app.id,
+          targetRoomId,
+          sourceState,
+          now,
+        );
+      }
+    }
+    return formatVaultApp(app, targetRoomId);
+  }
+
+  function unshareVaultApp(appId, roomId) {
+    const app = one('SELECT * FROM vault_apps WHERE id=?', appId);
+    check(app, 'Saved app not found.');
+    check(app.room !== roomId, 'Use Trash to remove an app from its home room.');
+    run('DELETE FROM vault_app_availability WHERE app_id=? AND room=?', app.id, roomId);
+    return { unshared: true, appId: app.id, room: roomId };
   }
 
   function listVaultAppVersions(roomId, appId) {
-    const app = one('SELECT id, version FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(isAvailableInRoom(appId, roomId), 'Saved app not found in this room.');
+    const app = one('SELECT id, version FROM vault_apps WHERE id=?', appId);
     check(app, 'Saved app not found in this room.');
     const rows = all(
       `SELECT id, version, title, note, length(html) AS chars, created_at
@@ -546,12 +666,26 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function saveVaultState(roomId, appId, stateObj, version) {
-    const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(isAvailableInRoom(appId, roomId), 'Saved app not found in this room.');
+    const app = one('SELECT id, room, version, deleted_at FROM vault_apps WHERE id=?', appId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     check(version === undefined || version === app.version, 'App changed. Reopen it before saving.');
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'App save too large.');
-    run('UPDATE vault_apps SET state=?, updated_at=? WHERE id=?', encoded, Date.now(), app.id);
+    const now = Date.now();
+    run(
+      `INSERT INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
+       VALUES(?,?,?,NULL,'Default',?,?)
+       ON CONFLICT(app_id,room) DO UPDATE SET state=excluded.state, updated_at=excluded.updated_at`,
+      randomUUID(),
+      app.id,
+      roomId,
+      encoded,
+      now,
+    );
+    if (app.room === roomId) {
+      run('UPDATE vault_apps SET state=?, updated_at=? WHERE id=?', encoded, now, app.id);
+    }
     return { saved: true };
   }
 
@@ -614,14 +748,18 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     }
 
     const vaultRows = all(
-      'SELECT * FROM vault_apps WHERE room=? ORDER BY updated_at DESC',
+      `SELECT DISTINCT a.* FROM vault_apps a
+       LEFT JOIN vault_app_availability av ON av.app_id = a.id AND av.room = ? AND av.enabled = 1
+       WHERE a.room = ? OR (av.room IS NOT NULL AND a.deleted_at IS NULL)
+       ORDER BY a.updated_at DESC`,
+      roomId,
       roomId,
     );
     const vaultApps = [];
     const trashedApps = [];
     for (const r of vaultRows) {
-      if (r.deleted_at) trashedApps.push(formatVaultApp(r));
-      else vaultApps.push(formatVaultApp(r));
+      if (r.deleted_at) trashedApps.push(formatVaultApp(r, roomId));
+      else vaultApps.push(formatVaultApp(r, roomId));
     }
 
     return {
@@ -655,6 +793,10 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     listVaultAppVersions,
     rollbackVaultApp,
     saveVaultState,
+    readRoomState,
+    isAvailableInRoom,
+    shareVaultApp,
+    unshareVaultApp,
     deleteVaultApp,
     restoreVaultApp,
     listLibrary,

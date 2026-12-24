@@ -609,6 +609,26 @@ function ChatBar({
               <span>Edit app</span>
             </button>
           )}
+          {app.shared && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vaultMenuItem"
+              onClick={async () => {
+                setMenuOpen(false);
+                try {
+                  await api('vaultUnshareApp', { appId: app.id, room: app.room });
+                  await sync();
+                  onDeleted?.(app.title);
+                } catch (e) {
+                  report(e instanceof Error ? e.message : 'Could not remove shared app from room.');
+                }
+              }}
+            >
+              <Icon name="X" size={14} />
+              <span>Remove from this room</span>
+            </button>
+          )}
           <hr className="vaultMenuDivider" />
           {!paused && port && (
             <>

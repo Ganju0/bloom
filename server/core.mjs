@@ -141,6 +141,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'chat_id')) {
     run('ALTER TABLE vault_apps ADD COLUMN chat_id TEXT REFERENCES chats ON DELETE SET NULL');
   }
+  // Backfill room availability & per-room save separation for existing Vault apps
+  run(`INSERT OR IGNORE INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
+       SELECT id,room,1,chat_id,created_at,updated_at FROM vault_apps WHERE deleted_at IS NULL`);
+  for (const row of all('SELECT id,room,state,updated_at FROM vault_apps WHERE state IS NOT NULL')) {
+    run(
+      `INSERT OR IGNORE INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
+       VALUES(?,?,?,NULL,'Default',?,?)`,
+      uid(),
+      row.id,
+      row.room,
+      row.state,
+      row.updated_at,
+    );
+  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -3582,34 +3596,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
 
         if (opts.apps) {
-          const srcVaultApps = all('SELECT id,title,description,html,version,state,created_at,updated_at FROM vault_apps WHERE room=? AND deleted_at IS NULL', sourceRoomId);
+          const srcVaultApps = all(
+            `SELECT DISTINCT a.id FROM vault_apps a
+             LEFT JOIN vault_app_availability av ON av.app_id=a.id AND av.room=? AND av.enabled=1
+             WHERE (a.room=? OR av.room IS NOT NULL) AND a.deleted_at IS NULL`,
+            sourceRoomId,
+            sourceRoomId,
+          );
           for (const va of srcVaultApps) {
-            const newAppId = uid();
-            run(
-              'INSERT INTO vault_apps(id,room,title,description,html,version,state,source_chat,source_turn,created_at,updated_at,deleted_at) VALUES(?,?,?,?,?,?,?,NULL,NULL,?,?,NULL)',
-              newAppId,
-              groupId,
-              va.title,
-              va.description,
-              va.html,
-              va.version,
-              va.state,
-              va.created_at,
-              va.updated_at,
-            );
-            const vers = all('SELECT version,title,html,note,created_at FROM vault_app_versions WHERE app_id=? ORDER BY version', va.id);
-            for (const v of vers) {
-              run(
-                'INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,?,?,?,?,?)',
-                uid(),
-                newAppId,
-                v.version,
-                v.title,
-                v.html,
-                v.note,
-                v.created_at,
-              );
-            }
+            canvas.shareVaultApp(va.id, groupId, { copyState: true, fromRoom: sourceRoomId });
           }
         }
 
@@ -4068,8 +4063,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultBindChat') {
       const room = getRoom(p.room).id;
+      ensure(canvas.isAvailableInRoom(p.appId, room), 'App not found in this room.');
       const appRow = ensure(
-        one('SELECT id,room,title,chat_id FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', p.appId, room),
+        one('SELECT id,room,title,chat_id FROM vault_apps WHERE id=? AND deleted_at IS NULL', p.appId),
         'App not found in this room.',
       );
       let chatId = null;
@@ -4080,7 +4076,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(target.room === room, 'Choose a chat from this room.');
         chatId = target.id;
       }
-      run('UPDATE vault_apps SET chat_id=? WHERE id=? AND room=?', chatId, appRow.id, room);
+      run(
+        `INSERT INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
+         VALUES(?,?,1,?,?,?)
+         ON CONFLICT(app_id,room) DO UPDATE SET chat_id=excluded.chat_id, updated_at=excluded.updated_at`,
+        appRow.id,
+        room,
+        chatId,
+        Date.now(),
+        Date.now(),
+      );
+      if (appRow.room === room) run('UPDATE vault_apps SET chat_id=? WHERE id=?', chatId, appRow.id);
       changed(chatId || '');
       return { chatId };
     } else if (type === 'vaultAppVersions') {
@@ -4108,6 +4114,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const app = transaction(() => canvas.restoreVaultApp(p.room, p.appId));
       changed();
       return { app };
+    } else if (type === 'vaultShareApp') {
+      getRoom(p.targetRoom);
+      if (p.fromRoom) getRoom(p.fromRoom);
+      const app = transaction(() =>
+        canvas.shareVaultApp(p.appId, p.targetRoom, { copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null }),
+      );
+      changed();
+      return { app };
+    } else if (type === 'vaultUnshareApp') {
+      getRoom(p.room);
+      const res = transaction(() => canvas.unshareVaultApp(p.appId, p.room));
+      tasks.revokeInvalid();
+      changed();
+      return res;
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'appInstall') {
@@ -4569,6 +4589,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           run('DELETE FROM pictures WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
           run('UPDATE jobs SET chat=NULL, target=NULL WHERE chat=?', chat.id);
           run('UPDATE vault_apps SET chat_id=NULL WHERE chat_id=?', chat.id);
+          run('UPDATE vault_app_availability SET chat_id=NULL WHERE chat_id=?', chat.id);
           run('UPDATE chats SET leaf=NULL WHERE id=?', chat.id);
           run('UPDATE turns SET parent=NULL WHERE chat=?', chat.id);
           run('DELETE FROM turns WHERE chat=?', chat.id);
@@ -4800,8 +4821,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(roomId);
       return canvas.listLibrary(roomId, chatId || '');
     },
-    vaultApp: (appId) => {
-      const app = canvas.getVaultApp(appId);
+    vaultApp: (appId, roomId = '') => {
+      const app = canvas.getVaultApp(appId, roomId);
       return app && !app.deleted_at ? app : null;
     },
     canvasDownload: (turnId) => {

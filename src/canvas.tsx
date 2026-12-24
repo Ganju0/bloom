@@ -338,7 +338,7 @@ export function VaultFrame({
         sandbox="allow-scripts"
         ref={frame}
         key={`vault:${app.id}:${app.version}:${reloadKey}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
       />
       {error && <small role="alert">{error}</small>}
     </>

@@ -24,8 +24,10 @@ export function vaultChat({db, one, run, getChat, getRoom, getTurn, tree, checkB
   function checkApp({appId, room, version}) {
     if (!one("SELECT 1 FROM installed_apps WHERE id='builtin-canvas' AND paused=0"))
       throw Error('Canvas is paused. Resume it in Settings → Apps.');
-    if (!one(`SELECT 1 FROM vault_apps WHERE id=? AND room=? AND version=? AND deleted_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM room_trash WHERE room=?)`,appId,room,version,room))
+    if (!one(`SELECT 1 FROM vault_apps a
+      WHERE a.id=? AND a.version=? AND a.deleted_at IS NULL
+      AND (a.room=? OR EXISTS (SELECT 1 FROM vault_app_availability av WHERE av.app_id=a.id AND av.room=? AND av.enabled=1))
+      AND NOT EXISTS (SELECT 1 FROM room_trash WHERE room=?)`,appId,version,room,room,room))
       throw Error('App unavailable or changed. Reopen it in this room.');
   }
 

@@ -50,16 +50,19 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
   // One indexed lookup per launcher within one statement. Never send input,
   // output or the connection profile on the state feed.
   function launchers() {
-    return all(`SELECT a.id,a.room,a.title,a.version,a.source_turn AS sourceTurn,a.chat_id AS chatId,a.html,
+    return all(`SELECT a.id,av.room AS room,a.room AS homeRoom,a.title,a.version,a.source_turn AS sourceTurn,
+      COALESCE(av.chat_id, CASE WHEN av.room = a.room THEN a.chat_id ELSE NULL END) AS chatId,a.html,
       t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
       t.output_tokens AS outputTokens,t.result IS NOT NULL AS available
-      FROM vault_apps a LEFT JOIN vault_tasks t ON t.rowid=(
+      FROM vault_app_availability av
+      JOIN vault_apps a ON a.id = av.app_id
+      LEFT JOIN vault_tasks t ON t.rowid=(
         SELECT rowid FROM vault_tasks WHERE app=a.id AND version=a.version ORDER BY rowid DESC LIMIT 1
-      ) WHERE a.deleted_at IS NULL ORDER BY a.created_at,a.id`).map(
-      ({id,room,title,version,sourceTurn,chatId,html,taskId,...metadata})=>{
+      ) WHERE av.enabled = 1 AND a.deleted_at IS NULL ORDER BY a.created_at,a.id,av.room`).map(
+      ({id,room,homeRoom,title,version,sourceTurn,chatId,html,taskId,...metadata})=>{
         const themeColor = themeColorOf(html);
         return {
-          id,room,title,version,sourceTurn,
+          id,room,homeRoom,shared: room !== homeRoom,title,version,sourceTurn,
           ...(chatId && {chatId}),
           ...(themeColor && {themeColor}),
           ...(taskId && {task:{id:taskId,...metadata}}),
