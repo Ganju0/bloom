@@ -1240,7 +1240,7 @@ function Bloom() {
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
-        openChat={cid=>{choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
+        openChat={cid=>{forceOpenChatRef.current=cid;choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
         profile={requestProfile} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
