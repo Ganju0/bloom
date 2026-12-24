@@ -15,11 +15,13 @@ export function useChatWindows(split: boolean, width: number) {
       h: height,
     };
     const saved = frames[index] || original;
-    const cw = clamp(saved.w, 326, innerWidth - 12),
+    const maxW = Math.max(326, innerWidth - (split && index === 0 ? 388 : 12));
+    const cw = clamp(saved.w, 326, maxW),
       ch = clamp(saved.h, 240, height);
+    const minX = split && index === 0 ? Math.min(382, Math.max(6, innerWidth - cw - 6)) : 6;
     const rect = {
-      x: clamp(saved.x, 6, innerWidth - cw - 6),
-      y: clamp(saved.y, 6, innerHeight - ch - 40),
+      x: clamp(saved.x, minX, Math.max(minX, innerWidth - cw - 6)),
+      y: clamp(saved.y, 6, Math.max(6, innerHeight - ch - 40)),
       w: cw,
       h: ch,
     };

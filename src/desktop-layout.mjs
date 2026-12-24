@@ -93,8 +93,8 @@ export function cycleWindowFocus(wins, direction = 1) {
  * @returns {{ x: number; y: number; w: number; h: number }}
  */
 export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 34, minW = 280, minH = 180) {
-  const maxW = Math.max(120, Math.floor(Number(viewportW) || 1280));
-  const maxH = Math.max(120, Math.floor((Number(viewportH) || 720) - taskbarH));
+  const maxW = Math.max(0, Math.floor(Number(viewportW) || 1280));
+  const maxH = Math.max(0, Math.floor((Number(viewportH) || 720) - taskbarH));
   const effMinW = Math.min(minW, maxW);
   const effMinH = Math.min(minH, maxH);
   const rawW = Number(rect?.w);
@@ -117,22 +117,23 @@ export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 34, minW 
  * @param {number} viewportH
  * @returns {{ wins: Array<{ id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean; fullscreen?: boolean; restore?: { x: number; y: number; w: number; h: number } }>; chatFrames: Array<{ x: number; y: number; w: number; h: number } | undefined>; chatOpen: boolean }}
  */
-export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH) {
+export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH, workspaceW = viewportW) {
   const allowed = new Set(allowedIds || []);
   const seen = new Set();
   const wins = [];
+  const winAreaW = Number.isFinite(Number(workspaceW)) && Number(workspaceW) > 0 ? Number(workspaceW) : viewportW;
   if (raw && Array.isArray(raw.wins)) {
     for (const item of raw.wins) {
       if (!item || typeof item.id !== 'string' || !allowed.has(item.id) || seen.has(item.id)) continue;
       seen.add(item.id);
       const entry = {
         id: item.id,
-        rect: clampWindowRect(item.rect, viewportW, viewportH),
+        rect: clampWindowRect(item.rect, winAreaW, viewportH),
       };
       if (item.hidden) entry.hidden = true;
       if (item.fullscreen) entry.fullscreen = true;
       if (item.restore && typeof item.restore === 'object') {
-        entry.restore = clampWindowRect(item.restore, viewportW, viewportH);
+        entry.restore = clampWindowRect(item.restore, winAreaW, viewportH);
       }
       wins.push(entry);
     }

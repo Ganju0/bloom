@@ -176,17 +176,25 @@ function Bloom() {
   );
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
+  const forceOpenChatRef = useRef<string | null>(null);
+  const splitTransitionRef = useRef(false);
+
   // Restore saved per-chat window arrangement when switching primary chats or rooms.
   useEffect(() => {
     if (!data || !room || !id) return;
     if (arrangementChat === id) return;
     const saved = arrangements[id];
     if (saved) {
-      const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight);
+      const nextChatOpen = forceOpenChatRef.current === id ? true : (saved.chatOpen ?? true);
+      if (forceOpenChatRef.current === id) forceOpenChatRef.current = null;
+      const restoreRight = nextChatOpen ? width + 12 + (other ? 376 : 0) : 0;
+      const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
+      const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
       windows(normalized.wins as Win[]);
       desktop.restore(normalized.chatFrames);
-      setChatOpen(normalized.chatOpen);
+      setChatOpen(nextChatOpen);
     } else {
+      if (forceOpenChatRef.current === id) forceOpenChatRef.current = null;
       windows([]);
       desktop.reset();
       setChatOpen(true);
@@ -197,11 +205,29 @@ function Bloom() {
   // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
     if (!id || arrangementChat !== id) return;
+    if (splitTransitionRef.current) {
+      splitTransitionRef.current = false;
+      return;
+    }
     const snap = serializeWindowArrangement(wins, desktop.frames, chatOpen);
-    const serialized = JSON.stringify(snap);
+    const isDefault = snap.wins.length === 0 && !snap.chatFrames && snap.chatOpen === true;
     setArrangements((prev) => {
-      if (JSON.stringify(prev[id]) === serialized) return prev;
-      const next: Record<string, SavedArrangement> = { ...prev, [id]: snap as SavedArrangement };
+      if (isDefault) {
+        if (!prev[id]) return prev;
+        const next = { ...prev };
+        delete next[id];
+        return next;
+      }
+      const prevSnap = prev[id];
+      const merged =
+        !snap.chatFrames && other && prevSnap?.chatFrames
+          ? { ...snap, chatFrames: prevSnap.chatFrames }
+          : snap;
+      const serialized = JSON.stringify(merged);
+      if (JSON.stringify(prevSnap) === serialized) return prev;
+      const next: Record<string, SavedArrangement> = { ...prev };
+      delete next[id];
+      next[id] = merged as SavedArrangement;
       const keys = Object.keys(next);
       if (keys.length > 100) {
         for (const oldKey of keys.slice(0, keys.length - 100)) {
@@ -749,7 +775,8 @@ function Bloom() {
     if (!canLeaveModels() || !canLeaveBooks() || !canLeaveEditor('files') || !canLeaveEditor('notes')) return;
     resetSwapTab();
     ++navigation.current;
-    desktop.reset();
+    splitTransitionRef.current = true;
+        desktop.reset();
     setRoom(rid);
     setRequestedDraft(undefined);
     setCanvas('');
@@ -767,7 +794,8 @@ function Bloom() {
     popup('');
   };
   const openSplitBranch = async (chatId: string, leafId: string) => {
-    desktop.reset();
+    splitTransitionRef.current = true;
+        desktop.reset();
     setChatOpen(true);
     setSplit(chatId);
     setSplitLeaf(leafId);
@@ -1423,7 +1451,8 @@ function Bloom() {
     }
   };
   async function toggleSplit() {
-    desktop.reset();
+    splitTransitionRef.current = true;
+        desktop.reset();
     if (other) {
       if (owner === 'second') popup('');
       setSplit('');
