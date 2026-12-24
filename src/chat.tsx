@@ -816,18 +816,15 @@ export function ChatPane(p: ChatProps) {
   }, [thread.turns]);
   const recent = path.at(-1);
   const compact = !!p.compact && !secondary;
-  const latestAssistant = useMemo(() => {
+  const compactReplyText = useMemo(() => {
     for (let i = path.length - 1; i >= 0; i--) {
-      if (path[i].role === 'assistant') return path[i];
+      if (path[i].role === 'assistant') {
+        const text = visibleReply(path[i].content);
+        if (text) return text;
+      }
     }
-    return undefined;
+    return '';
   }, [path]);
-  const compactReplyText =
-    recent?.role === 'assistant'
-      ? visibleReply(recent.content)
-      : latestAssistant
-        ? visibleReply(latestAssistant.content)
-        : '';
   const guideable = recent?.role === 'assistant' && recent.parent;
 
   const chatPanel = useRef<HTMLElement>(null);
