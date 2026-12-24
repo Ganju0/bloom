@@ -16,14 +16,15 @@
     "test:reconnect": "node tests/reconnect.mjs"
   },
   "dependencies": {
+    "@mariozechner/pi-agent-core": "^0.73.1",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
-    "typescript": "5.9.3",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
-    "playwright": "1.58.2"
+    "esbuild": "0.28.2",
+    "playwright": "1.58.2",
+    "typescript": "5.9.3"
   }
 }
