@@ -508,7 +508,7 @@ test('named desktop configurations save and restore look, theme, decoration, and
     assert.equal(restored.applied, true);
     assert.equal(restored.windows[0].id, 'notes');
     assert.equal(core.state().desktopAppearances.chats[chat].data.look.accent, '#fabd2f');
-    assert.ok(core.decoration('chat', room, chat)?.html.includes('ON AIR'));
+    assert.ok(core.decoration(room, 'chat', chat)?.html.includes('ON AIR'));
 
     // Undo restores "Troubleshooting Workspace" look cleanly
     await core.action('desktopUndo', { room, chat, id: restored.historyId });
