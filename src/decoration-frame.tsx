@@ -57,6 +57,7 @@ export function DecorationFrame({ room, chatId, decoration, values, revision, on
         session?: string;
       } | null;
       if (message?.type === 'bloom:visual-check' && onVisualCheck) {
+        if (!session || message.session !== session) return;
         if (message.room !== room || message.scope !== decoration.source || message.chat !== identity) return;
         const m = message as Record<string, unknown>;
         onVisualCheck({
@@ -82,7 +83,7 @@ export function DecorationFrame({ room, chatId, decoration, values, revision, on
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [room, identity, decoration.source, onVisualCheck, revision]);
+  }, [room, identity, decoration.source, onVisualCheck, revision, session]);
 
   useEffect(() => {
     if (!session) return;

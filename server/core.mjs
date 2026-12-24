@@ -4105,11 +4105,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return res;
     } else if (type === 'displayVisualCheck') {
       const chat = getChat(p.chat);
-      const visualCheck = values.recordVisualCheck(chat.id, p);
+      const visualCheck = values.recordVisualCheck(chat.id, chat.leaf || '', p);
       return { visualCheck };
     } else if (type === 'displayVisualCheckClear') {
       const chat = getChat(p.chat);
-      values.clearVisualCheck(chat.id);
+      values.clearVisualCheck(chat.id, chat.leaf || '');
       return { cleared: true };
     } else if (type === 'vaultRestoreApp') {
       getRoom(p.room);

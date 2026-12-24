@@ -273,30 +273,42 @@ export function sanitizeVisualSnapshot(raw = {}) {
 
 export function displayValues({ one, run, isPaused = () => false }) {
   const visualChecks = new Map();
+  const vcKey = (chatId, leaf) => `${chatId}:${leaf || ''}`;
 
-  function recordVisualCheck(chatId, raw) {
+  function recordVisualCheck(chatId, leafOrRaw, maybeRaw) {
     if (!chatId) return null;
+    const hasLeaf = typeof leafOrRaw === 'string' || leafOrRaw === null;
+    const leaf = hasLeaf ? leafOrRaw : '';
+    const raw = hasLeaf ? maybeRaw : leafOrRaw;
     const snap = sanitizeVisualSnapshot(raw);
-    const entry = visualChecks.get(chatId) || {};
+    const key = vcKey(chatId, leaf);
+    const entry = visualChecks.get(key) || {};
     entry[snap.surface === 'decoration' ? 'decoration' : 'liveView'] = snap;
-    visualChecks.set(chatId, entry);
+    visualChecks.set(key, entry);
     return snap;
   }
 
-  function getVisualCheck(chatId) {
-    if (!chatId || !visualChecks.has(chatId)) return null;
-    const entry = visualChecks.get(chatId);
-    const surfaces = Object.values(entry);
+  function getVisualCheck(chatId, leaf = '', currentViewRevision = null) {
+    if (!chatId) return null;
+    const entry = visualChecks.get(vcKey(chatId, leaf));
+    if (!entry) return null;
+    const liveView =
+      entry.liveView &&
+      (currentViewRevision === null || entry.liveView.revision === currentViewRevision)
+        ? entry.liveView
+        : null;
+    const decoration = entry.decoration || null;
+    const surfaces = [liveView, decoration].filter(Boolean);
     if (!surfaces.length) return null;
     return {
-      ...(entry.liveView ? { liveView: entry.liveView } : {}),
-      ...(entry.decoration ? { decoration: entry.decoration } : {}),
+      ...(liveView ? { liveView } : {}),
+      ...(decoration ? { decoration } : {}),
       hasIssues: surfaces.some((s) => s.hasIssues),
     };
   }
 
-  function clearVisualCheck(chatId) {
-    if (chatId) visualChecks.delete(chatId);
+  function clearVisualCheck(chatId, leaf = '') {
+    if (chatId) visualChecks.delete(vcKey(chatId, leaf));
   }
   const empty = () => ({ revision: 0, values: {} });
 
@@ -370,6 +382,8 @@ export function displayValues({ one, run, isPaused = () => false }) {
               ...(target.block ? { block: target.block } : {}),
               problem: target.reason,
             }));
+          const curViewRev = Number.isInteger(ctx.scene?.revision) ? ctx.scene.revision : null;
+          const vc = getVisualCheck(chat.id, chat.leaf || '', curViewRev);
           value = {
             revision: document.revision,
             staged: changed,
@@ -377,13 +391,9 @@ export function displayValues({ one, run, isPaused = () => false }) {
             bindings: { decoration: ctx.decoration, view: ctx.view },
             targets,
             unbound,
-            viewRevision: Number.isInteger(ctx.scene?.revision) ? ctx.scene.revision : null,
-            visibility: (() => {
-              const vc = getVisualCheck(chat.id);
-              if (!vc) return 'unknown';
-              return vc.hasIssues ? 'issues' : 'verified';
-            })(),
-            ...(getVisualCheck(chat.id) ? { visualCheck: getVisualCheck(chat.id) } : {}),
+            viewRevision: curViewRev,
+            visibility: !vc ? 'unknown' : vc.hasIssues ? 'issues' : 'verified',
+            ...(vc ? { visualCheck: vc } : {}),
             ...(invalid.length ? { invalid } : {}),
             ...(ctx.last ? { last: ctx.last } : {}),
           };
