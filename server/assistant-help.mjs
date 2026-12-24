@@ -101,6 +101,7 @@ export function answerAssistantQuestion({
   settingsSummary = {},
   recentActions = [],
   chatActivity = [],
+  branchMeta = null,
 }) {
   const q = String(question ?? '').trim();
   if (!q) throw new Error('Ask a question first.');
@@ -174,15 +175,59 @@ export function answerAssistantQuestion({
     };
   }
 
+  const wantsContextHelp =
+    lower.includes('long chat') ||
+    lower.includes('warning') ||
+    lower.includes('sliding') ||
+    lower.includes('window') ||
+    lower.includes('context') ||
+    lower.includes('trim') ||
+    lower.includes('summary') ||
+    lower.includes('budget') ||
+    lower.includes('too large');
+
   const matchedTopic = HELP_TOPICS.find((t) => t.keys.some((k) => lower.includes(k)));
   const connCount = Number(settingsSummary.connections ?? 0);
   const roomCount = Number(settingsSummary.rooms ?? 0);
 
   let answer;
-  if (matchedTopic) {
+  let jumpTarget;
+  let proposals;
+
+  if (wantsContextHelp) {
+    answer =
+      'Long-chat and context warnings appear when your branch approaches the model context limit or reply reserve. ' +
+      'Use Inspect to check exact token usage, or approve a branch-scoped proposal below (nothing is applied automatically).';
+    if (branchMeta?.chatId) {
+      answer += ` Current branch metadata: ${branchMeta.turnCount} turns, ${branchMeta.summaryCount} ${branchMeta.summaryCount === 1 ? 'summary' : 'summaries'}.`;
+      proposals = [
+        {
+          id: 'propose-summary',
+          kind: 'open_summary',
+          title: 'Open branch summary tool',
+          description: 'Summarize older turns on this branch without changing sibling branches.',
+          chat: branchMeta.chatId,
+          leaf: branchMeta.leaf || null,
+          autoApplied: false,
+        },
+        {
+          id: 'propose-note-depth',
+          kind: 'set_note_depth',
+          title: 'Keep Author’s note close to generation (depth 2)',
+          description: 'Sets this branch’s Author’s note depth to 2 so key reminders stay inside the active window.',
+          chat: branchMeta.chatId,
+          leaf: branchMeta.leaf || null,
+          params: { depth: 2 },
+          autoApplied: false,
+        },
+      ];
+    }
+    jumpTarget = { app: 'settings', section: 'context', label: 'Open Settings' };
+  } else if (matchedTopic) {
     answer = matchedTopic.answer;
     if (lower.includes('setting') || lower.includes('connection') || lower.includes('model')) {
       answer += ` Currently configured: ${connCount} ${connCount === 1 ? 'connection' : 'connections'} across ${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}.`;
+      jumpTarget = { app: 'settings', section: 'connections', label: 'Open Settings' };
     }
   } else {
     answer =
@@ -194,5 +239,7 @@ export function answerAssistantQuestion({
   return {
     ...base,
     answer,
+    ...(jumpTarget ? { jumpTarget } : {}),
+    ...(proposals ? { proposals } : {}),
   };
 }

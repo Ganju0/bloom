@@ -4170,6 +4170,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
       const chatRow = p.chat ? one('SELECT id FROM chats WHERE id=?', p.chat) : null;
+      let branchMeta = null;
+      if (chatRow) {
+        const ctx = getChat(chatRow.id);
+        const turnCount = Number(one('SELECT COUNT(*) AS n FROM turns WHERE chat=?', chatRow.id)?.n || 0);
+        branchMeta = {
+          chatId: ctx.id,
+          leaf: ctx.leaf || null,
+          turnCount,
+          summaryCount: Array.isArray(ctx.summaries) ? ctx.summaries.length : 0,
+          depth: Number(ctx.depth ?? 4),
+        };
+      }
       result = answerAssistantQuestion({
         question: p.question,
         activeApp: p.activeApp || 'home',
@@ -4180,7 +4192,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         },
         recentActions,
         chatActivity: chatRow ? history.recent(chatRow.id) : [],
+        branchMeta,
       });
+    } else if (type === 'assistantApplyProposal') {
+      const chat = getChat(p.chat);
+      if (p.leaf !== undefined && p.leaf !== null && p.leaf !== chat.leaf) {
+        ensure(false, 'This branch changed since the proposal was made. Ask again on the current branch.');
+      }
+      const kind = clean(p.proposalKind, 60);
+      if (kind === 'set_note_depth') {
+        const depth = Number(p.params?.depth ?? 2);
+        ensure(Number.isInteger(depth) && depth >= 0 && depth <= 100, 'Choose a note depth from 0 to 100.');
+        transaction(() => tree.setContext(chat, { depth }));
+        result = { applied: true, proposalKind: kind, depth };
+      } else if (kind === 'open_summary') {
+        result = { applied: true, proposalKind: kind, action: 'open_summary' };
+      } else {
+        ensure(false, 'Unsupported assistant proposal.');
+      }
     } else if (type === 'assistantConfig') {
       const next = normalizeAssistantConfig(p);
       run("INSERT OR REPLACE INTO assistant_settings VALUES('popup_assistant_config',?)", JSON.stringify(next));

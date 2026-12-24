@@ -129,3 +129,48 @@ test('local Ask clarifies local-only mode, refuses chat-history requests honestl
   });
   assert.equal(otherRecent.chatActivity.length, 0, 'other chat must not receive another chat activity');
 });
+
+
+test('scoped settings lookup and branch-specific context-change proposals require explicit owner approval (zero auto-apply)', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+
+  const beforeDepth = f.thread().chat.depth;
+  const res = await f.act('assistantAsk', {
+    question: 'Why am I getting a long chat context warning?',
+    activeApp: 'chat',
+    chat: f.chat,
+  });
+  assert.equal(res.conversationLoaded, false);
+  assert.equal(res.operatorPrivileges, false);
+  assert.equal(res.jumpTarget?.app, 'settings');
+  assert.ok(Array.isArray(res.proposals) && res.proposals.length >= 2);
+  assert.ok(res.proposals.every((p) => p.autoApplied === false));
+  // Zero auto-apply during Ask
+  assert.equal(f.thread().chat.depth, beforeDepth);
+
+  const depthProp = res.proposals.find((p) => p.kind === 'set_note_depth');
+  assert.ok(depthProp);
+
+  // Stale leaf guard rejects mismatched leaf
+  await assert.rejects(
+    f.act('assistantApplyProposal', {
+      proposalKind: depthProp.kind,
+      chat: depthProp.chat,
+      leaf: 'stale-leaf-id',
+      params: depthProp.params,
+    }),
+    /branch changed/i,
+  );
+  assert.equal(f.thread().chat.depth, beforeDepth);
+
+  // Explicit owner approval on current branch applies cleanly
+  const applied = await f.act('assistantApplyProposal', {
+    proposalKind: depthProp.kind,
+    chat: depthProp.chat,
+    leaf: depthProp.leaf,
+    params: depthProp.params,
+  });
+  assert.equal(applied.applied, true);
+  assert.equal(f.thread().chat.depth, 2);
+});
