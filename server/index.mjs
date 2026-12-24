@@ -268,12 +268,15 @@ else ready();
         if (!chatId) return json({ error: 'Missing chat parameter.' }, 400);
         const idsParam = url.searchParams.get('ids');
         const ids = idsParam ? idsParam.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
-        return json(core.turnBodies(chatId, {
+        const out = core.turnBodies(chatId, {
           leaf: url.searchParams.get('leaf') || undefined,
           ids,
           before: url.searchParams.get('before') || undefined,
           limit: url.searchParams.get('limit') ? Number(url.searchParams.get('limit')) : undefined,
-        }));
+        });
+        if (!out) return json({ error: 'Chat not found.' }, 404);
+        if (out.error) return json({ error: out.error }, out.status || 400);
+        return json(out);
       }
       if (path === '/api/system') return json(await systemInfo());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;

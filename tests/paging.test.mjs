@@ -87,6 +87,14 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
     assert.equal(page2Res.status, 200);
     const page2 = await page2Res.json();
     assert.equal(page2.hasMore, false);
+    assert.equal(page2.nextBefore, null);
+
+    // Unknown chat and invalid leaf return clean 404 instead of 500
+    assert.equal((await fetch(`${baseUrl}/api/turn-bodies?chat=no-such-chat&before=x`)).status, 404);
+    assert.equal(
+      (await fetch(`${baseUrl}/api/turn-bodies?chat=${encodeURIComponent(chatId)}&leaf=no-such-leaf&before=x`)).status,
+      404,
+    );
     assert.ok(page2.turns.some((t) => t.content.includes('ZERO_ROOT')));
 
     // 4. Full search & prompt assembly remain 100% intact across deferred turns

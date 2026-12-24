@@ -4787,14 +4787,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     state,
     thread,
     turnBodies: (chatId, opts = {}) => {
+      const row = one('SELECT * FROM chats WHERE id=?', chatId);
+      if (!row) return null;
       const base = baseline(chatId);
-      const leaf = opts.leaf ? getTurn(base.id, opts.leaf).id : base.leaf;
+      let leaf = base.leaf;
+      if (opts.leaf) {
+        const leafRow = one('SELECT id FROM turns WHERE chat=? AND id=?', base.id, String(opts.leaf).trim());
+        if (!leafRow) return { error: 'Unknown branch leaf.', status: 404 };
+        leaf = leafRow.id;
+      }
       const chat = tree.context({ ...base, leaf });
       if (Array.isArray(opts.ids) && opts.ids.length) {
-        const cleanIds = opts.ids
-          .map((x) => String(x || '').trim())
-          .filter(Boolean)
-          .slice(0, 100);
+        const cleanIds = [...new Set(opts.ids.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 100);
         return { turns: tree.turnPage(chat, cleanIds), hasMore: false, nextBefore: null };
       }
       if (opts.before) {

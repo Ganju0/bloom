@@ -265,7 +265,8 @@ export function trees({ one, all, run, tests }) {
   }
 
   function turnBodiesBefore(chat, beforeId, limit = DEFAULT_MESSAGE_PAGE_SIZE) {
-    const cap = Math.max(1, Math.min(100, Number(limit) || DEFAULT_MESSAGE_PAGE_SIZE));
+    const parsedLimit = Math.floor(Number(limit));
+    const cap = Math.max(1, Math.min(100, Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : DEFAULT_MESSAGE_PAGE_SIZE));
     const parents = new Map(
       all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map((r) => [r.id, r.parent]),
     );
@@ -286,7 +287,7 @@ export function trees({ one, all, run, tests }) {
     return {
       turns,
       hasMore,
-      nextBefore: batch.length ? batch[0] : null,
+      nextBefore: hasMore && batch.length ? batch[0] : null,
     };
   }
 
