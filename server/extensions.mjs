@@ -63,6 +63,10 @@ export function normalizeExtensionConfig(extensionId, raw) {
   }
   if (extensionId === 'dialogue-example') {
     const src = raw && typeof raw === 'object' ? raw : {};
+    for (const key of ['user', 'assistant']) {
+      if (src[key] !== undefined && src[key] !== null && typeof src[key] !== 'string')
+        throw Error('Dialogue example fields must be text.');
+    }
     const user = typeof src.user === 'string' ? src.user.trim() : '';
     const assistant = typeof src.assistant === 'string' ? src.assistant.trim() : '';
     if (user.length > 4000 || assistant.length > 4000)
@@ -120,6 +124,10 @@ export function prepareTurnRequest({
     const promptAdditions = {};
     const owners = new Map();
     for (const eff of precomputedEffects) {
+      const effMeta = catalogById.get(eff.id);
+      if (effMeta?.compareOnly && mode !== 'compare') {
+        throw Error(`${effMeta.name} applies to comparison variants only.`);
+      }
       if (owners.has(eff.field)) {
         throw Error(
           `Conflicting extensions for "${eff.field}": ${owners.get(eff.field)} and ${eff.name}. Disable one before running.`,
@@ -153,6 +161,9 @@ export function prepareTurnRequest({
   for (const ext of activeExtensions) {
     const meta = catalogById.get(ext.id);
     if (!meta) continue;
+    if (meta.compareOnly && (mode !== 'compare' || ext.scope !== 'compare')) {
+      throw Error(`${meta.name} applies to comparison variants only.`);
+    }
     const field = meta.parameter;
     if (owners.has(field)) {
       throw Error(

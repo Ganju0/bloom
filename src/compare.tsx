@@ -30,6 +30,7 @@ export type CompareDraftEntry = {
   tuning?: Tuning;
   label?: string;
   variant?: string;
+  extension?: Candidate['extension'];
 };
 
 export type CompareTarget = {

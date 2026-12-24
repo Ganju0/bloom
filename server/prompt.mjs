@@ -857,27 +857,76 @@ export function comparisonVariant(frozen, profile, additions = null) {
 export function comparisonReport(frozen, variant) {
   const { instruction, modelNote, dialogueExample, ...fields } = variant;
   const { report } = frozen;
-  const [first, ...rest] = report.messages;
-  const parts = first.parts.filter(
-    (item) => item.source !== 'Model instructions' && item.source !== 'Extension example dialogue',
-  );
-  if (instruction)
-    parts.splice(parts[0]?.source === 'Global instructions' ? 1 : 0, 0, {
+  const allMsgs = report.messages.map((m) => ({ ...m, parts: [...m.parts] }));
+  const sysIndices = [];
+  let inputDelta = 0;
+
+  for (let i = 0; i < allMsgs.length; i++) {
+    if (allMsgs[i].role === 'system') {
+      sysIndices.push(i);
+      const filtered = allMsgs[i].parts.filter(
+        (item) => item.source !== 'Model instructions' && item.source !== 'Extension example dialogue',
+      );
+      if (filtered.length !== allMsgs[i].parts.length) {
+        allMsgs[i].parts = filtered;
+      }
+    }
+  }
+  if (instruction && sysIndices.length) {
+    const firstSys = allMsgs[sysIndices[0]];
+    firstSys.parts.splice(firstSys.parts[0]?.source === 'Global instructions' ? 1 : 0, 0, {
       source: 'Model instructions',
       text: instruction,
     });
-  if (dialogueExample) {
-    const exampleIdx = parts.findIndex((item) => item.source === 'Example dialogue');
-    const chatInstrIdx = parts.findIndex((item) => item.source === 'Chat instructions');
-    const insertAt = exampleIdx >= 0 ? exampleIdx + 1 : chatInstrIdx >= 0 ? chatInstrIdx : parts.length;
-    parts.splice(insertAt, 0, {
+  }
+  if (dialogueExample && sysIndices.length) {
+    let targetSysIdx = -1;
+    let insertAt = -1;
+    for (const idx of sysIndices) {
+      const exIdx = allMsgs[idx].parts.findIndex((item) => item.source === 'Example dialogue');
+      if (exIdx >= 0) {
+        targetSysIdx = idx;
+        insertAt = exIdx + 1;
+        break;
+      }
+    }
+    if (targetSysIdx < 0) {
+      for (const idx of sysIndices) {
+        const ciIdx = allMsgs[idx].parts.findIndex((item) => item.source === 'Chat instructions');
+        if (ciIdx >= 0) {
+          targetSysIdx = idx;
+          insertAt = ciIdx;
+          break;
+        }
+      }
+    }
+    if (targetSysIdx < 0) {
+      for (const idx of sysIndices) {
+        const canvasIdx = allMsgs[idx].parts.findIndex(
+          (item) => item.source === 'Canvas instructions' || String(item.source || '').endsWith('tools'),
+        );
+        if (canvasIdx >= 0) {
+          targetSysIdx = idx;
+          insertAt = canvasIdx;
+          break;
+        }
+      }
+    }
+    if (targetSysIdx < 0) {
+      targetSysIdx = sysIndices[sysIndices.length - 1];
+      insertAt = allMsgs[targetSysIdx].parts.length;
+    }
+    allMsgs[targetSysIdx].parts.splice(insertAt, 0, {
       source: 'Extension example dialogue',
       text: dialogueExample,
     });
   }
-  const header = message('system', parts);
-  let inputDelta = header.tokens - first.tokens;
-  const nextRest = rest.map((m) => ({ ...m, parts: [...m.parts] }));
+  for (const idx of sysIndices) {
+    const prevTokens = report.messages[idx].tokens;
+    allMsgs[idx] = message('system', allMsgs[idx].parts);
+    inputDelta += allMsgs[idx].tokens - prevTokens;
+  }
+  const [header, ...nextRest] = allMsgs;
   let noteIdx = nextRest.findIndex((m) =>
     m.parts.some((p) => p.source === 'Author’s note' || p.source === 'Model author’s note'),
   );
