@@ -243,7 +243,9 @@ export function PromptInspector({
       memoryLabel={room?.memory?.enabled ? 'Memory · On' : 'Memory · Off'}
       openConsistency={!job && thread && act && profile ? () => setShowConsistency(true) : undefined}
       consistencyLabel={
-        thread?.consistencyTrial || Object.keys(thread?.consistencyTrials || {}).length
+        (room?.group
+          ? room.group.members.some((m) => m.active && thread?.consistencyTrials?.[m.id])
+          : !!thread?.consistencyTrial)
           ? 'Voice · Trial'
           : 'Voice & continuity'
       }

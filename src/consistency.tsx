@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api,
   branch,
@@ -49,6 +49,18 @@ export function ConsistencyPanel({
   const [notice, setNotice] = useState('');
   const [inspected, setInspected] = useState<Prompt | null>(null);
   const [showInspect, setShowInspect] = useState(false);
+  const prevMemberRef = useRef(effectiveMemberId);
+  useEffect(() => {
+    if (prevMemberRef.current === effectiveMemberId) return;
+    prevMemberRef.current = effectiveMemberId;
+    setMemberId(effectiveMemberId);
+    setShowInspect(false);
+    setInspected(null);
+    setError('');
+    setNotice('');
+    setRefinement('');
+    setRequest(thread.consistencyTrials?.[effectiveMemberId]?.request || '');
+  }, [effectiveMemberId, thread.consistencyTrials]);
 
   const stale =
     busy !== 'decide' &&
