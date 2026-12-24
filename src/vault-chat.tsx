@@ -620,7 +620,10 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
+            disabled={!effectiveChat?.leaf}
+            title={!effectiveChat?.leaf ? 'Send a message first to link saves to a branch' : undefined}
             onClick={async () => {
+              if (!effectiveChat?.leaf) return;
               setMenuOpen(false);
               try {
                 await api('vaultSetBranchLinked', {

@@ -558,8 +558,9 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function saveVaultState(roomId, appId, stateObj, version) {
-    const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    const app = one('SELECT id, version, branch_linked, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
+    check(!app.branch_linked, 'Branch-linked app saves require an active chat branch.');
     check(version === undefined || version === app.version, 'App changed. Reopen it before saving.');
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'App save too large.');
@@ -574,17 +575,19 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const chatRow = one('SELECT id, room FROM chats WHERE id=?', chatId);
     if (!chatRow || chatRow.room !== app.room) return app.state ?? null;
     const hit = one(
-      `WITH RECURSIVE path(id, depth) AS (
-         SELECT ?, 0
+      `WITH RECURSIVE path(id, depth, trail) AS (
+         SELECT id, 0, '/' || id || '/' FROM turns WHERE id = ? AND chat = ?
          UNION ALL
-         SELECT t.parent, p.depth + 1
+         SELECT t.parent, p.depth + 1, p.trail || t.parent || '/'
          FROM turns t JOIN path p ON t.id = p.id
-         WHERE t.chat = ? AND t.parent IS NOT NULL
+         WHERE t.chat = ? AND t.parent IS NOT NULL AND instr(p.trail, '/' || t.parent || '/') = 0
        )
        SELECT s.state FROM path p
-       JOIN vault_app_branch_saves s ON s.turn = p.id AND s.app_id = ?
+       JOIN vault_app_branch_saves s ON s.turn = p.id AND s.chat = ? AND s.app_id = ?
        ORDER BY p.depth ASC LIMIT 1`,
       leafId,
+      chatId,
+      chatId,
       chatId,
       app.id,
     );
@@ -615,6 +618,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   function setVaultBranchLinked(roomId, appId, enabled, seedChatId = null, seedLeafId = null) {
     const app = one('SELECT * FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
+    check(typeof enabled === 'boolean', 'Choose whether branch-linked saves are enabled.');
+    check(Boolean(seedChatId) === Boolean(seedLeafId), 'Provide both chat and branch turn.');
     const nextFlag = enabled ? 1 : 0;
     const now = Date.now();
     if (seedChatId && seedLeafId) {
@@ -622,13 +627,9 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       check(chatRow && chatRow.room === roomId, 'Chat does not belong to this room.');
       getTurn(seedChatId, seedLeafId);
     }
-    if (nextFlag === 1 && !app.branch_linked && seedChatId && seedLeafId && app.state != null) {
-      const exists = one(
-        'SELECT 1 FROM vault_app_branch_saves WHERE app_id=? AND turn=?',
-        app.id,
-        seedLeafId,
-      );
-      if (!exists) {
+    if (nextFlag === 1 && !app.branch_linked) {
+      run('DELETE FROM vault_app_branch_saves WHERE app_id=?', app.id);
+      if (seedChatId && seedLeafId && app.state != null) {
         run(
           'INSERT OR REPLACE INTO vault_app_branch_saves (app_id, chat, turn, state, updated_at) VALUES (?, ?, ?, ?, ?)',
           app.id,

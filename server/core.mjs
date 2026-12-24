@@ -567,6 +567,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO display_values SELECT ?,document FROM display_values WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     canvas.copySaveHistory(turn.id, chat.id, id);
+      canvas.copyBranchSavesForTurn(turn.id, chat.id, id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
@@ -4100,7 +4101,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       return transaction(() => {
         const appRow = canvas.getVaultApp(p.appId);
-        if (appRow && appRow.branch_linked && p.chat && p.leaf) {
+        if (appRow && appRow.branch_linked) {
+          ensure(p.chat && p.leaf, 'Branch-linked app saves require an active chat branch.');
           return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
         }
         return canvas.saveVaultState(p.room, p.appId, p.state, p.version);
@@ -4108,7 +4110,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'vaultSetBranchLinked') {
       getRoom(p.room);
       const app = transaction(() =>
-        canvas.setVaultBranchLinked(p.room, p.appId, Boolean(p.branchLinked), p.chat || null, p.leaf || null),
+        canvas.setVaultBranchLinked(p.room, p.appId, p.branchLinked, p.chat || null, p.leaf || null),
       );
       changed();
       return { app };

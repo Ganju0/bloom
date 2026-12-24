@@ -399,27 +399,39 @@ test('branch-linked vault app saves isolate story branches, inherit ancestors, a
     assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northReply.id).state), { gold: 99, branch: 'north' });
     assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, southReply.id).state), { gold: 5, branch: 'south' });
 
-    // Tree backup and restore preserves branch-linked saves on remapped turns
+    // Branch-linked app must reject saves without chat/leaf rather than overwriting global state
+    await assert.rejects(
+      core.action('vaultSaveState', { room, appId, version: 1, state: { gold: 666 } }),
+      /active chat branch/i,
+    );
+
+    // Tree backup and restore preserves branch-linked saves on the NEW restored chat's remapped turns
     const bk = await core.action('backupTree', { chat: chatId });
-    await core.action('restoreTree', { chat: chatId, id: bk.id });
-    const restoredTurns = core.thread(chatId).turns;
+    const restored = await core.action('restoreTree', { chat: chatId, id: bk.id });
+    assert.ok(restored.chat && restored.chat !== chatId);
+    const restoredTurns = core.thread(restored.chat).turns;
     const restoredNorth = restoredTurns.find((t) => t.content === 'Go North');
     const restoredSouth = restoredTurns.find((t) => t.content === 'Go South');
     const restoredSouthReply = restoredTurns.find((t) => t.parent === restoredSouth.id);
     assert.ok(restoredNorth && restoredSouthReply);
-    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, restoredNorth.id).state), { gold: 99, branch: 'north' });
-    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, restoredSouthReply.id).state), { gold: 5, branch: 'south' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, restored.chat, restoredNorth.id).state), { gold: 99, branch: 'north' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, restored.chat, restoredSouthReply.id).state), { gold: 5, branch: 'south' });
 
     // Disabling branch-linked promotes active branch state back to global state
     const unlinked = await core.action('vaultSetBranchLinked', {
       room,
       appId,
       branchLinked: false,
-      chat: chatId,
+      chat: restored.chat,
       leaf: restoredNorth.id,
     });
     assert.equal(unlinked.app.branchLinked, false);
     assert.deepEqual(JSON.parse(core.vaultApp(appId).state), { gold: 99, branch: 'north' });
+
+    // Re-enabling after global edits purges stale branch saves instead of resurrecting them
+    await core.action('vaultSaveState', { room, appId, version: 1, state: { gold: 50, branch: 'global-v2' } });
+    await core.action('vaultSetBranchLinked', { room, appId, branchLinked: true, chat: chatId, leaf: northUser.id });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northUser.id).state), { gold: 50, branch: 'global-v2' });
   } finally {
     core.close();
     rmSync(dir, { recursive: true, force: true });

@@ -309,7 +309,11 @@ export function VaultFrame({
       port?.close();
       onPort(null);
     };
-  }, [onPort, app.id, app.version, reloadKey]);
+  }, [onPort, app.id, app.version, reloadKey, app.branchLinked, chatId, leafId]);
+
+  useEffect(() => {
+    setError('');
+  }, [roomId, app.id, app.version, reloadKey, app.branchLinked, chatId, leafId]);
 
   useEffect(() => {
     let stopped = false;
