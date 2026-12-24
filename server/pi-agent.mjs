@@ -294,7 +294,15 @@ export function createPiAgent({
 
     const controller = new AbortController();
     const { signal } = controller;
-    const slot = modelQueue.acquire([{ resolved }], signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    let slot;
+    try {
+      slot = modelQueue.acquire([{ resolved }], signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Could not acquire model queue slot.';
+      run("UPDATE pi_jobs SET status='failed', error=?, ended=? WHERE id=?", msg, Date.now(), jobId);
+      changed();
+      throw err;
+    }
 
     const targetSpec = target ? { room: target.room, appId: target.id, version: target.version } : null;
     const tools = [];
@@ -497,6 +505,7 @@ export function createPiAgent({
     const prop = one('SELECT * FROM pi_proposals WHERE id=?', proposalId);
     check(prop, 'Proposal not found.');
     check(prop.status === 'pending', `Proposal cannot be applied (status: ${prop.status}).`);
+    check(!one('SELECT 1 FROM room_trash WHERE room=?', prop.room), 'This room is in Trash. Restore it before applying.');
     const appRow = one('SELECT id, room, version, deleted_at FROM vault_apps WHERE id=? AND room=?', prop.app_id, prop.room);
     if (!appRow || appRow.deleted_at || appRow.version !== prop.expected_version) {
       run("UPDATE pi_proposals SET status='stale', updated_at=? WHERE id=?", Date.now(), prop.id);
@@ -546,6 +555,11 @@ export function createPiAgent({
 
   function revokeInvalid() {
     const now = Date.now();
+    run(
+      `UPDATE pi_proposals SET status='stale', updated_at=?
+       WHERE status='pending' AND room IN (SELECT room FROM room_trash)`,
+      now,
+    );
     for (const live of activeRuns.values()) {
       if (!live.target) continue;
       try {
