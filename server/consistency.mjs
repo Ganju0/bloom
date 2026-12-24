@@ -149,14 +149,10 @@ export function overlayTrialOnChat(chat, trial, targetMemberId = '') {
   if (targetMemberId) {
     const prevMc = chat.memberContext && typeof chat.memberContext === 'object' ? chat.memberContext : {};
     const cur = prevMc[targetMemberId] || {};
-    const nextEntry = {
-      note: String(cur.note ?? chat.note ?? ''),
-      system: String(cur.system ?? chat.system ?? ''),
-      depth: Number.isInteger(cur.depth) ? cur.depth : (chat.depth ?? 4),
-    };
+    const nextEntry = { ...cur };
     if (trial.control === 'note') {
       nextEntry.note = trial.proposedText;
-      nextEntry.depth = Number.isInteger(trial.proposedDepth) ? trial.proposedDepth : nextEntry.depth;
+      if (Number.isInteger(trial.proposedDepth)) nextEntry.depth = trial.proposedDepth;
     } else if (trial.control === 'system') {
       nextEntry.system = trial.proposedText;
     }

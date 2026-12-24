@@ -3530,6 +3530,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 })
                 .filter(Boolean);
             }
+            if (parsed.memberContext && typeof parsed.memberContext === 'object') {
+              const remapped = {};
+              for (const [mid, val] of Object.entries(parsed.memberContext)) {
+                const cloned = memberIdMap.get(mid);
+                if (cloned) remapped[cloned.id] = val;
+              }
+              if (Object.keys(remapped).length) parsed.memberContext = remapped;
+              else delete parsed.memberContext;
+            }
             run('INSERT INTO context_versions VALUES(?,?,?)', mapId(ctxMap, c.id), newChatId, JSON.stringify(parsed));
           }
           for (const t of srcTurns) {
@@ -4436,6 +4445,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           '',
           null,
           null,
+          0,
           null,
           null,
           null,
@@ -4479,6 +4489,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           changed(chat.id);
           return { discarded: true };
         }
+        if (isGroup) {
+          ensure(chat.leaf, 'Send a message before keeping a group member adjustment.');
+        }
         transaction(() => {
           const next = overlayTrialOnChat(chat, trial, targetId);
           if (isGroup) {
@@ -4496,6 +4509,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             });
           }
           consistency.clear(chat.id, chat.leaf, chat.contextId, targetId);
+          const updatedCtx = getChat(chat.id).contextId;
+          if (isGroup && updatedCtx && updatedCtx !== chat.contextId) {
+            run(
+              'UPDATE OR REPLACE consistency_trials SET context_id=? WHERE chat=? AND leaf=? AND context_id=?',
+              updatedCtx,
+              chat.id,
+              chat.leaf || '',
+              chat.contextId || '',
+            );
+          }
         });
         const nextContextId = getChat(chat.id).contextId;
         changed(chat.id);

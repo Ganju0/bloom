@@ -34,10 +34,13 @@ export function ConsistencyPanel({
   const [memberId, setMemberId] = useState(
     () => (initialMemberId && activeMembers.some((m) => m.id === initialMemberId) ? initialMemberId : activeMembers[0]?.id || ''),
   );
-  const targetMember = activeMembers.find((m) => m.id === memberId) || null;
+  const effectiveMemberId = activeMembers.some((m) => m.id === memberId)
+    ? memberId
+    : activeMembers[0]?.id || '';
+  const targetMember = activeMembers.find((m) => m.id === effectiveMemberId) || null;
   const isGroup = !!room?.group;
   const trial: ConsistencyTrial | null = isGroup
-    ? (memberId ? thread.consistencyTrials?.[memberId] || null : null)
+    ? (effectiveMemberId ? thread.consistencyTrials?.[effectiveMemberId] || null : null)
     : thread.consistencyTrial || null;
   const [request, setRequest] = useState(trial?.request || '');
   const [refinement, setRefinement] = useState('');
@@ -57,7 +60,7 @@ export function ConsistencyPanel({
   const currentReply =
     trial?.comparedTurnId
       ? path.find((t) => t.id === trial.comparedTurnId)
-      : path.at(-1)?.role === 'assistant'
+      : !isGroup && path.at(-1)?.role === 'assistant'
         ? path.at(-1)
         : null;
 
@@ -82,7 +85,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
-        ...(isGroup ? { memberId } : {}),
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         request: isRefinement ? trial?.request || request.trim() : textVal,
         ...(isRefinement ? { refinement: textVal } : {}),
         profile,
@@ -111,7 +114,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
-        ...(isGroup ? { memberId } : {}),
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         profile,
         text: draft.text,
         image: draft.image,
@@ -141,7 +144,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
-        ...(isGroup ? { memberId } : {}),
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         profile,
       });
       if (res?.trial) {
@@ -164,12 +167,13 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
-        ...(isGroup ? { memberId } : {}),
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         decision,
       });
       if (res) {
         setShowInspect(false);
         setInspected(null);
+        setRefinement('');
         if (decision === 'keep') {
           const nextCtx = typeof (res as { contextId?: string }).contextId === 'string'
             ? (res as { contextId?: string }).contextId!
@@ -202,8 +206,7 @@ export function ConsistencyPanel({
         <label>
           Target member
           <select
-            aria-label="Target group member"
-            value={memberId}
+            value={effectiveMemberId}
             disabled={!!busy || stale || !activeMembers.length}
             onChange={(e) => {
               const nextId = e.target.value;
@@ -212,6 +215,7 @@ export function ConsistencyPanel({
               setInspected(null);
               setError('');
               setNotice('');
+              setRefinement('');
               setRequest(thread.consistencyTrials?.[nextId]?.request || '');
             }}
           >
