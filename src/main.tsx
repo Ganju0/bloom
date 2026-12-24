@@ -161,7 +161,7 @@ function Bloom() {
     if (isCanvasWindowId(id)) {
       const turnId = canvasTurnFromWindowId(id);
       const origin = canvasOrigins[id];
-      const originThread = origin ? threads[origin.chatId] || origin.thread : undefined;
+      const originThread = (origin?.leaf && origin.chatId === other && origin.leaf === splitLeaf && splitThread) || (origin ? threads[origin.chatId] || origin.thread : undefined);
       const originHit = originThread?.turns.find((x) => x.id === turnId);
       if (originHit) return titleOfHtml(originHit.content, origin?.title || 'Canvas');
       if (origin?.title) return origin.title;
@@ -1026,13 +1026,15 @@ function Bloom() {
       assign((prev) => ({ ...prev, [key]: source }));
     if (isCanvasWindowId(key) && selected) {
       const originThread =
-        !mobile && source === 'second' && other && otherThread ? otherThread : thread;
+        !mobile && source === 'second' && other
+          ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
+          : thread;
       const hit = originThread?.turns.find((x) => x.id === selected);
       setCanvasOrigins((prev) => ({
         ...prev,
         [key]: {
           chatId: originThread.chat.id,
-          leaf: originThread.chat.leaf || undefined,
+          leaf: (!mobile && source === 'second' && other && splitLeaf ? splitLeaf : originThread.chat.leaf) || undefined,
           thread: originThread,
           title: hit ? titleOfHtml(hit.content, 'Canvas') : prev[key]?.title || 'Canvas',
         },

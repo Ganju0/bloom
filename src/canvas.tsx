@@ -736,7 +736,7 @@ export function Canvas({
         <div className="canvasTopRow">
           {pinned ? (
             <strong className="canvasPicker">
-              {resolved.kind === 'chat' ? titleOfTurn(resolved.turn, 0) : resolved.entry.title}
+              {resolved.kind === 'chat' ? (resolved.turn.content.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim() || 'Canvas') : resolved.entry.title}
             </strong>
           ) : (
             <select
