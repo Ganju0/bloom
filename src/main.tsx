@@ -142,9 +142,10 @@ function Bloom() {
   const jobStartedAt = useRef(new Map<string, number>());
   const activeJob = useRef(false);
   const mobileReturnToChat = useRef<string | null>(null);
-  const [canvasOrigins, setCanvasOrigins] = useState<
-    Record<string, { chatId: string; leaf?: string; thread?: Thread; title?: string }>
-  >({});
+  const [canvasOriginMeta, setCanvasOriginMeta] = usePref<
+    Record<string, { chatId: string; leaf?: string; title?: string }>
+  >('canvasOrigins', {});
+  const [canvasOriginThreads, setCanvasOriginThreads] = useState<Record<string, Thread>>({});
   const [ovisQuota, setOvisQuota] = useState<{
     weekly: number | null;
     fiveHour: number | null;
@@ -155,20 +156,44 @@ function Bloom() {
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
   const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id) || isCanvasWindowId(id);
+  const resolveCanvasThread = (winId: AppId, turnId: string): Thread | undefined => {
+    const origin = canvasOriginMeta[winId];
+    const snap = canvasOriginThreads[winId];
+    if (
+      origin?.leaf &&
+      origin.chatId === other &&
+      origin.leaf === splitLeaf &&
+      splitThread?.turns.some((x) => x.id === turnId)
+    ) {
+      return splitThread;
+    }
+    if (origin) {
+      const live = threads[origin.chatId];
+      if (
+        live &&
+        (!origin.leaf || live.chat.leaf === origin.leaf) &&
+        live.turns.some((x) => x.id === turnId)
+      ) {
+        return live;
+      }
+      if (snap?.turns.some((x) => x.id === turnId)) return snap;
+    }
+    if (splitThread?.turns.some((x) => x.id === turnId)) return splitThread;
+    for (const t of Object.values(threads)) {
+      if (t?.turns.some((x) => x.id === turnId)) return t;
+    }
+    return snap || (origin ? threads[origin.chatId] : undefined);
+  };
   const appTitle = (id: AppId) => {
     const v = vault.get(id);
     if (v) return v.title;
     if (isCanvasWindowId(id)) {
       const turnId = canvasTurnFromWindowId(id);
-      const origin = canvasOrigins[id];
-      const originThread = (origin?.leaf && origin.chatId === other && origin.leaf === splitLeaf && splitThread) || (origin ? threads[origin.chatId] || origin.thread : undefined);
+      const origin = canvasOriginMeta[id];
+      const originThread = resolveCanvasThread(id, turnId);
       const originHit = originThread?.turns.find((x) => x.id === turnId);
       if (originHit) return titleOfHtml(originHit.content, origin?.title || 'Canvas');
       if (origin?.title) return origin.title;
-      for (const t of Object.values(threads)) {
-        const hit = t?.turns.find((x) => x.id === turnId);
-        if (hit) return titleOfHtml(hit.content, 'Canvas');
-      }
       return 'Canvas';
     }
     return builtins[id as keyof typeof builtins][0];
@@ -178,6 +203,13 @@ function Bloom() {
     if (room && wins.length !== allWindows.length)
       windows(prev => prev.filter(w => installed(w.id)));
   }, [vault, allWindows]);
+  useEffect(() => {
+    for (const w of wins) {
+      if (!isCanvasWindowId(w.id)) continue;
+      const cid = canvasOriginMeta[w.id]?.chatId;
+      if (cid && !threads[cid]) void load(cid);
+    }
+  }, [wins, canvasOriginMeta, threads]);
   const chats = data?.chats.filter((c) => c.room === room?.id) || [];
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
@@ -731,7 +763,7 @@ function Bloom() {
     setCanvas('');
     attachTo('');
     assign({});
-    setCanvasOrigins({});
+    setCanvasOriginMeta({}); setCanvasOriginThreads({});
     mobileReturnToChat.current = null;
     setSplit('');
     splitRead.current++;
@@ -956,6 +988,10 @@ function Bloom() {
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const focusWindow = (key: AppId) => {
+    if (mobile && sheet === 'full') {
+      mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
+      setSheet('peek');
+    }
     windows((prev) => {
       const target = prev.find((w) => w.id === key);
       if (!target) return prev;
@@ -969,7 +1005,13 @@ function Bloom() {
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
     if (isCanvasWindowId(key)) {
-      setCanvasOrigins((prev) => {
+      setCanvasOriginMeta((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setCanvasOriginThreads((prev) => {
         if (!prev[key]) return prev;
         const next = { ...prev };
         delete next[key];
@@ -1030,15 +1072,15 @@ function Bloom() {
           ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
           : thread;
       const hit = originThread?.turns.find((x) => x.id === selected);
-      setCanvasOrigins((prev) => ({
+      setCanvasOriginMeta((prev) => ({
         ...prev,
         [key]: {
           chatId: originThread.chat.id,
           leaf: (!mobile && source === 'second' && other && splitLeaf ? splitLeaf : originThread.chat.leaf) || undefined,
-          thread: originThread,
           title: hit ? titleOfHtml(hit.content, 'Canvas') : prev[key]?.title || 'Canvas',
         },
       }));
+      setCanvasOriginThreads((prev) => ({ ...prev, [key]: originThread }));
     }
     if (key === 'canvas' && selected) setCanvas(selected);
     if (mobile && sheet === 'full') {
@@ -1238,11 +1280,7 @@ function Bloom() {
     }
     if (key !== 'appearance' && isCanvasWindowId(key)) {
       const turnId = canvasTurnFromWindowId(key);
-      const origin = canvasOrigins[key];
-      const pinnedThread =
-        (origin?.leaf && origin.chatId === other && origin.leaf === splitLeaf && splitThread) ||
-        (origin ? threads[origin.chatId] || origin.thread : undefined) ||
-        threads[id];
+      const pinnedThread = resolveCanvasThread(key, turnId) || threads[id];
       return (
         <Canvas
           key={key}

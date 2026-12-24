@@ -1,3 +1,4 @@
+import { titleOfHtml } from './desktop-layout.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -735,8 +736,8 @@ export function Canvas({
       <div className="canvasToolbar">
         <div className="canvasTopRow">
           {pinned ? (
-            <strong className="canvasPicker">
-              {resolved.kind === 'chat' ? (resolved.turn.content.match(/<title>([\s\S]*?)<\/title>/i)?.[1]?.replace(/\s+/g, ' ').trim() || 'Canvas') : resolved.entry.title}
+            <strong className="canvasPicker" aria-label="Pinned canvas">
+              {resolved.kind === 'chat' ? titleOfHtml(resolved.turn.content, 'Canvas') : resolved.entry.title}
             </strong>
           ) : (
             <select
