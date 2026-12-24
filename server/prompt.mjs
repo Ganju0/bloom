@@ -838,8 +838,11 @@ export function providerMessages(report, picture) {
 
 // Preserve the exact selected history, lore, edits, notes and global prompts.
 // A candidate can vary its model instructions, model author's note, and budget.
-export function comparisonVariant(frozen, profile) {
+export function comparisonVariant(frozen, profile, additions = null) {
   const { model, context, contextSource, reserve, system, authorNote } = profile;
+  const dialogueExample = additions?.dialogueExample
+    ? expand(additions.dialogueExample, frozen.character, frozen.user)
+    : '';
   return {
     model,
     context,
@@ -847,19 +850,31 @@ export function comparisonVariant(frozen, profile) {
     reserve,
     instruction: system ? expand(system, frozen.character, frozen.user) : '',
     modelNote: authorNote ? expand(authorNote, frozen.character, frozen.user) : '',
+    ...(dialogueExample ? { dialogueExample } : {}),
   };
 }
 
 export function comparisonReport(frozen, variant) {
-  const { instruction, modelNote, ...fields } = variant;
+  const { instruction, modelNote, dialogueExample, ...fields } = variant;
   const { report } = frozen;
   const [first, ...rest] = report.messages;
-  const parts = first.parts.filter((item) => item.source !== 'Model instructions');
+  const parts = first.parts.filter(
+    (item) => item.source !== 'Model instructions' && item.source !== 'Extension example dialogue',
+  );
   if (instruction)
     parts.splice(parts[0]?.source === 'Global instructions' ? 1 : 0, 0, {
       source: 'Model instructions',
       text: instruction,
     });
+  if (dialogueExample) {
+    const exampleIdx = parts.findIndex((item) => item.source === 'Example dialogue');
+    const chatInstrIdx = parts.findIndex((item) => item.source === 'Chat instructions');
+    const insertAt = exampleIdx >= 0 ? exampleIdx + 1 : chatInstrIdx >= 0 ? chatInstrIdx : parts.length;
+    parts.splice(insertAt, 0, {
+      source: 'Extension example dialogue',
+      text: dialogueExample,
+    });
+  }
   const header = message('system', parts);
   let inputDelta = header.tokens - first.tokens;
   const nextRest = rest.map((m) => ({ ...m, parts: [...m.parts] }));

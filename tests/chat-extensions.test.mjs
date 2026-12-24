@@ -223,3 +223,96 @@ test('prepareTurnRequest honors paused=true even when precomputedEffects are pre
   assert.deepEqual(out.extensionEffects, []);
   assert.equal(out.profile.params.temperature, 0.7);
 });
+
+test('dialogue-example extension injects one approved dialogue example into a single comparison variant, Inspect, and budget check', async (t) => {
+  const f = await fixture(t);
+
+  // Catalog includes dialogue-example and rejects branch/chat scope
+  const entry = f.thread().extensions.find((e) => e.id === 'dialogue-example');
+  assert.ok(entry);
+  await assert.rejects(
+    f.act('chatExtension', {
+      chat: f.chat,
+      extensionId: 'dialogue-example',
+      scope: 'chat',
+      config: { user: 'Hi', assistant: 'Hello there.' },
+    }),
+    /comparison variants only/,
+  );
+
+  // Validation rejects empty example
+  assert.throws(
+    () =>
+      prepareTurnRequest({
+        profile: { model: 'm', params: {} },
+        engine: 'compatible',
+        mode: 'compare',
+        activeExtensions: [{ id: 'dialogue-example', scope: 'compare', config: { user: '  ', assistant: '' } }],
+      }),
+    /at least a user line or character reply/,
+  );
+
+  // Send one baseline turn so we can compare on latestAssistant
+  await f.send({ profile: f.profile, text: 'Tell me about the lantern.' });
+  await f.done();
+  const before = f.thread();
+  const latestAssistant = [...before.turns].reverse().find((turn) => turn.role === 'assistant' && turn.parent);
+  assert.ok(latestAssistant);
+
+  await f.act('compare', {
+    chat: f.chat,
+    leaf: before.chat.leaf,
+    contextId: before.chat.contextId,
+    turn: latestAssistant.id,
+    repeats: 1,
+    profiles: [
+      {
+        ...f.profile,
+        variant: 'ext-dialogue-baseline',
+        label: 'Baseline',
+      },
+      {
+        ...f.profile,
+        variant: 'ext-dialogue-example',
+        label: 'With dialogue example',
+        extension: {
+          id: 'dialogue-example',
+          config: {
+            user: 'What glows in the dark?',
+            assistant: 'Only the brass lantern by the window, {{user}}.',
+          },
+        },
+      },
+    ],
+  });
+  await f.done();
+
+  const after = f.thread();
+  const baseCand = after.comparison.candidates.find((c) => c.variant === 'ext-dialogue-baseline');
+  const exCand = after.comparison.candidates.find((c) => c.variant === 'ext-dialogue-example');
+  assert.ok(baseCand && exCand);
+  assert.equal(baseCand.extensionEffects, undefined);
+  assert.equal(exCand.extensionEffects?.length, 1);
+  assert.equal(exCand.extensionEffects[0].field, 'dialogueExample');
+
+  const baseInspect = await f.act('inspect', {
+    chat: f.chat,
+    leaf: after.chat.leaf,
+    job: baseCand.job,
+  });
+  const exInspect = await f.act('inspect', {
+    chat: f.chat,
+    leaf: after.chat.leaf,
+    job: exCand.job,
+  });
+
+  const baseParts = baseInspect.messages[0].parts.map((p) => p.source);
+  const exParts = exInspect.messages[0].parts;
+  assert.equal(baseParts.includes('Extension example dialogue'), false);
+  const exPart = exParts.find((p) => p.source === 'Extension example dialogue');
+  assert.ok(exPart, 'comparison variant should include Extension example dialogue part');
+  assert.match(exPart.text, /What glows in the dark\?/);
+  assert.match(exPart.text, /brass lantern by the window/);
+  assert.ok(exInspect.input > baseInspect.input, 'input token count should reflect dialogue example');
+  assert.equal(exInspect.extensionEffects?.[0]?.field, 'dialogueExample');
+});

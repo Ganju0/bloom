@@ -1283,6 +1283,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
       for (const plan of plans) {
         const { conn, profile, engine, supported } = plan.resolved;
+        let planAdditions = null;
         for (const round of rounds) {
           let extensionEffects;
           if (plan.extension && !staging && !extPaused) {
@@ -1295,6 +1296,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               paused: false,
             });
             if (prepped.extensionEffects.length) extensionEffects = prepped.extensionEffects;
+            if (prepped.promptAdditions && Object.keys(prepped.promptAdditions).length) {
+              planAdditions = prepped.promptAdditions;
+            }
           }
           candidates.push({
             name: plan.name,
@@ -1310,7 +1314,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ...round,
           });
         }
-        plan.variant = comparisonVariant(frozen, plan.resolved.profile);
+        plan.variant = comparisonVariant(frozen, plan.resolved.profile, planAdditions);
         plan.report = comparisonReport(frozen, plan.variant);
         ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
           plan.name + ' needs a larger context or smaller reply limit.');
