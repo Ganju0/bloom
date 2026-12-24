@@ -1315,13 +1315,18 @@ function Bloom() {
                 }}
                 configs={data.desktopConfigs?.[room.id] || []}
                 onSaveConfig={(name) => {
+                  if (!rid) return;
                   void act('desktopConfigSave', {
-                    room: room.id,
-                    chat: id,
-                    scope: themeScope,
+                    room: rid,
+                    chat: id || undefined,
+                    scope: themeScope === 'chat' && id ? 'chat' : 'room',
                     name,
                     windows: wins.map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
-                  }).then(() => notify({ text: `Saved desktop "${name}".` }));
+                  })
+                    .then(() => notify({ text: `Saved desktop "${name}".` }))
+                    .catch((e: unknown) =>
+                      notify({ text: e instanceof Error ? e.message : 'Could not save desktop.' }),
+                    );
                 }}
                 onApplyConfig={(cfgId) => {
                   void api<{ windows?: { id: AppId; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
@@ -1347,10 +1352,15 @@ function Bloom() {
                     }
                     void refresh();
                     notify({ text: `Restored "${res?.config?.name || 'desktop'}".` });
-                  });
+                  }).catch((e: unknown) =>
+                    notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' }),
+                  );
                 }}
                 onDeleteConfig={(cfgId) => {
-                  void act('desktopConfigDelete', { id: cfgId, room: room.id });
+                  if (!rid) return;
+                  void act('desktopConfigDelete', { id: cfgId, room: rid }).catch((e: unknown) =>
+                    notify({ text: e instanceof Error ? e.message : 'Could not delete desktop.' }),
+                  );
                 }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
