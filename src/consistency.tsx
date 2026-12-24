@@ -4,6 +4,7 @@ import {
   branch,
   type Action,
   type ConsistencyTrial,
+  type Room,
   type Thread,
 } from './api';
 import { Btn } from './ui';
@@ -12,6 +13,8 @@ import type { Inspection, Prompt, PromptProfile } from './inspector';
 export function ConsistencyPanel({
   thread,
   act,
+  room,
+  initialMemberId,
   profile,
   draft,
   back,
@@ -19,13 +22,23 @@ export function ConsistencyPanel({
 }: {
   thread: Thread;
   act: Action;
+  room?: Room;
+  initialMemberId?: string;
   profile: PromptProfile;
   draft: { text?: string; image?: boolean };
   back: () => void;
   preview: (result: Prompt) => React.ReactNode;
 }) {
   const [opened, setOpened] = useState(thread.chat);
-  const trial: ConsistencyTrial | null = thread.consistencyTrial || null;
+  const activeMembers = (room?.group?.members || []).filter((m) => m.active);
+  const [memberId, setMemberId] = useState(
+    () => (initialMemberId && activeMembers.some((m) => m.id === initialMemberId) ? initialMemberId : activeMembers[0]?.id || ''),
+  );
+  const targetMember = activeMembers.find((m) => m.id === memberId) || null;
+  const isGroup = !!room?.group;
+  const trial: ConsistencyTrial | null = isGroup
+    ? (memberId ? thread.consistencyTrials?.[memberId] || null : null)
+    : thread.consistencyTrial || null;
   const [request, setRequest] = useState(trial?.request || '');
   const [refinement, setRefinement] = useState('');
   const [busy, setBusy] = useState<'' | 'suggest' | 'try' | 'inspect' | 'decide'>('');
@@ -69,6 +82,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId } : {}),
         request: isRefinement ? trial?.request || request.trim() : textVal,
         ...(isRefinement ? { refinement: textVal } : {}),
         profile,
@@ -97,6 +111,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId } : {}),
         profile,
         text: draft.text,
         image: draft.image,
@@ -126,6 +141,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId } : {}),
         profile,
       });
       if (res?.trial) {
@@ -148,6 +164,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId } : {}),
         decision,
       });
       if (res) {
@@ -177,10 +194,36 @@ export function ConsistencyPanel({
         <strong>Voice &amp; continuity trial</strong>
       </div>
       <small>
-        Describe how the character should sound or feel differently in plain language. Bloom suggests
-        one inspectable change to an existing branch control (Author’s note or Chat system prompt)
-        so you can try a reply before keeping or discarding it.
+        {isGroup
+          ? `Describe how ${targetMember?.name || 'the selected member'} should sound or feel differently in plain language. Bloom suggests one inspectable branch adjustment scoped only to that member.`
+          : 'Describe how the character should sound or feel differently in plain language. Bloom suggests one inspectable change to an existing branch control (Author’s note or Chat system prompt) so you can try a reply before keeping or discarding it.'}
       </small>
+      {isGroup && (
+        <label>
+          Target member
+          <select
+            aria-label="Target group member"
+            value={memberId}
+            disabled={!!busy || stale || !activeMembers.length}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setMemberId(nextId);
+              setShowInspect(false);
+              setInspected(null);
+              setError('');
+              setNotice('');
+              setRequest(thread.consistencyTrials?.[nextId]?.request || '');
+            }}
+          >
+            {activeMembers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {thread.consistencyTrials?.[m.id] ? ' · Trial' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {stale && (
         <p role="alert">
           This branch changed while the trial was open. Go back and reopen Prompt inspector.

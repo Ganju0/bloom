@@ -468,7 +468,7 @@ test('group comparisons, repeat generation and paged bodies preserve newcomer sc
     });
     assert.doesNotMatch(JSON.stringify(preview.messages), /PRIVATE_BEFORE_JOIN/);
     assert.match(JSON.stringify(preview.messages), /AFTER_JOIN/);
-    await assert.rejects(app.action('consistencySuggest', { ...branch(), profile, request: 'Try a voice' }), /solo chat/);
+    await assert.rejects(app.action('consistencySuggest', { ...branch(), profile, request: 'Try a voice' }), /Choose a group member/);
   } finally {
     app.close();
     rmSync(dir, { recursive: true, force: true });
