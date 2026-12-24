@@ -118,7 +118,9 @@ function Bloom() {
   const [splitLeaf, setSplitLeaf] = useState('');
   const [splitThread, setSplitThread] = useState<Thread>();
   const splitRead = useRef(0);
-  const [chatOpen, setChatOpen] = useState(true);
+  const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>('full');
+  const chatOpen = chatMode !== 'hidden';
+  const setChatOpen = (next: boolean) => setChatMode(next ? 'full' : 'hidden');
   const [askOpen, setAskOpen] = useState(false);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
@@ -563,7 +565,7 @@ function Bloom() {
       ? [active.id]
       : []
     : wins.filter((w) => !w.hidden).map((w) => w.id);
-  const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
+  const right = chatMode === 'full' ? width + 12 + (other ? 376 : 0) : other ? 376 + 12 : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
   const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
@@ -1561,6 +1563,31 @@ function Bloom() {
         onAsk={() => setAskOpen((v) => !v)}
         sheet={sheet}
         setSheet={setSheet}
+        compact={!secondary && (mobile ? sheet === 'compact' : chatMode === 'compact')}
+        setCompact={
+          secondary
+            ? undefined
+            : (next) => {
+                if (mobile) {
+                  setSheetHeight(null);
+                  setSheet(next ? 'compact' : 'full');
+                } else {
+                  setChatMode(next ? 'compact' : 'full');
+                }
+              }
+        }
+        hideChat={
+          secondary
+            ? undefined
+            : () => {
+                if (mobile) {
+                  setSheetHeight(null);
+                  setSheet('peek');
+                } else {
+                  setChatMode('hidden');
+                }
+              }
+        }
         sheetHeight={sheetHeight}
         setSheetHeight={setSheetHeight}
         tabs={
@@ -1942,6 +1969,12 @@ function Bloom() {
           />
           {stop}
           <hr />
+          <Btn
+            label="Compact chat"
+            icon="Minimize2"
+            active={chatMode === 'compact'}
+            run={() => setChatMode((m) => (m === 'compact' ? 'full' : 'compact'))}
+          />
           <Btn
             label="Toggle chat"
             icon="MessageCircle"

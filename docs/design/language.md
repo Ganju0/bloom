@@ -10,6 +10,10 @@ Updated 2026-12-23. This is the living design for the rebuild in `bloom-a`. Chec
 
 **Status** · Planned. See the [implementation assignment](../PI-AGENT.md) for tests across desktops, devices, cancellation, scoped tools and recovery. No Pi runtime or new privileges shipped in this planning change.
 
+## 24 December · Compact desktop chat presentation
+
+**Implemented (simulated checks passing; physical device & live model checks due).** Added a compact presentation (`ChatPane` compact mode on desktop and `Sheet = 'compact'` on phone) reachable in one action from the desktop header, desktop taskbar (`Compact chat`), and mobile grip. Compact mode hides the full transcript and full `LiveView` overlay while keeping the single native composer, drafts, streaming/Stop, latest assistant reply (`.compactReply`), and native `LiveView` meters and choices (`CompactLiveView`, append-to-draft without auto-send, respecting `Hide on this device`). One action returns to **Full chat** or **Hide chat** (clear desktop), while `.decoration` remains `inert` (`pointer-events: none`). No Scene mode, genre presets, or duplicate input state were added.
+
 ## 23 December · Display feedback investigation
 
 **Remote implementation proposal** · The [optional assignment](../REMOTE-AGENT.md) scopes the existing desktop chat goal to the native composer, latest reply and existing Live view information and draft choices. Simulated browser checks can proceed independently. The assignment leaves automatic delivery, arbitrary touch targets and live device sign-off open. This is a proposed work order only.

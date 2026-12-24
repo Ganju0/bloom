@@ -514,3 +514,138 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   white-space: normal;
 }
 .menuRows .regenLabel small { display: block; color: var(--muted); }
+
+/* Compact desktop chat presentation */
+.desktop .panes:has(> .chat.compact:only-child) {
+  top: auto;
+  height: auto;
+  align-items: flex-end;
+  pointer-events: none;
+}
+.desktop .chat.compact {
+  position: relative;
+  height: auto;
+  max-height: min(56dvh, 460px);
+  width: min(var(--width, 436px), calc(100vw - 12px));
+  border-radius: 12px;
+  align-self: flex-end;
+  pointer-events: auto;
+}
+.phone .chat.compact {
+  height: auto;
+  max-height: min(58dvh, calc(var(--phone-height, 100dvh) - 44px));
+  border-radius: 12px 12px 0 0;
+  pointer-events: auto;
+}
+.chat .compactHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  background: var(--chrome);
+  flex: none;
+}
+.chat .compactHead strong {
+  font-size: calc(13px * var(--ui, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.chat .compactHead i {
+  flex: 1;
+}
+.chat .compactHead button {
+  min-width: 28px;
+  min-height: 28px;
+}
+.phone .chat .compactHead,
+.phone .chat .compactHead button {
+  min-height: 44px;
+}
+.phone .chat .compactHead button {
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  .chat .compactHead {
+    min-height: 44px;
+  }
+  .chat .compactHead button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+.chat .grip .gripCompact {
+  width: 32px;
+  height: 22px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  flex: none;
+}
+.chat .compactReply {
+  padding: 8px 10px;
+  max-height: 132px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--line);
+  font-size: calc(13px * var(--ui, 1));
+  line-height: 1.45;
+  flex: 0 1 auto;
+}
+.chat .compactReplyBody > :first-child {
+  margin-top: 0;
+}
+.chat .compactReplyBody > :last-child {
+  margin-bottom: 0;
+}
+.chat .compactView {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 8px;
+  max-height: 168px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--line);
+  background: var(--view-bg, transparent);
+  flex: 0 1 auto;
+}
+.chat .compactViewHead {
+  gap: 6px;
+  align-items: center;
+}
+.chat .compactViewHead .viewName {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: calc(12px * var(--ui, 1));
+  padding: 2px 4px;
+  background: transparent;
+}
+.chat .compactViewScroll {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.chat .compactView .viewBlock {
+  padding: 6px 8px;
+}
+@media (max-height: 500px) and (max-width: 960px) {
+  .phone .chat.compact {
+    max-height: calc(var(--phone-height, 100dvh) - 42px);
+  }
+  .chat .compactReply {
+    max-height: 76px;
+  }
+  .chat .compactView {
+    max-height: 112px;
+  }
+}
+
+.chat .compactView .vb-meter small { margin-right: 6px; }

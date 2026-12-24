@@ -1,5 +1,10 @@
 # Continuing Bloom
 
+## Start here · 24 December 2026 · Compact desktop chat
+
+- **Implemented (`docs/REMOTE-AGENT.md`)**: Compact desktop chat (`CompactLiveView` in `src/live-view.tsx`, compact mode in `src/chat.tsx` & `src/main.tsx`, responsive styles in `src/chat-mobile.css`) keeps the illustrated desktop visible alongside the latest assistant reply, native `LiveView` meters/choices (append-to-draft, respects `Hide on this device`), and the single native composer with 1-action switching to **Full chat** and **Hide chat**.
+- **Verified (simulated)**: `npm run build`, `npm run check`, `npm test`, `git diff --check`, and separate Firefox browser runs for `CHECK_VALUES` (two unrelated fixtures at 320/390/landscape/1280 + stream/Stop + reference pane), `CHECK_COMPOSER`, `CHECK_RECOVERY`, `CHECK_DESKTOP_APPEARANCE`, `CHECK_VIEWS`, and `CHECK_PLAN`. Physical phone/laptop LAN and live-model checks remain due.
+
 ## Start here · 23 December 2026, evening
 
 **Pi Agent assignment** · For the standalone agent, start with [Pi Agent](PI-AGENT.md) and its copyable prompt. The owner wants one app with a default persona available from every desktop. The brief proposes independent sessions and one scoped task. This is a separate assignment from compact desktop chat. The app remains planned. The documentation update passed the build, TypeScript, all 72 test files and Firefox Project Plan checks. Pi runtime and device testing await implementation.

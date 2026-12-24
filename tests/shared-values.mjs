@@ -20,6 +20,33 @@ window.addEventListener('message',function(event){
 });
 </script>`;
 
+
+const broadcastScene = {
+  title: 'Broadcast desk',
+  theme: 'dusk',
+  layout: 'stack',
+  blocks: [
+    { id: 'signal', type: 'meter', label: 'Signal', value: 20, max: 100, bind: 'signal' },
+    { id: 'actions', type: 'choices', label: 'Next cue', items: ['Check mic', 'Cue track', 'Read listener note'] },
+  ],
+};
+
+const broadcastDecoration = `<style>#desk{color:white;font:16px sans-serif}</style>
+<div id="desk"><span id="banner" data-bloom="banner">Off air</span></div>`;
+
+const dashboardScene = {
+  title: 'Deploy board',
+  theme: 'sea',
+  layout: 'stack',
+  blocks: [
+    { id: 'progress', type: 'meter', label: 'Rollout', value: 10, max: 100, bind: 'rollout' },
+    { id: 'ops', type: 'choices', label: 'Release step', items: ['Run smoke test', 'Promote canary'] },
+  ],
+};
+
+const dashboardDecoration = `<style>#board{color:white;font:16px sans-serif}</style>
+<div id="board"><span id="release" data-bloom="release">Idle</span></div>`;
+
 const call = (name, args, id) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
 
 export async function valuesReply(body, requests) {
@@ -44,6 +71,44 @@ export async function valuesReply(body, requests) {
         tool_calls: [call('values_set', { revision: 1, set: { label: '<b>Midnight</b>', level: 12 } }, 'values-2')],
       };
     } else message = { content: 'They dim.' };
+  } else if (lastUser.includes('broadcast setup')) {
+    if (steps === 0) message = { content: null, tool_calls: [call('view_create', broadcastScene, 'bc-view-1')] };
+    else if (steps === 1) {
+      message = {
+        content: null,
+        tool_calls: [call('values_set', { revision: 0, set: { banner: 'On air · Studio A', signal: 72 } }, 'bc-val-1')],
+      };
+    } else message = { content: 'The studio desk warms up and the signal steadies.' };
+  } else if (lastUser.includes('Cue track')) {
+    if (steps === 0) {
+      message = {
+        content: null,
+        tool_calls: [call('values_set', { revision: 1, set: { banner: 'Track 4 playing', signal: 88 } }, 'bc-val-2')],
+      };
+    } else message = { content: 'Track 4 fades in smoothly across the monitor.' };
+  } else if (lastUser.includes('dashboard setup')) {
+    if (steps === 0) message = { content: null, tool_calls: [call('view_create', dashboardScene, 'db-view-1')] };
+    else if (steps === 1) {
+      message = {
+        content: null,
+        tool_calls: [call('values_set', { revision: 0, set: { release: 'v2.4 staging', rollout: 55 } }, 'db-val-1')],
+      };
+    } else message = { content: 'Canary checks are green on staging.' };
+  } else if (lastUser.includes('slow stream')) {
+    const enc = new TextEncoder();
+    const stream = new ReadableStream({
+      async start(controller) {
+        const chunks = ['Streaming ', 'segment ', 'one ', 'and ', 'two ', 'while ', 'switching ', 'views...'];
+        for (const piece of chunks) {
+          controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`));
+          await new Promise((r) => setTimeout(r, 140));
+        }
+        controller.enqueue(enc.encode(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] })}\n\n`));
+        controller.enqueue(enc.encode('data: [DONE]\n\n'));
+        controller.close();
+      },
+    });
+    return new Response(stream, { status: 200, headers: { 'Content-Type': 'text/event-stream' } });
   } else message = { content: 'Ready.' };
   return Response.json({
     choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }],
@@ -160,4 +225,158 @@ export async function checkValues(p, core, shot) {
   const reloaded = await (await frame()).evaluate(() => window.__boots);
   assert.equal(reloaded, 1);
   assert.equal(await composer.inputValue(), '');
+
+  // --- Compact desktop chat fixture 1 (Broadcast desk: decoration text + panel-only meter & choices) ---
+  await screen(1280);
+  const beforeBcIds = new Set(core.state().chats.map((c) => c.id));
+  await tap('New chat');
+  await waitFor(() => core.state().chats.length, beforeBcIds.size + 1);
+  const bcChat = { chat: core.state().chats.find((c) => !beforeBcIds.has(c.id)).id };
+  await core.action('desktopDecoration', {
+    room: room.id,
+    chat: bcChat.chat,
+    scope: 'chat',
+    html: broadcastDecoration,
+  });
+  await p.waitForTimeout(150);
+
+  await composer.fill('Please broadcast setup.');
+  await tap('Send');
+  await pane.waitFor();
+  await waitFor(() => pane.locator('[data-block="signal"] progress').getAttribute('value'), '72');
+  const bcFrame = async () => {
+    for (let i = 0; i < 150; i++) {
+      const found = p.frames().find((f) => f.url().includes('/api/decoration'));
+      if (found) {
+        const hasBanner = await found.evaluate(() => !!document.querySelector('#banner')).catch(() => false);
+        if (hasBanner) return found;
+      }
+      await p.waitForTimeout(20);
+    }
+    throw Error('Broadcast decoration frame did not load.');
+  };
+  await waitFor(async () => (await bcFrame()).locator('#banner').textContent(), 'On air · Studio A');
+
+  // Step 1 baseline check: Toggle chat hides full chat & LiveView while decoration remains
+  await tap('Toggle chat');
+  assert.equal(await p.locator('.chat').count(), 0, 'Toggle chat hides full chat');
+  assert.equal(await p.locator('.liveView').count(), 0, 'Toggle chat unmounts full live view');
+  assert.equal(await (await bcFrame()).locator('#banner').textContent(), 'On air · Studio A');
+  await tap('Toggle chat');
+  await p.waitForSelector('.composer textarea');
+
+  // Switch to Compact chat on desktop (1280px): decoration stays visible & inert, latest reply + meter + choices usable
+  await tap('Compact chat');
+  await p.locator('.chat.compact').waitFor();
+  assert.equal(await p.locator('.chat.compact .streamWrap').count(), 0, 'compact mode hides full transcript');
+  assert.equal(await p.locator('.liveView').count(), 0, 'compact mode does not render full LiveView overlay');
+  assert.equal(await p.locator('.decoration').evaluate((el) => getComputedStyle(el).pointerEvents), 'none');
+  await waitFor(() => p.locator('.compactReply').textContent(), 'The studio desk warms up and the signal steadies.');
+  assert.equal(await p.locator('.compactView [data-block="signal"] progress').getAttribute('value'), '72');
+  await shot('compact-desktop-1280');
+
+  // Choice appends to existing draft without sending
+  const turnsBeforeChoice = core.thread(bcChat.chat).turns.length;
+  await composer.fill('Note:');
+  await p.locator('.compactView .viewChoices button', { hasText: 'Cue track' }).tap();
+  assert.equal(await composer.inputValue(), 'Note:\nCue track');
+  await p.waitForTimeout(150);
+  assert.equal(core.thread(bcChat.chat).turns.length, turnsBeforeChoice, 'choice click must not auto-send');
+
+  // Submit once -> single delivery, updates reply, meter, and decoration
+  await tap('Send');
+  await waitFor(() => p.locator('.compactReply').textContent(), 'Track 4 fades in smoothly across the monitor.');
+  await waitFor(() => p.locator('.compactView [data-block="signal"] progress').getAttribute('value'), '88');
+  await waitFor(async () => (await bcFrame()).locator('#banner').textContent(), 'Track 4 playing');
+  assert.equal(core.thread(bcChat.chat).turns.length, turnsBeforeChoice + 2, 'one user action produces one exchange');
+  assert.equal(await composer.inputValue(), '');
+
+  // Hide on this device is respected in compact view, then re-enabled via Chat menu -> Live view
+  await p.locator('.compactView .viewName').tap();
+  await p.getByRole('button', { name: 'Hide on this device' }).tap();
+  assert.equal(await p.locator('.compactView').count(), 0, 'Hide on this device hides compact live view');
+  await p.locator('.compactHead button[aria-label="Chat menu"]').tap();
+  await p.getByRole('button', { name: 'Live view' }).tap();
+  await p.getByRole('button', { name: 'Auto' }).tap();
+  if (await p.locator('.pop').count()) await p.keyboard.press('Escape');
+  await p.locator('.compactView').waitFor();
+
+  // Active stream survives switching between Compact and Full chat, and Stop works
+  await composer.fill('Run slow stream now.');
+  await tap('Send');
+  await p.locator('.composer button.stopCompose').waitFor();
+  await tap('Full chat');
+  await p.locator('.streamWrap').waitFor();
+  assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives compact -> full');
+  await tap('Compact chat');
+  await p.locator('.chat.compact').waitFor();
+  assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives full -> compact');
+  await p.locator('.composer button.stopCompose').tap();
+  await p.locator('.composer button.stopCompose').waitFor({ state: 'detached' });
+
+  // Phone viewports: 320px portrait, 390px portrait, short landscape 667x375
+  for (const [vw, vh, label] of [
+    [320, 660, 'compact-phone-320'],
+    [390, 844, 'compact-phone-390'],
+    [667, 375, 'compact-landscape'],
+  ]) {
+    await p.setViewportSize({ width: vw, height: vh });
+    await p.waitForTimeout(120);
+    if ((await p.locator('.chat.compact').count()) === 0) {
+      await p.locator('button[aria-label="Compact chat"]').first().tap();
+      await p.locator('.chat.compact').waitFor();
+    }
+    assert.ok(await p.locator('.compactView').isVisible(), `compactView visible at ${label}`);
+    assert.ok(await composer.isVisible(), `composer visible at ${label}`);
+    assert.equal(
+      await p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth),
+      false,
+      `no horizontal overflow at ${label}`,
+    );
+    await shot(label);
+  }
+
+  // Return to full chat and clear desktop (peek) on phone
+  await p.setViewportSize({ width: 390, height: 844 });
+  await tap('Full chat');
+  await p.locator('.streamWrap').waitFor();
+  await p.locator('button[aria-label="Compact chat"]').first().tap();
+  await p.locator('.chat.compact').waitFor();
+  await tap('Hide chat');
+  await p.locator('.chat.peek').waitFor();
+  await tap('Chat');
+  await p.locator('.streamWrap').waitFor();
+
+  // --- Compact desktop chat fixture 2 (Deploy board: unrelated fixture + draft isolation + reference pane + reload) ---
+  await screen(1280);
+  if (await p.locator('.chat.compact').count()) await tap('Full chat');
+  const beforeDbIds = new Set(core.state().chats.map((c) => c.id));
+  await tap('New chat');
+  await waitFor(() => core.state().chats.length, beforeDbIds.size + 1);
+  const dbChat = { chat: core.state().chats.find((c) => !beforeDbIds.has(c.id)).id };
+  await core.action('desktopDecoration', {
+    room: room.id,
+    chat: dbChat.chat,
+    scope: 'chat',
+    html: dashboardDecoration,
+  });
+  await p.waitForTimeout(150);
+
+  await composer.fill('Please dashboard setup.');
+  await tap('Send');
+  await pane.waitFor();
+  await waitFor(() => pane.locator('[data-block="progress"] progress').getAttribute('value'), '55');
+  await tap('Compact chat');
+  await p.locator('.chat.compact').waitFor();
+  await composer.fill('Draft for dashboard only');
+  await p.locator('.compactView .viewChoices button', { hasText: 'Promote canary' }).tap();
+  assert.equal(await composer.inputValue(), 'Draft for dashboard only\nPromote canary');
+  await shot('compact-dashboard-1280');
+
+  // Switch back to full + open reference pane (Side by side) and verify no cross-chat draft leak
+  await tap('Full chat');
+  await tap('Side by side');
+  const secondComposer = p.locator('[data-pane="second"] .composer textarea');
+  await secondComposer.waitFor();
+  assert.notEqual(await secondComposer.inputValue(), 'Draft for dashboard only\nPromote canary');
 }
