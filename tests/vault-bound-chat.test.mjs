@@ -1,3 +1,8 @@
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createCore } from '../server/core.mjs';
+import { validateHtmlCandidate, buildRepairSpecPrompt } from '../server/vault-edit.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { fixture } from './app-fixture.mjs';
@@ -133,4 +138,98 @@ test('bound app chat starts blank, applies pre-turn settings, and isolated Edit 
   await f.act('deleteChat', { chat: bound.chatId });
   const afterDelete = f.profileRoom().vaultApps.find((a) => a.id === appId);
   assert.equal(afterDelete.chatId, undefined);
+});
+
+test('app repair job spec validates inline JS syntax, detects dropped bloom hooks, and runs isolated repair job', async () => {
+  const prevHtml = '<!doctype html><html><head><title>Counter</title></head><body><script>window.bloom.save({n:1});</script></body></html>';
+  const goodHtml = '<!doctype html><html><head><title>Counter Fixed</title></head><body><script>const n = 2; window.bloom.save({n});</script></body></html>';
+  const brokenJsHtml = '<!doctype html><html><body><script>function oops( { return 1;</script></body></html>';
+  const droppedHookHtml = '<!doctype html><html><body><script>const n = 2;</script></body></html>';
+
+  const vGood = validateHtmlCandidate(goodHtml, prevHtml);
+  assert.equal(vGood.valid, true);
+  assert.equal(vGood.scriptCount, 1);
+  assert.deepEqual(vGood.droppedHooks, []);
+
+  const vBroken = validateHtmlCandidate(brokenJsHtml, prevHtml);
+  assert.equal(vBroken.valid, false);
+  assert.ok(vBroken.errors.some((e) => e.includes('Script #1 syntax error')));
+
+  const vDropped = validateHtmlCandidate(droppedHookHtml, prevHtml);
+  assert.equal(vDropped.valid, true);
+  assert.deepEqual(vDropped.droppedHooks, ['bloom.save']);
+  assert.ok(vDropped.warnings.some((w) => w.includes('bloom.save')));
+
+  const prompt = buildRepairSpecPrompt({
+    title: 'Counter',
+    html: prevHtml,
+    mode: 'repair',
+    instruction: 'Fix increment button',
+    errorContext: 'TypeError: cannot read property click of null',
+    constraints: ['Keep dark theme'],
+  });
+  assert.ok(prompt.includes('Repair Job Spec for "Counter"'));
+  assert.ok(prompt.includes('TypeError: cannot read property click of null'));
+  assert.ok(prompt.includes('Keep dark theme'));
+
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-repair-spec-'));
+  const sentPrompts = [];
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'repair-model' }] });
+    if (u.endsWith('/chat/completions')) {
+      sentPrompts.push(JSON.parse(init.body || '{}'));
+      return Response.json({
+        choices: [{ message: { content: '```html\n' + goodHtml + '\n```' }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 40, completion_tokens: 30 },
+      });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+  const core = createCore(join(dir, 'bloom.db'), { fetcher });
+  try {
+    const room = core.state().chats[0].room;
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['repair-model'] });
+    const saved = await core.action('vaultSaveApp', { room, title: 'Counter', html: prevHtml });
+    const appId = saved.app.id;
+
+    await core.action('vaultEditRun', {
+      appId,
+      room,
+      version: 1,
+      mode: 'repair',
+      instruction: 'Fix counter crash',
+      errorContext: 'ReferenceError: x is not defined',
+      url: 'http://127.0.0.1:8080/v1',
+      connection: conn.connection,
+      model: 'repair-model',
+    });
+
+    // Wait for isolated repair job to finish
+    let st;
+    for (let i = 0; i < 40; i++) {
+      st = await core.action('vaultEditStatus', { appId, room, version: 1 });
+      if (st.status === 'done' || st.status === 'failed') break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(st.status, 'done');
+    assert.equal(st.mode, 'repair');
+    assert.equal(st.validation.valid, true);
+    assert.equal(st.validation.scriptCount, 1);
+    assert.ok(sentPrompts[0].messages[1].content.includes('ReferenceError: x is not defined'));
+
+    // Apply repaired v2 cleanly
+    const updated = await core.action('vaultSaveApp', {
+      room,
+      appId,
+      title: st.title,
+      html: st.html,
+      note: 'Repair: Fix counter crash',
+      expectedVersion: 1,
+    });
+    assert.equal(updated.app.version, 2);
+  } finally {
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

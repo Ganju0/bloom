@@ -1,6 +1,96 @@
+import vm from 'node:vm';
 import { complete } from './inference.mjs';
 import { awaitBase } from './swap-queue.mjs';
 import { extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
+
+const BLOOM_HOOKS = ['state', 'save', 'propose', 'proposeTask', 'proposeEvent'];
+
+export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
+  const html = String(candidateHtml || '');
+  const prev = String(previousHtml || '');
+  const errors = [];
+  const warnings = [];
+  const bytes = Buffer.byteLength(html);
+  const prevBytes = Buffer.byteLength(prev);
+  const lines = html ? html.split(/\r?\n/).length : 0;
+  const prevLines = prev ? prev.split(/\r?\n/).length : 0;
+
+  if (!html.trim()) errors.push('HTML document is empty.');
+  if (bytes > MAX_VAULT_HTML_BYTES) errors.push('HTML exceeds 512 KB limit.');
+  if (!/<html[\s>]|<!doctype\s+html/i.test(html)) warnings.push('Missing <!doctype html> or <html> root tag.');
+
+  // Syntax-check inline <script> blocks without executing any code
+  const scriptRe = /<script([^>]*)>([\s\S]*?)<\/script>/gi;
+  let scriptCount = 0;
+  let match;
+  while ((match = scriptRe.exec(html)) !== null) {
+    const attrs = match[1] || '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
+    const scriptType = (typeMatch?.[1] || '').toLowerCase();
+    if (scriptType && !['text/javascript', 'application/javascript', 'module'].includes(scriptType)) continue;
+    const body = match[2] || '';
+    if (!body.trim()) continue;
+    scriptCount++;
+    try {
+      if (scriptType === 'module') {
+        // Strip import/export keywords for syntax-only check in vm.Script
+        new vm.Script(body.replace(/^\s*(import|export)\b.*$/gm, ''), { filename: `script-${scriptCount}.js` });
+      } else {
+        new vm.Script(body, { filename: `script-${scriptCount}.js` });
+      }
+    } catch (err) {
+      errors.push(`Script #${scriptCount} syntax error: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  // Check preserved window.bloom hooks
+  const droppedHooks = [];
+  if (prev) {
+    for (const hook of BLOOM_HOOKS) {
+      const re = new RegExp('bloom\\.' + hook + '\\b');
+      if (re.test(prev) && !re.test(html)) droppedHooks.push(`bloom.${hook}`);
+    }
+  }
+  if (droppedHooks.length) {
+    warnings.push(`Dropped bridge hook(s): ${droppedHooks.join(', ')}`);
+  }
+
+  return {
+    valid: errors.length === 0,
+    errors,
+    warnings,
+    scriptCount,
+    prevLines,
+    nextLines: lines,
+    prevBytes,
+    nextBytes: bytes,
+    deltaBytes: bytes - prevBytes,
+    droppedHooks,
+  };
+}
+
+export function buildRepairSpecPrompt({ title, html, mode = 'edit', instruction, errorContext = '', constraints = [] }) {
+  const cleanMode = mode === 'repair' ? 'repair' : 'edit';
+  const cleanErr = String(errorContext || '').trim().slice(0, 4000);
+  const cleanConstraints = (Array.isArray(constraints) ? constraints : [])
+    .map((c) => String(c || '').trim())
+    .filter(Boolean)
+    .slice(0, 8);
+  if (cleanMode === 'repair') {
+    const parts = [
+      `Repair Job Spec for "${title}"`,
+      `Mode: isolated single-file HTML repair`,
+      `Reported issue:\n${instruction}`,
+    ];
+    if (cleanErr) parts.push(`Observed error / runtime context:\n${cleanErr}`);
+    if (cleanConstraints.length) parts.push(`Constraints:\n- ${cleanConstraints.join('\n- ')}`);
+    parts.push(`Fix the root cause cleanly while preserving all working layout, state schema, and window.bloom hooks.`);
+    parts.push(`Current HTML:\n\`\`\`html\n${html}\n\`\`\``);
+    return parts.join('\n\n');
+  }
+  return `App title: ${title}\n\nRequested change:\n${instruction}\n\nCurrent HTML:\n\`\`\`html\n${html}\n\`\`\``;
+}
 
 const MAX_VAULT_HTML_BYTES = 512 * 1024;
 const EDIT_SYSTEM = [
@@ -70,8 +160,17 @@ export function vaultEdits({
       );
     }
 
-    const userPrompt =
-      `App title: ${appRow.title}\n\nRequested change:\n${instruction}\n\nCurrent HTML:\n\`\`\`html\n${appRow.html}\n\`\`\``;
+    const mode = p.mode === 'repair' ? 'repair' : 'edit';
+    const errorContext = String(p.errorContext || '').trim().slice(0, 4000);
+    const constraints = Array.isArray(p.constraints) ? p.constraints.map((c) => String(c || '').trim()).filter(Boolean).slice(0, 8) : [];
+    const userPrompt = buildRepairSpecPrompt({
+      title: appRow.title,
+      html: appRow.html,
+      mode,
+      instruction,
+      errorContext,
+      constraints,
+    });
     const approxInput = Math.ceil((EDIT_SYSTEM.length + userPrompt.length) / 3) + 64;
     const requestedLimit = Number.isInteger(p.limit) && p.limit >= 256 ? Math.min(32768, p.limit) : 16384;
 
@@ -102,9 +201,12 @@ export function vaultEdits({
       appId: p.appId,
       room: p.room,
       version: p.version,
+      mode,
+      errorContext,
       instruction,
       label,
       status: 'queued',
+      validation: null,
       chars: 0,
       html: '',
       title: appRow.title,
@@ -155,6 +257,7 @@ export function vaultEdits({
         requireValue(Buffer.byteLength(html) <= MAX_VAULT_HTML_BYTES, 'Updated HTML exceeds the 512 KB app limit.');
         job.html = html;
         job.title = extractCanvasTitle(html, appRow.title);
+        job.validation = validateHtmlCandidate(html, appRow.html);
         job.status = 'done';
         recordCanvasRun(Date.now());
       } catch (err) {
@@ -181,6 +284,9 @@ export function vaultEdits({
     }
     return {
       status: job.status,
+      mode: job.mode || 'edit',
+      errorContext: job.errorContext || '',
+      validation: job.validation || null,
       chars: job.chars,
       label: job.label,
       instruction: job.instruction,
