@@ -251,6 +251,9 @@ export function Theme({
   applyBoth,
   scopeInfo,
   historyProps,
+  hasDefaultTheme,
+  onSaveDefaultTheme,
+  onResetDefaultTheme,
 }: {
   theme: Chrome;
   save: (v: Chrome) => void;
@@ -260,6 +263,9 @@ export function Theme({
   applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
   historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  hasDefaultTheme?: boolean;
+  onSaveDefaultTheme?: () => void;
+  onResetDefaultTheme?: () => void;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
   const applyPreset = (preset: ThemePreset) => {
@@ -287,6 +293,20 @@ export function Theme({
           <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
           <DesktopHistory {...historyProps} onCount={setHistoryCount} />
         </details>
+      )}
+      {(onSaveDefaultTheme || (hasDefaultTheme && onResetDefaultTheme)) && (
+        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {onSaveDefaultTheme && (
+            <button type="button" onClick={onSaveDefaultTheme}>
+              Save as default theme
+            </button>
+          )}
+          {hasDefaultTheme && onResetDefaultTheme && (
+            <button type="button" className="quiet" onClick={onResetDefaultTheme}>
+              Reset Bloom default
+            </button>
+          )}
+        </div>
       )}
       <div className="stack compact">
         <small>Presets</small>

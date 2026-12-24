@@ -3713,6 +3713,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = transaction(() => desktopAppearance.save(p));
     } else if (type === 'resetDesktopAppearance') {
       result = transaction(() => desktopAppearance.reset(p));
+    } else if (type === 'desktopSaveDefaultTheme') {
+      result = transaction(() => desktopAppearance.saveAsDefaultTheme(p));
+    } else if (type === 'desktopResetDefaultTheme') {
+      result = transaction(() => desktopAppearance.resetDefaultTheme(p));
     } else if (type === 'desktopDecoration') {
       result = transaction(() => desktopAppearance.setDecoration(p));
     } else if (type === 'desktopUndo') {

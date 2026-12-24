@@ -1313,6 +1313,20 @@ function Bloom() {
                     look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
                   });
                 }}
+                hasDefaultTheme={Boolean(data.desktopAppearances?.global?.revision)}
+                onSaveDefaultTheme={() => {
+                  void act('desktopSaveDefaultTheme', {
+                    sourceScope: themeScope,
+                    room: room.id,
+                    chat: id,
+                    expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                  }).then(() => notify({ text: 'Saved as Bloom default theme. Existing room and chat overrides stay intact.' }));
+                }}
+                onResetDefaultTheme={() => {
+                  void act('desktopResetDefaultTheme', {
+                    expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                  }).then(() => notify({ text: 'Bloom default theme reset to Auto.' }));
+                }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
               />

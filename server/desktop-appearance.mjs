@@ -971,10 +971,78 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     return result;
   }
 
+  const GLOBAL_THEME_LOOK_KEYS = [
+    'adaptive', 'autoTint', 'opacity', 'mobile', 'blur', 'bubble', 'frost',
+    'size', 'font', 'accent', 'icons', 'cards', 'scene', 'sceneStrength',
+  ];
+  const GLOBAL_THEME_CHROME_KEYS = [
+    'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur',
+  ];
+
+  function pickKeys(obj, keys) {
+    if (!obj || typeof obj !== 'object') return {};
+    const out = {};
+    for (const k of keys) {
+      if (Object.hasOwn(obj, k) && obj[k] !== undefined) out[k] = obj[k];
+    }
+    return out;
+  }
+
+  function saveAsDefaultTheme(p = {}) {
+    const srcScope = p.sourceScope === 'chat' ? 'chat' : 'room';
+    const target = resolveTarget({ scope: srcScope, room: p.room, chat: p.chat });
+    const existingGlobal = one("SELECT data, revision FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+    if (p.expectedRevision !== undefined) {
+      ensure((existingGlobal?.revision ?? null) === p.expectedRevision, 'Bloom default theme changed elsewhere. Reload and try again.');
+    }
+    const gData = existingGlobal ? JSON.parse(existingGlobal.data || '{}') : {};
+    const rRow = one("SELECT data FROM desktop_appearances WHERE scope_type='room' AND scope_id=?", target.roomId);
+    const rData = rRow ? JSON.parse(rRow.data || '{}') : {};
+    const cRow = srcScope === 'chat'
+      ? one("SELECT data FROM desktop_appearances WHERE scope_type='chat' AND scope_id=?", target.scopeId)
+      : null;
+    const cData = cRow ? JSON.parse(cRow.data || '{}') : {};
+
+    const mergedLook = {
+      ...pickKeys(gData.look, GLOBAL_THEME_LOOK_KEYS),
+      ...pickKeys(rData.look, GLOBAL_THEME_LOOK_KEYS),
+      ...pickKeys(cData.look, GLOBAL_THEME_LOOK_KEYS),
+    };
+    const mergedTheme = {
+      ...pickKeys(gData.theme, GLOBAL_THEME_CHROME_KEYS),
+      ...pickKeys(rData.theme, GLOBAL_THEME_CHROME_KEYS),
+      ...pickKeys(cData.theme, GLOBAL_THEME_CHROME_KEYS),
+    };
+    const payload = {};
+    if (Object.keys(mergedLook).length) payload.look = mergedLook;
+    if (Object.keys(mergedTheme).length) payload.theme = mergedTheme;
+    const revision = uid();
+    const now = Date.now();
+    run(
+      `INSERT OR REPLACE INTO desktop_appearances(scope_type,scope_id,room,data,revision,updated)
+       VALUES('global','bloom',NULL,?,?,?)`,
+      JSON.stringify(payload),
+      revision,
+      now,
+    );
+    return { scopeType: 'global', scopeId: 'bloom', revision, data: payload };
+  }
+
+  function resetDefaultTheme(p = {}) {
+    const existingGlobal = one("SELECT revision FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+    if (p.expectedRevision !== undefined) {
+      ensure((existingGlobal?.revision ?? null) === p.expectedRevision, 'Bloom default theme changed elsewhere. Reload and try again.');
+    }
+    run("DELETE FROM desktop_appearances WHERE scope_type='global' AND scope_id='bloom'");
+    return { scopeType: 'global', scopeId: 'bloom', cleared: true };
+  }
+
   return {
     resolveTarget,
     save,
     reset,
+    saveAsDefaultTheme,
+    resetDefaultTheme,
     applyComposite,
     setScopedWallpaper,
     setRoomWallpaper,
