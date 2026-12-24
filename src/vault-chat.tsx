@@ -783,16 +783,18 @@ function ChatBar({
             <Icon name="Download" size={14} />
             <span>Download HTML</span>
           </a>
-          <button
-            type="button"
-            role="menuitem"
-            className="vaultMenuItem danger"
-            disabled={deleting}
-            onClick={() => void deleteApp()}
-          >
-            <Icon name="Trash2" size={14} />
-            <span>{deleting ? 'Deleting…' : 'Delete app'}</span>
-          </button>
+          {!app.shared && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vaultMenuItem danger"
+              disabled={deleting}
+              onClick={() => void deleteApp()}
+            >
+              <Icon name="Trash2" size={14} />
+              <span>{deleting ? 'Deleting…' : 'Delete app'}</span>
+            </button>
+          )}
         </section>
       </div>
     );

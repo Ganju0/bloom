@@ -432,6 +432,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   function isAvailableInRoom(appId, roomId) {
     const app = one('SELECT id, room, deleted_at FROM vault_apps WHERE id=?', appId);
     if (!app || app.deleted_at) return false;
+    if (one('SELECT 1 FROM room_trash WHERE room=?', roomId)) return false;
     if (app.room === roomId) return true;
     return Boolean(one('SELECT 1 FROM vault_app_availability WHERE app_id=? AND room=? AND enabled=1', appId, roomId));
   }
@@ -715,8 +716,16 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   function restoreVaultApp(roomId, appId) {
     const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app, 'Saved app not found in this room.');
-    run('UPDATE vault_apps SET deleted_at=NULL, updated_at=? WHERE id=?', Date.now(), app.id);
-    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
+    const now = Date.now();
+    run('UPDATE vault_apps SET deleted_at=NULL, updated_at=? WHERE id=?', now, app.id);
+    run(
+      'INSERT OR IGNORE INTO vault_app_availability(app_id,room,enabled,created_at,updated_at) VALUES(?,?,1,?,?)',
+      app.id,
+      roomId,
+      now,
+      now,
+    );
+    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id), roomId);
   }
 
   function listLibrary(roomId, currentChatId) {

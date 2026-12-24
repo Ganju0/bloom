@@ -894,7 +894,7 @@ export function Canvas({
           <small>
             Saves a standalone versioned copy in this room’s HTML Vault. Runs sandboxed with no host credentials or automatic model access.
           </small>
-          {vaultApps.length > 0 && (
+          {vaultApps.some((a) => !a.shared) && (
             <label className="stack compact">
               <small>Destination</small>
               <select
@@ -903,7 +903,7 @@ export function Canvas({
                 onChange={(e) => {
                   const val = e.target.value;
                   setTargetAppId(val);
-                  const existing = vaultApps.find((a) => a.id === val);
+                  const existing = vaultApps.find((a) => !a.shared && a.id === val);
                   if (existing) {
                     setAppTitle(existing.title);
                     setAppDesc(existing.description);
@@ -911,7 +911,7 @@ export function Canvas({
                 }}
               >
                 <option value="">Create new Vault app</option>
-                {vaultApps.map((a) => (
+                {vaultApps.filter((a) => !a.shared).map((a) => (
                   <option key={a.id} value={a.id}>
                     Update “{a.title}” (v{a.version} → v{a.version + 1})
                   </option>

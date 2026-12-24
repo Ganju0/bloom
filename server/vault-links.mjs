@@ -39,8 +39,27 @@ export function vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanv
   `);
   const vlCols = all('PRAGMA table_info(vault_links)').map(c => c.name);
   if (!vlCols.includes('room')) {
-    db.exec("ALTER TABLE vault_links ADD COLUMN room TEXT NOT NULL DEFAULT ''");
-    db.exec("UPDATE vault_links SET room = COALESCE((SELECT room FROM vault_apps WHERE id = vault_links.target), '') WHERE room = ''");
+    db.exec(`
+      CREATE TABLE vault_links_new(
+        id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+        room TEXT NOT NULL DEFAULT '',
+        version INTEGER NOT NULL, action TEXT NOT NULL,
+        target TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+        target_version INTEGER NOT NULL, name TEXT NOT NULL, value TEXT, icon TEXT,
+        created INTEGER NOT NULL, UNIQUE(source,room,version,action)
+      );
+      INSERT INTO vault_links_new(id,source,room,version,action,target,target_version,name,value,icon,created)
+        SELECT l.id, l.source, COALESCE((SELECT room FROM vault_apps WHERE id = l.target), ''),
+               l.version, l.action, l.target, l.target_version, l.name, l.value, l.icon, l.created
+        FROM vault_links l;
+      DROP TABLE vault_links;
+      ALTER TABLE vault_links_new RENAME TO vault_links;
+      CREATE INDEX IF NOT EXISTS vault_links_active ON vault_links(target) WHERE value IS NOT NULL;
+      CREATE TRIGGER IF NOT EXISTS vault_links_revision AFTER UPDATE OF value ON vault_links
+      BEGIN
+        INSERT OR REPLACE INTO vault_link_revisions(app,room,revision) VALUES(NEW.target,NEW.room,hex(randomblob(16)));
+      END;
+    `);
   }
   const vrCols = all('PRAGMA table_info(vault_link_revisions)').map(c => c.name);
   if (!vrCols.includes('room')) {
