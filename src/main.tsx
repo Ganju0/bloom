@@ -13,7 +13,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
-import { cycleWindowFocus, gridRects } from './desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
@@ -49,7 +49,7 @@ import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
-import { Badge, Btn, Pop, Window, type Win } from './ui';
+import { Badge, Btn, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
@@ -103,6 +103,16 @@ function Bloom() {
     iosInputs: typeof savedPrefs?.iosInputs === 'boolean' ? savedPrefs.iosInputs : uiDefaults.iosInputs,
   };
   const [hiddenApps, hide] = usePref<Record<string, AppId[]>>('hiddenApps', {});
+  type SavedArrangement = {
+    wins: Win[];
+    chatFrames?: (Rect | null)[];
+    chatOpen?: boolean;
+  };
+  const [arrangements, setArrangements] = usePref<Record<string, SavedArrangement>>(
+    'windowArrangements',
+    {},
+  );
+  const [arrangementChat, setArrangementChat] = useState('');
   const [pins, pin] = usePref<AppId[]>('pins', [
     'rooms',
     'models',
@@ -166,6 +176,41 @@ function Bloom() {
   );
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
+  // Restore saved per-chat window arrangement when switching primary chats or rooms.
+  useEffect(() => {
+    if (!data || !room || !id) return;
+    if (arrangementChat === id) return;
+    const saved = arrangements[id];
+    if (saved) {
+      const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight);
+      windows(normalized.wins as Win[]);
+      desktop.restore(normalized.chatFrames);
+      setChatOpen(normalized.chatOpen);
+    } else {
+      windows([]);
+      desktop.reset();
+      setChatOpen(true);
+    }
+    setArrangementChat(id);
+  }, [data, room?.id, id, arrangementChat]);
+
+  // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
+  useEffect(() => {
+    if (!id || arrangementChat !== id) return;
+    const snap = serializeWindowArrangement(wins, desktop.frames, chatOpen);
+    const serialized = JSON.stringify(snap);
+    setArrangements((prev) => {
+      if (JSON.stringify(prev[id]) === serialized) return prev;
+      const next: Record<string, SavedArrangement> = { ...prev, [id]: snap as SavedArrangement };
+      const keys = Object.keys(next);
+      if (keys.length > 100) {
+        for (const oldKey of keys.slice(0, keys.length - 100)) {
+          if (oldKey !== id) delete next[oldKey];
+        }
+      }
+      return next;
+    });
+  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen]);
   const [owner, attachTo] = useState('');
   const [appOwners, assign] = useState<Record<string, string>>({});
   const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
@@ -717,6 +762,7 @@ function Bloom() {
     setSplitThread(undefined);
     setSheet('full');
     setChatOpen(true);
+    setArrangementChat('');
     windows([]);
     popup('');
   };
@@ -768,6 +814,12 @@ function Bloom() {
           ...prev,
           [rid]: (prev[rid] || []).filter((x) => x !== deleted),
         }));
+        setArrangements((prev) => {
+          if (!Object.hasOwn(prev, deleted)) return prev;
+          const next = { ...prev };
+          delete next[deleted];
+          return next;
+        });
         if (split === deleted) setSplit('');
         setThreads((prev) => {
           const next = { ...prev };

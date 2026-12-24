@@ -57,3 +57,44 @@ test('cycleWindowFocus visits every visible window deterministically forward and
   assert.equal(next[0].hidden, true);
   assert.equal(next.at(-1).id, 'x');
 });
+
+import {
+  clampWindowRect,
+  normalizeWindowArrangement,
+  serializeWindowArrangement,
+} from '../src/desktop-layout.mjs';
+
+test('clampWindowRect fits oversized or offscreen saved rects inside a smaller viewport', () => {
+  const r = clampWindowRect({ x: 1100, y: 700, w: 960, h: 820 }, 800, 600);
+  assert.ok(r.w <= 800 && r.h <= 600 - 34);
+  assert.ok(r.x >= 0 && r.x + r.w <= 800);
+  assert.ok(r.y >= 0 && r.y + r.h <= 600 - 34);
+
+  const neg = clampWindowRect({ x: -50, y: -20, w: 100, h: 80 }, 1280, 720);
+  assert.equal(neg.x, 0);
+  assert.equal(neg.y, 0);
+  assert.equal(neg.w, 280);
+  assert.equal(neg.h, 180);
+});
+
+test('normalizeWindowArrangement filters uninstalled apps, deduplicates, clamps rects, and round-trips', () => {
+  const snap = serializeWindowArrangement(
+    [
+      { id: 'notes', rect: { x: 1200, y: 650, w: 900, h: 700 }, hidden: true },
+      { id: 'notes', rect: { x: 10, y: 10, w: 400, h: 300 } },
+      { id: 'removed-vault-app', rect: { x: 20, y: 20, w: 400, h: 300 } },
+      { id: 'files', rect: { x: 40, y: 50, w: 500, h: 400 }, restore: { x: 1000, y: 500, w: 800, h: 600 } },
+    ],
+    [{ x: 900, y: 10, w: 500, h: 700 }, undefined],
+    false,
+  );
+  const norm = normalizeWindowArrangement(snap, ['notes', 'files'], 800, 600);
+  assert.equal(norm.wins.length, 2);
+  assert.deepEqual(norm.wins.map((w) => w.id), ['notes', 'files']);
+  assert.equal(norm.wins[0].hidden, true);
+  assert.ok(norm.wins[0].rect.x + norm.wins[0].rect.w <= 800);
+  assert.ok(norm.wins[1].restore.x + norm.wins[1].restore.w <= 800);
+  assert.equal(norm.chatOpen, false);
+  assert.ok(norm.chatFrames[0] && norm.chatFrames[0].x + norm.chatFrames[0].w <= 800);
+  assert.equal(norm.chatFrames[1], undefined);
+});

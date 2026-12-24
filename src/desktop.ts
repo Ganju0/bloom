@@ -83,6 +83,11 @@ export function useChatWindows(split: boolean, width: number) {
   }
   return {
     frame,
+    frames,
+    restore: (saved?: (Rect | undefined)[]) => {
+      set(Array.isArray(saved) ? saved.slice(0, 2) : []);
+      focus(0);
+    },
     reset: () => {
       set([]);
       focus(0);
