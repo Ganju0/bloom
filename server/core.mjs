@@ -4399,8 +4399,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.rules = validateContextRules(chat, p);
         }
         const cg = studioGrant(chat.room);
-        const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
-        const caps = selected && modelCatalog(selected).capabilities || {};
         const isGroupRoom = groups.isGroup(chat.room);
         let groupContext = null;
         let inspectProfile = p.profile;
@@ -4416,6 +4414,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             speakerModelFallback = resolvedMember.fallback;
           }
         }
+        const selected = inspectProfile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', inspectProfile.connection);
+        const caps = selected && modelCatalog(selected).capabilities || {};
         const inspectView = views.access(chat);
         const preview = isGroupRoom
           ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
@@ -4440,10 +4440,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
-        if (!extPaused && activeExts.length && p.profile) {
+        if (!extPaused && activeExts.length && inspectProfile) {
           const previewTurn = prepareTurnRequest({
-            profile: p.profile,
-            engine: selected?.provider || 'compatible',
+            profile: inspectProfile,
+            engine: inspectProfile.provider || selected?.provider || 'compatible',
             supported: Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
             mode: 'send',
             activeExtensions: activeExts,
