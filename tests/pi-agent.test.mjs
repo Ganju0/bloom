@@ -177,7 +177,7 @@ test('Pi Agent real SDK: default persona, two independent sessions, tool inspect
     assert.ok(core.vaultApp(appId).html.includes('Broken'));
 
     // 4. Trashing the ordinary "Pi" character card in roomB never affects Pi Agent
-    await core.action('deleteRoom', { room: roomB });
+    await core.action('trashRoom', { room: roomB });
     const stAfterTrash = await core.action('piState', {});
     assert.equal(stAfterTrash.sdkAvailable, true);
     assert.ok(stAfterTrash.sessions.length >= 2);
