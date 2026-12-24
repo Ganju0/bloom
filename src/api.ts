@@ -840,6 +840,7 @@ export type Data = {
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string; live?: number }[];
   desktopAppearances?: DesktopAppearancesState;
+  desktopConfigs?: Record<string, { id: string; room: string; name: string; windows: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; hasDecoration?: boolean; updatedAt: number }[]>;
   scopedWallpapers?: ScopedWallpaper[];
   desktopDecorations?: DesktopDecorationMeta[];
   desktopHistoryVersion?: string;

@@ -251,6 +251,10 @@ export function Theme({
   applyBoth,
   scopeInfo,
   historyProps,
+  configs,
+  onSaveConfig,
+  onApplyConfig,
+  onDeleteConfig,
 }: {
   theme: Chrome;
   save: (v: Chrome) => void;
@@ -260,8 +264,13 @@ export function Theme({
   applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
   historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  configs?: { id: string; name: string; windows: unknown[]; hasDecoration?: boolean }[];
+  onSaveConfig?: (name: string) => void;
+  onApplyConfig?: (id: string) => void;
+  onDeleteConfig?: (id: string) => void;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
+  const [configName, setConfigName] = useState('');
   const applyPreset = (preset: ThemePreset) => {
     const nextTheme = {
       surface: preset.surface,
@@ -286,6 +295,51 @@ export function Theme({
         <details className="desktopHistoryBox">
           <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
           <DesktopHistory {...historyProps} onCount={setHistoryCount} />
+        </details>
+      )}
+      {onSaveConfig && (
+        <details className="desktopHistoryBox">
+          <summary>Saved desktops{configs?.length ? ' · ' + configs.length : ''}</summary>
+          <div className="stack compact" style={{ paddingTop: 6 }}>
+            <div className="row" style={{ gap: 6 }}>
+              <input
+                type="text"
+                placeholder="Name (e.g. Radio Booth)"
+                maxLength={64}
+                value={configName}
+                onChange={(e) => setConfigName(e.target.value)}
+                style={{ flex: '1 1 auto' }}
+              />
+              <button
+                type="button"
+                disabled={!configName.trim()}
+                onClick={() => {
+                  onSaveConfig(configName.trim());
+                  setConfigName('');
+                }}
+              >
+                Save
+              </button>
+            </div>
+            {(configs || []).map((cfg) => (
+              <div className="row" key={cfg.id} style={{ gap: 6 }}>
+                <span style={{ flex: '1 1 auto' }}>
+                  {cfg.name}
+                  <small> · {cfg.windows.length} win</small>
+                </span>
+                {onApplyConfig && (
+                  <button type="button" onClick={() => onApplyConfig(cfg.id)}>
+                    Restore
+                  </button>
+                )}
+                {onDeleteConfig && (
+                  <button type="button" className="quiet" onClick={() => onDeleteConfig(cfg.id)}>
+                    Delete
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
         </details>
       )}
       <div className="stack compact">

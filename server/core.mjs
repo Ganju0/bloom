@@ -748,6 +748,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       modelStats: all(modelStats),
       wallpapers,
       desktopAppearances: desktopState.desktopAppearances,
+      desktopConfigs: desktopAppearance.listConfigs(),
       scopedWallpapers: desktopState.scopedWallpapers,
       desktopDecorations: desktopState.desktopDecorations,
       desktopHistoryVersion: desktopState.desktopHistoryVersion,
@@ -3717,6 +3718,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = transaction(() => desktopAppearance.setDecoration(p));
     } else if (type === 'desktopUndo') {
       result = transaction(() => desktopAppearance.undo(p));
+    } else if (type === 'desktopConfigSave') {
+      result = transaction(() => desktopAppearance.saveConfig(p));
+    } else if (type === 'desktopConfigList') {
+      return { configs: desktopAppearance.listConfigs(p.room) };
+    } else if (type === 'desktopConfigApply') {
+      result = transaction(() => desktopAppearance.applyConfig(p));
+    } else if (type === 'desktopConfigDelete') {
+      result = transaction(() => desktopAppearance.deleteConfig(p));
     } else if (type === 'wallpaper') {
       ensure(['desktop', 'mobile'].includes(p.view), 'Unknown display.');
       const scope = p.scope || 'room';

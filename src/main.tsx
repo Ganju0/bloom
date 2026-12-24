@@ -1313,6 +1313,45 @@ function Bloom() {
                     look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
                   });
                 }}
+                configs={data.desktopConfigs?.[room.id] || []}
+                onSaveConfig={(name) => {
+                  void act('desktopConfigSave', {
+                    room: room.id,
+                    chat: id,
+                    scope: themeScope,
+                    name,
+                    windows: wins.map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                  }).then(() => notify({ text: `Saved desktop "${name}".` }));
+                }}
+                onApplyConfig={(cfgId) => {
+                  void api<{ windows?: { id: AppId; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
+                    id: cfgId,
+                    room: room.id,
+                    chat: id,
+                    scope: themeScope,
+                  }).then((res) => {
+                    if (Array.isArray(res?.windows)) {
+                      const restored = res.windows
+                        .filter((w) => installed(w.id))
+                        .map((w) => ({
+                          id: w.id,
+                          rect: {
+                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - 240))),
+                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - 160))),
+                            w: Math.min(w.rect.w, Math.max(240, wide - 16)),
+                            h: Math.min(w.rect.h, Math.max(180, innerHeight - 56)),
+                          },
+                          hidden: Boolean(w.hidden),
+                        }));
+                      windows(restored);
+                    }
+                    void refresh();
+                    notify({ text: `Restored "${res?.config?.name || 'desktop'}".` });
+                  });
+                }}
+                onDeleteConfig={(cfgId) => {
+                  void act('desktopConfigDelete', { id: cfgId, room: room.id });
+                }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
               />

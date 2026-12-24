@@ -453,3 +453,73 @@ test('default-on AI desktop_read and desktop_update transform chat atomically wi
   await waitDone(chat1);
   assert.equal(requests[beforeReqs].tools?.some((x) => x.function.name.startsWith('desktop_')) ?? false, false);
 });
+
+test('named desktop configurations save and restore look, theme, decoration, and windows with Undo', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-named-desktops-'));
+  const core = createCore(join(dir, 'bloom.db'));
+  try {
+    const room = core.state().chats[0].room;
+    const chat = core.state().chats[0].id;
+
+    // Build "Radio Booth" desktop
+    await core.action('desktopAppearance', {
+      scope: 'chat',
+      room,
+      chat,
+      look: { accent: '#fabd2f', autoTint: false },
+      theme: { surface: '#282828', popup: '#1d2021' },
+    });
+    await core.action('desktopDecoration', {
+      scope: 'chat',
+      room,
+      chat,
+      html: '<!doctype html><html><body><div>ON AIR</div></body></html>',
+    });
+    const booth = await core.action('desktopConfigSave', {
+      room,
+      chat,
+      scope: 'chat',
+      name: 'Radio Booth',
+      windows: [{ id: 'notes', rect: { x: 40, y: 40, w: 500, h: 420 }, hidden: false }],
+    });
+    assert.equal(booth.config.name, 'Radio Booth');
+    assert.equal(booth.config.hasDecoration, true);
+    assert.equal(booth.config.windows.length, 1);
+
+    // Switch to "Troubleshooting Workspace"
+    await core.action('desktopAppearance', {
+      scope: 'chat',
+      room,
+      chat,
+      look: { accent: '#7aa2f7', autoTint: false },
+      theme: { surface: '#1a1b26', popup: '#16161e' },
+    });
+    await core.action('desktopDecoration', { scope: 'chat', room, chat, html: null });
+    await core.action('desktopConfigSave', {
+      room,
+      chat,
+      scope: 'chat',
+      name: 'Troubleshooting Workspace',
+      windows: [{ id: 'models', rect: { x: 80, y: 60, w: 530, h: 500 }, hidden: false }],
+    });
+
+    // Restore "Radio Booth"
+    const restored = await core.action('desktopConfigApply', { id: booth.config.id, room, chat, scope: 'chat' });
+    assert.equal(restored.applied, true);
+    assert.equal(restored.windows[0].id, 'notes');
+    assert.equal(core.state().desktopAppearances.chats[chat].data.look.accent, '#fabd2f');
+    assert.ok(core.decoration('chat', room, chat)?.html.includes('ON AIR'));
+
+    // Undo restores "Troubleshooting Workspace" look cleanly
+    await core.action('desktopUndo', { room, chat, id: restored.historyId });
+    assert.equal(core.state().desktopAppearances.chats[chat].data.look.accent, '#7aa2f7');
+
+    // Delete saved config
+    await core.action('desktopConfigDelete', { id: booth.config.id, room });
+    const list = await core.action('desktopConfigList', { room });
+    assert.equal(list.configs.some((c) => c.name === 'Radio Booth'), false);
+  } finally {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
