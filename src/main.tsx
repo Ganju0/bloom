@@ -1490,6 +1490,7 @@ function Bloom() {
             choiceId: base?.id || ref,
             tuning: item.tuning || (base ? tuningOf(base) : undefined),
             label: '',
+            ...(item.extension ? { extension: item.extension } : {}),
           });
           attachTo(secondary ? 'second' : 'first');
           popup('compare:' + group.id);

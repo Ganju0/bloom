@@ -312,6 +312,7 @@ export function ChatExtensions({
                 className="primary"
                 disabled={
                   comparing ||
+                  comparingDialogue ||
                   running ||
                   paused ||
                   !validRange ||

@@ -279,7 +279,10 @@ export function chatExtensions({ one, all, run }) {
       throw Error('Choose Off, This branch, or This chat.');
     if (meta.compareOnly && scope !== 'off')
       throw Error(`${meta.name} applies to comparison variants only.`);
-    const config = normalizeExtensionConfig(extensionId, input?.config);
+    const config =
+      scope === 'off' && meta.compareOnly
+        ? { user: '', assistant: '' }
+        : normalizeExtensionConfig(extensionId, input?.config);
     const existing = one(
       'SELECT id, last_effect FROM chat_extensions WHERE chat=? AND extension_id=?',
       chat.id,
