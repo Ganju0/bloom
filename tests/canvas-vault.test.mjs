@@ -339,3 +339,112 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+
+test('shared world saves with stale-revision guard and independent vaultForkApp', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-world-saves-'));
+  const core = createCore(join(dir, 'bloom.db'));
+  try {
+    const r1 = await core.action('room', { name: 'Innkeeper' });
+    const r2 = await core.action('room', { name: 'Blacksmith' });
+
+    const a1 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Tavern Ledger',
+      html: '<html><body><h1>Ledger v1</h1></body></html>',
+    });
+    const a2 = await core.action('vaultSaveApp', {
+      room: r2.room,
+      title: 'Forge Ledger',
+      html: '<html><body><h1>Forge v1</h1></body></html>',
+    });
+
+    // Private save on a1 before linking
+    await core.action('vaultSaveState', { room: r1.room, appId: a1.app.id, state: { privateGold: 5 }, version: 1 });
+
+    // Create shared world save and link both rooms' apps
+    const created = await core.action('vaultCreateWorldSave', {
+      name: 'Oakshire Campaign',
+      initialState: { gold: 100, day: 1 },
+    });
+    assert.equal(created.worldSave.revision, 1);
+
+    const linked1 = await core.action('vaultLinkWorldSave', {
+      room: r1.room,
+      appId: a1.app.id,
+      worldSaveId: created.worldSave.id,
+    });
+    assert.equal(linked1.app.worldSaveId, created.worldSave.id);
+    await core.action('vaultLinkWorldSave', {
+      room: r2.room,
+      appId: a2.app.id,
+      worldSaveId: created.worldSave.id,
+    });
+
+    const list = await core.action('vaultListWorldSaves', {});
+    assert.equal(list.worldSaves.find((w) => w.id === created.worldSave.id).linkedAppCount, 2);
+
+    // Room 1 updates shared world save with expectedWorldRevision=1 -> bumps to 2
+    const save1 = await core.action('vaultSaveState', {
+      room: r1.room,
+      appId: a1.app.id,
+      state: { gold: 140, day: 2 },
+      version: 1,
+      expectedWorldRevision: 1,
+    });
+    assert.equal(save1.worldSaveRevision, 2);
+
+    // Room 2 immediately sees updated shared world save
+    const loaded2 = core.vaultApp(a2.app.id);
+    assert.deepEqual(JSON.parse(loaded2.state), { gold: 140, day: 2 });
+    assert.equal(loaded2.world_save_revision, 2);
+
+    // Stale-revision conflict guard rejects Room 2 writing with stale revision 1
+    await assert.rejects(
+      core.action('vaultSaveState', {
+        room: r2.room,
+        appId: a2.app.id,
+        state: { gold: 999 },
+        version: 1,
+        expectedWorldRevision: 1,
+      }),
+      /changed elsewhere/i,
+    );
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // Unlink Room 1 app -> restores access to its private save without disturbing shared world save
+    const unlinked1 = await core.action('vaultLinkWorldSave', {
+      room: r1.room,
+      appId: a1.app.id,
+      worldSaveId: null,
+    });
+    assert.equal(unlinked1.app.worldSaveId, undefined);
+    assert.deepEqual(JSON.parse(core.vaultApp(a1.app.id).state), { privateGold: 5 });
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // Fork a2 into r1 with copyState=true -> independent code & independent save (not linked to shared world)
+    const forked = await core.action('vaultForkApp', {
+      room: r2.room,
+      appId: a2.app.id,
+      targetRoom: r1.room,
+      title: 'Independent Forge Fork',
+      copyState: true,
+    });
+    assert.equal(forked.app.room, r1.room);
+    assert.equal(forked.app.forkedFrom, a2.app.id);
+    assert.equal(forked.app.worldSaveId, undefined);
+    assert.deepEqual(JSON.parse(core.vaultApp(forked.app.id).state), { gold: 140, day: 2 });
+
+    // Saving state on fork does NOT mutate shared world save
+    await core.action('vaultSaveState', {
+      room: r1.room,
+      appId: forked.app.id,
+      state: { gold: 0, forked: true },
+      version: 1,
+    });
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+  } finally {
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

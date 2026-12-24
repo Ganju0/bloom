@@ -94,6 +94,7 @@ function ChatBar({
   const [versionsBusy, setVersionsBusy] = useState(false);
   const [versionsErr, setVersionsErr] = useState('');
   const [deleting, setDeleting] = useState(false);
+  const [forking, setForking] = useState(false);
   const taskBusy = app.task?.status === 'running' || app.task?.status === 'queued';
   const [review, show] = useState(false);
   const [draft, edit] = useState('');
@@ -345,6 +346,28 @@ function ChatBar({
         setVersionsErr(e instanceof Error ? e.message : 'Could not restore version.');
     } finally {
       if (current.current) setVersionsBusy(false);
+    }
+  }
+
+  async function forkApp() {
+    if (forking) return;
+    setForking(true);
+    try {
+      const res = await api<{ app: { title: string } }>('vaultForkApp', {
+        room: app.room,
+        appId: app.id,
+        copyState: false,
+      });
+      setMenuOpen(false);
+      report('Forked independent copy: ' + res.app.title);
+      await sync();
+    } catch (e) {
+      if (current.current) {
+        report(e instanceof Error ? e.message : 'Could not fork app.');
+        setMenuOpen(false);
+      }
+    } finally {
+      if (current.current) setForking(false);
     }
   }
 

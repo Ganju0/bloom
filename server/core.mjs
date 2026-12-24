@@ -4095,7 +4095,32 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version));
+      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision));
+    } else if (type === 'vaultListWorldSaves') {
+      return { worldSaves: canvas.listWorldSaves() };
+    } else if (type === 'vaultCreateWorldSave') {
+      const worldSave = transaction(() =>
+        canvas.createWorldSave({ name: p.name, initialState: p.initialState ?? null }),
+      );
+      changed();
+      return { worldSave };
+    } else if (type === 'vaultLinkWorldSave') {
+      getRoom(p.room);
+      const app = transaction(() => canvas.linkWorldSave(p.room, p.appId, p.worldSaveId || null));
+      changed();
+      return { app };
+    } else if (type === 'vaultForkApp') {
+      getRoom(p.room);
+      const targetRoomId = p.targetRoom ? getRoom(p.targetRoom).id : p.room;
+      const app = transaction(() =>
+        canvas.forkVaultApp(p.room, p.appId, {
+          targetRoomId,
+          title: p.title,
+          copyState: p.copyState === true,
+        }),
+      );
+      changed();
+      return { app };
     } else if (type === 'vaultDeleteApp') {
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
