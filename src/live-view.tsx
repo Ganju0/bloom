@@ -278,3 +278,47 @@ export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,re
   </aside>;
   return side?createPortal(view,document.querySelector('main')!):view;
 }
+
+
+export function collectLiveViewVisualSnapshot(
+  container: HTMLElement | null,
+  bindingNames: string[],
+  revision: number,
+) {
+  if (!container) return null;
+  const rect = container.getBoundingClientRect();
+  const overflowX = container.scrollWidth > container.clientWidth + 1;
+  const overflowY = container.scrollHeight > container.clientHeight + 1;
+  const visibleBindings: string[] = [];
+  const hiddenBindings: string[] = [];
+  let clippedCount = 0;
+  for (const name of bindingNames) {
+    const el = container.querySelector(`[data-bloom-binding="${CSS.escape(name)}"]`) as HTMLElement | null;
+    if (!el) {
+      hiddenBindings.push(name);
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      hiddenBindings.push(name);
+    } else {
+      visibleBindings.push(name);
+      if (r.right > rect.right + 1 || r.bottom > rect.bottom + 1) clippedCount += 1;
+    }
+  }
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    surface: 'live-view' as const,
+    viewport: { width: Math.round(rect.width), height: Math.round(rect.height) },
+    overflowX,
+    overflowY,
+    clippedCount,
+    hiddenBindings,
+    visibleBindings,
+    reducedMotion,
+    revision,
+  };
+}

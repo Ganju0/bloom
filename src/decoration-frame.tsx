@@ -7,12 +7,25 @@ type DecorationView = {
   bindings?: string[];
 };
 
-export function DecorationFrame({ room, chatId, decoration, values, revision }: {
+export type VisualCheckPayload = {
+  surface: 'live-view' | 'decoration';
+  viewport: { width: number; height: number };
+  overflowX: boolean;
+  overflowY: boolean;
+  clippedCount: number;
+  hiddenBindings: string[];
+  visibleBindings: string[];
+  reducedMotion: boolean;
+  revision: number;
+};
+
+export function DecorationFrame({ room, chatId, decoration, values, revision, onVisualCheck }: {
   room: string;
   chatId: string;
   decoration: DecorationView;
   values: Record<string, string | number>;
   revision: number;
+  onVisualCheck?: (report: VisualCheckPayload) => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [session, setSession] = useState('');
@@ -43,6 +56,25 @@ export function DecorationFrame({ room, chatId, decoration, values, revision }: 
         chat?: string;
         session?: string;
       } | null;
+      if (message?.type === 'bloom:visual-check' && onVisualCheck) {
+        if (message.room !== room || message.scope !== decoration.source || message.chat !== identity) return;
+        const m = message as Record<string, unknown>;
+        onVisualCheck({
+          surface: 'decoration',
+          viewport: {
+            width: Number((m.viewport as { width?: number })?.width || 0),
+            height: Number((m.viewport as { height?: number })?.height || 0),
+          },
+          overflowX: m.overflowX === true,
+          overflowY: m.overflowY === true,
+          clippedCount: Number(m.clippedCount || 0),
+          hiddenBindings: Array.isArray(m.hiddenBindings) ? m.hiddenBindings.map(String) : [],
+          visibleBindings: Array.isArray(m.visibleBindings) ? m.visibleBindings.map(String) : [],
+          reducedMotion: m.reducedMotion === true,
+          revision,
+        });
+        return;
+      }
       if (!message || message.type !== 'bloom:values-ready') return;
       if (message.room !== room || message.scope !== decoration.source || message.chat !== identity) return;
       if (typeof message.session !== 'string' || !message.session) return;
@@ -50,7 +82,7 @@ export function DecorationFrame({ room, chatId, decoration, values, revision }: 
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [room, identity, decoration.source]);
+  }, [room, identity, decoration.source, onVisualCheck, revision]);
 
   useEffect(() => {
     if (!session) return;

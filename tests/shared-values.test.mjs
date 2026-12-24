@@ -727,3 +727,84 @@ test('One-time helper edits keep shared display values and effective bindings se
   assert.equal(read[0].effective.status.display, 'Running');
   assert.equal(read[0].effective.note, undefined);
 });
+
+
+test('opt-in visual verification check reports layout/binding diagnostics to values_read without leaking chat secrets', async (t) => {
+  const { sanitizeVisualSnapshot } = await import('../server/values.mjs');
+  const sanitized = sanitizeVisualSnapshot({
+    surface: 'live-view',
+    viewport: { width: 1280, height: 720 },
+    overflowX: true,
+    overflowY: false,
+    clippedCount: 2,
+    hiddenBindings: ['hp', 'SECRET WITH SPACES <script>'],
+    visibleBindings: ['gold', 'mana'],
+    reducedMotion: true,
+    revision: 3,
+    secretChatText: 'DO_NOT_LEAK_THIS',
+  });
+  assert.equal(sanitized.surface, 'live-view');
+  assert.equal(sanitized.overflowX, true);
+  assert.equal(sanitized.clippedCount, 2);
+  assert.deepEqual(sanitized.hiddenBindings, ['hp']);
+  assert.deepEqual(sanitized.visibleBindings, ['gold', 'mana']);
+  assert.equal(sanitized.reducedMotion, true);
+  assert.equal(sanitized.hasIssues, true);
+  assert.equal('secretChatText' in sanitized, false);
+
+  const f = await setup(t);
+  await f.decorate(decoration);
+  await f.run((body) => (!results(body).length ? tools(call('view_create', view, 'create')) : reply));
+
+  const readValues = async () => {
+    const out = await f.run((body) => (!results(body).length ? tools(call('values_read', {}, 'vr')) : reply));
+    return out.results[0];
+  };
+
+  // 1. Default without opt-in check: visibility is 'unknown', no visualCheck
+  const res1 = await readValues();
+  assert.equal(res1.visibility, 'unknown');
+  assert.equal(res1.visualCheck, undefined);
+
+  // 2. Submit clean visual check -> visibility becomes 'verified'
+  await f.act('displayVisualCheck', {
+    chat: f.chat,
+    surface: 'live-view',
+    viewport: { width: 1200, height: 800 },
+    overflowX: false,
+    overflowY: false,
+    clippedCount: 0,
+    hiddenBindings: [],
+    visibleBindings: ['hp'],
+    reducedMotion: false,
+    revision: 1,
+  });
+  const res2 = await readValues();
+  assert.equal(res2.visibility, 'verified');
+  assert.equal(res2.visualCheck.hasIssues, false);
+  assert.deepEqual(res2.visualCheck.liveView.visibleBindings, ['hp']);
+
+  // 3. Submit decoration check with overflow -> visibility becomes 'issues'
+  await f.act('displayVisualCheck', {
+    chat: f.chat,
+    surface: 'decoration',
+    viewport: { width: 1200, height: 800 },
+    overflowX: true,
+    overflowY: false,
+    clippedCount: 1,
+    hiddenBindings: ['mood'],
+    visibleBindings: [],
+    reducedMotion: true,
+    revision: 2,
+  });
+  const res3 = await readValues();
+  assert.equal(res3.visibility, 'issues');
+  assert.equal(res3.visualCheck.decoration.overflowX, true);
+  assert.deepEqual(res3.visualCheck.decoration.hiddenBindings, ['mood']);
+
+  // 4. Clear visual check -> returns to 'unknown'
+  await f.act('displayVisualCheckClear', { chat: f.chat });
+  const res4 = await readValues();
+  assert.equal(res4.visibility, 'unknown');
+  assert.equal(res4.visualCheck, undefined);
+});
