@@ -661,13 +661,23 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
       provider: 'compatible',
       key: '',
     });
+    const openaiConn = await app.action('connect', {
+      name: 'OpenAI Second',
+      url: 'https://openai-second.invalid/v1',
+      provider: 'openai',
+      key: 'sk-test',
+    });
     const defaultProfile = {
       connection: conn.connection,
+      provider: 'compatible',
       model: 'default-model',
-      context: 8192,
+      autoContext: true,
+      context: 16384,
       reserve: 512,
       pre: '',
-      system: '',
+      system: 'DEFAULT_CHAT_SYS',
+      authorNote: 'DEFAULT_CHAT_NOTE',
+      params: { temperature: 0.99 },
       post: '',
     };
     const rA = await app.action('saveCard', { version: 2, fields: { name: 'Alice', first_mes: 'Alice waves.' } });
@@ -677,16 +687,23 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
     const alice = getGroup().members.find((m) => m.name === 'Alice');
     const bob = getGroup().members.find((m) => m.name === 'Bob');
 
-    // Create a custom model preset for Alice
+    // Create a custom model preset for Alice using production flat Tuning shape
     const presetRes = await app.action('saveCustomModel', {
       name: 'Alice Custom',
       connection: conn.connection,
       model: 'alice-model',
-      tuning: { system: 'ALICE_PRESET_SYS', params: { temperature: 0.42 } },
+      tuning: {
+        system: 'ALICE_PRESET_SYS',
+        authorNote: 'ALICE_PRESET_NOTE',
+        temperature: 0.42,
+        max_tokens: 123,
+        autoContext: false,
+        context: 4096,
+      },
     });
     const presetId = presetRes.customModel.id;
 
-    // Assign custom preset to Alice and base model override to Bob
+    // Assign custom preset to Alice and cross-provider base model override to Bob
     await app.action('groupUpdateMember', {
       room: created.room,
       memberId: alice.id,
@@ -695,10 +712,10 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
     await app.action('groupUpdateMember', {
       room: created.room,
       memberId: bob.id,
-      modelOverride: { connection: conn.connection, model: 'bob-model', preset: null },
+      modelOverride: { connection: openaiConn.connection, model: 'bob-model', preset: null },
     });
 
-    // Alice turn uses alice-model + preset tuning
+    // Alice turn uses alice-model + flat preset tuning and records preset in job_models
     await app.action('generate', {
       chat: created.chat,
       leaf: app.thread(created.chat).chat.leaf,
@@ -709,9 +726,14 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
     await waitForIdle(app, created.chat);
     assert.equal(captured.at(-1).model, 'alice-model');
     assert.equal(captured.at(-1).temperature, 0.42);
+    assert.equal(captured.at(-1).max_tokens, 123);
     assert.match(JSON.stringify(captured.at(-1).messages), /ALICE_PRESET_SYS/);
+    assert.match(JSON.stringify(captured.at(-1).messages), /ALICE_PRESET_NOTE/);
+    assert.doesNotMatch(JSON.stringify(captured.at(-1).messages), /DEFAULT_CHAT_SYS/);
+    const aliceJob = app.state().jobs.find((j) => j.chat === created.chat);
+    assert.equal(aliceJob?.preset, presetId);
 
-    // Bob turn uses bob-model
+    // Bob turn uses cross-provider bob-model without inheriting default preset system/note/params
     await app.action('generate', {
       chat: created.chat,
       leaf: app.thread(created.chat).chat.leaf,
@@ -721,6 +743,8 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
     });
     await waitForIdle(app, created.chat);
     assert.equal(captured.at(-1).model, 'bob-model');
+    assert.equal(captured.at(-1).temperature, undefined);
+    assert.doesNotMatch(JSON.stringify(captured.at(-1).messages), /DEFAULT_CHAT_SYS|DEFAULT_CHAT_NOTE/);
 
     // Inspect for Bob shows bob-model
     const bobInspect = await app.action('inspect', {

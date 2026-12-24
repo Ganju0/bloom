@@ -385,27 +385,38 @@ export function GroupCastModal({
                 </button>
               </div>
             </div>
-            {choices.length > 0 && (
-              <label className="stack compact">
-                <small>Model override</small>
-                <select
-                  aria-label={`Model for ${m.name}`}
-                  value={choiceIdFor(m) === '__missing__' ? '' : choiceIdFor(m)}
-                  disabled={busy}
-                  onChange={(e) => void setMemberModel(m, e.target.value)}
-                >
-                  <option value="">Use chat default</option>
-                  {choices.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.server ? `${c.server} · ${c.name}` : c.name}
-                    </option>
-                  ))}
-                </select>
-                {choiceIdFor(m) === '__missing__' && (
-                  <small>Saved model unavailable — using chat default.</small>
-                )}
-              </label>
-            )}
+            {(choices.length > 0 || !!m.modelOverride) && (() => {
+              const selectedChoice = choiceIdFor(m);
+              return (
+                <label className="stack compact">
+                  <small>Model override</small>
+                  <select
+                    aria-label={`Model for ${m.name}`}
+                    value={selectedChoice}
+                    disabled={busy}
+                    onChange={(e) => void setMemberModel(m, e.target.value)}
+                  >
+                    {selectedChoice === '__missing__' && (
+                      <option value="__missing__" disabled>
+                        Saved model unavailable
+                      </option>
+                    )}
+                    <option value="">Use chat default</option>
+                    {choices.map((c) => {
+                      const label = c.server ? `${c.server} · ${c.name}` : c.name;
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.custom ? `Preset · ${label}` : label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedChoice === '__missing__' && (
+                    <small>Saved model unavailable — using chat default.</small>
+                  )}
+                </label>
+              );
+            })()}
             {m.arrivalTurn && (
               <label className="row groupCheckRow">
                 <input

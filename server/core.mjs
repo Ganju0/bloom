@@ -1063,6 +1063,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   // Ordinary regens stay ordinary swipe alternatives. Snapshot the branch once
   // so an earlier run never becomes part of the next run's input.
+  function normalizePresetTuning(tuning) {
+    const params = {};
+    if (tuning?.params && typeof tuning.params === 'object') {
+      Object.assign(params, tuning.params);
+    }
+    const skip = new Set([
+      'context',
+      'autoContext',
+      'autoReply',
+      'system',
+      'authorNote',
+      'thinking',
+      'reserve',
+      'params',
+      'pre',
+      'post',
+    ]);
+    const stringKeys = new Set([
+      'reasoning_budget_message',
+      'reasoning_effort',
+      'grammar',
+      'json_schema',
+      'chat_template',
+    ]);
+    for (const [key, v] of Object.entries(tuning || {})) {
+      if (skip.has(key) || v === '' || v == null) continue;
+      if (key === 'cache_prompt' || key === 'allow_fallbacks') {
+        params[key] = typeof v === 'boolean' ? v : v === 'on';
+      } else if (typeof v === 'object') {
+        if (Array.isArray(v) ? v.length : Object.keys(v).length) params[key] = v;
+      } else if (stringKeys.has(key)) {
+        params[key] = v;
+      } else {
+        const num = Number(v);
+        if (Number.isFinite(num)) params[key] = num;
+      }
+    }
+    if (tuning?.thinking === 'on' || tuning?.thinking === 'off') {
+      params.chat_template_kwargs = { enable_thinking: tuning.thinking === 'on' };
+    }
+    let reserve = 0;
+    if (Number.isSafeInteger(tuning?.reserve) && tuning.reserve >= 0) {
+      reserve = tuning.reserve;
+    } else if (tuning?.autoReply === true || tuning?.max_tokens === '' || tuning?.max_tokens == null) {
+      reserve = 0;
+    } else {
+      const mt = Number(tuning.max_tokens);
+      if (Number.isSafeInteger(mt) && mt >= 0) reserve = mt;
+    }
+    return {
+      params,
+      reserve,
+      system: typeof tuning?.system === 'string' ? tuning.system : '',
+      authorNote: typeof tuning?.authorNote === 'string' ? tuning.authorNote : '',
+    };
+  }
+
   function resolveGroupMemberProfile(member, fallbackSelection) {
     const ov = member?.modelOverride;
     if (!ov || !fallbackSelection) return { selection: fallbackSelection, fallback: false };
@@ -1077,23 +1134,34 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         tuning = JSON.parse(custom.tuning || '{}') || {};
       } catch {}
       const limits = JSON.parse(conn.limits || '{}');
-      const context =
-        tuning.autoContext !== false && Number.isSafeInteger(limits[custom.model]) && limits[custom.model] > 0
+      const reported =
+        Object.hasOwn(limits, custom.model) && Number.isSafeInteger(limits[custom.model]) && limits[custom.model] > 0
           ? limits[custom.model]
-          : Number.isSafeInteger(tuning.context) && tuning.context > 0
-            ? tuning.context
-            : fallbackSelection.context;
+          : undefined;
+      const autoContext = tuning.autoContext !== false;
+      const manualCtx = Number(tuning.context);
+      const context = autoContext
+        ? (reported ?? fallbackContext)
+        : Number.isSafeInteger(manualCtx) && manualCtx > 0
+          ? manualCtx
+          : (reported ?? fallbackContext);
+      const contextSource = autoContext ? (reported ? 'reported' : 'fallback') : 'manual';
+      const provider = modelProvider({ ...conn, engines: modelCatalog(conn).engines }, custom.model);
+      const normalized = normalizePresetTuning(tuning);
       return {
         selection: {
           ...fallbackSelection,
           connection: custom.connection,
+          provider,
           model: custom.model,
           preset: custom.id,
+          autoContext,
           context,
-          ...(Number.isSafeInteger(tuning.reserve) && tuning.reserve >= 0 ? { reserve: tuning.reserve } : {}),
-          ...(typeof tuning.system === 'string' ? { system: tuning.system } : {}),
-          ...(typeof tuning.authorNote === 'string' ? { authorNote: tuning.authorNote } : {}),
-          params: { ...(fallbackSelection.params || {}), ...(tuning.params || {}) },
+          contextSource,
+          reserve: normalized.reserve,
+          system: normalized.system,
+          authorNote: normalized.authorNote,
+          params: normalized.params,
         },
         fallback: false,
       };
@@ -1104,17 +1172,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return { selection: fallbackSelection, fallback: true };
       }
       const limits = JSON.parse(conn.limits || '{}');
-      const context =
-        Number.isSafeInteger(limits[ov.model]) && limits[ov.model] > 0
+      const reported =
+        Object.hasOwn(limits, ov.model) && Number.isSafeInteger(limits[ov.model]) && limits[ov.model] > 0
           ? limits[ov.model]
-          : fallbackSelection.context;
+          : undefined;
+      const provider = modelProvider({ ...conn, engines: modelCatalog(conn).engines }, ov.model);
       return {
         selection: {
           ...fallbackSelection,
           connection: conn.id,
+          provider,
           model: ov.model,
           preset: undefined,
-          context,
+          autoContext: true,
+          context: reported ?? fallbackContext,
+          contextSource: reported ? 'reported' : 'fallback',
+          reserve: 0,
+          system: '',
+          authorNote: '',
+          params: {},
         },
         fallback: false,
       };
@@ -1816,7 +1892,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(batch.plan.variant));
       }
       // Remember opaque IDs for routing and attribution, never endpoints or keys.
-      run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, selection.preset || null);
+      run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, profile.preset ?? null);
       // Prompt snapshots belong to the comparison, separate from usage statistics.
       const { context, reserve, params } = profile;
       run(

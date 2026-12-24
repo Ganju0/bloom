@@ -688,7 +688,7 @@ export function modelChoices(connections: Connection[], customModels: CustomMode
   const customChoices: ModelChoice[] = [];
   for (const cm of customModels || []) {
     const api = byConn.get(cm.connection);
-    if (!api) continue;
+    if (!api || !api.models.includes(cm.model)) continue;
     customChoices.push({
       id: 'custom:' + cm.id,
       name: cm.name,

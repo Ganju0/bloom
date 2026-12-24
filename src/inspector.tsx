@@ -44,6 +44,7 @@ export type Prompt = {
   toolTokens?: number;
   omissions: string[];
   speaker?: { id: string; name: string };
+  speakerModelFallback?: boolean;
   rolls?: { expr: string; rolls: number[]; modifier: number; total: number }[];
   viewEnabled?:boolean;
   desktopEnabled?:boolean;
@@ -316,6 +317,9 @@ function PromptView({
               : 'This branch only'}
           </small>
         </div>
+      )}
+      {result.speakerModelFallback && (
+        <small>Saved speaker model unavailable — using chat default.</small>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
       {sent && result.desktopEnabled && !result.appCalls?.some(c=>c.tool==='desktop_update') &&
