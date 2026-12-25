@@ -178,7 +178,7 @@ function Bloom() {
   const desktop = useChatWindows(!!other, width);
   const forceOpenChatRef = useRef<string | null>(null);
   const restoringArrangementRef = useRef(false);
-  const pendingNavRef = useRef(0);
+  const [pendingNav, setPendingNav] = useState(0);
   const navIntentTokenRef = useRef(0);
 
   // Restore saved per-chat window arrangement when switching primary chats or rooms.
@@ -210,11 +210,7 @@ function Bloom() {
 
   // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
-    if (!id || arrangementChat !== id) return;
-    if (pendingNavRef.current > 0) {
-      restoringArrangementRef.current = false;
-      return;
-    }
+    if (!id || arrangementChat !== id || pendingNav > 0) return;
     if (restoringArrangementRef.current) {
       restoringArrangementRef.current = false;
       return;
@@ -227,29 +223,14 @@ function Bloom() {
       const prevSnap = base[id];
       let mergedWins = snap.wins as Win[];
       if (other && prevSnap?.wins?.length) {
-        const splitRight = width + 12 + 376;
-        const splitWide = innerWidth - splitRight > 325 ? innerWidth - splitRight : innerWidth;
         const prevCanonical = new Map(prevSnap.wins.map((w) => [w.id, w]));
-        const splitNorm = normalizeWindowArrangement(prevSnap, ids, innerWidth, innerHeight, splitWide).wins;
-        const prevSplitClampedRect = new Map(splitNorm.map((w) => [w.id, JSON.stringify(w.rect)]));
-        const prevSplitClampedRestore = new Map(splitNorm.map((w) => [w.id, JSON.stringify(w.restore || null)]));
         mergedWins = mergedWins.map((w) => {
           const canon = prevCanonical.get(w.id);
           if (!canon) return w;
-          const rectClampedBySplit =
-            prevSplitClampedRect.get(w.id) === JSON.stringify(w.rect) ||
-            (w.rect.x + w.rect.w <= splitWide + 2 &&
-              (canon.rect.x + canon.rect.w > splitWide || canon.rect.w > w.rect.w));
-          const restoreClampedBySplit =
-            !!canon.restore &&
-            (prevSplitClampedRestore.get(w.id) === JSON.stringify(w.restore || null) ||
-              (!!w.restore &&
-                w.restore.x + w.restore.w <= splitWide + 2 &&
-                (canon.restore.x + canon.restore.w > splitWide || canon.restore.w > w.restore.w)));
           return {
             ...w,
-            ...(rectClampedBySplit ? { rect: canon.rect } : {}),
-            ...(restoreClampedBySplit ? { restore: canon.restore } : {}),
+            rect: canon.rect,
+            ...(canon.restore ? { restore: canon.restore } : {}),
           };
         });
       }
@@ -281,7 +262,7 @@ function Bloom() {
       }
       return next;
     });
-  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
+  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other, pendingNav]);
   const [owner, attachTo] = useState('');
   const [appOwners, assign] = useState<Record<string, string>>({});
   const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
@@ -291,6 +272,7 @@ function Bloom() {
   const thread = threads[id];
   const managed = second || thread;
   const navigation = useRef(0);
+  const secondaryNavigation = useRef(0);
   useEffect(() => {
     if (id && room && !chosen[room.id])
       setChosen((prev) => ({ ...prev, [room.id]: prev[room.id] || id }));
@@ -784,14 +766,15 @@ function Bloom() {
     }
   }
   const choose = async (key: string, rid = room?.id || '', secondary = false): Promise<boolean> => {
-    const n = ++navigation.current;
+    const navRef = secondary ? secondaryNavigation : navigation;
+    const n = ++navRef.current;
     try {
       if (!threads[key]) await load(key);
     } catch (e) {
       errorOf(e);
       return false;
     }
-    if (n !== navigation.current) return false;
+    if (n !== navRef.current) return false;
     if (secondary && key !== id) {
       setOpened((prev) => ({
         ...prev,
@@ -841,7 +824,7 @@ function Bloom() {
   const openChatIntent = async (cid: string, targetRoom = room?.id || '') => {
     const token = ++navIntentTokenRef.current;
     forceOpenChatRef.current = cid;
-    pendingNavRef.current++;
+    setPendingNav((n) => n + 1);
     try {
       const ok = await choose(cid, targetRoom);
       if (!ok || navIntentTokenRef.current !== token) {
@@ -853,8 +836,7 @@ function Bloom() {
       if (mobile) setSheet('full');
       else setChatOpen(true);
     } finally {
-      pendingNavRef.current = Math.max(0, pendingNavRef.current - 1);
-      if (pendingNavRef.current === 0) restoringArrangementRef.current = false;
+      setPendingNav((n) => Math.max(0, n - 1));
       if (navIntentTokenRef.current === token && cid === id) forceOpenChatRef.current = null;
     }
   };
@@ -922,7 +904,10 @@ function Bloom() {
       if (result.chat && type !== 'generate') await load(result.chat);
       await refresh();
       if (result.room && result.room !== room?.id) enter(result.room);
-      if (result.chat && type !== 'generate') await choose(result.chat, result.room, secondary);
+      if (result.chat && type !== 'generate') {
+        if (secondary) await choose(result.chat, result.room, true);
+        else await openChatIntent(result.chat, result.room);
+      }
       if (type === 'branch')
         notify({
           id: (input as { chat: string }).chat,
@@ -1735,7 +1720,7 @@ function Bloom() {
           setOpened({ ...opened, [room!.id]: rest });
           if (k === id) {
             const next = rest.find((x) => x !== other);
-            if (next) setChosen((prev) => ({ ...prev, [rid]: next }));
+            if (next) void openChatIntent(next, rid);
           }
         }}
         split={!!other}
