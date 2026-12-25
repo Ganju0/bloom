@@ -1,6 +1,6 @@
 import { AppActivity } from './activity';
 import { ChatExtensions } from './extensions';
-import { LiveView, ViewSettings, useViewLayout } from './live-view';
+import { CompactLiveView, LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
 import {
   ComparisonReplies,
@@ -46,7 +46,7 @@ import { GroupCastModal } from './group';
 import './chat-mobile.css';
 export { Canvas, htmlOf } from './canvas';
 
-export type Sheet = 'peek' | 'half' | 'full';
+export type Sheet = 'peek' | 'compact' | 'half' | 'full';
 export type ChatProps = {
   wallpaper: string;
   frame: import('./desktop').ChatFrame;
@@ -78,6 +78,9 @@ export type ChatProps = {
   openSummarySeq?: number;
   sheet: Sheet;
   setSheet: (s: Sheet) => void;
+  compact?: boolean;
+  setCompact?: (next: boolean) => void;
+  hideChat?: () => void;
   sheetHeight?: string | null;
   setSheetHeight?: (h: string | null) => void;
   choose: (id: string) => void;
@@ -813,8 +816,20 @@ export function ChatPane(p: ChatProps) {
     return groups;
   }, [thread.turns]);
   const recent = path.at(-1);
+  const compact = !!p.compact && !secondary;
+  const compactReplyText = useMemo(() => {
+    for (let i = path.length - 1; i >= 0; i--) {
+      if (path[i].role === 'assistant') {
+        const text = visibleReply(path[i].content);
+        if (text) return text;
+      }
+    }
+    return '';
+  }, [path]);
   const guideable = recent?.role === 'assistant' && recent.parent;
 
+  const chatPanel = useRef<HTMLElement>(null);
+  const compactReplyRef = useRef<HTMLDivElement>(null);
   const stream = useRef<HTMLDivElement>(null),
     input = useRef<HTMLTextAreaElement>(null);
   const stick = useRef(true);
@@ -828,8 +843,9 @@ export function ChatPane(p: ChatProps) {
   // Clip Home at the moving sheet edge so icons never show through translucent chat.
   useLayoutEffect(() => {
     if (!mobile) return;
-    const panel = stream.current!.closest<HTMLElement>('.chat')!;
-    const root = panel.closest('main')!;
+    const panel = chatPanel.current || stream.current?.closest<HTMLElement>('.chat') || null;
+    const root = panel?.closest('main') || null;
+    if (!panel || !root) return;
     const measure = () => root.style.setProperty('--sheet-height', panel.offsetHeight + 'px');
     const observer = new ResizeObserver(measure);
     measure();
@@ -838,7 +854,24 @@ export function ChatPane(p: ChatProps) {
       observer.disconnect();
       root.style.removeProperty('--sheet-height');
     };
-  }, [mobile]);
+  }, [mobile, compact]);
+
+  const compactFollowKeyRef = useRef('');
+  useLayoutEffect(() => {
+    if (!compact) {
+      compactFollowKeyRef.current = '';
+      return;
+    }
+    const el = compactReplyRef.current;
+    if (!el) return;
+    const key = `${thread.chat.id}:${thread.chat.leaf}`;
+    const switched = compactFollowKeyRef.current !== key;
+    compactFollowKeyRef.current = key;
+    const nearBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 48;
+    if (switched || nearBottom) {
+      el.scrollTop = el.scrollHeight;
+    }
+  }, [compact, compactReplyText, thread.chat.id, thread.chat.leaf]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
   const groupMembers = room.group?.members || [];
@@ -940,7 +973,7 @@ export function ChatPane(p: ChatProps) {
       stick.current = true;
       setStuck(true);
     }
-  }, [thread, path, start, p.sheet, job, sending, draft, imageURL]);
+  }, [thread, path, start, p.sheet, compact, job, sending, draft, imageURL]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
@@ -957,7 +990,7 @@ export function ChatPane(p: ChatProps) {
     });
     observe.observe(el);
     return () => observe.disconnect();
-  }, []);
+  }, [compact]);
   useEffect(() => {
     const el = stream.current;
     if (!mobile || !el) return;
@@ -1073,7 +1106,7 @@ export function ChatPane(p: ChatProps) {
       }
       panel.classList.remove('moving');
     };
-  }, [mobile]);
+  }, [mobile, compact]);
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
   const imagePending = !!p.image;
@@ -1309,18 +1342,44 @@ export function ChatPane(p: ChatProps) {
   return (
     <section
       data-pane={p.owner}
+      data-compact={compact ? 'true' : undefined}
       style={
-        mobile
-          ? p.sheet === 'half' && p.sheetHeight
-            ? { height: p.sheetHeight }
-            : undefined
-          : p.frame.style
+        compact
+          ? undefined
+          : mobile
+            ? p.sheet === 'half' && p.sheetHeight
+              ? { height: p.sheetHeight }
+              : undefined
+            : p.frame.style
       }
-      onPointerDownCapture={mobile ? undefined : p.frame.focus}
-      className={'chat ' + (mobile ? p.sheet : '')}
+      onPointerDownCapture={mobile || compact ? undefined : p.frame.focus}
+      ref={chatPanel}
+      className={'chat ' + (mobile ? p.sheet : '') + (compact ? ' compact' : '')}
       aria-label={secondary ? 'Second chat' : 'Chat'}
     >
-      {mobile ? (
+      {compact ? (
+        <header className="compactHead" data-loading={swapLoading ? 'true' : undefined}>
+          <span
+            className={
+              'dot ' +
+              (swapError
+                ? 'error'
+                : swapLoading
+                  ? 'loading'
+                  : running
+                    ? 'live'
+                    : swapReady
+                      ? 'ready'
+                      : '')
+            }
+          />
+          <strong>{room.card.name}</strong>
+          <i />
+          <Btn icon="Maximize2" label="Full chat" run={() => p.setCompact?.(false)} />
+          <Btn icon="Ellipsis" label="Chat menu" run={() => setMenu('Chat')} />
+          <Btn icon="X" label="Hide chat" run={() => p.hideChat?.()} />
+        </header>
+      ) : mobile ? (
         <header
           className="grip"
           data-loading={swapLoading ? 'true' : undefined}
@@ -1376,6 +1435,18 @@ export function ChatPane(p: ChatProps) {
           ) : (
             tokenEstimate
           )}
+          {p.setCompact && p.sheet !== 'peek' && (
+            <button
+              type="button"
+              className="gripCompact"
+              aria-label="Compact chat"
+              title="Compact chat"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => p.setCompact?.(true)}
+            >
+              <Icon name="Minimize2" size={13} />
+            </button>
+          )}
           {p.onAsk && (
             <button
               type="button"
@@ -1424,6 +1495,9 @@ export function ChatPane(p: ChatProps) {
           </button>
           <i />
           {tokenEstimate}
+          {!secondary && p.setCompact && (
+            <Btn icon="Minimize2" label="Compact chat" run={() => p.setCompact?.(true)} />
+          )}
           <Btn
             icon={secondary ? 'X' : 'Columns2'}
             label={secondary ? 'Close split' : 'Split chat'}
@@ -1432,13 +1506,13 @@ export function ChatPane(p: ChatProps) {
           />
         </header>
       )}
-      {!mobile && (
+      {!mobile && !compact && (
         <>
           <div className="chatEdge left" onPointerDown={(e) => p.frame.drag(e, 'left')} />
           <div className="chatEdge corner" onPointerDown={(e) => p.frame.drag(e, 'corner')} />
         </>
       )}
-      {(!mobile || p.tabs.length > 1) && (
+      {!compact && (!mobile || p.tabs.length > 1) && (
         <div className="tabs">
           {p.tabs.map((id) => (
             <div className="tab" key={id} data-active={id === thread.chat.id}>
@@ -1451,6 +1525,31 @@ export function ChatPane(p: ChatProps) {
           <Btn label="New chat" icon="Plus" size={13} run={() => act('new', { room: room.id })} />
         </div>
       )}
+      {compact ? (
+        <>
+          {(compactReplyText || running) && (
+            <div ref={compactReplyRef} className="compactReply" aria-label="Latest reply">
+              <div className="compactReplyBody">
+                {compactReplyText ? prose(compactReplyText) : <p className="muted">Waiting for the model…</p>}
+              </div>
+            </div>
+          )}
+          {scene && (
+            <CompactLiveView
+              key={thread.chat.id + scene.id + ':compact'}
+              scene={scene}
+              wallpaper={p.wallpaper}
+              layout={viewLayout}
+              room={room}
+              values={thread.displayValues?.values}
+              open={() => setMenu('Live view')}
+              disabled={p.restoring}
+              append={(value) => setDraft(draft + (draft && !draft.endsWith('\n') ? '\n' : '') + value)}
+            />
+          )}
+        </>
+      ) : (
+        <>
       <div className="streamWrap">
         <div
           className="stream"
@@ -1614,6 +1713,8 @@ export function ChatPane(p: ChatProps) {
         open={()=>setMenu('Live view')} disabled={p.restoring}
         append={value=>setDraft(draft+(draft && !draft.endsWith('\n')?'\n':'')+value)}
       />}
+        </>
+      )}
       {swapLoading && !summaryOpen ? (
         <div className="status swapStrip" role="status">
           <span className="swapDot starting" />

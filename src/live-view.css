@@ -1,4 +1,4 @@
-.liveView {
+:is(.liveView, .compactView) {
   --view-accent:var(--accent);
   --view-bg:color-mix(in srgb,var(--accent) 9%,#101622);
   --view-line:color-mix(in srgb,var(--view-accent) 24%,transparent);
@@ -12,10 +12,10 @@
   border-top:1px solid var(--view-line);
   container-type:inline-size;
 }
-.liveView[data-theme=sea] { --view-accent:#83e4e2; --view-bg:#103844 }
-.liveView[data-theme=forest] { --view-accent:#b5e6a7; --view-bg:#1c392f }
-.liveView[data-theme=ember] { --view-accent:#ffbb8d; --view-bg:#482a29 }
-.liveView[data-theme=dusk] { --view-accent:#e4bdff; --view-bg:#35294b }
+:is(.liveView, .compactView)[data-theme=sea] { --view-accent:#83e4e2; --view-bg:#103844 }
+:is(.liveView, .compactView)[data-theme=forest] { --view-accent:#b5e6a7; --view-bg:#1c392f }
+:is(.liveView, .compactView)[data-theme=ember] { --view-accent:#ffbb8d; --view-bg:#482a29 }
+:is(.liveView, .compactView)[data-theme=dusk] { --view-accent:#e4bdff; --view-bg:#35294b }
 .liveView.beside { position:fixed; pointer-events:auto; border:1px solid var(--view-line) }
 .liveView.focused { flex:1 }
 .chat:has(> .liveView.focused) > .streamWrap { visibility:hidden;flex:0;overflow:hidden }
@@ -96,7 +96,7 @@
 .viewModes {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .viewModes button {white-space:normal;min-height:36px}
 .viewPrefs strong {overflow-wrap:anywhere}
-.phone :is(.liveView,.viewPrefs) :is(button:not(.viewGrip),input) {min-height:44px}
+.phone :is(.liveView,.compactView,.viewPrefs) :is(button:not(.viewGrip),input) {min-height:44px}
 .phone .viewTitle button:not(.viewName),.phone .vb-field button {min-width:44px}
 
 
@@ -155,3 +155,8 @@ main .liveView.beside {
 .viewUpdate select {min-width:0;text-overflow:ellipsis}
 .viewUpdate .viewCurrent {overflow-wrap:anywhere;max-height:5em;overflow:auto}
 .phone .viewUpdate :is(select,textarea) {min-height:44px}
+
+.compactView { background:linear-gradient(150deg,color-mix(in srgb,var(--view-bg) 94%,transparent),#10131cf2); color:#f7f8fd }
+.compactView small { font-size:calc(12px * var(--ui,1)); color:var(--view-accent) }
+.phone .compactView :is(button,.viewName) { min-height:44px }
+@media (pointer:coarse) { .compactView :is(button,.viewName) { min-height:44px } }

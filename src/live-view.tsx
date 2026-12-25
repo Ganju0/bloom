@@ -296,7 +296,6 @@ export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,re
   return side?createPortal(view,document.querySelector('main')!):view;
 }
 
-
 export function collectLiveViewVisualSnapshot(
   container: HTMLElement | null,
   bindingNames: string[],
@@ -341,4 +340,54 @@ export function collectLiveViewVisualSnapshot(
     revision,
     ...(typeof valuesRevision === 'number' ? { valuesRevision } : {}),
   };
+}
+
+type CompactProps = {
+  scene: Scene;
+  room: Room;
+  wallpaper: string;
+  layout: Layout;
+  append: (text: string) => void;
+  disabled: boolean;
+  values?: Record<string, string | number>;
+  open: () => void;
+};
+export function CompactLiveView({
+  scene,
+  room,
+  wallpaper,
+  layout,
+  append,
+  disabled,
+  values,
+  open,
+}: CompactProps) {
+  if (layout.mode === 'hidden') return null;
+  const blocks = scene.blocks.filter((b) => b.type === 'meter' || b.type === 'choices');
+  if (!blocks.length) return null;
+  return (
+    <section className="compactView" data-theme={scene.theme} aria-label="Compact live view">
+      <div className="row compactViewHead">
+        <button type="button" className="viewName" onClick={open} aria-label="Live view settings">
+          <Icon name="PanelsTopLeft" size={13} />
+          <strong>{scene.title}</strong>
+        </button>
+      </div>
+      <div className="compactViewScroll">
+        {blocks.map((block) => (
+          <Block
+            key={block.id}
+            block={block}
+            room={room}
+            wallpaper={wallpaper}
+            append={append}
+            disabled={disabled}
+            values={values}
+            value=""
+            edit={() => {}}
+          />
+        ))}
+      </div>
+    </section>
+  );
 }
