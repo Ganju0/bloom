@@ -1,0 +1,302 @@
+import { Agent } from '@mariozechner/pi-agent-core';
+import { createAssistantMessageEventStream } from '@mariozechner/pi-ai';
+import { complete } from './inference.mjs';
+
+export const PI_SDK_VERSION = '0.73.1';
+
+export function isPiSdkAvailable() {
+  return typeof Agent === 'function' && typeof createAssistantMessageEventStream === 'function';
+}
+
+function openAiToolsOf(piTools = []) {
+  return piTools.map((t) => ({
+    type: 'function',
+    function: {
+      name: t.name,
+      description: t.description || '',
+      parameters: t.parameters || { type: 'object', properties: {}, additionalProperties: false },
+    },
+  }));
+}
+
+function toOpenAiMessages(systemPrompt, piMessages = []) {
+  const out = [];
+  if (systemPrompt) out.push({ role: 'system', content: systemPrompt });
+  for (const m of piMessages) {
+    if (!m) continue;
+    if (m.role === 'user') {
+      const text = typeof m.content === 'string'
+        ? m.content
+        : (Array.isArray(m.content) ? m.content.filter((c) => c.type === 'text').map((c) => c.text).join('') : '');
+      out.push({ role: 'user', content: text });
+    } else if (m.role === 'assistant') {
+      const parts = Array.isArray(m.content) ? m.content : [];
+      const text = parts.filter((c) => c.type === 'text').map((c) => c.text).join('');
+      const calls = parts
+        .filter((c) => c.type === 'toolCall')
+        .map((c) => ({
+          id: c.id,
+          type: 'function',
+          function: { name: c.name, arguments: JSON.stringify(c.arguments || {}) },
+        }));
+      out.push({
+        role: 'assistant',
+        content: text || (calls.length ? null : ''),
+        ...(calls.length ? { tool_calls: calls } : {}),
+      });
+    } else if (m.role === 'toolResult') {
+      const text = Array.isArray(m.content)
+        ? m.content.filter((c) => c.type === 'text').map((c) => c.text).join('\n')
+        : String(m.content || '');
+      out.push({
+        role: 'tool',
+        tool_call_id: m.toolCallId,
+        content: text,
+      });
+    }
+  }
+  return out;
+}
+
+/**
+ * Runs a single user turn through the real @mariozechner/pi-agent-core Agent loop
+ * using a restricted Bloom-backed streamFn (no ambient host tools, no startup files,
+ * no inherited sessions, and provider credentials kept strictly server-side in Bloom).
+ */
+export async function runPiAgentTurn({
+  systemPrompt,
+  history = [],
+  prompt,
+  tools = [],
+  fetcher,
+  conn,
+  profile,
+  signal,
+  onText,
+  onUsage,
+  onToolEvent,
+  maxToolRounds = 6,
+}) {
+  let toolRounds = 0;
+  let totalInputTokens = 0;
+  let totalOutputTokens = 0;
+  const toolLog = [];
+
+  const syntheticModel = {
+    id: profile.model,
+    name: profile.model,
+    api: 'openai-completions',
+    provider: 'bloom',
+    baseUrl: conn.url,
+    reasoning: false,
+    input: ['text'],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: profile.params?.max_tokens ?? profile.params?.max_completion_tokens ?? 4096,
+  };
+
+  const streamFn = (_model, context, options) => {
+    const stream = createAssistantMessageEventStream();
+    const runSignal = options?.signal || signal;
+
+    (async () => {
+      try {
+        runSignal?.throwIfAborted();
+        const messages = toOpenAiMessages(context.systemPrompt || systemPrompt, context.messages);
+        const oaTools = openAiToolsOf(context.tools || []);
+        let text = '';
+        let stepIn = 0;
+        let stepOut = 0;
+
+        const partial = {
+          role: 'assistant',
+          content: [],
+          api: syntheticModel.api,
+          provider: syntheticModel.provider,
+          model: syntheticModel.id,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'stop',
+          timestamp: Date.now(),
+        };
+        stream.push({ type: 'start', partial });
+
+        const res = await complete(
+          fetcher,
+          conn,
+          profile,
+          messages,
+          false,
+          runSignal,
+          (chunk, _thought, usage) => {
+            if (typeof chunk === 'string' && chunk) {
+              text += chunk;
+              onText?.(chunk, text);
+            }
+            if (Number.isSafeInteger(usage?.prompt_tokens)) stepIn = usage.prompt_tokens;
+            if (Number.isSafeInteger(usage?.completion_tokens)) stepOut = usage.completion_tokens;
+          },
+          { tools: oaTools.length ? oaTools : null },
+        );
+
+        runSignal?.throwIfAborted();
+        totalInputTokens += stepIn;
+        totalOutputTokens += stepOut;
+        onUsage?.({ inputTokens: totalInputTokens || null, outputTokens: totalOutputTokens || null });
+
+        const content = [];
+        if (text) {
+          content.push({ type: 'text', text });
+        }
+        const toolCalls = Array.isArray(res.toolCalls) ? res.toolCalls : [];
+        if (toolCalls.length && toolRounds < maxToolRounds) {
+          toolRounds++;
+          for (let i = 0; i < toolCalls.length; i++) {
+            const call = toolCalls[i];
+            let parsedArgs = {};
+            try {
+              parsedArgs = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
+            } catch {
+              parsedArgs = {};
+            }
+            content.push({
+              type: 'toolCall',
+              id: call.id || `call_${toolRounds}_${i}`,
+              name: call.function.name,
+              arguments: parsedArgs,
+            });
+          }
+        }
+
+        const hasCalls = content.some((b) => b.type === 'toolCall');
+        const finalMsg = {
+          ...partial,
+          content: content.length ? content : [{ type: 'text', text: '' }],
+          usage: {
+            ...partial.usage,
+            input: stepIn,
+            output: stepOut,
+            totalTokens: stepIn + stepOut,
+          },
+          stopReason: hasCalls ? 'toolUse' : 'stop',
+          timestamp: Date.now(),
+        };
+        stream.push({ type: 'done', reason: finalMsg.stopReason, message: finalMsg });
+      } catch (err) {
+        const aborted = runSignal?.aborted || /aborted|cancel/i.test(err?.message || '');
+        const errMsg = {
+          role: 'assistant',
+          content: [{ type: 'text', text: '' }],
+          api: syntheticModel.api,
+          provider: syntheticModel.provider,
+          model: syntheticModel.id,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: aborted ? 'aborted' : 'error',
+          errorMessage: err instanceof Error ? err.message : String(err || 'Model call failed.'),
+          timestamp: Date.now(),
+        };
+        stream.push({ type: 'error', reason: aborted ? 'aborted' : 'error', error: errMsg });
+      } finally {
+        stream.end();
+      }
+    })();
+
+    return stream;
+  };
+
+  const initialMessages = history.map((m) =>
+    m.role === 'assistant'
+      ? {
+          role: 'assistant',
+          content: [{ type: 'text', text: String(m.content || '') }],
+          api: syntheticModel.api,
+          provider: syntheticModel.provider,
+          model: syntheticModel.id,
+          usage: {
+            input: 0,
+            output: 0,
+            cacheRead: 0,
+            cacheWrite: 0,
+            totalTokens: 0,
+            cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+          },
+          stopReason: 'stop',
+          timestamp: m.createdAt || Date.now(),
+        }
+      : {
+          role: 'user',
+          content: [{ type: 'text', text: String(m.content || '') }],
+          timestamp: m.createdAt || Date.now(),
+        },
+  );
+
+  const agent = new Agent({
+    initialState: {
+      systemPrompt,
+      model: syntheticModel,
+      tools,
+      messages: initialMessages,
+    },
+    streamFn,
+    getApiKey: () => undefined,
+    toolExecution: 'sequential',
+  });
+
+  const onAbort = () => agent.abort();
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const unsubscribe = agent.subscribe((ev) => {
+    if (ev.type === 'tool_execution_start') {
+      const entry = { tool: ev.toolName, status: 'running', at: Date.now() };
+      toolLog.push(entry);
+      onToolEvent?.(entry);
+    } else if (ev.type === 'tool_execution_end') {
+      const summary = Array.isArray(ev.result?.content)
+        ? ev.result.content.filter((c) => c.type === 'text').map((c) => c.text).join(' ').slice(0, 180)
+        : '';
+      const entry = {
+        tool: ev.toolName,
+        status: ev.isError ? 'error' : 'ok',
+        summary,
+        at: Date.now(),
+      };
+      toolLog.push(entry);
+      onToolEvent?.(entry);
+    }
+  });
+
+  try {
+    await agent.prompt(prompt);
+    signal?.throwIfAborted();
+    if (agent.state.errorMessage) {
+      throw Error(agent.state.errorMessage);
+    }
+    const msgs = agent.state.messages;
+    const lastAssistant = [...msgs].reverse().find((m) => m.role === 'assistant');
+    const finalText = Array.isArray(lastAssistant?.content)
+      ? lastAssistant.content.filter((c) => c.type === 'text').map((c) => c.text).join('').trim()
+      : '';
+    return {
+      text: finalText,
+      toolLog,
+      inputTokens: totalInputTokens || null,
+      outputTokens: totalOutputTokens || null,
+    };
+  } finally {
+    unsubscribe();
+    signal?.removeEventListener('abort', onAbort);
+  }
+}

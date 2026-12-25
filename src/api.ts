@@ -1133,6 +1133,7 @@ export const appList = {
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],
   ovis: ['Ovis', 'Terminal', '#ff9874'],
+  pi: ['Pi Agent', 'Sparkles', '#9ce6ff'],
   plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
   settings: ['Settings', 'Settings', '#ff9aba'],
 } as const;

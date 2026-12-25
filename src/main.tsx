@@ -47,6 +47,7 @@ import { Appearance, Characters, History, Models, Monitor, ModelList } from './a
 import { MediaStudio } from './media';
 import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
+import { PiAgent } from './pi-agent';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
 import { Badge, Btn, Pop, Window, type Rect, type Win } from './ui';
@@ -1876,6 +1877,18 @@ function Bloom() {
           <Ovis
             onClose={mobile ? () => close('ovis') : undefined}
             onQuota={setOvisQuota}
+          />
+        );
+      case 'pi':
+        return (
+          <PiAgent
+            rooms={data.rooms}
+            choices={choices}
+            preferred={choice?.id}
+            connections={data.connections}
+            profiles={profiles}
+            openModels={() => open('models')}
+            refresh={refresh}
           />
         );
       case 'canvas':

@@ -342,6 +342,11 @@ else ready();
         if (!preview) return json({ error: 'Edit preview unavailable.' }, 404);
         return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
       }
+      if (path === '/pi-proposal-preview') {
+        const preview = core.piProposalPreview(id);
+        if (!preview) return json({ error: 'Proposal preview unavailable.' }, 404);
+        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
+      }
       if (path === '/api/canvas-library') {
         return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));
       }

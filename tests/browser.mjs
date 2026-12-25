@@ -468,6 +468,60 @@ const service = app({
       requests.push(JSON.parse(options.body));
       return Response.json({choices:[{message:{content:'The ferry is waiting.'}}]});
     }
+    if (process.env.CHECK_PI) {
+      const body = JSON.parse(options.body || '{}');
+      const last = body.messages?.[body.messages.length - 1];
+      if (last?.role === 'user' && String(last.content || '').includes('SLOW_PI_TASK')) {
+        return new Promise((_, reject) =>
+          options.signal?.addEventListener('abort', () => reject(options.signal.reason || new Error('Aborted'))),
+        );
+      }
+      const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+      if (!hasTools) {
+        return Response.json({
+          choices: [{ message: { content: 'Answer: 42.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 15, completion_tokens: 6 },
+        });
+      }
+      if (last?.role === 'user') {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{ id: 'pi_tc_1', type: 'function', function: { name: 'vault_inspect_app', arguments: '{}' } }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+      const toolMsgs = (body.messages || []).filter((m) => m.role === 'tool');
+      if (toolMsgs.length === 1) {
+        const fixedHtml = '<!doctype html><html><head><title>Dice Fixed</title></head><body><button>Roll Fixed</button></body></html>';
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'pi_tc_2',
+                type: 'function',
+                function: {
+                  name: 'vault_propose_edit',
+                  arguments: JSON.stringify({
+                    title: 'Dice Fixed',
+                    summary: 'Fixed Roll button click handler and restored layout.',
+                    html: fixedHtml,
+                  }),
+                },
+              }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+      return Response.json({
+        choices: [{ message: { content: 'Staged v2 for your review.' }, finish_reason: 'stop' }],
+      });
+    }
     if (process.env.CHECK_CANVAS_VAULT) return canvasVaultReply(JSON.parse(options.body));
     if (process.env.CHECK_CHARACTER) return characterReply(JSON.parse(options.body));
     if (process.env.CHECK_ACTIVITY) return activityReply(JSON.parse(options.body),requests,options.signal);
@@ -575,7 +629,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_APPS ||
     process.env.CHECK_LLAMASWAP ||
     process.env.CHECK_ATMOSPHERE ||
-    process.env.CHECK_GRID
+    process.env.CHECK_GRID ||
+    process.env.CHECK_PI
   ),
 });
 const p = await browserContext.newPage();
@@ -2892,6 +2947,7 @@ try {
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot);
   else if (process.env.CHECK_GRID) await (await import('./desktop-grid.mjs')).checkDesktopGrid(p, shot);
+  else if (process.env.CHECK_PI) await (await import('./pi-agent-browser.mjs')).checkPiAgent(p, service.core, shot);
   else if (process.env.CHECK_MENUS) await checkMenus();
   else if (process.env.CHECK_CONNECTIONS) await (await import('./connection-editing.mjs')).checkConnectionEditing(p, service.core, shot);
   else if (process.env.CHECK_PROVIDERS) await checkProviders();

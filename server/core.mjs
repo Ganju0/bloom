@@ -1,6 +1,7 @@
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
+import { createPiAgent, piSchema } from './pi-agent.mjs';
 import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
@@ -123,6 +124,7 @@ ${groupSchema}
 ${mediaSchema}
 ${characterSchema}
 ${canvasSchema}
+${piSchema}
 ${viewSchema}
 ${displayValuesSchema}
 ${diagnosticsSchema}
@@ -462,6 +464,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const tasks = vaultTasks({recordCanvasRun,db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const appEdits = vaultEdits({recordCanvasRun,one,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
+  const piAgent = createPiAgent({
+    one,
+    all,
+    run,
+    transaction,
+    canvas,
+    installedApps,
+    builtinCanvasId: BUILTIN_APP_IDS.canvas,
+    modelQueue,
+    resolveModel,
+    checkConnection,
+    fetcher,
+    probe,
+    changed,
+    shutdown,
+  });
   function pathTo(chat, id, scope) {
     const path = [],
       seen = new Set();
@@ -3298,6 +3316,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       });
       tasks.revokeInvalid();
       appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
       changed('', 'sync');
       return {};
     }
@@ -4325,6 +4344,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
       tasks.revokeInvalid();
       appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
       changed(sourceChat || '');
       return { app };
     } else if (type === 'vaultBindChat') {
@@ -4363,6 +4383,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const app = transaction(() => canvas.rollbackVaultApp(p.room, p.appId, p.versionId));
       tasks.revokeInvalid();
       appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
       changed();
       return { app };
     } else if (type === 'vaultSaveState') {
@@ -4430,6 +4451,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
       tasks.revokeInvalid();
       appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
       changed();
       return res;
     } else if (type === 'displayVisualCheck') {
@@ -4490,6 +4512,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const imported = transaction(() => canvas.importVaultBundle(p.room, p.bundle));
       changed();
       return imported;
+    } else if (type === 'piState') {
+      return piAgent.state();
+    } else if (type === 'piCreateSession') {
+      return piAgent.createSession(p.title);
+    } else if (type === 'piDeleteSession') {
+      return piAgent.deleteSession(p.sessionId);
+    } else if (type === 'piSend') {
+      return piAgent.send(p);
+    } else if (type === 'piStop') {
+      return piAgent.stop(p.sessionId);
+    } else if (type === 'piApplyProposal') {
+      const out = piAgent.applyProposal(p.proposalId);
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      changed();
+      return out;
+    } else if (type === 'piDiscardProposal') {
+      return piAgent.discardProposal(p.proposalId);
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'appInstall') {
@@ -4498,6 +4539,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = installedApps.setPaused(p.id, Boolean(p.paused));
       tasks.revokeInvalid();
       appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
       if (p.id === BUILTIN_APP_IDS.canvas && p.paused)
         await cancel([...live.values()].filter((task) => task.vaultWaiting));
       if (p.id === BUILTIN_APP_IDS.view && p.paused) {
@@ -5509,10 +5551,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
       return { room: appRow.room, html: st.html, state: appRow.state };
     },
+    piProposalPreview: (proposalId) => piAgent.previewProposal(proposalId),
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       clearInterval(timerTick);
-      await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close()]);
+      await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close(),piAgent.close()]);
       await media.close();
       probes.clear();
       refreshes.clear();

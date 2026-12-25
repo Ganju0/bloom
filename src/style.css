@@ -2594,3 +2594,88 @@ main[data-reduced] .atmosphere {
   .interior :is(button.ovisQuickChip,button.ovisQuickToggle,button.ovisQuickDel,.ovisRunLogBar button,.ovisQuickEditor button,.ovisQuickEditor input){min-height:44px;min-width:44px;padding:8px 14px}
   .interior button.ovisQuickDel{padding:0 10px}
 }
+.phone .piAgentRoot button,
+.phone .piAgentRoot select {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  .piAgentRoot button,
+  .piAgentRoot select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}
+
+/* Pi Agent non-collapsing proposal tray & responsive layout */
+.piAgentRoot {
+  height: 100%;
+  min-height: 0;
+  padding: 10px 12px;
+  gap: 8px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.piScrollArea {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow-y: auto;
+  gap: 10px;
+  padding: 2px;
+}
+.piConversation {
+  flex: 0 0 auto;
+  gap: 8px;
+}
+.piProposalTray {
+  flex: 0 0 auto;
+}
+.piProposalCard {
+  flex: 0 0 auto;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(156, 230, 255, 0.35);
+  background: var(--bg2, #181a20);
+}
+.piProposalBody {
+  flex: 0 0 auto;
+}
+.piProposalPreview {
+  width: 100%;
+  height: min(220px, 30dvh);
+  min-height: 120px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  display: block;
+}
+.piProposalActions {
+  flex: 0 0 auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: var(--bg2, #181a20);
+}
+.piComposer {
+  flex: 0 0 auto;
+}
+.phone .piAgentRoot :is(button, select) {
+  min-height: 44px;
+}
+@media (pointer: coarse) {
+  .piAgentRoot :is(button, select) {
+    min-height: 44px;
+  }
+}
+@media (max-height: 520px) {
+  .piAgentRoot {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .piProposalPreview {
+    height: 120px;
+    min-height: 100px;
+  }
+}
