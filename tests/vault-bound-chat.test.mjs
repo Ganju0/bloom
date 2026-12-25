@@ -254,3 +254,29 @@ test('validateHtmlCandidate catches unclosed scripts, broken ES modules, data-sr
   assert.equal(inComment.valid, true);
   assert.equal(inComment.scriptCount, 1);
 });
+
+test('validateHtmlCandidate handles <script/>, quoted attribute spoofing, and raw-text elements', () => {
+  assert.equal(
+    validateHtmlCandidate('<!doctype html><html><body><script/>function oops( { return 1;</script></body></html>').valid,
+    false,
+  );
+  assert.equal(
+    validateHtmlCandidate('<!doctype html><html><body><div title="<!--"></div><script>broken( {</script><!-- --></body></html>').valid,
+    false,
+  );
+  assert.equal(
+    validateHtmlCandidate('<!doctype html><html><body><script data-x=" src=x.js">broken( {</script></body></html>').valid,
+    false,
+  );
+  assert.equal(
+    validateHtmlCandidate('<!doctype html><html><body><script data-x=" type=text/plain" type="module">broken( {</script></body></html>').valid,
+    false,
+  );
+  assert.equal(
+    validateHtmlCandidate(
+      '<!doctype html><html><head><title><script>broken( {</script></title><style>body::after{content:"<script>broken( {</script>"}</style></head>' +
+      '<body><xmp><script>broken( {</script></xmp><div title="<script>broken( {</script>">ok</div></body></html>',
+    ).valid,
+    true,
+  );
+});

@@ -4034,10 +4034,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       if (p.install) ensure(p.chat && p.turn && typeof p.reviewedHtml === 'string', 'Review the app first.');
       let html = typeof p.html === 'string' ? p.html : '';
-      if (p.requireValid) {
-        const v = validateHtmlCandidate(html);
-        ensure(v.valid, v.errors[0] || 'Candidate HTML failed static validation.');
-      }
       let initialState = null;
       let sourceChat = null;
       let sourceTurn = null;
@@ -4051,6 +4047,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (p.includeState !== false) {
           initialState = one('SELECT state FROM games WHERE turn=?', sourceTurn)?.state ?? null;
         }
+      }
+      if (p.requireValid) {
+        const v = validateHtmlCandidate(html);
+        ensure(v.valid, v.errors[0] || 'Candidate HTML failed static validation.');
       }
       const app = transaction(() =>
         canvas.saveVaultApp({

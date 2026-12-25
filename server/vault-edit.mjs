@@ -20,11 +20,63 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
   if (bytes > MAX_VAULT_HTML_BYTES) errors.push('HTML exceeds 512 KB limit.');
   if (!/<html[\s>]|<!doctype\s+html/i.test(html)) warnings.push('Missing <!doctype html> or <html> root tag.');
 
-  // Single-pass O(n) HTML-aware inline <script> scanner (skips comments, <textarea>, <template>)
+  // Single-pass O(n) HTML-aware tokenizer (handles comments, raw-text elements, and quote-aware attributes)
   const lower = html.toLowerCase();
+  const RAW_SKIP_TAGS = new Set([
+    'style', 'title', 'textarea', 'template', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'plaintext',
+  ]);
   const MAX_SCRIPTS = 64;
   let scriptCount = 0;
   let pos = 0;
+
+  function findCloseTag(tagName, from) {
+    const needle = '</' + tagName;
+    let cur = from;
+    while (cur < html.length) {
+      const c = lower.indexOf(needle, cur);
+      if (c < 0) return null;
+      let k = c + needle.length;
+      while (k < html.length && /[\s\t\n\r\f]/.test(html[k])) k++;
+      if (html[k] === '>') return { start: c, end: k };
+      cur = c + needle.length;
+    }
+    return null;
+  }
+
+  function parseOpenTag(lt) {
+    let i = lt + 1;
+    while (i < html.length && /[a-z0-9:-]/i.test(html[i])) i++;
+    const tagName = lower.slice(lt + 1, i);
+    const attrs = new Map();
+    while (i < html.length) {
+      while (i < html.length && /[\s/]/.test(html[i])) i++;
+      if (i >= html.length) return { tagName, attrs, end: -1 };
+      if (html[i] === '>') return { tagName, attrs, end: i };
+      const nameStart = i;
+      while (i < html.length && !/[\s=/>]/.test(html[i])) i++;
+      const attrName = lower.slice(nameStart, i);
+      while (i < html.length && /\s/.test(html[i])) i++;
+      let val = '';
+      if (html[i] === '=') {
+        i++;
+        while (i < html.length && /\s/.test(html[i])) i++;
+        if (html[i] === '"' || html[i] === "'") {
+          const q = html[i++];
+          const vStart = i;
+          while (i < html.length && html[i] !== q) i++;
+          val = html.slice(vStart, i);
+          if (i < html.length && html[i] === q) i++;
+        } else {
+          const vStart = i;
+          while (i < html.length && !/[\s>]/.test(html[i])) i++;
+          val = html.slice(vStart, i);
+        }
+      }
+      if (attrName && !attrs.has(attrName)) attrs.set(attrName, val);
+    }
+    return { tagName, attrs, end: -1 };
+  }
+
   while (pos < html.length) {
     const lt = html.indexOf('<', pos);
     if (lt < 0) break;
@@ -34,87 +86,50 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
       pos = end + 3;
       continue;
     }
-    let skipped = false;
-    for (const rawTag of ['textarea', 'template']) {
-      if (lower.startsWith('<' + rawTag, lt)) {
-        const nextCh = html[lt + 1 + rawTag.length] || '';
-        if (!nextCh || /[\s/>]/.test(nextCh)) {
-          const openEnd = html.indexOf('>', lt + 1 + rawTag.length);
-          if (openEnd < 0) {
-            pos = html.length;
-          } else {
-            const closeIdx = lower.indexOf('</' + rawTag, openEnd + 1);
-            if (closeIdx < 0) {
-              pos = html.length;
-            } else {
-              const closeEnd = html.indexOf('>', closeIdx + 2 + rawTag.length);
-              pos = closeEnd < 0 ? html.length : closeEnd + 1;
-            }
-          }
-          skipped = true;
-          break;
-        }
-      }
+    const nextCh = html[lt + 1] || '';
+    if (nextCh === '!' || nextCh === '?') {
+      const end = html.indexOf('>', lt + 2);
+      if (end < 0) break;
+      pos = end + 1;
+      continue;
     }
-    if (skipped) continue;
+    if (nextCh === '/') {
+      const end = html.indexOf('>', lt + 2);
+      if (end < 0) break;
+      pos = end + 1;
+      continue;
+    }
+    if (!/[a-z]/i.test(nextCh)) {
+      pos = lt + 1;
+      continue;
+    }
 
-    if (lower.startsWith('<script', lt)) {
-      const nextCh = html[lt + 7] || '';
-      if (nextCh && !/[\s/>]/.test(nextCh)) {
-        pos = lt + 7;
-        continue;
-      }
-      // Scan opening tag respecting quoted attribute values
-      let i = lt + 7;
-      let quote = '';
-      let openEnd = -1;
-      while (i < html.length) {
-        const ch = html[i];
-        if (quote) {
-          if (ch === quote) quote = '';
-        } else if (ch === '"' || ch === "'") {
-          quote = ch;
-        } else if (ch === '>') {
-          openEnd = i;
-          break;
-        }
-        i++;
-      }
-      if (openEnd < 0) {
-        errors.push('Unclosed <script> opening tag.');
-        break;
-      }
-      const attrs = html.slice(lt + 7, openEnd);
-      if (/\/\s*$/.test(attrs)) {
-        pos = openEnd + 1;
-        continue;
-      }
-      // Find matching </script ... >
-      let searchFrom = openEnd + 1;
-      let closeStart = -1;
-      let closeEnd = -1;
-      while (searchFrom < html.length) {
-        const c = lower.indexOf('</script', searchFrom);
-        if (c < 0) break;
-        let k = c + 8;
-        while (k < html.length && /\s/.test(html[k])) k++;
-        if (html[k] === '>') {
-          closeStart = c;
-          closeEnd = k;
-          break;
-        }
-        searchFrom = c + 8;
-      }
-      if (closeStart < 0) {
+    const parsed = parseOpenTag(lt);
+    if (parsed.end < 0) {
+      if (parsed.tagName === 'script') errors.push('Unclosed <script> opening tag.');
+      break;
+    }
+    pos = parsed.end + 1;
+
+    if (RAW_SKIP_TAGS.has(parsed.tagName)) {
+      if (parsed.tagName === 'plaintext') break;
+      const close = findCloseTag(parsed.tagName, pos);
+      if (!close) break;
+      pos = close.end + 1;
+      continue;
+    }
+
+    if (parsed.tagName === 'script') {
+      const close = findCloseTag('script', pos);
+      if (!close) {
         errors.push('Unclosed <script> tag (missing </script>).');
         break;
       }
-      const body = html.slice(openEnd + 1, closeStart);
-      pos = closeEnd + 1;
+      const body = html.slice(pos, close.start);
+      pos = close.end + 1;
 
-      if (/(?:^|\s)src\s*=/i.test(attrs)) continue;
-      const typeMatch = attrs.match(/(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-      const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
+      if (parsed.attrs.has('src')) continue;
+      const rawType = String(parsed.attrs.get('type') || '').trim().toLowerCase();
       const scriptType = rawType.split(';')[0].trim();
       if (scriptType && !['text/javascript', 'application/javascript', 'module'].includes(scriptType)) continue;
       if (!body.trim()) continue;
@@ -133,9 +148,7 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
         const msg = err?.errors?.[0]?.text || (err instanceof Error ? err.message : String(err));
         errors.push(`Script #${scriptCount} syntax error: ${msg}`);
       }
-      continue;
     }
-    pos = lt + 1;
   }
 
   // Check preserved window.bloom hooks

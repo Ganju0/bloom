@@ -16,11 +16,11 @@
     "test:reconnect": "node tests/reconnect.mjs"
   },
   "dependencies": {
+    "esbuild": "0.28.2",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   },
   "devDependencies": {
-    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "@types/react": "19.2.14",
     "@types/react-dom": "19.2.3",
