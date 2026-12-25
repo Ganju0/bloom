@@ -1,14 +1,16 @@
 # Bloom A design and current scope
 
-Updated 2026-12-23. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
+**25 December · Owner direction** · [Full Pi assignment](../PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
+
+Updated 2026-12-25. This is the living design for the rebuild in `bloom-a`. Check it before changing behavior. Update it whenever a goal arrives, changes, ships or is removed. Keep original observations in the OpenBloom audit (local `../../../OPENBLOOM-DESIGN-AUDIT.md`) separate from owner decisions below. [Menu inventory](../MENU-PARITY.md) tracks individual controls. [Roadmap](../ROADMAP.md) tracks sequence. [Application controls](../APPLICATION-CONTROLS.md) covers future permissions and AI interactions.
 
 ## 23 December · Pi Agent as a standalone app
 
 **Owner decision** · Pi Agent is one app with a default persona available from every desktop. The owner can bring it forward, work, and put it away while the character and its desktop keep their state. This supersedes requiring entry through a particular character room. Preserve the single designated profile restriction for future elevated access. Opening the app grants no such access.
 
-**Proposed first release** · One installation-wide session list, a resumable active session, an independent draft and model choice, and explicitly selected task inputs. Reuse Bloom’s model connections and job controls. Avoid automatic room context or copying the session into a character transcript. The shipped Pi card, popup helper, isolated background app builder and human-operated Ovis retain their existing roles.
+**First release · PR #77** · One installation-wide session list, a resumable active session, an independent draft and model choice, and explicitly selected task inputs. Reuse Bloom’s model connections and job controls. Avoid automatic room context or copying the session into a character transcript. The shipped Pi card, popup helper, isolated background app builder and human-operated Ovis retain their existing roles.
 
-**Status** · Planned. See the [implementation assignment](../PI-AGENT.md) for tests across desktops, devices, cancellation, scoped tools and recovery. No Pi runtime or new privileges shipped in this planning change.
+**25 December check** · PR #77 integrated the Pi agent loop in Bloom. A general question has no tools. Attaching a saved HTML Vault app enables inspection and a proposed edit of that one version. Bloom handles review and application. Pi does not inherit ordinary character tools. The [Pi brief](../PI-AGENT.md) distinguishes this first task from a proposed broader workspace. The server regression and simulated Firefox Pi scenario passed. Live provider and physical-device checks remain due.
 
 ## 24 December · Compact desktop chat presentation
 

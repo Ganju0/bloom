@@ -1,6 +1,8 @@
 # Bloom PR assignments
 
-**Pi Agent** · Use the [standalone app assignment](PI-AGENT.md#paste-this-into-a-coding-agent) for the integrated Pi project. It has its own finish line and requires no compact chat work.
+**25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
+
+**Pi Agent** · The [initial assignment](PI-AGENT.md) shipped in PR #77. Use its tests as regression coverage. Broader access is assigned in the full brief.
 
 **Choose one assignment.** To implement compact desktop chat with automated checks, use the [remote assignment and copyable prompt](REMOTE-AGENT.md). For an audit alone, use the verification prompt below. Both leave automatic events and general desktop touch support undecided.
 

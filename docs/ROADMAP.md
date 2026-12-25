@@ -1,5 +1,7 @@
 # Bloom A development sequence
 
+**25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
+
 The [project plan](PROJECT-PLAN.md) is the member of this documentation set displayed in Bloom. Its topics describe what works, why each feature exists and the next check. The [design summary](design/language.md) records the owner’s decisions. The [menu inventory](MENU-PARITY.md) compares the web app. Use the original Bloom blueprint (local `../../bloom/PROJECT.md`) and owner annotations (local `../../bloom/UI_COMMENTS.md`) for rationale.
 
 ## Current tasks · 23 December 2026
@@ -8,7 +10,7 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 
 ### Next PR
 
-**Independent Pi Agent assignment** · [Standalone Pi Agent](PI-AGENT.md) is available for a separate contributor. The app should open from every desktop with its own default persona. Start with the native app and resumable sessions, then add the restricted Pi integration, one reviewed task on a selected item, Stop and recovery. Verify switching rooms without leaking context or redirecting the task. The elevated operator remains deferred. Coordinate shared launcher edits with the compact chat contributor.
+**Pi Agent · first milestone shipped in PR #77** · The [standalone app](PI-AGENT.md) supports general conversations and reviewed edits to one attached HTML Vault app. The example task became the full initial tool list. Follow the full Pi assignment above. The authenticated host operator is a separate future milestone.
 
 **Remote work option** · The [compact desktop chat assignment](REMOTE-AGENT.md) can be assigned separately from the audit. It uses existing native actions and simulated providers. It does not depend on new desktop events. The live checks below remain due before expanding model capabilities.
 
@@ -221,7 +223,7 @@ Open decisions · How should a branch interact with a live world shared with oth
 
 ## App builder with interchangeable coding tools
 
-**Owner-requested exploration** · Let a character request a new app or a repair while normal dialogue continues. Keep the coding job separate from dialogue and from the future authenticated Pi operator. The Pi coding SDK is the first candidate. Aider is optional. Neither is a runtime dependency today.
+**Owner-requested exploration** · Let a character request a new app or a repair while normal dialogue continues. Keep the coding job separate from dialogue and from the future authenticated Pi operator. The Pi coding SDK is the first candidate. Aider is optional. The standalone Pi app already uses Pi agent core. The background builder has no coding SDK or Aider integration today.
 
 1. **Define the job.** Begin with a user-approved task, one app revision, allowed files and a selected model. Queue it with Bloom's existing local scheduling. Return progress, proposed changes, diagnostics, resource use and a preview. Keep Stop available. Do not give the character a terminal.
 2. **Prove containment and recovery.** Use an isolated copy of the app. Exclude the host checkout, unrelated rooms, drafts, keys and arbitrary network access. Recheck authorization and source revision at apply. Reject late results after Stop or revoke. Verify a failed build leaves the installed version untouched and rollback restores the previous version.

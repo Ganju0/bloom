@@ -1,8 +1,10 @@
 # How characters should operate Bloom
 
-## Pi Agent · planned
+**25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
 
-Bring up the same app from any desktop. Opening Pi does not authorize reading the foreground room. The proposed first version uses its own sessions and only the inputs explicitly shared into a task. Bind work to the selected item, source room, revision and session. Switching desktops cannot redirect a running task. Recheck scope, Pause and source revision at dispatch and apply. Show the target and proposed changes before applying. Keep Stop available. A persona, model, pasted instruction, cloned card or generated app cannot confer owner rights. Do not expose Ovis, Herdr or host execution to the model in this build. See the [Pi Agent assignment](PI-AGENT.md).
+## Pi Agent · first milestone implemented in PR #77
+
+Pi has its own sessions. Opening it grants no access to the foreground room. A general message offers no tools. Attaching a saved Vault app selects a room, app ID and version for inspection and a proposed HTML replacement. The owner can preview, apply or discard the proposal. Existing Files, Notes and desktop controls in ordinary chat are unavailable to Pi. No Ovis, Herdr or host execution is exposed to the model. See the [Pi scope and tests](PI-AGENT.md).
 
 ## Files and active jobs · 23 December
 
@@ -33,7 +35,7 @@ The [coding tool roadmap](ROADMAP.md#app-builder-with-interchangeable-coding-too
 
 ## Profile boundary
 
-Pi Agent is planned as a standalone app with a default persona on every desktop. Keep agent mode out of ordinary chat menus and app settings. Reserve future elevated access for one designated Pi power-user profile. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.
+Pi Agent is a standalone app with a default persona on every desktop. Keep agent mode out of ordinary chat menus and app settings. Reserve future elevated access for one designated Pi power-user profile. Only a server-side owner assignment can make a profile eligible. A card named Pi, a copied card, a persona or a requested model cannot grant access. The shipped Pi starter has no special access today. Ordinary characters can still use separately approved app actions. This includes requesting a wallpaper change with a preview and reset. In OpenBloom the registry dispatched SET_WALLPAPER to the shell, which restored saved scene state on reload.
 
 ### Character and Assistant presets
 

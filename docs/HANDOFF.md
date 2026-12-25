@@ -1,5 +1,13 @@
 # Continuing Bloom
 
+**25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
+
+## 25 December 2026 · Pi Agent
+
+PR #77 landed in the #68–87 integration at `98c6090`. [Pi Agent](PI-AGENT.md) already has independent sessions and a real agent loop. The initial tool list is empty until a saved Vault app is attached. Then it can inspect that item and propose a reviewed edit. Broader Bloom tools remain unimplemented. The original implementation prompt is historical.
+
+Checked `node --test tests/pi-agent.test.mjs` and `CHECK_PI=1 npm run test:browser` with simulated provider responses at 320, 390, 844 × 390 and 1280 px. A live model, phone and laptop were not exercised in this check.
+
 ## Start here · 24 December 2026 · Compact desktop chat
 
 - **Implemented (`docs/REMOTE-AGENT.md`)**: Compact desktop chat (`CompactLiveView` in `src/live-view.tsx`, compact mode in `src/chat.tsx` & `src/main.tsx`, responsive styles in `src/chat-mobile.css`) keeps the illustrated desktop visible alongside the latest assistant reply, native `LiveView` meters/choices (append-to-draft, respects `Hide on this device`), and the single native composer with 1-action switching to **Full chat** and **Hide chat**.
@@ -7,7 +15,7 @@
 
 ## Start here · 23 December 2026, evening
 
-**Pi Agent assignment** · For the standalone agent, start with [Pi Agent](PI-AGENT.md) and its copyable prompt. The owner wants one app with a default persona available from every desktop. The brief proposes independent sessions and one scoped task. This is a separate assignment from compact desktop chat. The app remains planned. The documentation update passed the build, TypeScript, all 72 test files and Firefox Project Plan checks. Pi runtime and device testing await implementation.
+**Pi Agent** · The original assignment shipped in PR #77. See the 25 December checkpoint above.
 
 **For a remote coding agent** · Choose the [implementation assignment](REMOTE-AGENT.md) to build compact desktop chat, or the [audit prompt](PR-GUIDE.md#prompt-for-a-fresh-agent) to verify current behavior only. When assigned the implementation, use its finish line. The local checkout notes below describe the pre-publication state. A GitHub clone containing these files can work independently.
 
