@@ -112,3 +112,25 @@ test('normalizeWindowArrangement clamps split chatFrames as a non-overlapping pa
   assert.ok(norm.chatFrames[0] && norm.chatFrames[1]);
   assert.ok(norm.chatFrames[1].x + norm.chatFrames[1].w + 6 <= norm.chatFrames[0].x);
 });
+
+test('normalizeWindowArrangement ignores malformed nested restore values', () => {
+  const normalized = normalizeWindowArrangement(
+    {
+      wins: [
+        { id: 'notes', rect: { x: 10, y: 20, w: 400, h: 300 }, restore: {} },
+        { id: 'files', rect: { x: 30, y: 40, w: 400, h: 300 }, restore: [1, 2, 3, 4] },
+        { id: 'books', rect: { x: 50, y: 60, w: 400, h: 300 }, restore: { x: 10, y: 20 } },
+        { id: 'tools', rect: { x: 70, y: 80, w: 400, h: 300 }, restore: { x: 12, y: 24, w: 320, h: 240 } },
+      ],
+      chatOpen: true,
+    },
+    ['notes', 'files', 'books', 'tools'],
+    1280,
+    800,
+    900,
+  );
+  assert.equal(normalized.wins.find((w) => w.id === 'notes')?.restore, undefined);
+  assert.equal(normalized.wins.find((w) => w.id === 'files')?.restore, undefined);
+  assert.equal(normalized.wins.find((w) => w.id === 'books')?.restore, undefined);
+  assert.deepEqual(normalized.wins.find((w) => w.id === 'tools')?.restore, { x: 12, y: 24, w: 320, h: 240 });
+});

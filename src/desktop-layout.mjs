@@ -132,7 +132,19 @@ export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH
       };
       if (item.hidden) entry.hidden = true;
       if (item.fullscreen) entry.fullscreen = true;
-      if (item.restore && typeof item.restore === 'object') {
+      if (
+        item.restore &&
+        typeof item.restore === 'object' &&
+        !Array.isArray(item.restore) &&
+        typeof item.restore.x === 'number' &&
+        typeof item.restore.y === 'number' &&
+        typeof item.restore.w === 'number' &&
+        typeof item.restore.h === 'number' &&
+        Number.isFinite(item.restore.x) &&
+        Number.isFinite(item.restore.y) &&
+        Number.isFinite(item.restore.w) &&
+        Number.isFinite(item.restore.h)
+      ) {
         entry.restore = clampWindowRect(item.restore, winAreaW, viewportH);
       }
       wins.push(entry);
