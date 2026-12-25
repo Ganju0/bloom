@@ -101,6 +101,7 @@ export function answerAssistantQuestion({
   settingsSummary = {},
   recentActions = [],
   chatActivity = [],
+  branchMeta = null,
 }) {
   const q = String(question ?? '').trim();
   if (!q) throw new Error('Ask a question first.');
@@ -174,15 +175,65 @@ export function answerAssistantQuestion({
     };
   }
 
+  const wantsContextHelp =
+    lower.includes('long chat') ||
+    lower.includes('context warning') ||
+    lower.includes('context limit') ||
+    lower.includes('context budget') ||
+    lower.includes('context window') ||
+    lower.includes('sliding') ||
+    lower.includes('too large') ||
+    lower.includes('branch summary') ||
+    lower.includes('note depth') ||
+    lower.includes('token limit') ||
+    lower.includes('trim') ||
+    (lower.includes('warning') && (lower.includes('context') || lower.includes('chat') || lower.includes('token') || lower.includes('limit')));
+
   const matchedTopic = HELP_TOPICS.find((t) => t.keys.some((k) => lower.includes(k)));
   const connCount = Number(settingsSummary.connections ?? 0);
   const roomCount = Number(settingsSummary.rooms ?? 0);
 
   let answer;
-  if (matchedTopic) {
+  let jumpTarget;
+  let proposals;
+
+  if (wantsContextHelp) {
+    answer =
+      'Long-chat and context warnings appear when your branch approaches the model context limit or reply reserve. ' +
+      'Use Inspect to check exact token usage, or approve a branch-scoped proposal below (nothing is applied automatically).';
+    if (branchMeta?.chatId) {
+      answer += ` Current branch metadata: ${branchMeta.turnCount} turns, ${branchMeta.summaryCount} ${branchMeta.summaryCount === 1 ? 'summary' : 'summaries'}.`;
+      proposals = [
+        {
+          id: 'propose-summary',
+          kind: 'open_summary',
+          title: 'Open branch summary tool',
+          description: 'Summarize older turns on this branch without changing sibling branches.',
+          chat: branchMeta.chatId,
+          leaf: branchMeta.leaf || null,
+          autoApplied: false,
+        },
+        {
+          id: 'propose-note-depth',
+          kind: 'set_note_depth',
+          title: 'Keep Author’s note close to generation (depth 2)',
+          description: 'Sets this branch’s Author’s note depth to 2 so key reminders stay inside the active window.',
+          chat: branchMeta.chatId,
+          leaf: branchMeta.leaf || null,
+          params: { depth: 2 },
+          autoApplied: false,
+        },
+      ];
+    }
+    jumpTarget = { app: 'limits', section: 'context', label: 'Open Context Limits' };
+  } else if (matchedTopic) {
     answer = matchedTopic.answer;
     if (lower.includes('setting') || lower.includes('connection') || lower.includes('model')) {
       answer += ` Currently configured: ${connCount} ${connCount === 1 ? 'connection' : 'connections'} across ${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}.`;
+      jumpTarget =
+        lower.includes('connection') || lower.includes('model')
+          ? { app: 'models', section: 'connections', label: 'Open Models & Connections' }
+          : { app: 'settings', label: 'Open Settings' };
     }
   } else {
     answer =
@@ -194,5 +245,7 @@ export function answerAssistantQuestion({
   return {
     ...base,
     answer,
+    ...(jumpTarget ? { jumpTarget } : {}),
+    ...(proposals ? { proposals } : {}),
   };
 }

@@ -120,6 +120,7 @@ function Bloom() {
   const splitRead = useRef(0);
   const [chatOpen, setChatOpen] = useState(true);
   const [askOpen, setAskOpen] = useState(false);
+  const [summaryRequestSeq, setSummaryRequestSeq] = useState(0);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
   const [allWindows, windows] = useState<Win[]>([]);
@@ -1559,6 +1560,7 @@ function Bloom() {
         mobile={mobile}
         askOpen={askOpen}
         onAsk={() => setAskOpen((v) => !v)}
+        openSummarySeq={!secondary ? summaryRequestSeq : undefined}
         sheet={sheet}
         setSheet={setSheet}
         sheetHeight={sheetHeight}
@@ -2260,6 +2262,24 @@ function Bloom() {
         config={data.assistantConfig}
         open={askOpen}
         onOpenChange={setAskOpen}
+        onJumpToApp={(targetApp, section) => {
+          if (section === 'summary' || (targetApp === 'chat' && section === 'summary')) {
+            popup('');
+            if (mobile) setSheet('full');
+            else setChatOpen(true);
+            setSummaryRequestSeq((n) => n + 1);
+            return;
+          }
+          if (targetApp === 'models' || section === 'connections') {
+            open('models');
+            return;
+          }
+          if (targetApp === 'limits' || section === 'context') {
+            open('limits');
+            return;
+          }
+          open(targetApp);
+        }}
         hideTrigger
       />
     </main>

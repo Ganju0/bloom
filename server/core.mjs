@@ -4169,7 +4169,44 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'eventRuleTick') {
       result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
-      const chatRow = p.chat ? one('SELECT id FROM chats WHERE id=?', p.chat) : null;
+      const chatRow = p.chat ? one('SELECT id, leaf FROM chats WHERE id=?', p.chat) : null;
+      let branchMeta = null;
+      if (chatRow) {
+        let turnCount = 0;
+        if (chatRow.leaf) {
+          const cntRow = one(
+            `WITH RECURSIVE anc(id, parent) AS (
+              SELECT id, parent FROM turns WHERE id=? AND chat=?
+              UNION ALL
+              SELECT t.id, t.parent FROM turns t JOIN anc a ON t.id = a.parent WHERE t.chat=?
+            ) SELECT COUNT(*) AS n FROM anc`,
+            chatRow.leaf,
+            chatRow.id,
+            chatRow.id,
+          );
+          turnCount = Number(cntRow?.n || 0);
+        }
+        const ctxRow = chatRow.leaf
+          ? one(
+              'SELECT v.data FROM turn_context t JOIN context_versions v ON v.id=t.revision WHERE t.turn=? AND v.chat=?',
+              chatRow.leaf,
+              chatRow.id,
+            )
+          : null;
+        let summaryCount = 0;
+        if (ctxRow?.data) {
+          try {
+            const parsed = JSON.parse(ctxRow.data);
+            if (Array.isArray(parsed.summaries)) summaryCount = parsed.summaries.length;
+          } catch {}
+        }
+        branchMeta = {
+          chatId: chatRow.id,
+          leaf: chatRow.leaf || null,
+          turnCount,
+          summaryCount,
+        };
+      }
       result = answerAssistantQuestion({
         question: p.question,
         activeApp: p.activeApp || 'home',
@@ -4180,7 +4217,37 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         },
         recentActions,
         chatActivity: chatRow ? history.recent(chatRow.id) : [],
+        branchMeta,
       });
+    } else if (type === 'assistantApplyProposal') {
+      ensure(p.chat, 'Chat required.');
+      const chat = getChat(p.chat);
+      ensure(chat, 'Chat not found.');
+      const currentLeaf = chat.leaf || null;
+      ensure(
+        p.leaf === currentLeaf,
+        'This branch changed since the proposal was made. Ask again on the current branch.',
+      );
+      const kind = clean(p.proposalKind, 60);
+      if (kind === 'set_note_depth') {
+        const depth = p.params?.depth;
+        ensure(
+          typeof depth === 'number' && Number.isInteger(depth) && depth >= 0 && depth <= 100,
+          'Choose a note depth from 0 to 100.',
+        );
+        transaction(() => tree.setContext(chat, { depth }));
+        changed();
+        result = { applied: true, proposalKind: kind, depth };
+      } else if (kind === 'open_summary') {
+        result = {
+          applied: false,
+          proposalKind: kind,
+          action: 'open_summary',
+          jumpTarget: { app: 'chat', section: 'summary', label: 'Open Branch Summary' },
+        };
+      } else {
+        ensure(false, 'Unsupported assistant proposal.');
+      }
     } else if (type === 'assistantConfig') {
       const next = normalizeAssistantConfig(p);
       run("INSERT OR REPLACE INTO assistant_settings VALUES('popup_assistant_config',?)", JSON.stringify(next));

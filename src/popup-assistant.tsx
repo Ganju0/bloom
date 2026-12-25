@@ -3,11 +3,30 @@ import { api } from './api';
 import { pushEscapeLayer } from './ui';
 import { isPhoneViewport } from './viewport';
 
+type Proposal = {
+  id: string;
+  kind: string;
+  title: string;
+  description: string;
+  chat: string;
+  leaf: string | null;
+  params?: Record<string, unknown>;
+  autoApplied: false;
+};
+
+type JumpTarget = {
+  app: string;
+  section?: string;
+  label: string;
+};
+
 type Reply = {
   question: string;
   answer: string;
   conversationLoaded: boolean;
   assistantName: string;
+  jumpTarget?: JumpTarget;
+  proposals?: Proposal[];
 };
 
 type Props = {
@@ -18,6 +37,7 @@ type Props = {
   open?: boolean;
   onOpenChange?: (next: boolean) => void;
   hideTrigger?: boolean;
+  onJumpToApp?: (app: string, section?: string) => void;
 };
 
 const QUICK_QUESTIONS = [
@@ -35,7 +55,9 @@ export function PopupAssistant({
   open: controlledOpen,
   onOpenChange,
   hideTrigger = false,
+  onJumpToApp,
 }: Props) {
+  const [appliedIds, setAppliedIds] = useState<Record<string, boolean>>({});
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = (next: boolean | ((prev: boolean) => boolean)) => {
@@ -59,6 +81,10 @@ export function PopupAssistant({
     if (config?.name) setName(config.name);
     if (config?.instructions) setInstructions(config.instructions);
   }, [config?.name, config?.instructions]);
+
+  useEffect(() => {
+    setAppliedIds({});
+  }, [chatId]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -99,6 +125,8 @@ export function PopupAssistant({
         answer: string;
         conversationLoaded: boolean;
         assistantName: string;
+        jumpTarget?: JumpTarget;
+        proposals?: Proposal[];
       };
       setReplies((prev) => [
         ...prev,
@@ -107,11 +135,42 @@ export function PopupAssistant({
           answer: res.answer,
           conversationLoaded: res.conversationLoaded,
           assistantName: res.assistantName,
+          jumpTarget: res.jumpTarget,
+          proposals: res.proposals,
         },
       ]);
       setQuestion('');
     } catch (e) {
       setErr(e instanceof Error ? e.message : 'Could not reach assistant.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function proposalKey(replyIndex: number, prop: Proposal) {
+    return `${replyIndex}:${prop.chat}:${prop.leaf || ''}:${prop.id}`;
+  }
+
+  async function approveProposal(replyIndex: number, prop: Proposal) {
+    const key = proposalKey(replyIndex, prop);
+    if (busy || appliedIds[key]) return;
+    setBusy(true);
+    setErr('');
+    try {
+      const res = (await api('assistantApplyProposal', {
+        proposalKind: prop.kind,
+        chat: prop.chat,
+        leaf: prop.leaf,
+        params: prop.params,
+      })) as { applied?: boolean; action?: string; jumpTarget?: JumpTarget };
+      if (res?.action === 'open_summary') {
+        setOpen(false);
+        onJumpToApp?.(res.jumpTarget?.app || 'chat', res.jumpTarget?.section || 'summary');
+      } else if (res?.applied) {
+        setAppliedIds((prev) => ({ ...prev, [key]: true }));
+      }
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not apply proposal.');
     } finally {
       setBusy(false);
     }
@@ -213,6 +272,43 @@ export function PopupAssistant({
                     <div key={i} className="popupAssistantTurn">
                       <strong>{r.question}</strong>
                       <span>{r.answer}</span>
+                      {r.jumpTarget && onJumpToApp && (
+                        <div className="row" style={{ marginTop: '6px' }}>
+                          <button
+                            type="button"
+                            className="quiet"
+                            onClick={() => {
+                              setOpen(false);
+                              onJumpToApp(r.jumpTarget!.app, r.jumpTarget!.section);
+                            }}
+                          >
+                            {r.jumpTarget.label}
+                          </button>
+                        </div>
+                      )}
+                      {r.proposals && r.proposals.length > 0 && (
+                        <div className="stack compact" style={{ marginTop: '6px' }}>
+                          {r.proposals.map((prop) => {
+                            const key = proposalKey(i, prop);
+                            const done = !!appliedIds[key];
+                            return (
+                              <div key={key} className="row" style={{ justifyContent: 'space-between', gap: '8px' }}>
+                                <small>
+                                  <strong>{prop.title}</strong> — {prop.description}
+                                </small>
+                                <button
+                                  type="button"
+                                  className="quiet"
+                                  disabled={busy || done}
+                                  onClick={() => void approveProposal(i, prop)}
+                                >
+                                  {done ? 'Applied' : prop.kind === 'open_summary' ? 'Open tool' : 'Approve & apply'}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}
