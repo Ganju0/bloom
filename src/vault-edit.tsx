@@ -2,8 +2,24 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Connection, type ModelChoice, type VaultLauncher } from './api';
 import { useEscapeLayer } from './ui';
 
+type EditValidation = {
+  valid: boolean;
+  errors: string[];
+  warnings: string[];
+  scriptCount: number;
+  prevLines: number;
+  nextLines: number;
+  prevBytes: number;
+  nextBytes: number;
+  deltaBytes: number;
+  droppedHooks: string[];
+};
+
 type EditStatus = {
   status: 'idle' | 'queued' | 'running' | 'done' | 'cancelled' | 'failed';
+  mode?: 'edit' | 'repair';
+  errorContext?: string;
+  validation?: EditValidation | null;
   chars?: number;
   label?: string;
   instruction?: string;
@@ -28,7 +44,9 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
   const initialModel = choices.find((c) => c.id === preferred) || choices[0];
   const [selected, choose] = useState(initialModel);
   const [endpoint, setEndpoint] = useState(() => connections.find((c) => c.id === initialModel?.connectionId)?.url);
+  const [mode, setMode] = useState<'edit' | 'repair'>('edit');
   const [instruction, setInstruction] = useState('');
+  const [errorContext, setErrorContext] = useState('');
   const [job, setJob] = useState<EditStatus>({ status: 'idle' });
   const [showPreview, setShowPreview] = useState(false);
   const [pending, setPending] = useState(false);
@@ -87,6 +105,8 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
     try {
       const started = await api<{ status: EditStatus['status']; label: string }>('vaultEditRun', {
         ...scope,
+        mode,
+        errorContext: mode === 'repair' ? errorContext.trim() : '',
         instruction: instruction.trim(),
         url,
         connection: selected.connectionId,
@@ -117,7 +137,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
   }
 
   async function applyEdit() {
-    if (pending || job.status !== 'done' || !job.html) return;
+    if (pending || job.status !== 'done' || !job.html || job.validation?.valid === false) return;
     setPending(true);
     setError('');
     try {
@@ -128,6 +148,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
         html: job.html,
         note: (job.instruction || instruction).trim().slice(0, 140),
         expectedVersion: app.version,
+        requireValid: true,
       });
       await api('vaultEditClear', scope).catch(() => {});
       await sync();
@@ -176,9 +197,29 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
       ) : job.status === 'done' && job.html ? (
         <>
           <div role="status">
-            Ready to apply as v{app.version + 1} · {Math.round(job.html.length / 1024)} KB
+            {job.validation?.valid === false
+              ? `Generated — fix ${job.validation.errors.length} error(s) before applying`
+              : `Ready to apply as v${app.version + 1}`}{' '}
+            · {job.html.length < 1024 ? `${job.html.length} B` : `${Math.round(job.html.length / 1024)} KB`}
             {job.outputTokens ? ` · ${job.outputTokens} out tokens` : ''}
           </div>
+          {job.validation && (
+            <div id="vaultEditValidation" role="group" className="stack compact" aria-label="Candidate validation">
+              <small>
+                Lines: {job.validation.prevLines} → {job.validation.nextLines} ({job.validation.deltaBytes >= 0 ? '+' : ''}
+                {job.validation.deltaBytes} B) · Scripts checked: {job.validation.scriptCount} ·{' '}
+                {job.validation.valid ? 'Syntax OK' : `${job.validation.errors.length} error(s)`}
+              </small>
+              {job.validation.errors.map((err, idx) => (
+                <small key={'e' + idx} role="alert">
+                  {err}
+                </small>
+              ))}
+              {job.validation.warnings.map((warn, idx) => (
+                <small key={'w' + idx}>Warning: {warn}</small>
+              ))}
+            </div>
+          )}
           {showPreview && (
             <iframe
               className="vaultEditPreview"
@@ -205,7 +246,9 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
             <button
               type="button"
               className="primary"
-              disabled={pending}
+              disabled={pending || job?.validation?.valid === false}
+              aria-describedby={job?.validation?.valid === false ? 'vaultEditValidation' : undefined}
+              title={job?.validation?.valid === false ? 'Fix reported validation errors before applying' : undefined}
               onClick={() => void applyEdit()}
             >
               {pending ? 'Applying…' : `Apply v${app.version + 1}`}
@@ -215,9 +258,43 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
         </>
       ) : (
         <>
+          <div className="row" role="group" aria-label="Job mode">
+            <button
+              type="button"
+              className={mode === 'edit' ? 'primary' : ''}
+              aria-pressed={mode === 'edit'}
+              disabled={pending}
+              onClick={() => setMode('edit')}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className={mode === 'repair' ? 'primary' : ''}
+              aria-pressed={mode === 'repair'}
+              disabled={pending}
+              onClick={() => setMode('repair')}
+            >
+              Repair
+            </button>
+          </div>
           <small>
-            Edits this app&apos;s HTML outside your chat history. Your saved state and chat messages stay untouched.
+            {mode === 'repair'
+              ? 'Runs an isolated single-file repair job with syntax & bridge validation before applying.'
+              : "Edits this app's HTML outside your chat history. Your saved state and chat messages stay untouched."}
           </small>
+          {mode === 'repair' && (
+            <label className="stack compact">
+              <small>Error or broken behavior (optional)</small>
+              <textarea
+                rows={2}
+                value={errorContext}
+                maxLength={4000}
+                placeholder="Paste console error, stack trace, or what fails when clicked…"
+                onChange={(e) => setErrorContext(e.target.value)}
+              />
+            </label>
+          )}
           <textarea
             aria-label="Edit instruction"
             placeholder="Describe what to change (e.g. make the text box shorter, resume from last saved line on reopen…)"
