@@ -71,6 +71,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
   const [error, setError] = useState('');
   const alive = useRef(true);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   const vaultChoices = useMemo(() => {
     const list: { key: string; room: string; roomName: string; appId: string; title: string; version: number }[] = [];
@@ -145,6 +146,16 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
     () => (piState?.proposals || []).filter((p) => p.sessionId === activeSession?.id),
     [piState, activeSession?.id],
   );
+  const proposalSig = sessionProposals.map((p) => p.id + ':' + p.status).join(',');
+  const msgCount = (activeSession?.messages || []).length;
+  useEffect(() => {
+    const el = scrollAreaRef.current;
+    if (!el) return;
+    const raf = requestAnimationFrame(() => {
+      el.scrollTop = el.scrollHeight;
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [proposalSig, previewId, msgCount, activeSession?.id]);
 
   async function newSession() {
     if (busyAction) return;
@@ -320,7 +331,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
         </small>
       )}
 
-      <div className="stack compact piScrollArea">
+      <div ref={scrollAreaRef} className="stack compact piScrollArea">
       <div
         className="stack compact piConversation"
         aria-label="Pi conversation"

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 
 async function checkNoProposalOverlap(page, label) {
-  const applyLoc = page.locator('.piProposalActions button').filter({ hasText: /Apply v/i });
-  await applyLoc.scrollIntoViewIfNeeded();
+  await page.waitForTimeout(80);
   const layout = await page.evaluate(() => {
     const root = document.querySelector('.piAgentRoot');
     const scroll = document.querySelector('.piScrollArea');
@@ -24,8 +23,16 @@ async function checkNoProposalOverlap(page, label) {
       composer: r(composer),
       iframe: r(iframe),
       applyBtn: r(applyBtn),
+      applyHitInPi: (() => {
+        if (!applyBtn || !root) return false;
+        const br = applyBtn.getBoundingClientRect();
+        if (br.width <= 0 || br.height <= 0) return false;
+        const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+        return Boolean(hit && root.contains(hit));
+      })(),
     };
   });
+  assert.equal(layout.applyHitInPi, true, `${label}: Apply button is occluded or off-screen (elementFromPoint did not hit Pi Agent)`);
   assert.ok(layout.card && layout.card.height >= 60, `${label}: proposal card collapsed (${layout.card?.height}px)`);
   assert.ok(layout.actions && layout.actions.height >= 30, `${label}: actions row collapsed`);
   assert.ok(layout.applyBtn && layout.applyBtn.height >= 28, `${label}: Apply button missing or collapsed`);
@@ -124,9 +131,34 @@ export async function checkPiAgent(p, core, shot) {
   await checkNoProposalOverlap(p, 'desktop-1280x820');
   await shot('pi-desktop-1280');
 
+  // Ensure Pi Agent is foreground on mobile viewports (not behind full chat sheet)
+  async function ensurePiForegroundOnMobile() {
+    await p.waitForTimeout(150);
+    const hitInPi = await p.evaluate(() => {
+      const root = document.querySelector('.piAgentRoot');
+      if (!root) return false;
+      const r = root.getBoundingClientRect();
+      if (r.width <= 0 || r.height <= 0) return false;
+      const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return Boolean(hit && root.contains(hit));
+    });
+    if (!hitInPi) {
+      const appsBtn = p.getByRole('button', { name: /^Apps$/i }).first();
+      if (await appsBtn.isVisible()) {
+        await appsBtn.click();
+        await p.getByRole('button', { name: /Pi Agent/i }).first().click();
+        await p.waitForTimeout(150);
+      }
+    }
+    await p.evaluate(() => {
+      const el = document.querySelector('.piScrollArea');
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+  }
+
   // Phone portrait 390x844
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.waitForTimeout(120);
+  await ensurePiForegroundOnMobile();
   await checkNoProposalOverlap(p, 'phone-390x844');
   const touchHeight390 = await piRoot.getByRole('button', { name: /Apply v2/i }).evaluate((el) => el.getBoundingClientRect().height);
   assert.ok(touchHeight390 >= 44, `phone 390 Apply button height ${touchHeight390} < 44`);
@@ -134,15 +166,13 @@ export async function checkPiAgent(p, core, shot) {
 
   // Phone narrow 320x660
   await p.setViewportSize({ width: 320, height: 660 });
-  await p.waitForTimeout(120);
+  await ensurePiForegroundOnMobile();
   await checkNoProposalOverlap(p, 'phone-320x660');
   await shot('pi-phone-320');
 
   // Phone landscape 844x390
   await p.setViewportSize({ width: 844, height: 390 });
-  await p.waitForTimeout(120);
-  const applyBtn = piRoot.getByRole('button', { name: /Apply v2/i });
-  await applyBtn.scrollIntoViewIfNeeded();
+  await ensurePiForegroundOnMobile();
   await checkNoProposalOverlap(p, 'phone-landscape-844x390');
   await shot('pi-landscape-844x390');
 

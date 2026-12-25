@@ -435,6 +435,35 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
         });
       }
 
+      if (scenario === 'propose_then_fail') {
+        if (last.role === 'user') {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'tc_ptf',
+                  type: 'function',
+                  function: {
+                    name: 'vault_propose_edit',
+                    arguments: JSON.stringify({
+                      title: 'Should Revoke On Fail',
+                      summary: 'Staged before provider failure',
+                      html: '<!doctype html><html><body>revoked</body></html>',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return new Response(JSON.stringify({ error: { message: 'Simulated provider outage' } }), {
+          status: 500,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+
       if (scenario === 'propose' && last.role === 'user') {
         return Response.json({
           choices: [{
@@ -594,6 +623,8 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     });
     const resInvalid = await waitForPiJob(core, sess);
     assert.equal(resInvalid.state.proposals.filter((p) => p.status === 'pending').length, 0);
+    const invalidMsg = resInvalid.state.sessions.find((x) => x.id === sess)?.messages.at(-1);
+    assert.ok(invalidMsg?.toolEvents?.some((ev) => ev.tool === 'vault_propose_edit' && ev.status === 'error'), 'invalid_html must record tool error');
 
     scenario = 'oversized_html';
     await core.action('piSend', {
@@ -605,8 +636,10 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     });
     const resBig = await waitForPiJob(core, sess);
     assert.equal(resBig.state.proposals.filter((p) => p.status === 'pending').length, 0);
+    const bigMsg = resBig.state.sessions.find((x) => x.id === sess)?.messages.at(-1);
+    assert.ok(bigMsg?.toolEvents?.some((ev) => ev.tool === 'vault_propose_edit' && ev.status === 'error'), 'oversized_html must record tool error');
 
-    // 6. Forged unknown tool call rejected cleanly without executing host commands
+    // 6. Forged unknown tool call rejected cleanly with tool error status and zero host mutation
     scenario = 'forged_tool';
     await core.action('piSend', {
       sessionId: sess,
@@ -618,6 +651,22 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     const resForged = await waitForPiJob(core, sess);
     assert.equal(resForged.job.status, 'done');
     assert.equal(core.vaultApp(appId).version, 2);
+    const forgedMsg = resForged.state.sessions.find((x) => x.id === sess)?.messages.at(-1);
+    assert.ok(forgedMsg?.toolEvents?.some((ev) => ev.status === 'error'), 'forged unknown tool must record error status');
+
+    // 7. Model failure after staging a proposal revokes that proposal cleanly
+    scenario = 'propose_then_fail';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Propose then fail',
+      connection: conn.connection,
+      model: 'pi-model',
+      target: { room: roomA, appId, version: 2 },
+    });
+    const resFail = await waitForPiJob(core, sess);
+    assert.equal(resFail.job.status, 'failed');
+    assert.equal(resFail.state.proposals.filter((p) => p.status === 'pending').length, 0);
+    assert.ok(resFail.state.proposals.some((p) => p.title === 'Should Revoke On Fail' && p.status === 'revoked'));
 
     // 7. Card rename / import named "Pi" grants no rights and never affects Pi Agent
     const importedPi = await core.action('saveCard', {
@@ -669,6 +718,66 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     );
   } finally {
     await service2.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('piSend cleans up user message and marks job failed when modelQueue.acquire throws', async () => {
+  const { createPiAgent } = await import('../server/pi-agent.mjs');
+  const { createCore } = await import('../server/core.mjs');
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-queue-fail-'));
+  const dbPath = join(dir, 'bloom.db');
+  const boot = createCore(dbPath, { directory: dir });
+  boot.close();
+  const db = new DatabaseSync(dbPath);
+  const one = (sql, ...args) => db.prepare(sql).get(...args);
+  const all = (sql, ...args) => db.prepare(sql).all(...args);
+  const run = (sql, ...args) => db.prepare(sql).run(...args);
+  const transaction = (fn) => {
+    db.exec('BEGIN');
+    try {
+      const r = fn();
+      db.exec('COMMIT');
+      return r;
+    } catch (e) {
+      db.exec('ROLLBACK');
+      throw e;
+    }
+  };
+  try {
+    const pi = createPiAgent({
+      db,
+      one,
+      all,
+      run,
+      transaction,
+      uid: () => 'id_' + Math.random().toString(36).slice(2, 10),
+      changed: () => {},
+      getConnection: () => ({ id: 'c1', name: 'Local', url: 'http://127.0.0.1:1/v1', key: '', router: '' }),
+      getRoom: () => null,
+      canvas: { getVaultApp: () => null, updateVaultApp: () => null },
+      modelQueue: {
+        ticket: () => 't1',
+        acquire: () => {
+          throw new Error('Queue saturated');
+        },
+      },
+      resolveModel: () => ({ conn: { id: 'c1', name: 'Local', url: 'http://127.0.0.1:1/v1', key: '', router: '' }, profile: { model: 'm1' } }),
+      profileOf: () => ({}),
+    });
+    const s0 = pi.state().sessions[0].id;
+    assert.throws(
+      () => pi.send({ sessionId: s0, text: 'Hello before queue error', connection: 'c1', model: 'm1' }),
+      /Queue saturated/,
+    );
+    const st = pi.state();
+    assert.equal(st.sessions.find((x) => x.id === s0).messages.length, 0, 'user message must be rolled back on queue-acquire failure');
+    const failedJob = st.sessions.find((x) => x.id === s0).latestJob;
+    assert.equal(failedJob.status, 'failed');
+    assert.match(failedJob.error || '', /Queue saturated/);
+  } finally {
+    db.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
