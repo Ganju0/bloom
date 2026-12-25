@@ -45,7 +45,7 @@ test('standalone apps have room-local launchers, independent revisions and rever
   await assert.rejects(install(), /Already installed/);
   await f.restart();
   const launcher = f.profileRoom().vaultApps[0];
-  assert.deepEqual({...launcher},{id:app.id, room:f.room, version:1, title:'Rain', sourceTurn:source.turn});
+  assert.deepEqual({...launcher},{ id: app.id, room: f.room, homeRoom: f.room, shared: false, version: 1, title: 'Rain', sourceTurn: source.turn });
   assert.deepEqual(f.core().state().rooms.find(r => r.id === f.other).vaultApps, []);
   const target = {appId:app.id,room:f.room};
   await install({...target, expectedVersion:1});

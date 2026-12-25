@@ -224,7 +224,7 @@ function Bloom() {
   };
   const appTitle = (id: AppId) => {
     const v = vault.get(id);
-    if (v) return v.title;
+    if (v) return v.shared ? `${v.title} · Shared` : v.title;
     if (isCanvasWindowId(id)) {
       const turnId = canvasTurnFromWindowId(id);
       const origin = canvasOriginMeta[id];
@@ -1753,7 +1753,7 @@ function Bloom() {
       return <StandaloneApp key={savedApp.id+':'+savedApp.version}
         onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
         choices={choices} preferred={choice?.id} connections={data.connections}
-        apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
+        apps={room.vaultApps || []} rooms={data.rooms.map(r=>({id:r.id,name:r.card.name}))} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
         openChat={cid=>{void openChatIntent(cid,room.id);}}
         profile={requestProfile} model={modelName}
@@ -1766,6 +1766,7 @@ function Bloom() {
         setMenuOpen={v=>setAppMenus(prev=>({...prev,[key]:v}))}
         onAlertChange={v=>setAppAlerts(prev=>prev[key]===v?prev:{...prev,[key]:v})}
         onDeleted={title=>{close(key);notify({text:'Moved "'+title+'" to Trash. Restore from Canvas → Trash.'});}}
+        onRemoved={title=>{close(key);notify({text:'Removed "'+title+'" from this room.'});}}
         sync={(cid)=>Promise.all([load(id),...(cid && cid!==id ? [load(cid)] : []),refresh()])} />;
     }
     if (key !== 'appearance' && isCanvasWindowId(key)) {

@@ -40,7 +40,7 @@ test('room event changes an icon and a closed app, deduplicates retries and surv
   assert.equal(f.launcher().linkIcon,'📍');
   assert.equal(f.requests.length,0);
   assert.deepEqual(f.thread().turns,before.turns);
-  assert.deepEqual(JSON.parse(f.core().vaultApp(f.target.id).state),{treasure:'private'});
+  assert.deepEqual(JSON.parse(f.core().vaultApp(f.target.id, f.room).state),{treasure:'private'});
 });
 
 test('malformed, spoofed, paused, cross-room, changed and stale targets fail closed',async t=>{

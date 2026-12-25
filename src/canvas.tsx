@@ -361,7 +361,7 @@ export function VaultFrame({
         sandbox="allow-scripts"
         ref={frame}
         key={`vault:${app.id}:${app.version}:${reloadKey}:${branchScope}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
       />
       {error && <small role="alert">{error}</small>}
     </>
@@ -956,7 +956,7 @@ export function Canvas({
           <small>
             Saves a standalone versioned copy in this room’s HTML Vault. Runs sandboxed with no host credentials or automatic model access.
           </small>
-          {vaultApps.length > 0 && (
+          {vaultApps.some((a) => !a.shared) && (
             <label className="stack compact">
               <small>Destination</small>
               <select
@@ -965,7 +965,7 @@ export function Canvas({
                 onChange={(e) => {
                   const val = e.target.value;
                   setTargetAppId(val);
-                  const existing = vaultApps.find((a) => a.id === val);
+                  const existing = vaultApps.find((a) => !a.shared && a.id === val);
                   if (existing) {
                     setAppTitle(existing.title);
                     setAppDesc(existing.description);
@@ -973,7 +973,7 @@ export function Canvas({
                 }}
               >
                 <option value="">Create new Vault app</option>
-                {vaultApps.map((a) => (
+                {vaultApps.filter((a) => !a.shared).map((a) => (
                   <option key={a.id} value={a.id}>
                     Update “{a.title}” (v{a.version} → v{a.version + 1})
                   </option>

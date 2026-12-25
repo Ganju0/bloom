@@ -61,7 +61,7 @@ test('canvas, vault-app, and wallpaper CSP allow Bloom media endpoints without a
     title: 'VN Backdrop',
     html,
   });
-  const vaultRes = await callGet(service, `/vault-app?id=${encodeURIComponent(saved.app.id)}`, {
+  const vaultRes = await callGet(service, `/vault-app?id=${encodeURIComponent(saved.app.id)}&room=${encodeURIComponent(room.id)}`, {
     host: '192.168.1.42:3003',
   });
   assert.equal(vaultRes.status, 200);
@@ -88,7 +88,7 @@ test('canvas, vault-app, and wallpaper CSP allow Bloom media endpoints without a
   assert.match(csp, /media-src [^;]*https:\/\/192\.168\.1\.42:3003\/api\/media/);
 
   // Hostile Host headers with spaces/semicolons must never be interpolated into CSP.
-  const hostile = await callGet(service, `/vault-app?id=${encodeURIComponent(saved.app.id)}`, {
+  const hostile = await callGet(service, `/vault-app?id=${encodeURIComponent(saved.app.id)}&room=${encodeURIComponent(room.id)}`, {
     host: "evil.test; script-src 'unsafe-eval'",
   });
   assert.equal(hostile.status, 200);
