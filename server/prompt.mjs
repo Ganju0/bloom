@@ -403,6 +403,10 @@ export function assemble(
   if (!Number.isSafeInteger(context) || context < 1 || !Number.isSafeInteger(reserve) || reserve < 0)
     throw Error('Invalid token budget.');
   if (group?.speaker?.card) card = (group.speaker.card?.data || group.speaker.card || {});
+  const memberCtx = group?.speaker?.id ? chat.memberContext?.[group.speaker.id] : null;
+  const effectiveSystem = memberCtx?.system ?? chat.system;
+  const effectiveNote = memberCtx?.note ?? chat.note;
+  const effectiveDepth = Number.isInteger(memberCtx?.depth) ? memberCtx.depth : (chat.depth ?? 4);
   const user = chat.persona || 'You';
   const omissions = [];
   let effectiveChat = chat;
@@ -452,7 +456,7 @@ export function assemble(
   for (const { source, text } of lore.after) parts.push({ source, text });
   const afterCharacter = parts.length;
   add('Example dialogue', card.mes_example);
-  add('Chat instructions', chat.system);
+  add('Chat instructions', effectiveSystem);
   add(
     'Canvas instructions',
     'Keep the conversation in this chat unless the user wants a separate app. You can combine available tools, text and interactive HTML in one reply. Follow the user’s choice of interface.\n'+
@@ -594,7 +598,7 @@ export function assemble(
   }
   const noteParts = [
     ...lore.noteTop.map(({source,text}) => ({source,text})),
-    ...(chat.note ? [{ source: 'Author’s note', text: render(chat.note) }] : []),
+    ...(effectiveNote ? [{ source: 'Author’s note', text: render(effectiveNote) }] : []),
     ...(profile.authorNote ? [{ source: 'Model author’s note', text: render(profile.authorNote) }] : []),
     ...lore.noteBottom.map(({source,text}) => ({source,text})),
   ];
@@ -776,7 +780,7 @@ export function assemble(
   // Both depths count retained dialogue, independent of each other. Keep
   // the assistant prefix last when completing a raw text continuation.
   const inserts = [...depthLore.reverse(), ...depthRules.reverse()];
-  if (note) inserts.push({ item: note, depth: chat.depth ?? 4 });
+  if (note) inserts.push({ item: note, depth: effectiveDepth });
   if (inHistory) {
     const depth = Math.max(mode === 'continue' ? 1 : 0, chat.personaSettings.depth);
     inserts.push({ item: inHistory, depth });

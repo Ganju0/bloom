@@ -340,3 +340,168 @@ test('discard and refinement without active trial reject cleanly, and keep retur
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Group room consistency targeting: per-member suggest, inspect, try, keep isolation, restart, and inactive discard', async (t) => {
+  const f = await fixture(t);
+
+  // Create two character rooms and a group room
+  const rA = (await f.act('saveCard', { version: 2, fields: { name: 'Alice', first_mes: 'Alice waves.', description: 'A sharp-witted botanist.' } })).room;
+  const rB = (await f.act('saveCard', { version: 2, fields: { name: 'Bob', first_mes: 'Bob nods.', description: 'A quiet watchmaker.' } })).room;
+  const created = await f.act('groupCreate', { name: 'Greenhouse Group', members: [rA, rB] });
+  const groupRoom = () => f.core().state().rooms.find((r) => r.id === created.room);
+  const alice = groupRoom().group.members.find((m) => m.name === 'Alice');
+  const bob = groupRoom().group.members.find((m) => m.name === 'Bob');
+  const groupChat = created.chat;
+
+  const waitGroup = async () => {
+    for (let i = 0; i < 120; i++) {
+      if (!f.core().state().jobs.some((j) => j.chat === groupChat && j.status === 'running')) return;
+      await new Promise((r) => setTimeout(r, 15));
+    }
+    throw new Error('Timed out waiting for group chat job');
+  };
+
+  // Send one turn from Alice and one from Bob
+  f.script(() => reply('Alice checks the ferns.'));
+  await f.act('generate', { chat: groupChat, leaf: f.core().thread(groupChat).chat.leaf, text: 'Hello everyone', speakerId: alice.id, profile: f.profile });
+  await waitGroup();
+  f.script(() => reply('Bob winds a brass pocket watch.'));
+  await f.act('generate', { chat: groupChat, leaf: f.core().thread(groupChat).chat.leaf, mode: 'speak', speakerId: bob.id, profile: f.profile });
+  await waitGroup();
+
+  const cur = f.core().thread(groupChat).chat;
+
+  // Missing memberId rejects cleanly
+  await assert.rejects(
+    f.act('consistencySuggest', {
+      chat: groupChat,
+      leaf: cur.leaf,
+      contextId: cur.contextId,
+      request: 'Make Alice warmer.',
+      profile: f.profile,
+    }),
+    /Choose a group member/,
+  );
+
+  // Suggest targeting Alice
+  f.script(() =>
+    reply(
+      JSON.stringify({
+        control: 'note',
+        text: 'Alice speaks warmly and shares botanical curiosities.',
+        depth: 2,
+        explanation: 'Warms up Alice without changing Bob.',
+      }),
+    ),
+  );
+  const sug = await f.act('consistencySuggest', {
+    chat: groupChat,
+    leaf: cur.leaf,
+    contextId: cur.contextId,
+    memberId: alice.id,
+    request: 'Make Alice warmer.',
+    profile: f.profile,
+  });
+  assert.equal(sug.trial.targetMemberId, alice.id);
+  assert.equal(sug.trial.targetMemberName, 'Alice');
+  assert.match(sug.trial.affectedParts[0], /^Alice · /);
+  assert.ok(f.core().thread(groupChat).consistencyTrials?.[alice.id]);
+
+  // Inspect for Alice includes proposed text; Bob's ordinary inspect does not
+  const aliceInsp = await f.act('consistencyInspect', {
+    chat: groupChat,
+    leaf: cur.leaf,
+    contextId: cur.contextId,
+    memberId: alice.id,
+    profile: f.profile,
+  });
+  assert.match(JSON.stringify(aliceInsp.messages), /botanical curiosities/);
+  const bobInsp = await f.act('inspect', {
+    chat: groupChat,
+    leaf: cur.leaf,
+    speakerId: bob.id,
+    profile: f.profile,
+  });
+  assert.doesNotMatch(JSON.stringify(bobInsp.messages), /botanical curiosities/);
+
+  // Try reply for Alice when leaf is Bob's turn: does NOT mutate turns and keeps Bob's reply in context
+  const turnsBefore = f.core().thread(groupChat).turns.length;
+  f.script(() => reply('Alice smiles and offers a sprig of rosemary.'));
+  const tried = await f.act('consistencyTry', {
+    chat: groupChat,
+    leaf: cur.leaf,
+    contextId: cur.contextId,
+    memberId: alice.id,
+    profile: f.profile,
+  });
+  assert.equal(tried.trial.trialText, 'Alice smiles and offers a sprig of rosemary.');
+  assert.equal(tried.trial.comparedTurnId, null, 'must not drop Bob leaf when trialing Alice');
+  assert.equal(f.core().thread(groupChat).turns.length, turnsBefore);
+
+  // Keep for Alice: persists to Alice memberContext only, survives restart, leaves Bob untouched
+  const kept = await f.act('consistencyDecide', {
+    chat: groupChat,
+    leaf: cur.leaf,
+    contextId: cur.contextId,
+    memberId: alice.id,
+    decision: 'keep',
+  });
+  assert.equal(kept.kept, true);
+
+  await f.restart();
+  const afterRestart = f.core().thread(groupChat);
+  assert.equal(afterRestart.chat.note, '');
+  const aliceAfterInsp = await f.act('inspect', {
+    chat: groupChat,
+    leaf: afterRestart.chat.leaf,
+    speakerId: alice.id,
+    profile: f.profile,
+  });
+  const bobAfterInsp = await f.act('inspect', {
+    chat: groupChat,
+    leaf: afterRestart.chat.leaf,
+    speakerId: bob.id,
+    profile: f.profile,
+  });
+  assert.match(JSON.stringify(aliceAfterInsp.messages), /botanical curiosities/);
+  assert.doesNotMatch(JSON.stringify(bobAfterInsp.messages), /botanical curiosities/);
+
+  // Suggest for Bob, remove Bob, verify keep rejects while discard succeeds
+  const cur2 = f.core().thread(groupChat).chat;
+  f.script(() =>
+    reply(
+      JSON.stringify({
+        control: 'system',
+        text: 'Bob speaks in clipped horological metaphors.',
+        explanation: 'Sharpens Bob voice.',
+      }),
+    ),
+  );
+  await f.act('consistencySuggest', {
+    chat: groupChat,
+    leaf: cur2.leaf,
+    contextId: cur2.contextId,
+    memberId: bob.id,
+    request: 'More watchmaker metaphors.',
+    profile: f.profile,
+  });
+  await f.act('groupRemoveMember', { room: created.room, memberId: bob.id });
+  await assert.rejects(
+    f.act('consistencyDecide', {
+      chat: groupChat,
+      leaf: cur2.leaf,
+      contextId: cur2.contextId,
+      memberId: bob.id,
+      decision: 'keep',
+    }),
+    /no longer active/,
+  );
+  const disc = await f.act('consistencyDecide', {
+    chat: groupChat,
+    leaf: cur2.leaf,
+    contextId: cur2.contextId,
+    memberId: bob.id,
+    decision: 'discard',
+  });
+  assert.equal(disc.discarded, true);
+});

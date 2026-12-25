@@ -494,6 +494,8 @@ export type ConsistencyTrial = {
   trialText: string | null;
   trialThought?: string | null;
   trialModel: string | null;
+  targetMemberId?: string | null;
+  targetMemberName?: string | null;
   comparedTurnId?: string | null;
   model: string;
   at: number;
@@ -515,6 +517,7 @@ export type Thread = {
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };
   consistencyTrial?: ConsistencyTrial | null;
+  consistencyTrials?: Record<string, ConsistencyTrial> | null;
   backups?: { id: string; at: number; size: number }[];
   runs?: Run[];
   comfyJobs?: ComfyJob[];

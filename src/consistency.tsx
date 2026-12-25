@@ -1,9 +1,10 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   api,
   branch,
   type Action,
   type ConsistencyTrial,
+  type Room,
   type Thread,
 } from './api';
 import { Btn } from './ui';
@@ -12,6 +13,8 @@ import type { Inspection, Prompt, PromptProfile } from './inspector';
 export function ConsistencyPanel({
   thread,
   act,
+  room,
+  initialMemberId,
   profile,
   draft,
   back,
@@ -19,13 +22,26 @@ export function ConsistencyPanel({
 }: {
   thread: Thread;
   act: Action;
+  room?: Room;
+  initialMemberId?: string;
   profile: PromptProfile;
   draft: { text?: string; image?: boolean };
   back: () => void;
   preview: (result: Prompt) => React.ReactNode;
 }) {
   const [opened, setOpened] = useState(thread.chat);
-  const trial: ConsistencyTrial | null = thread.consistencyTrial || null;
+  const activeMembers = (room?.group?.members || []).filter((m) => m.active);
+  const [memberId, setMemberId] = useState(
+    () => (initialMemberId && activeMembers.some((m) => m.id === initialMemberId) ? initialMemberId : activeMembers[0]?.id || ''),
+  );
+  const effectiveMemberId = activeMembers.some((m) => m.id === memberId)
+    ? memberId
+    : activeMembers[0]?.id || '';
+  const targetMember = activeMembers.find((m) => m.id === effectiveMemberId) || null;
+  const isGroup = !!room?.group;
+  const trial: ConsistencyTrial | null = isGroup
+    ? (effectiveMemberId ? thread.consistencyTrials?.[effectiveMemberId] || null : null)
+    : thread.consistencyTrial || null;
   const [request, setRequest] = useState(trial?.request || '');
   const [refinement, setRefinement] = useState('');
   const [busy, setBusy] = useState<'' | 'suggest' | 'try' | 'inspect' | 'decide'>('');
@@ -33,6 +49,18 @@ export function ConsistencyPanel({
   const [notice, setNotice] = useState('');
   const [inspected, setInspected] = useState<Prompt | null>(null);
   const [showInspect, setShowInspect] = useState(false);
+  const prevMemberRef = useRef(effectiveMemberId);
+  useEffect(() => {
+    if (prevMemberRef.current === effectiveMemberId) return;
+    prevMemberRef.current = effectiveMemberId;
+    setMemberId(effectiveMemberId);
+    setShowInspect(false);
+    setInspected(null);
+    setError('');
+    setNotice('');
+    setRefinement('');
+    setRequest(thread.consistencyTrials?.[effectiveMemberId]?.request || '');
+  }, [effectiveMemberId, thread.consistencyTrials]);
 
   const stale =
     busy !== 'decide' &&
@@ -44,7 +72,7 @@ export function ConsistencyPanel({
   const currentReply =
     trial?.comparedTurnId
       ? path.find((t) => t.id === trial.comparedTurnId)
-      : path.at(-1)?.role === 'assistant'
+      : !isGroup && path.at(-1)?.role === 'assistant'
         ? path.at(-1)
         : null;
 
@@ -69,6 +97,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         request: isRefinement ? trial?.request || request.trim() : textVal,
         ...(isRefinement ? { refinement: textVal } : {}),
         profile,
@@ -97,6 +126,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         profile,
         text: draft.text,
         image: draft.image,
@@ -126,6 +156,7 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         profile,
       });
       if (res?.trial) {
@@ -148,11 +179,13 @@ export function ConsistencyPanel({
         chat: opened.id,
         leaf: opened.leaf,
         contextId: opened.contextId,
+        ...(isGroup ? { memberId: effectiveMemberId } : {}),
         decision,
       });
       if (res) {
         setShowInspect(false);
         setInspected(null);
+        setRefinement('');
         if (decision === 'keep') {
           const nextCtx = typeof (res as { contextId?: string }).contextId === 'string'
             ? (res as { contextId?: string }).contextId!
@@ -177,10 +210,36 @@ export function ConsistencyPanel({
         <strong>Voice &amp; continuity trial</strong>
       </div>
       <small>
-        Describe how the character should sound or feel differently in plain language. Bloom suggests
-        one inspectable change to an existing branch control (Author’s note or Chat system prompt)
-        so you can try a reply before keeping or discarding it.
+        {isGroup
+          ? `Describe how ${targetMember?.name || 'the selected member'} should sound or feel differently in plain language. Bloom suggests one inspectable branch adjustment scoped only to that member.`
+          : 'Describe how the character should sound or feel differently in plain language. Bloom suggests one inspectable change to an existing branch control (Author’s note or Chat system prompt) so you can try a reply before keeping or discarding it.'}
       </small>
+      {isGroup && (
+        <label>
+          Target member
+          <select
+            value={effectiveMemberId}
+            disabled={!!busy || stale || !activeMembers.length}
+            onChange={(e) => {
+              const nextId = e.target.value;
+              setMemberId(nextId);
+              setShowInspect(false);
+              setInspected(null);
+              setError('');
+              setNotice('');
+              setRefinement('');
+              setRequest(thread.consistencyTrials?.[nextId]?.request || '');
+            }}
+          >
+            {activeMembers.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {thread.consistencyTrials?.[m.id] ? ' · Trial' : ''}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {stale && (
         <p role="alert">
           This branch changed while the trial was open. Go back and reopen Prompt inspector.

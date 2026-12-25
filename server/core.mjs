@@ -141,6 +141,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'chat_id')) {
     run('ALTER TABLE vault_apps ADD COLUMN chat_id TEXT REFERENCES chats ON DELETE SET NULL');
   }
+  if (!all('PRAGMA table_info(consistency_trials)').some((c) => c.name === 'target_id')) {
+    transaction(() => {
+      run('ALTER TABLE consistency_trials RENAME TO consistency_trials_old');
+      db.exec(consistencySchema);
+      run(
+        `INSERT INTO consistency_trials (chat, leaf, context_id, target_id, data, updated)
+         SELECT chat, leaf, context_id, '', data, updated FROM consistency_trials_old`,
+      );
+      run('DROP TABLE consistency_trials_old');
+    });
+  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -148,7 +159,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const access = appAccess({ one, all, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.notes) });
   const files = fileStore(directory, { one, all, run });
   const fileToolsAccess = fileAccess({ one, all, run, files, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.files) });
-  const consistency = createConsistencyStore({ one, run });
+  const consistency = createConsistencyStore({ one, all, run });
   const groups = createGroupStore({ one, all, run });
   let filesRevision = uid();
   const books = bookStore({ one, all, run });
@@ -931,6 +942,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const runs = tree.runs(id, { compact });
     const preview = summaryPreview(chat);
     const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
+    const consistencyTrials = consistency.listForBranch(id, chat.leaf, chat.contextId);
     const recovery = one(
       'SELECT job FROM reply_recovery WHERE chat=? AND turn=? AND contextId IS ?',
       id,
@@ -950,6 +962,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(labels && { labels }),
       ...(preview && { summaryPreview: preview }),
       ...(consistencyTrial && { consistencyTrial }),
+      ...(consistencyTrials && { consistencyTrials }),
       comparisons: groups,
       comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
       runs,
@@ -3533,6 +3546,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 })
                 .filter(Boolean);
             }
+            if (parsed.memberContext && typeof parsed.memberContext === 'object') {
+              const remapped = {};
+              for (const [mid, val] of Object.entries(parsed.memberContext)) {
+                const cloned = memberIdMap.get(mid);
+                if (cloned) remapped[cloned.id] = val;
+              }
+              if (Object.keys(remapped).length) parsed.memberContext = remapped;
+              else delete parsed.memberContext;
+            }
             run('INSERT INTO context_versions VALUES(?,?,?)', mapId(ctxMap, c.id), newChatId, JSON.stringify(parsed));
           }
           for (const t of srcTurns) {
@@ -4374,13 +4396,30 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(chat.id);
         return { extensions: list };
       }
-      // Trials change the branch prompt for every participant. Keep them scoped
-      // to solo chats until there is an explicit per-member trial target.
-      if (type.startsWith('consistency'))
-        ensure(!groups.isGroup(chat.room), 'Open a solo chat to try voice adjustments.');
+      function resolveConsistencyTarget(allowInactive = false) {
+        if (!groups.isGroup(chat.room)) {
+          return { isGroup: false, targetMember: null, groupContext: null, targetId: '' };
+        }
+        const allMembers = groups.listMembers(chat.room, { includeInactive: true });
+        const requestedId = p.memberId || p.speakerId || '';
+        const targetMember = ensure(
+          requestedId && allMembers.find((m) => m.id === requestedId),
+          'Choose a group member for this trial.',
+        );
+        if (!allowInactive) {
+          ensure(targetMember.active, `${targetMember.name} is no longer active in this group.`);
+        }
+        return {
+          isGroup: true,
+          targetMember,
+          groupContext: { speaker: targetMember, members: allMembers },
+          targetId: targetMember.id,
+        };
+      }
       if (type === 'consistencySuggest') {
         checkBranchVersion(chat, p);
-        const existing = consistency.get(chat.id, chat.leaf, chat.contextId);
+        const { isGroup, targetMember, targetId } = resolveConsistencyTarget(false);
+        const existing = consistency.get(chat.id, chat.leaf, chat.contextId, targetId);
         const refinement = p.refinement ? normalizeRequestText(p.refinement, 'refinement') : '';
         if (refinement) ensure(existing, 'No active consistency trial on this branch.');
         const request = refinement ? existing.request : normalizeRequestText(p.request);
@@ -4389,8 +4428,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ? { ...p.profile, reserve: 1024 }
             : p.profile;
         const { conn, profile } = resolveModel(suggestSelection, 'summary');
-        const path = pathTo(chat.id, chat.leaf, chat);
-        const card = getRoom(chat.room).card;
+        let path = pathTo(chat.id, chat.leaf, chat);
+        if (isGroup && targetMember && !targetMember.allowEarlierHistory && (targetMember.arrivalChat || targetMember.arrivalTurn)) {
+          const idx = path.findIndex((t) => t.id === targetMember.arrivalTurn);
+          path = idx >= 0
+            ? path.slice(idx + 1)
+            : path.filter((t) => targetMember.joinedAt > 0 && t.at >= targetMember.joinedAt);
+        }
+        const card = targetMember ? targetMember.card : getRoom(chat.room).card;
         const messages = buildSuggestionMessages({
           card,
           chat,
@@ -4398,52 +4443,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           request,
           previousTrial: refinement ? existing : null,
           refinement,
+          targetMember,
         });
         let raw = '';
         await complete(fetcher, conn, profile, messages, false, new AbortController().signal, (frag) => {
           if (frag) raw += frag;
         });
-        const parsed = parseSuggestionResponse(raw, chat);
-        const trial = consistency.save(chat.id, chat.leaf, chat.contextId, {
-          request,
-          refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
-          ...parsed,
-          trialText: null,
-          trialThought: null,
-          trialModel: null,
-          trialPrompt: null,
-          comparedTurnId: null,
-          model: profile.model,
-        });
+        const parsed = parseSuggestionResponse(raw, chat, targetMember);
+        const trial = consistency.save(
+          chat.id,
+          chat.leaf,
+          chat.contextId,
+          {
+            request,
+            refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
+            ...parsed,
+            ...(targetMember ? { targetMemberId: targetMember.id, targetMemberName: targetMember.name } : {}),
+            trialText: null,
+            trialThought: null,
+            trialModel: null,
+            trialPrompt: null,
+            comparedTurnId: null,
+            model: profile.model,
+          },
+          targetId,
+        );
         changed(chat.id);
         return { trial };
       }
       if (type === 'consistencyInspect') {
         checkBranchVersion(chat, p);
+        const { isGroup, targetMember, groupContext, targetId } = resolveConsistencyTarget(false);
         const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId),
+          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
           'No active consistency trial on this branch.',
         );
         const path = pathTo(chat.id, chat.leaf, chat);
-        const overlaid = overlayTrialOnChat(chat, trial);
+        const overlaid = overlayTrialOnChat(chat, trial, targetId);
         const cg = studioGrant(chat.room);
         const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const consistencyView = views.access(chat);
-        const preview = promptTools(
-          memory.profile(chat.room),
-          cg.active ? cg : null,
-          Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
-          access.grant(chat),
-          edits.grant(chat.room),
-          consistencyView,
-          installedApps.pausedBuiltins(),
-          fileToolsAccess.grant(chat),
-          desktopAppearance.promptAccess(chat),
-          valuesAccess(chat, chat.leaf, consistencyView.scene),
-        );
+        const preview = isGroup
+          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
+          : promptTools(
+              memory.profile(chat.room),
+              cg.active ? cg : null,
+              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
+              access.grant(chat),
+              edits.grant(chat.room),
+              consistencyView,
+              installedApps.pausedBuiltins(),
+              fileToolsAccess.grant(chat),
+              desktopAppearance.promptAccess(chat),
+              valuesAccess(chat, chat.leaf, consistencyView.scene),
+            );
         return draftPrompt(
-          getRoom(chat.room).card,
+          targetMember ? targetMember.card : getRoom(chat.room).card,
           withBooks(overlaid),
           path,
           p.profile,
@@ -4455,25 +4511,45 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.character,
           preview.view,
           preview.files,
-          null,
+          groupContext,
           preview.desktop,
           preview.values,
         );
       }
       if (type === 'consistencyTry') {
         checkBranchVersion(chat, p);
+        const { isGroup, targetMember, groupContext, targetId } = resolveConsistencyTarget(false);
         const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId),
+          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
           'No active consistency trial on this branch.',
         );
         const { conn, profile } = resolveModel(p.profile, 'send');
         const fullPath = pathTo(chat.id, chat.leaf, chat);
-        const hasAssistantLeaf = fullPath.length > 1 && fullPath.at(-1)?.role === 'assistant';
+        const lastTurn = fullPath.at(-1);
+        const sameSpeakerLeaf =
+          !isGroup ||
+          (lastTurn && groups.getTurnSpeaker(lastTurn.id)?.speakerId === targetMember?.id);
+        const hasAssistantLeaf = fullPath.length > 1 && lastTurn?.role === 'assistant' && sameSpeakerLeaf;
         const targetPath = hasAssistantLeaf ? fullPath.slice(0, -1) : fullPath;
         const mode = hasAssistantLeaf ? 'regen' : 'send';
-        const comparedTurnId = hasAssistantLeaf ? fullPath.at(-1).id : null;
-        const overlaid = overlayTrialOnChat(chat, trial);
-        const report = assemble(getRoom(chat.room).card, withBooks(overlaid), targetPath, profile, mode);
+        const comparedTurnId = hasAssistantLeaf ? lastTurn.id : null;
+        const overlaid = overlayTrialOnChat(chat, trial, targetId);
+        const report = assemble(
+          targetMember ? targetMember.card : getRoom(chat.room).card,
+          withBooks(overlaid),
+          targetPath,
+          profile,
+          mode,
+          '',
+          null,
+          null,
+          0,
+          null,
+          null,
+          null,
+          null,
+          groupContext,
+        );
         const wireMessages = providerMessages(report, picture);
         let text = '';
         let thought = '';
@@ -4481,40 +4557,66 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           if (frag) text += frag;
           if (think) thought += think;
         });
-        const updated = consistency.save(chat.id, chat.leaf, chat.contextId, {
-          ...trial,
-          trialText: text.trim(),
-          trialThought: thought.trim(),
-          trialModel: profile.model,
-          trialPrompt: report,
-          comparedTurnId,
-        });
+        const updated = consistency.save(
+          chat.id,
+          chat.leaf,
+          chat.contextId,
+          {
+            ...trial,
+            trialText: text.trim(),
+            trialThought: thought.trim(),
+            trialModel: profile.model,
+            trialPrompt: report,
+            comparedTurnId,
+          },
+          targetId,
+        );
         changed(chat.id);
         return { trial: updated };
       }
       if (type === 'consistencyDecide') {
         checkBranchVersion(chat, p);
         ensure(p.decision === 'keep' || p.decision === 'discard', 'Choose keep or discard.');
+        const { isGroup, targetId } = resolveConsistencyTarget(p.decision === 'discard');
         const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId),
+          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
           'No active consistency trial on this branch.',
         );
         if (p.decision === 'discard') {
-          consistency.clear(chat.id, chat.leaf, chat.contextId);
+          consistency.clear(chat.id, chat.leaf, chat.contextId, targetId);
           changed(chat.id);
           return { discarded: true };
         }
+        if (isGroup) {
+          ensure(chat.leaf, 'Send a message before keeping a group member adjustment.');
+        }
         transaction(() => {
-          const next = overlayTrialOnChat(chat, trial);
-          tree.setContext(chat, {
-            persona: chat.persona,
-            personaSettings: chat.personaSettings,
-            personaBio: String(chat.personaBio || ''),
-            note: String(next.note || ''),
-            system: String(next.system || ''),
-            depth: Number.isInteger(next.depth) ? next.depth : (chat.depth ?? 4),
-          });
-          consistency.clear(chat.id, chat.leaf, chat.contextId);
+          const next = overlayTrialOnChat(chat, trial, targetId);
+          if (isGroup) {
+            tree.setContext(chat, {
+              memberContext: next.memberContext,
+            });
+          } else {
+            tree.setContext(chat, {
+              persona: chat.persona,
+              personaSettings: chat.personaSettings,
+              personaBio: String(chat.personaBio || ''),
+              note: String(next.note || ''),
+              system: String(next.system || ''),
+              depth: Number.isInteger(next.depth) ? next.depth : (chat.depth ?? 4),
+            });
+          }
+          consistency.clear(chat.id, chat.leaf, chat.contextId, targetId);
+          const updatedCtx = getChat(chat.id).contextId;
+          if (isGroup && updatedCtx && updatedCtx !== chat.contextId) {
+            run(
+              'UPDATE OR REPLACE consistency_trials SET context_id=? WHERE chat=? AND leaf=? AND context_id=?',
+              updatedCtx,
+              chat.id,
+              chat.leaf || '',
+              chat.contextId || '',
+            );
+          }
         });
         const nextContextId = getChat(chat.id).contextId;
         changed(chat.id);
