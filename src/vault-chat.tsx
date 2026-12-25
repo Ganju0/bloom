@@ -52,7 +52,14 @@ export function StandaloneApp(props: Props) {
         </div>
       )}
       <ChatBar key={props.app.id} {...props} inbox={inbox} port={port} />
-      <VaultFrame roomId={props.app.room} app={props.app} reloadKey={0} onPort={connect} />
+      <VaultFrame
+        roomId={props.app.room}
+        app={props.app}
+        chatId={(props.boundChat ?? props.chat).id}
+        leafId={(props.boundChat ?? props.chat).leaf || undefined}
+        reloadKey={0}
+        onPort={connect}
+      />
     </div>
   );
 }
@@ -609,6 +616,40 @@ function ChatBar({
               <span>Edit app</span>
             </button>
           )}
+          <button
+            type="button"
+            role="menuitem"
+            className="vaultMenuItem"
+            disabled={!app.branchLinked ? (!boundChat || !boundChat.leaf) : !effectiveChat?.leaf}
+            title={
+              !app.branchLinked && !boundChat
+                ? 'Open or bind an app chat before linking saves to a branch'
+                : !effectiveChat?.leaf
+                  ? 'Send a message first to link saves to a branch'
+                  : undefined
+            }
+            onClick={async () => {
+              const targetChat = !app.branchLinked ? boundChat : effectiveChat;
+              if (!targetChat?.leaf) return;
+              setMenuOpen(false);
+              try {
+                await api('vaultSetBranchLinked', {
+                  room: app.room,
+                  appId: app.id,
+                  branchLinked: !app.branchLinked,
+                  chat: targetChat.id,
+                  leaf: targetChat.leaf || undefined,
+                });
+                await sync();
+              } catch (e) {
+                report(e instanceof Error ? e.message : 'Could not update branch-linked saves.');
+              }
+            }}
+          >
+            <Icon name="GitBranch" size={14} />
+            <span>Branch-linked saves</span>
+            <small>{app.branchLinked ? 'On' : 'Off'}</small>
+          </button>
           <hr className="vaultMenuDivider" />
           {!paused && port && (
             <>

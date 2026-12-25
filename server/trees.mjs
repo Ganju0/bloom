@@ -510,6 +510,7 @@ export function trees({ one, all, run, tests }) {
         chat.id,
       ),
       revisions: all('SELECT * FROM message_revisions WHERE chat=?', chat.id),
+      branchSaves: all('SELECT app_id AS appId, turn, state, updated_at AS updatedAt FROM vault_app_branch_saves WHERE chat=?', chat.id),
       runs: runs(chat.id),
     };
     run(
@@ -581,6 +582,7 @@ export function trees({ one, all, run, tests }) {
       descendants: savedDescendants = [],
       lorebooks = [],
       revisions = [],
+      branchSaves = [],
     } = snapshot(source, backup);
     const chat = uid();
     const ids = new Map();
@@ -686,6 +688,19 @@ export function trees({ one, all, run, tests }) {
     for (const { turn, leaf } of savedDescendants) {
       if (ids.has(turn) && ids.has(leaf))
         run('INSERT OR REPLACE INTO branch_descendants(turn,leaf) VALUES(?,?)', mapped(turn), mapped(leaf));
+    }
+    for (const bs of Array.isArray(branchSaves) ? branchSaves : []) {
+      if (!bs || typeof bs !== 'object') continue;
+      if (ids.has(bs.turn) && one('SELECT 1 FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', bs.appId, source.room)) {
+        run(
+          'INSERT OR REPLACE INTO vault_app_branch_saves(app_id,chat,turn,state,updated_at) VALUES(?,?,?,?,?)',
+          bs.appId,
+          chat,
+          mapped(bs.turn),
+          bs.state,
+          bs.updatedAt || Date.now(),
+        );
+      }
     }
     run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
     const jobs = new Map(runs.map((r) => [r.id, uid()]));

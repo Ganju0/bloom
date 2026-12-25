@@ -277,7 +277,7 @@ export type ActiveJob = {
 };
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
-export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn' | 'task'> & {
+export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked'> & {
   chatId?: string;
   linkIcon?: string;
   linkRevision?: string;
@@ -1181,6 +1181,7 @@ export type CanvasSaveVersion = {
   summary: string;
   bytes: number;
   hasState: boolean;
+  branchLinked?: boolean;
   createdAt: number;
   current: boolean;
 };
@@ -1197,6 +1198,7 @@ export type VaultTask = {
 };
 export type VaultApp = {
   task?: VaultTask;
+  branchLinked?: boolean;
   id: string;
   room: string;
   title: string;

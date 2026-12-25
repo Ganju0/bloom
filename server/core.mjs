@@ -156,6 +156,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   if (!gmCols.has('model_connection')) run('ALTER TABLE group_members ADD COLUMN model_connection TEXT');
   if (!gmCols.has('model_id')) run('ALTER TABLE group_members ADD COLUMN model_id TEXT');
   if (!gmCols.has('model_preset')) run('ALTER TABLE group_members ADD COLUMN model_preset TEXT');
+  if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'branch_linked')) {
+    run('ALTER TABLE vault_apps ADD COLUMN branch_linked INTEGER NOT NULL DEFAULT 0');
+  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -579,6 +582,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO display_values SELECT ?,document FROM display_values WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     canvas.copySaveHistory(turn.id, chat.id, id);
+      canvas.copyBranchSavesForTurn(turn.id, chat.id, id);
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
@@ -4353,7 +4357,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version));
+      return transaction(() => {
+        const appRow = canvas.getVaultApp(p.appId);
+        if (appRow && appRow.branch_linked) {
+          ensure(p.chat && p.leaf, 'Branch-linked app saves require an active chat branch.');
+          return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
+        }
+        return canvas.saveVaultState(p.room, p.appId, p.state, p.version);
+      });
+    } else if (type === 'vaultSetBranchLinked') {
+      getRoom(p.room);
+      const app = transaction(() =>
+        canvas.setVaultBranchLinked(p.room, p.appId, p.branchLinked, p.chat || null, p.leaf || null),
+      );
+      changed();
+      return { app };
     } else if (type === 'vaultDeleteApp') {
       getRoom(p.room);
       const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
@@ -5286,9 +5304,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(roomId);
       return canvas.listLibrary(roomId, chatId || '');
     },
-    vaultApp: (appId) => {
+    vaultApp: (appId, chatId = '', leafId = '') => {
       const app = canvas.getVaultApp(appId);
-      return app && !app.deleted_at ? app : null;
+      if (!app || app.deleted_at) return null;
+      if (app.branch_linked && chatId && leafId) {
+        return { ...app, state: canvas.readBranchState(appId, chatId, leafId) };
+      }
+      return app;
     },
     canvasDownload: (turnId) => {
       const row = one('SELECT t.id,t.chat,t.content FROM turns t WHERE t.id=?', turnId);

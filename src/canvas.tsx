@@ -278,18 +278,25 @@ export function Game({
 export function VaultFrame({
   roomId,
   app,
+  chatId,
+  leafId,
   reloadKey,
   onSaved,
   onPort,
 }: {
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultApp,'id'|'title'|'version'>;
+  app: Pick<VaultApp,'id'|'title'|'version'|'branchLinked'>;
+  chatId?: string;
+  leafId?: string;
   reloadKey: number;
   onSaved?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState('');
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+  const branchScope = app.branchLinked ? `${chatId || ''}:${leafId || ''}` : '';
 
   useLayoutEffect(() => {
     if (!onPort) return;
@@ -306,31 +313,46 @@ export function VaultFrame({
       port?.close();
       onPort(null);
     };
-  }, [onPort, app.id, app.version, reloadKey]);
+  }, [onPort, app.id, app.version, reloadKey, branchScope]);
+
+  useEffect(() => {
+    setError('');
+  }, [roomId, app.id, app.version, reloadKey, branchScope]);
 
   useEffect(() => {
     let stopped = false;
-    const receive = async (e: MessageEvent) => {
+    let queue = Promise.resolve();
+    const receive = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
       if (e.data?.type !== 'bloom:save') return;
-      try {
-        const encoded = JSON.stringify(e.data.state);
-        if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
-        await api('vaultSaveState', { room: roomId, appId: app.id, version: app.version, state: JSON.parse(encoded) });
-        if (!stopped) {
-          setError('');
-          onSaved?.();
+      const rawState = e.data.state;
+      queue = queue.then(async () => {
+        if (stopped) return;
+        try {
+          const encoded = JSON.stringify(rawState);
+          if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
+          await api('vaultSaveState', {
+            room: roomId,
+            appId: app.id,
+            version: app.version,
+            ...(app.branchLinked && chatId && leafId ? { chat: chatId, leaf: leafId } : {}),
+            state: JSON.parse(encoded),
+          });
+          if (!stopped) {
+            setError('');
+            onSavedRef.current?.();
+          }
+        } catch (err) {
+          if (!stopped) setError(err instanceof Error ? err.message : 'App save failed.');
         }
-      } catch (err) {
-        if (!stopped) setError(err instanceof Error ? err.message : 'App save failed.');
-      }
+      });
     };
     window.addEventListener('message', receive);
     return () => {
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, app.version, onSaved]);
+  }, [roomId, app.id, app.version, app.branchLinked, branchScope]);
 
   return (
     <>
@@ -338,8 +360,8 @@ export function VaultFrame({
         title={app.title}
         sandbox="allow-scripts"
         ref={frame}
-        key={`vault:${app.id}:${app.version}:${reloadKey}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
+        key={`vault:${app.id}:${app.version}:${reloadKey}:${branchScope}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
       />
       {error && <small role="alert">{error}</small>}
     </>
