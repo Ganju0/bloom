@@ -210,7 +210,11 @@ function Bloom() {
 
   // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
-    if (!id || arrangementChat !== id || pendingNavRef.current > 0) return;
+    if (!id || arrangementChat !== id) return;
+    if (pendingNavRef.current > 0) {
+      restoringArrangementRef.current = false;
+      return;
+    }
     if (restoringArrangementRef.current) {
       restoringArrangementRef.current = false;
       return;
@@ -226,18 +230,27 @@ function Bloom() {
         const splitRight = width + 12 + 376;
         const splitWide = innerWidth - splitRight > 325 ? innerWidth - splitRight : innerWidth;
         const prevCanonical = new Map(prevSnap.wins.map((w) => [w.id, w]));
-        const prevSplitClamped = new Map(
-          normalizeWindowArrangement(prevSnap, ids, innerWidth, innerHeight, splitWide).wins.map((w) => [
-            w.id,
-            JSON.stringify(w.rect),
-          ]),
-        );
+        const splitNorm = normalizeWindowArrangement(prevSnap, ids, innerWidth, innerHeight, splitWide).wins;
+        const prevSplitClampedRect = new Map(splitNorm.map((w) => [w.id, JSON.stringify(w.rect)]));
+        const prevSplitClampedRestore = new Map(splitNorm.map((w) => [w.id, JSON.stringify(w.restore || null)]));
         mergedWins = mergedWins.map((w) => {
           const canon = prevCanonical.get(w.id);
-          if (canon && prevSplitClamped.get(w.id) === JSON.stringify(w.rect)) {
-            return { ...w, rect: canon.rect };
-          }
-          return w;
+          if (!canon) return w;
+          const rectClampedBySplit =
+            prevSplitClampedRect.get(w.id) === JSON.stringify(w.rect) ||
+            (w.rect.x + w.rect.w <= splitWide + 2 &&
+              (canon.rect.x + canon.rect.w > splitWide || canon.rect.w > w.rect.w));
+          const restoreClampedBySplit =
+            !!canon.restore &&
+            (prevSplitClampedRestore.get(w.id) === JSON.stringify(w.restore || null) ||
+              (!!w.restore &&
+                w.restore.x + w.restore.w <= splitWide + 2 &&
+                (canon.restore.x + canon.restore.w > splitWide || canon.restore.w > w.restore.w)));
+          return {
+            ...w,
+            ...(rectClampedBySplit ? { rect: canon.rect } : {}),
+            ...(restoreClampedBySplit ? { restore: canon.restore } : {}),
+          };
         });
       }
       const merged: SavedArrangement = other
@@ -841,6 +854,7 @@ function Bloom() {
       else setChatOpen(true);
     } finally {
       pendingNavRef.current = Math.max(0, pendingNavRef.current - 1);
+      if (pendingNavRef.current === 0) restoringArrangementRef.current = false;
       if (navIntentTokenRef.current === token && cid === id) forceOpenChatRef.current = null;
     }
   };
@@ -1360,7 +1374,7 @@ function Bloom() {
             thread={managed}
             profile={{ ...profile(choice ? choice.baseRef : '', tune, choice?.capacity), provider: engine }}
             activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
-            choose={(key) => choose(key, rid, !!second)}
+            choose={(key) => (second ? choose(key, rid, true) : openChatIntent(key, rid))}
             openSplit={!mobile ? (chatId, turnId) => void openSplitBranch(chatId, turnId) : undefined}
             act={second ? secondAct : act}
           />
@@ -1509,13 +1523,16 @@ function Bloom() {
           : undefined;
       restoringArrangementRef.current = true;
       if (saved) {
-        const restoreRight = (saved.chatOpen ?? true) ? width + 12 : 0;
+        const nextChatOpen = saved.chatOpen ?? true;
+        const restoreRight = nextChatOpen ? width + 12 : 0;
         const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
         const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
         windows(normalized.wins as Win[]);
         desktop.restore(normalized.chatFrames);
+        setChatOpen(nextChatOpen);
       } else {
         desktop.reset();
+        setChatOpen(true);
       }
       setSplit('');
       splitRead.current++;
