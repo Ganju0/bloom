@@ -63,6 +63,7 @@ CREATE TABLE IF NOT EXISTS desktop_configs (
   id TEXT PRIMARY KEY,
   room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
   name TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT 'chat',
   look_json TEXT NOT NULL DEFAULT '{}',
   theme_json TEXT NOT NULL DEFAULT '{}',
   windows_json TEXT NOT NULL DEFAULT '[]',
@@ -206,6 +207,12 @@ function cleanSummary(text, fallback) {
 }
 
 export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) {
+  try {
+    const cols = all('PRAGMA table_info(desktop_configs)');
+    if (cols.length && !cols.some((c) => c.name === 'scope')) {
+      run("ALTER TABLE desktop_configs ADD COLUMN scope TEXT NOT NULL DEFAULT 'chat'");
+    }
+  } catch {}
   function resolveTarget(p) {
     const scopeType = p.scope || 'room';
     ensure(['global', 'room', 'chat'].includes(scopeType), 'Unknown desktop scope.');
@@ -822,8 +829,11 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const mode = p.mode === 'restore' ? 'restore' : 'undo';
     const targetSnap = JSON.parse(mode === 'restore' ? row.after_json : row.before_json);
     const currentBefore = captureSnapshot(row.scope_type, row.scope_id, room.id);
+    if (Array.isArray(p.currentWindows)) currentBefore.windows = sanitizeWindows(p.currentWindows);
     const revision = applySnapshot(row.scope_type, row.scope_id, room.id, targetSnap);
     const currentAfter = captureSnapshot(row.scope_type, row.scope_id, room.id);
+    const restoredWindows = Array.isArray(targetSnap?.windows) ? sanitizeWindows(targetSnap.windows) : undefined;
+    if (restoredWindows) currentAfter.windows = restoredWindows;
     const historyId = recordHistory({
       scopeType: row.scope_type,
       scopeId: row.scope_id,
@@ -835,7 +845,9 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       before: currentBefore,
       after: currentAfter,
     });
-    return { scopeType: row.scope_type, scopeId: row.scope_id, revision, historyId };
+    const out = { scopeType: row.scope_type, scopeId: row.scope_id, revision, historyId };
+    if (restoredWindows) out.windows = restoredWindows;
+    return out;
   }
 
   function state() {
@@ -883,12 +895,13 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   }
 
   function applyComposite(
-    { scope = 'chat', room, chat, look, theme, wallpaper, decoration, decorationRevision, decorationEdits },
+    { scope = 'chat', room, chat, look, theme, replace = false, beforeWindows, afterWindows, wallpaper, decoration, decorationRevision, decorationEdits },
     meta = {},
   ) {
     ensure(scope === 'room' || scope === 'chat', 'Desktop updates can only target this chat or room default.');
     const { scopeType, scopeId, roomId } = resolveTarget({ scope, room, chat });
     const before = captureSnapshot(scopeType, scopeId, roomId);
+    if (Array.isArray(beforeWindows)) before.windows = sanitizeWindows(beforeWindows);
     let revision = one(
       'SELECT revision FROM desktop_appearances WHERE scope_type=? AND scope_id=?',
       scopeType,
@@ -903,8 +916,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       );
       const prev = existing ? JSON.parse(existing.data || '{}') : {};
       const nextData = {};
-      const nextLook = look === null ? undefined : look !== undefined ? sanitizeLook(look, prev.look || {}) : prev.look;
-      const nextTheme = theme === null ? undefined : theme !== undefined ? sanitizeTheme(theme, prev.theme || {}) : prev.theme;
+      const nextLook = look === null ? undefined : look !== undefined ? sanitizeLook(look, replace ? {} : prev.look || {}) : prev.look;
+      const nextTheme = theme === null ? undefined : theme !== undefined ? sanitizeTheme(theme, replace ? {} : prev.theme || {}) : prev.theme;
       if (nextLook && Object.keys(nextLook).length) nextData.look = nextLook;
       if (nextTheme && Object.keys(nextTheme).length) nextData.theme = nextTheme;
       const now = Date.now();
@@ -965,6 +978,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     }
 
     const after = captureSnapshot(scopeType, scopeId, roomId);
+    if (Array.isArray(afterWindows)) after.windows = sanitizeWindows(afterWindows);
     const historyId = recordHistory({
       scopeType,
       scopeId,
@@ -1006,6 +1020,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       id: row.id,
       room: row.room,
       name: row.name,
+      scope: row.scope === 'room' ? 'room' : 'chat',
       look: JSON.parse(row.look_json || '{}'),
       theme: JSON.parse(row.theme_json || '{}'),
       windows: JSON.parse(row.windows_json || '[]'),
@@ -1018,13 +1033,31 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   function listConfigs(roomId) {
     if (!roomId) {
       const grouped = {};
-      for (const r of all('SELECT * FROM desktop_configs ORDER BY updated_at DESC, rowid DESC')) {
+      for (const r of all(
+        `SELECT * FROM desktop_configs
+         WHERE room NOT IN (SELECT room FROM room_trash)
+         ORDER BY updated_at DESC, rowid DESC`,
+      )) {
         (grouped[r.room] ||= []).push(formatConfig(r));
       }
       return grouped;
     }
     getRoom(roomId);
     return all('SELECT * FROM desktop_configs WHERE room=? ORDER BY updated_at DESC, rowid DESC', roomId).map(formatConfig);
+  }
+
+  function mergeFrames(...layers) {
+    const out = {};
+    for (const view of ['desktop', 'mobile']) {
+      let merged = null;
+      for (const layer of layers) {
+        if (layer?.[view] && typeof layer[view] === 'object') {
+          merged = { ...(merged || {}), ...layer[view] };
+        }
+      }
+      if (merged && Object.keys(merged).length) out[view] = merged;
+    }
+    return Object.keys(out).length ? out : undefined;
   }
 
   function saveConfig(p = {}) {
@@ -1041,16 +1074,20 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const rData = rRow ? JSON.parse(rRow.data || '{}') : {};
     const cData = cRow ? JSON.parse(cRow.data || '{}') : {};
     const look = { ...(gData.look || {}), ...(rData.look || {}), ...(cData.look || {}) };
+    const frames = mergeFrames(gData.look?.frames, rData.look?.frames, cData.look?.frames);
+    if (frames) look.frames = frames;
+    else delete look.frames;
     const theme = { ...(gData.theme || {}), ...(rData.theme || {}), ...(cData.theme || {}) };
     const dec = readDecoration(scope, target.scopeId, target.roomId) || readDecoration('room', target.roomId, target.roomId);
-    const windows = sanitizeWindows(p.windows);
+    const windows = sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter((w) => w?.id !== 'settings') : p.windows);
     const now = Date.now();
     const existing = one('SELECT id FROM desktop_configs WHERE room=? AND name=?', target.roomId, name);
     const id = existing ? existing.id : uid();
     run(
-      `INSERT INTO desktop_configs(id,room,name,look_json,theme_json,windows_json,decoration_html,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?)
+      `INSERT INTO desktop_configs(id,room,name,scope,look_json,theme_json,windows_json,decoration_html,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(room,name) DO UPDATE SET
+         scope=excluded.scope,
          look_json=excluded.look_json,
          theme_json=excluded.theme_json,
          windows_json=excluded.windows_json,
@@ -1059,6 +1096,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       id,
       target.roomId,
       name,
+      scope,
       JSON.stringify(look),
       JSON.stringify(theme),
       JSON.stringify(windows),
@@ -1066,7 +1104,10 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       now,
       now,
     );
-    return { config: formatConfig(one('SELECT * FROM desktop_configs WHERE id=?', id)) };
+    return {
+      config: formatConfig(one('SELECT * FROM desktop_configs WHERE id=?', id)),
+      updated: Boolean(existing),
+    };
   }
 
   function applyConfig(p = {}) {
@@ -1076,7 +1117,10 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     ensure(row, 'Saved desktop configuration not found in this room.');
     const look = JSON.parse(row.look_json || '{}');
     const theme = JSON.parse(row.theme_json || '{}');
-    const windows = JSON.parse(row.windows_json || '[]');
+    const windows = sanitizeWindows(JSON.parse(row.windows_json || '[]'));
+    const beforeWindows = Array.isArray(p.currentWindows)
+      ? sanitizeWindows(p.currentWindows.filter((w) => w?.id !== 'settings'))
+      : undefined;
     const res = applyComposite(
       {
         scope,
@@ -1084,6 +1128,9 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
         chat: scope === 'chat' ? target.scopeId : undefined,
         look,
         theme,
+        replace: true,
+        beforeWindows,
+        afterWindows: windows,
         decoration: row.decoration_html ?? null,
       },
       { actor: 'You', actorKind: 'user', action: 'config', summary: `Restored "${row.name}"` },

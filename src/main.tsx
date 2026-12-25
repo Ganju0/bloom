@@ -1314,56 +1314,109 @@ function Bloom() {
                   });
                 }}
                 configs={data.desktopConfigs?.[room.id] || []}
-                onSaveConfig={(name) => {
-                  if (!rid) return;
-                  void act('desktopConfigSave', {
-                    room: rid,
-                    chat: id || undefined,
-                    scope: themeScope === 'chat' && id ? 'chat' : 'room',
-                    name,
-                    windows: wins.map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
-                  })
-                    .then(() => notify({ text: `Saved desktop "${name}".` }))
-                    .catch((e: unknown) =>
-                      notify({ text: e instanceof Error ? e.message : 'Could not save desktop.' }),
-                    );
+                onSaveConfig={async (name) => {
+                  if (!rid) return false;
+                  try {
+                    const res = await api<{ updated?: boolean }>('desktopConfigSave', {
+                      room: rid,
+                      chat: id || undefined,
+                      scope: themeScope === 'chat' && id ? 'chat' : 'room',
+                      name,
+                      windows: wins
+                        .filter((w) => w.id !== 'settings')
+                        .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                    });
+                    await refresh();
+                    notify({ text: res?.updated ? `Updated desktop "${name}".` : `Saved desktop "${name}".` });
+                    return true;
+                  } catch (e: unknown) {
+                    notify({ text: e instanceof Error ? e.message : 'Could not save desktop.' });
+                    return false;
+                  }
                 }}
-                onApplyConfig={(cfgId) => {
-                  void api<{ windows?: { id: AppId; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
-                    id: cfgId,
-                    room: room.id,
-                    chat: id,
-                    scope: themeScope,
-                  }).then((res) => {
-                    if (Array.isArray(res?.windows)) {
-                      const restored = res.windows
-                        .filter((w) => installed(w.id))
-                        .map((w) => ({
-                          id: w.id,
+                onApplyConfig={async (cfgId) => {
+                  const applyWinList = (list: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]) => {
+                    const restored = list
+                      .filter((w) => w.id !== 'settings' && installed(w.id as AppId))
+                      .map((w) => {
+                        const cw = Math.min(w.rect.w, Math.max(240, wide - 16));
+                        const ch = Math.min(w.rect.h, Math.max(180, innerHeight - 56));
+                        return {
+                          id: w.id as AppId,
                           rect: {
-                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - 240))),
-                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - 160))),
-                            w: Math.min(w.rect.w, Math.max(240, wide - 16)),
-                            h: Math.min(w.rect.h, Math.max(180, innerHeight - 56)),
+                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
+                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 40))),
+                            w: cw,
+                            h: ch,
                           },
                           hidden: Boolean(w.hidden),
-                        }));
-                      windows(restored);
-                    }
-                    void refresh();
+                        };
+                      });
+                    const settingsWin = wins.find((w) => w.id === 'settings');
+                    windows(settingsWin ? [...restored, settingsWin] : restored);
+                  };
+                  try {
+                    const res = await api<{ windows?: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
+                      id: cfgId,
+                      room: room.id,
+                      chat: id,
+                      scope: themeScope,
+                      currentWindows: wins
+                        .filter((w) => w.id !== 'settings')
+                        .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                    });
+                    if (Array.isArray(res?.windows)) applyWinList(res.windows);
+                    await refresh();
                     notify({ text: `Restored "${res?.config?.name || 'desktop'}".` });
-                  }).catch((e: unknown) =>
-                    notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' }),
-                  );
+                    return true;
+                  } catch (e: unknown) {
+                    notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' });
+                    return false;
+                  }
                 }}
-                onDeleteConfig={(cfgId) => {
-                  if (!rid) return;
-                  void act('desktopConfigDelete', { id: cfgId, room: rid }).catch((e: unknown) =>
-                    notify({ text: e instanceof Error ? e.message : 'Could not delete desktop.' }),
-                  );
+                onDeleteConfig={async (cfgId) => {
+                  if (!rid) return false;
+                  const targetName = (data.desktopConfigs?.[room.id] || []).find((c) => c.id === cfgId)?.name;
+                  try {
+                    await api('desktopConfigDelete', { id: cfgId, room: rid });
+                    await refresh();
+                    notify({ text: targetName ? `Deleted desktop "${targetName}".` : 'Deleted saved desktop.' });
+                    return true;
+                  } catch (e: unknown) {
+                    notify({ text: e instanceof Error ? e.message : 'Could not delete desktop.' });
+                    return false;
+                  }
                 }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
-                historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
+                historyProps={rid ? {
+                  room: rid,
+                  chatId: id,
+                  revision: historyRevision,
+                  act,
+                  currentWindows: wins
+                    .filter((w) => w.id !== 'settings')
+                    .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                  onRestoreWindows: (list) => {
+                    const restored = list
+                      .filter((w) => w.id !== 'settings' && installed(w.id as AppId))
+                      .map((w) => {
+                        const cw = Math.min(w.rect.w, Math.max(240, wide - 16));
+                        const ch = Math.min(w.rect.h, Math.max(180, innerHeight - 56));
+                        return {
+                          id: w.id as AppId,
+                          rect: {
+                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
+                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 40))),
+                            w: cw,
+                            h: ch,
+                          },
+                          hidden: Boolean(w.hidden),
+                        };
+                      });
+                    const settingsWin = wins.find((w) => w.id === 'settings');
+                    windows(settingsWin ? [...restored, settingsWin] : restored);
+                  },
+                } : undefined}
               />
             }
             room={room.card.name}

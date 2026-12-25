@@ -461,12 +461,18 @@ test('named desktop configurations save and restore look, theme, decoration, and
     const room = core.state().chats[0].room;
     const chat = core.state().chats[0].id;
 
+    // Room-level mobile frame + chat-level desktop frame to verify deep merge
+    await core.action('desktopAppearance', {
+      scope: 'room',
+      room,
+      look: { frames: { mobile: { fit: 'contain', x: 25, y: 75, zoom: 120 } } },
+    });
     // Build "Radio Booth" desktop
     await core.action('desktopAppearance', {
       scope: 'chat',
       room,
       chat,
-      look: { accent: '#fabd2f', autoTint: false },
+      look: { accent: '#fabd2f', autoTint: false, frames: { desktop: { fit: 'cover', x: 10, y: 20, zoom: 110 } } },
       theme: { surface: '#282828', popup: '#1d2021' },
     });
     await core.action('desktopDecoration', {
@@ -480,39 +486,81 @@ test('named desktop configurations save and restore look, theme, decoration, and
       chat,
       scope: 'chat',
       name: 'Radio Booth',
-      windows: [{ id: 'notes', rect: { x: 40, y: 40, w: 500, h: 420 }, hidden: false }],
+      windows: [
+        { id: 'notes', rect: { x: 40, y: 40, w: 500, h: 420 }, hidden: false },
+        { id: 'settings', rect: { x: 10, y: 10, w: 400, h: 400 }, hidden: false },
+      ],
     });
     assert.equal(booth.config.name, 'Radio Booth');
+    assert.equal(booth.config.scope, 'chat');
+    assert.equal(booth.updated, false);
     assert.equal(booth.config.hasDecoration, true);
     assert.equal(booth.config.windows.length, 1);
+    assert.equal(booth.config.windows[0].id, 'notes');
+    assert.equal(booth.config.look.frames?.mobile?.x, 25);
+    assert.equal(booth.config.look.frames?.desktop?.x, 10);
 
-    // Switch to "Troubleshooting Workspace"
+    // Overwriting existing name reports updated: true
+    const boothUpdated = await core.action('desktopConfigSave', {
+      room,
+      chat,
+      scope: 'chat',
+      name: 'Radio Booth',
+      windows: [{ id: 'notes', rect: { x: 40, y: 40, w: 500, h: 420 }, hidden: false }],
+    });
+    assert.equal(boothUpdated.updated, true);
+
+    // Switch to "Troubleshooting Workspace" with extra look.scene to verify replace semantics
     await core.action('desktopAppearance', {
       scope: 'chat',
       room,
       chat,
-      look: { accent: '#7aa2f7', autoTint: false },
+      look: { accent: '#7aa2f7', autoTint: false, scene: 'crt' },
       theme: { surface: '#1a1b26', popup: '#16161e' },
     });
     await core.action('desktopDecoration', { scope: 'chat', room, chat, html: null });
+    const troubleWins = [{ id: 'models', rect: { x: 80, y: 60, w: 530, h: 500 }, hidden: false }];
     await core.action('desktopConfigSave', {
       room,
       chat,
       scope: 'chat',
       name: 'Troubleshooting Workspace',
-      windows: [{ id: 'models', rect: { x: 80, y: 60, w: 530, h: 500 }, hidden: false }],
+      windows: troubleWins,
     });
 
-    // Restore "Radio Booth"
-    const restored = await core.action('desktopConfigApply', { id: booth.config.id, room, chat, scope: 'chat' });
+    // Restore "Radio Booth" (replace semantics clear scene: 'crt')
+    const restored = await core.action('desktopConfigApply', {
+      id: booth.config.id,
+      room,
+      chat,
+      scope: 'chat',
+      currentWindows: troubleWins,
+    });
     assert.equal(restored.applied, true);
     assert.equal(restored.windows[0].id, 'notes');
     assert.equal(core.state().desktopAppearances.chats[chat].data.look.accent, '#fabd2f');
+    assert.equal(core.state().desktopAppearances.chats[chat].data.look.scene, undefined);
     assert.ok(core.decoration(room, 'chat', chat)?.html.includes('ON AIR'));
 
-    // Undo restores "Troubleshooting Workspace" look cleanly
-    await core.action('desktopUndo', { room, chat, id: restored.historyId });
+    // Undo by exact entryId restores "Troubleshooting Workspace" look AND windows cleanly
+    const undone = await core.action('desktopUndo', {
+      room,
+      chat,
+      entryId: restored.historyId,
+      currentWindows: restored.windows,
+    });
     assert.equal(core.state().desktopAppearances.chats[chat].data.look.accent, '#7aa2f7');
+    assert.equal(core.state().desktopAppearances.chats[chat].data.look.scene, 'crt');
+    assert.equal(undone.windows?.[0]?.id, 'models');
+
+    // Trashed room configs are hidden from global state()
+    const tempRoom = core.state().rooms.find((r) => r.id !== room);
+    if (tempRoom) {
+      await core.action('desktopConfigSave', { room: tempRoom.id, scope: 'room', name: 'Hidden Preset', windows: [] });
+      assert.ok(core.state().desktopConfigs[tempRoom.id]?.length === 1);
+      await core.action('trashRoom', { room: tempRoom.id, expectedRevision: tempRoom.editRevision });
+      assert.equal(core.state().desktopConfigs[tempRoom.id], undefined);
+    }
 
     // Delete saved config
     await core.action('desktopConfigDelete', { id: booth.config.id, room });

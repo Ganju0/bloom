@@ -2206,11 +2206,54 @@ label.groupCheckRow > span {
   font-size: calc(11.5px * var(--ui, 1));
   padding: 4px 8px;
 }
+.savedDesktopForm {
+  gap: 6px;
+  min-width: 0;
+}
+.savedDesktopForm input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+.savedDesktopForm button {
+  flex: none;
+}
+.savedDesktopConfirm {
+  gap: 6px;
+  align-items: center;
+  font-size: calc(11.5px * var(--ui, 1));
+  color: var(--muted);
+}
+.savedDesktopRow {
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.savedDesktopName {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.savedDesktopName small {
+  color: var(--muted);
+}
+.savedDesktopActions {
+  flex: none;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+}
+.savedDesktopActions button {
+  flex: none;
+}
 .phone :is(.decoBar, .historyRow) button {
   min-height: 40px;
 }
+.phone .savedDesktops :is(input, button) {
+  min-height: 44px;
+}
 @media (pointer: coarse) {
-  :is(.decoBar, .historyRow) button {
+  :is(.decoBar, .historyRow) button,
+  .savedDesktops :is(input, button) {
     min-height: 44px;
   }
 }
