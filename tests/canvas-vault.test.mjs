@@ -701,6 +701,147 @@ test('shared world saves with room authorization, strict revision guard, 409 con
   }
 });
 
+test('multi-file HTML Vault bundles, path validation, bundle import/export, and sandboxed /vault-app-asset', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-bundle-'));
+  const service = createServer({ directory: dir });
+  const { core } = service;
+  const httpServer = createHttpServer(service.handle);
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+  const srv = { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => httpServer.close(r)) };
+  try {
+    const r1 = await core.action('room', { name: 'Builder' });
+    const r2 = await core.action('room', { name: 'Player' });
+    const saved = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Sprite Studio',
+      html: '<html><head><link rel="stylesheet" href="styles/main.css"></head><body><script src="app.js"></script></body></html>',
+    });
+    const appId = saved.app.id;
+
+    // Add CSS, JS, and JSON bundle files
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'styles/main.css',
+      content: 'body { color: #fabd2f; }',
+    });
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'app.js',
+      content: 'console.log("bundle ready");',
+    });
+    await core.action('vaultFilePut', {
+      room: r1.room,
+      appId,
+      path: 'data/config.json',
+      content: JSON.stringify({ theme: 'retro' }),
+    });
+
+    const listed = await core.action('vaultFileList', { room: r1.room, appId });
+    assert.equal(listed.files.length, 3);
+    assert.deepEqual(listed.files.map((f) => f.path), ['app.js', 'data/config.json', 'styles/main.css']);
+
+    // Reject traversal & unsafe paths & unsupported extensions
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: '../escape.js', content: 'x' }),
+      /Invalid bundle file path/i,
+    );
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: '/etc/passwd', content: 'x' }),
+      /Invalid bundle file path/i,
+    );
+    await assert.rejects(
+      core.action('vaultFilePut', { room: r1.room, appId, path: 'evil.exe', content: 'x' }),
+      /Unsupported bundle file type/i,
+    );
+
+    // Cross-room vaultFileList must reject
+    await assert.rejects(
+      core.action('vaultFileList', { room: r2.room, appId }),
+      /not found in this room/i,
+    );
+
+    // Rendered /vault-app rewrites relative bundle URLs to path-scoped /vault-app-asset/<id>/<path>
+    // and CSP allowlists that app's asset prefix for scripts, styles, media, fonts, and connect.
+    const renderedRes = await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`);
+    assert.equal(renderedRes.status, 200);
+    const csp = renderedRes.headers.get('content-security-policy') || '';
+    const expectedPrefix = `${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/`;
+    assert.match(csp, /sandbox allow-scripts; default-src 'none'/);
+    assert.ok(csp.includes(`script-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing script-src prefix: ${csp}`);
+    assert.ok(csp.includes(`style-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing style-src prefix: ${csp}`);
+    assert.ok(csp.includes(`img-src ${expectedPrefix}`), `CSP missing img-src prefix: ${csp}`);
+    assert.ok(csp.includes(`connect-src ${expectedPrefix}`), `CSP missing connect-src prefix: ${csp}`);
+    const renderedHtml = await renderedRes.text();
+    assert.ok(renderedHtml.includes(`/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`));
+    assert.ok(renderedHtml.includes(`/vault-app-asset/${encodeURIComponent(appId)}/app.js`));
+
+    // Live HTTP path-scoped /vault-app-asset/<id>/<path> check with sandbox headers
+    const assetRes = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`);
+    assert.equal(assetRes.status, 200);
+    assert.match(assetRes.headers.get('content-type') || '', /text\/css/i);
+    assert.equal(assetRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.match(assetRes.headers.get('content-security-policy') || '', /sandbox/i);
+    assert.equal(await assetRes.text(), 'body { color: #fabd2f; }');
+
+    // Legacy query-string /vault-app-asset?id=&path= remains supported
+    const legacyRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    assert.equal(legacyRes.status, 200);
+    assert.equal(await legacyRes.text(), 'body { color: #fabd2f; }');
+
+    // Traversal over HTTP returns 404
+    const badRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=../secret.css`);
+    assert.equal(badRes.status, 404);
+
+    // Export bundle and import into room 2
+    const exported = await core.action('vaultBundleExport', { room: r1.room, appId });
+    assert.equal(exported.bundle.format, 'bloom-vault-bundle');
+    assert.equal(exported.bundle.version, 1);
+    assert.equal(exported.bundle.files.length, 3);
+
+    const imported = await core.action('vaultBundleImport', { room: r2.room, bundle: exported.bundle });
+    assert.equal(imported.fileCount, 3);
+    assert.equal(imported.app.room, r2.room);
+    assert.equal(imported.app.fileCount, 3);
+
+    const impAsset = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(imported.app.id)}&path=data/config.json`);
+    assert.equal(impAsset.status, 200);
+    assert.deepEqual(await impAsset.json(), { theme: 'retro' });
+
+    // Cloning the room with apps=true preserves vault_app_files on the cloned app
+    const cloned = await core.action('groupClone', {
+      sourceRoom: r1.room,
+      sourceChat: r1.chat,
+      name: 'Cloned Bundle Room',
+      options: { apps: true },
+    });
+    const clonedLib = core.canvasLibrary(cloned.room, '');
+    assert.equal(clonedLib.vaultApps.length, 1);
+    const clonedApp = clonedLib.vaultApps[0];
+    assert.equal(clonedApp.id, appId);
+    assert.equal(clonedApp.fileCount, 3);
+    const clonedAsset = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(clonedApp.id)}/styles/main.css`);
+    assert.equal(clonedAsset.status, 200);
+    assert.equal(await clonedAsset.text(), 'body { color: #fabd2f; }');
+
+    // Delete a file & verify 404
+    await core.action('vaultFileDelete', { room: r1.room, appId, path: 'app.js' });
+    const afterDel = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`);
+    assert.equal(afterDel.status, 404);
+
+    // Trashing the app hides its assets over HTTP
+    await core.action('vaultDeleteApp', { room: r1.room, appId });
+    const trashedRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    assert.equal(trashedRes.status, 404);
+  } finally {
+    await srv.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('vault_links old-schema migration drops triggers, preserves rows, and supports per-room links', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const dir = mkdtempSync(join(tmpdir(), 'bloom-vl-mig-'));

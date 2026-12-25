@@ -4458,6 +4458,34 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       tasks.revokeInvalid();
       changed();
       return res;
+    } else if (type === 'vaultFileList') {
+      getRoom(p.room);
+      return { files: canvas.listVaultAppFiles(p.room, p.appId) };
+    } else if (type === 'vaultFilePut') {
+      getRoom(p.room);
+      const file = transaction(() =>
+        canvas.putVaultAppFile(p.room, p.appId, {
+          path: p.path,
+          mime: p.mime,
+          content: p.content,
+          encoding: p.encoding,
+        }),
+      );
+      changed();
+      return { file };
+    } else if (type === 'vaultFileDelete') {
+      getRoom(p.room);
+      const res = transaction(() => canvas.deleteVaultAppFile(p.room, p.appId, p.path));
+      changed();
+      return res;
+    } else if (type === 'vaultBundleExport') {
+      getRoom(p.room);
+      return { bundle: canvas.exportVaultBundle(p.room, p.appId) };
+    } else if (type === 'vaultBundleImport') {
+      getRoom(p.room);
+      const imported = transaction(() => canvas.importVaultBundle(p.room, p.bundle));
+      changed();
+      return imported;
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'appInstall') {
@@ -5385,11 +5413,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       const app = canvas.getVaultApp(appId, targetRoom, { allowHomeFallback });
       if (!app || app.deleted_at) return null;
+      const html = canvas.rewriteBundleHtml(app.id, app.html);
       if (app.branch_linked && targetChat && targetLeaf) {
-        return { ...app, state: canvas.readBranchState(appId, targetChat, targetLeaf) };
+        return { ...app, html, state: canvas.readBranchState(appId, targetChat, targetLeaf) };
       }
-      return app;
+      return { ...app, html };
     },
+    vaultAppFile: (appId, filePath) => canvas.getVaultAppFile(appId, filePath),
     canvasDownload: (turnId) => {
       const row = one('SELECT t.id,t.chat,t.content FROM turns t WHERE t.id=?', turnId);
       if (!row) return null;

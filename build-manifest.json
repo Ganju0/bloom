@@ -23,7 +23,7 @@
   "server/transcript.mjs": "60815e18659c51ae3722ac56f6234f94c85fd4402ae26c2808acc02ca265411a",
   "src/activity.css": "a72151ae194008a297c35bfc064a4d68dbd3122692ebe1fff8d8ccfc8729959b",
   "src/activity.tsx": "683d53e370048bbd4cdc40a0967ef890ca973c18686807daa3f52f6233afe201",
-  "src/api.ts": "241636a9284b0046871bea87deaba6920caaa52af025aa96b50b931d3ae08d73",
+  "src/api.ts": "c40ee2fca126ba5f396ca6876dde8538f231d24c26c0b2b29b6ce5b11de0114c",
   "src/apps-manager.tsx": "ae16149c139a1dbc84fbc20b7b52a2b42dab049d7654aed8939bad16339eaf9f",
   "src/apps.tsx": "b5b67b09384d89b7515e08f0f660fde8aef2c386a8310b336dfa1598984c3822",
   "src/books.tsx": "ebe32678765063bdc2f524a57b16dee42b6c3840d7e05c4fb50c654370922dd3",

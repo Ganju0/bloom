@@ -143,17 +143,26 @@ else ready();
       };
       // CSP ignores query strings. Give each room its own media path instead of
       // opening the general Gallery endpoint to scripts in an opaque frame.
-      const renderCanvas = (room, source, bridge = '') => {
+      const renderCanvas = (room, source, bridge = '', vaultAppId = '') => {
         const host = String(req.headers?.host || '');
+        const validHost = /^[a-zA-Z0-9.\[\]:-]+$/.test(host);
+        const scheme = req.socket?.encrypted ? 'https://' : 'http://';
         const prefix = '/api/media/room/' + encodeURIComponent(room) + '/';
         const html = (typeof source === 'string' ? source : Buffer.from(source).toString('utf8')).replace(/\/api\/media\?id=([a-zA-Z0-9_-]+)/g,
           (_, asset) => prefix + asset);
-        const origin = /^[a-zA-Z0-9.\[\]:-]+$/.test(host) && /^[\w-]+$/.test(room) && html.includes(prefix)
-          ? (req.socket?.encrypted ? 'https://' : 'http://') + host + prefix + ' ' : '';
-        const sources = origin + 'data: blob:';
+        const origin = validHost && /^[\w-]+$/.test(room) && html.includes(prefix)
+          ? scheme + host + prefix + ' ' : '';
+        const bundlePrefix = vaultAppId && /^[\w-]+$/.test(vaultAppId)
+          ? '/vault-app-asset/' + encodeURIComponent(vaultAppId) + '/' : '';
+        const bundleOrigin = validHost && bundlePrefix && html.includes(bundlePrefix)
+          ? scheme + host + bundlePrefix : '';
+        const sources = origin + (bundleOrigin ? bundleOrigin + ' ' : '') + 'data: blob:';
+        const scriptSrc = bundleOrigin ? `'unsafe-inline' ${bundleOrigin}` : "'unsafe-inline'";
+        const styleSrc = bundleOrigin ? `'unsafe-inline' ${bundleOrigin}` : "'unsafe-inline'";
+        const extraSrc = bundleOrigin ? `; font-src ${bundleOrigin} data: blob:; connect-src ${bundleOrigin}` : '';
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
-          'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src ${sources}; media-src ${sources}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
+          'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src ${scriptSrc}; style-src ${styleSrc}; img-src ${sources}; media-src ${sources}${extraSrc}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
         });
         return res.end(bridge + html);
       };
@@ -301,7 +310,32 @@ else ready();
           app.world_save_id && typeof app.world_save_revision === 'number'
             ? `<script>(function(){try{parent.postMessage({type:'bloom:vault-loaded',appId:${JSON.stringify(app.id)},worldSaveId:${JSON.stringify(app.world_save_id)},worldSaveRevision:${app.world_save_revision},reloadKey:${JSON.stringify(reloadToken)}},'*');}catch{}})();</script>`
             : '';
-        return renderCanvas(app.room, app.html, canvasBridge(app.state, null) + revBridge + bridge);
+        return renderCanvas(app.room, app.html, canvasBridge(app.state, null) + revBridge + bridge, app.id);
+      }
+      if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {
+        let assetAppId = id;
+        let assetPath = url.searchParams.get('path') || '';
+        if (path.startsWith('/vault-app-asset/')) {
+          const rest = path.slice('/vault-app-asset/'.length);
+          const slash = rest.indexOf('/');
+          if (slash <= 0) return json({ error: 'App asset not found.' }, 404);
+          try {
+            assetAppId = decodeURIComponent(rest.slice(0, slash));
+            assetPath = rest.slice(slash + 1).split('/').map(decodeURIComponent).join('/');
+          } catch {
+            return json({ error: 'App asset not found.' }, 404);
+          }
+        }
+        const file = core.vaultAppFile(assetAppId, assetPath);
+        if (!file) return json({ error: 'App asset not found.' }, 404);
+        res.writeHead(200, {
+          'content-type': file.mime,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+        });
+        res.end(file.content);
+        return;
       }
       if (path === '/vault-edit-preview') {
         const preview = core.vaultEditPreview(id, url.searchParams.get('room') || '');

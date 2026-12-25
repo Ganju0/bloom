@@ -110,11 +110,58 @@ CREATE TABLE IF NOT EXISTS vault_world_save_rooms (
   PRIMARY KEY (world_save_id, room)
 );
 CREATE INDEX IF NOT EXISTS vault_world_save_rooms_room ON vault_world_save_rooms(room);
+
+CREATE TABLE IF NOT EXISTS vault_app_files (
+  app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  content BLOB NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (app_id, path)
+);
 `;
 
 const MAX_SAVE_VERSIONS = 50;
 const MAX_VAULT_HTML_BYTES = 512 * 1024;
 const MAX_VAULT_STATE_BYTES = 100000;
+const MAX_VAULT_FILE_BYTES = 256 * 1024;
+const MAX_VAULT_BUNDLE_FILES = 32;
+const MAX_VAULT_BUNDLE_BYTES = 1024 * 1024;
+
+const BUNDLE_EXT_MIMES = {
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.mjs': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.txt': 'text/plain; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+};
+
+export function normalizeBundlePath(raw) {
+  const s = String(raw || '').trim();
+  if (!s || s.length > 120) return null;
+  if (s.startsWith('/') || s.includes('\\') || s.includes('?') || s.includes('#') || /[\x00-\x1f]/.test(s)) return null;
+  const parts = s.split('/');
+  if (parts.some((seg) => !seg || seg === '.' || seg === '..')) return null;
+  return parts.join('/');
+}
+
+function resolveBundleMime(path, explicitMime) {
+  const lower = path.toLowerCase();
+  const dot = lower.lastIndexOf('.');
+  const ext = dot >= 0 ? lower.slice(dot) : '';
+  const inferred = BUNDLE_EXT_MIMES[ext];
+  if (inferred) return inferred;
+  const clean = String(explicitMime || '').trim().toLowerCase();
+  if (Object.values(BUNDLE_EXT_MIMES).includes(clean)) return clean;
+  return null;
+}
 
 function check(ok, message = 'Invalid Canvas result.') {
   if (!ok) throw Error(message);
@@ -505,6 +552,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       worldSaveName: ws ? ws.name : undefined,
       worldSaveRevision: ws ? ws.revision : undefined,
       forkedFrom: row.forked_from || undefined,
+      fileCount: Number(one('SELECT COUNT(*) AS n FROM vault_app_files WHERE app_id=?', row.id)?.n || 0),
       sourceChat: row.source_chat || undefined,
       sourceTurn: row.source_turn || undefined,
       createdAt: row.created_at,
@@ -1083,6 +1131,139 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return { deleted: true, permanent: false };
   }
 
+  function listVaultAppFiles(roomId, appId) {
+    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(app && !app.deleted_at, 'Saved app not found in this room.');
+    return all(
+      'SELECT path, mime, length(content) AS bytes, updated_at FROM vault_app_files WHERE app_id=? ORDER BY path ASC',
+      app.id,
+    ).map((r) => ({
+      path: r.path,
+      mime: r.mime,
+      bytes: Number(r.bytes || 0),
+      updatedAt: r.updated_at,
+    }));
+  }
+
+  function rewriteBundleHtml(appId, html) {
+    const files = all('SELECT path FROM vault_app_files WHERE app_id=?', appId);
+    if (!files.length) return html;
+    const fileSet = new Set(files.map((f) => f.path));
+    return String(html || '').replace(
+      /\b(src|href)=("([^"]+)"|'([^']+)')/gi,
+      (match, attr, _quoted, dq, sq) => {
+        const rawVal = dq !== undefined ? dq : sq;
+        const cleaned = normalizeBundlePath(rawVal.replace(/^\.\//, ''));
+        if (!cleaned || !fileSet.has(cleaned)) return match;
+        const quote = dq !== undefined ? '"' : "'";
+        const encodedPath = cleaned.split('/').map(encodeURIComponent).join('/');
+        const rewritten = `/vault-app-asset/${encodeURIComponent(appId)}/${encodedPath}`;
+        return `${attr}=${quote}${rewritten}${quote}`;
+      },
+    );
+  }
+
+  function getVaultAppFile(appId, rawPath) {
+    const safePath = normalizeBundlePath(rawPath);
+    if (!safePath) return null;
+    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=?', appId);
+    if (!app || app.deleted_at) return null;
+    const row = one('SELECT path, mime, content, updated_at FROM vault_app_files WHERE app_id=? AND path=?', appId, safePath);
+    if (!row) return null;
+    return {
+      path: row.path,
+      mime: row.mime,
+      content: Buffer.isBuffer(row.content) ? row.content : Buffer.from(row.content),
+      updatedAt: row.updated_at,
+    };
+  }
+
+  function putVaultAppFile(roomId, appId, { path, mime, content, encoding = 'utf8' }) {
+    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(app && !app.deleted_at, 'Saved app not found in this room.');
+    const safePath = normalizeBundlePath(path);
+    check(safePath, 'Invalid bundle file path.');
+    const safeMime = resolveBundleMime(safePath, mime);
+    check(safeMime, 'Unsupported bundle file type.');
+    const buf = encoding === 'base64'
+      ? Buffer.from(String(content || ''), 'base64')
+      : Buffer.from(String(content ?? ''), 'utf8');
+    check(buf.length <= MAX_VAULT_FILE_BYTES, 'Bundle file must be under 256 KB.');
+    const existing = one('SELECT length(content) AS bytes FROM vault_app_files WHERE app_id=? AND path=?', app.id, safePath);
+    const stats = one('SELECT COUNT(*) AS n, COALESCE(SUM(length(content)), 0) AS total FROM vault_app_files WHERE app_id=?', app.id);
+    if (!existing) {
+      check(Number(stats?.n || 0) < MAX_VAULT_BUNDLE_FILES, 'A bundle can contain at most 32 files.');
+    }
+    const nextTotal = Number(stats?.total || 0) - Number(existing?.bytes || 0) + buf.length;
+    check(nextTotal <= MAX_VAULT_BUNDLE_BYTES, 'Total bundle size must be under 1 MB.');
+    const now = Date.now();
+    run(
+      `INSERT INTO vault_app_files(app_id, path, mime, content, updated_at) VALUES(?,?,?,?,?)
+       ON CONFLICT(app_id, path) DO UPDATE SET mime=excluded.mime, content=excluded.content, updated_at=excluded.updated_at`,
+      app.id,
+      safePath,
+      safeMime,
+      buf,
+      now,
+    );
+    run('UPDATE vault_apps SET updated_at=? WHERE id=?', now, app.id);
+    return { path: safePath, mime: safeMime, bytes: buf.length, updatedAt: now };
+  }
+
+  function deleteVaultAppFile(roomId, appId, rawPath) {
+    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(app && !app.deleted_at, 'Saved app not found in this room.');
+    const safePath = normalizeBundlePath(rawPath);
+    check(safePath, 'Invalid bundle file path.');
+    run('DELETE FROM vault_app_files WHERE app_id=? AND path=?', app.id, safePath);
+    run('UPDATE vault_apps SET updated_at=? WHERE id=?', Date.now(), app.id);
+    return { deleted: true, path: safePath };
+  }
+
+  function exportVaultBundle(roomId, appId) {
+    const app = one('SELECT * FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    check(app && !app.deleted_at, 'Saved app not found in this room.');
+    const files = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', app.id).map((r) => ({
+      path: r.path,
+      mime: r.mime,
+      encoding: 'base64',
+      content: (Buffer.isBuffer(r.content) ? r.content : Buffer.from(r.content)).toString('base64'),
+    }));
+    return {
+      format: 'bloom-vault-bundle',
+      version: 1,
+      title: app.title,
+      description: app.description || '',
+      entry: 'index.html',
+      html: app.html,
+      files,
+    };
+  }
+
+  function importVaultBundle(roomId, bundle) {
+    check(bundle && typeof bundle === 'object', 'Bundle payload must be an object.');
+    check(bundle.format === 'bloom-vault-bundle' && Number(bundle.version) === 1, 'Unsupported Vault bundle format.');
+    const files = Array.isArray(bundle.files) ? bundle.files : [];
+    check(files.length <= MAX_VAULT_BUNDLE_FILES, 'A bundle can contain at most 32 files.');
+    const saved = saveVaultApp({
+      roomId,
+      title: bundle.title || 'Imported App',
+      description: bundle.description || '',
+      note: 'Imported multi-file bundle',
+      html: bundle.html,
+    });
+    for (const f of files) {
+      check(f && typeof f === 'object', 'Each bundle file entry must be an object.');
+      putVaultAppFile(roomId, saved.id, {
+        path: f.path,
+        mime: f.mime,
+        content: f.content,
+        encoding: f.encoding === 'base64' ? 'base64' : 'utf8',
+      });
+    }
+    return { app: formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', saved.id)), fileCount: files.length };
+  }
+
   function restoreVaultApp(roomId, appId) {
     const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app, 'Saved app not found in this room.');
@@ -1197,6 +1378,13 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     shareWorldSave,
     linkWorldSave,
     forkVaultApp,
+    listVaultAppFiles,
+    getVaultAppFile,
+    rewriteBundleHtml,
+    putVaultAppFile,
+    deleteVaultAppFile,
+    exportVaultBundle,
+    importVaultBundle,
     deleteVaultApp,
     restoreVaultApp,
     listLibrary,
