@@ -629,7 +629,6 @@ test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejec
   }
 });
 
-<<<<<<< HEAD
 test('per-member model and custom preset overrides in group rooms, regen/inspect resolution, fallback on delete, clone and restart', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-group-models-'));
   const dbPath = join(dir, 'bloom.db');

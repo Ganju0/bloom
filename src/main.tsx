@@ -259,6 +259,7 @@ function Bloom() {
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const forceOpenChatRef = useRef<string | null>(null);
+  const carryWindowRef = useRef<{ chatId: string; win: Win } | null>(null);
   const suppressedSnapRef = useRef<{ chatId: string; sig: string } | null>(null);
   const pendingSplitExitRef = useRef(false);
   const arrangementChatRef = useRef(arrangementChat);
@@ -323,12 +324,21 @@ function Bloom() {
     }
   }, [other, id, split, data, room?.id]);
 
-  // Restore saved per-chat window arrangement when switching primary chats or rooms.
+  // Restore saved per-chat desktop window arrangement when switching primary chats or rooms.
   useEffect(() => {
     if (!data || !room || !id) return;
+    if (mobile) {
+      if (arrangementChat !== id) {
+        arrangementChatRef.current = id;
+        setArrangementChat(id);
+      }
+      return;
+    }
     if (arrangementChat === id) return;
     pendingSplitExitRef.current = false;
     const saved = readSavedArrangement(arrangements, id);
+    const carried = carryWindowRef.current?.chatId === id ? carryWindowRef.current.win : null;
+    if (carried) carryWindowRef.current = null;
     if (saved) {
       const forced = forceOpenChatRef.current === id;
       const nextChatOpen =
@@ -338,6 +348,9 @@ function Bloom() {
       const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
       const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
       const nextWins = normalized.wins as Win[];
+      if (carried && installed(carried.id) && !nextWins.some((w) => w.id === carried.id)) {
+        nextWins.push(carried);
+      }
       const nextFrames = other ? [] : normalized.chatFrames.slice(0, 1);
       suppressedSnapRef.current = {
         chatId: id,
@@ -356,29 +369,30 @@ function Bloom() {
       setChatOpen(nextChatOpen);
     } else {
       if (forceOpenChatRef.current === id) forceOpenChatRef.current = null;
+      const initialWins = carried && installed(carried.id) ? [carried] : [];
       suppressedSnapRef.current = {
         chatId: id,
-        sig: JSON.stringify(serializeWindowArrangement([], [], true)),
+        sig: JSON.stringify(serializeWindowArrangement(initialWins, [], true)),
       };
       if (other) {
         wasSplitRef.current = true;
-        seedSplitBaseline([]);
+        seedSplitBaseline(initialWins);
       } else {
         wasSplitRef.current = false;
         splitBaselineRef.current.clear();
         splitEditedWinsRef.current.clear();
       }
-      windows([]);
+      windows(initialWins);
       desktop.reset();
       setChatOpen(true);
     }
     arrangementChatRef.current = id;
     setArrangementChat(id);
-  }, [data, room?.id, id, arrangementChat, other]);
+  }, [data, room?.id, id, arrangementChat, other, mobile]);
 
-  // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
+  // Persist current chat's desktop window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
-    if (!id || arrangementChat !== id) return;
+    if (mobile || !id || arrangementChat !== id) return;
     if (pendingSplitExitRef.current) {
       pendingSplitExitRef.current = false;
       return;
@@ -468,7 +482,7 @@ function Bloom() {
       }
       return next;
     });
-  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
+  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other, mobile]);
   const [owner, attachTo] = useState('');
   const splitCreatingRef = useRef<number | null>(null);
   const deletedChatsRef = useRef<Set<string>>(new Set());
@@ -1579,27 +1593,27 @@ function Bloom() {
     }
     windows((prev) => {
       const existing = prev.find((w) => w.id === key);
-      const w = Math.min(
-          wide - 24,
-          key === 'models'
-            ? 530
-            : key === 'settings'
-              ? 410
-              : key === 'plan'
-                ? 880
-                : key === 'media'
-                  ? 700
-                  : 640,
-        ),
-        h = Math.min(innerHeight - 68, key === 'plan' ? 740 : key === 'media' ? 720 : 540);
+      const defaultW =
+        key === 'models'
+          ? 530
+          : key === 'settings'
+            ? 410
+            : key === 'plan'
+              ? 880
+              : key === 'media'
+                ? 700
+                : 640;
+      const defaultH = key === 'plan' ? 740 : key === 'media' ? 720 : 540;
+      const w = mobile ? defaultW : Math.min(wide - 24, defaultW);
+      const h = mobile ? defaultH : Math.min(innerHeight - 68, defaultH);
       const offset = (prev.length % 6) * 24;
       return [
         ...prev.filter((w) => w.id !== key),
         {
           id: key,
           rect: {
-            x: Math.min(20 + offset, wide - w - 6),
-            y: Math.min(22 + offset, innerHeight - h - 40),
+            x: mobile ? 20 + offset : Math.max(6, Math.min(20 + offset, wide - w - 6)),
+            y: mobile ? 22 + offset : Math.max(6, Math.min(22 + offset, innerHeight - h - 40)),
             w,
             h,
           },
@@ -1756,7 +1770,7 @@ function Bloom() {
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} rooms={data.rooms.map(r => ({ id: r.id, name: r.card.name }))} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
-        openChat={cid=>{void openChatIntent(cid,room.id);}}
+        openChat={cid=>{if (win) carryWindowRef.current = { chatId: cid, win }; void openChatIntent(cid,room.id);}}
         profile={requestProfile} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}

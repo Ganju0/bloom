@@ -2622,7 +2622,7 @@ async function checkPlan() {
   await p.reload();
   await chat.waitFor();
   await click('Apps');
-  await click('Project Plan');
+  await p.locator('.launcher').getByRole('button', { name: 'Project Plan', exact: true }).first().click();
   await p.locator('.planIndex').waitFor();
   await noOverflow();
   await shot('plan-desktop');

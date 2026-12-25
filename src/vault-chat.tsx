@@ -28,7 +28,6 @@ type Props = TaskProps & {
   onAlertChange?: (alert: boolean) => void;
   onDeleted?: (title: string) => void;
   onRemoved?: (title: string) => void;
-  rooms?: { id: string; name: string }[];
   onFollowing: (leaf: string) => void;
   sync: (chatId?: string) => Promise<unknown>;
 };
