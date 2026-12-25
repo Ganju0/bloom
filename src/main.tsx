@@ -177,16 +177,21 @@ function Bloom() {
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const forceOpenChatRef = useRef<string | null>(null);
-  const splitTransitionRef = useRef(false);
+  const restoringArrangementRef = useRef(false);
+  const pendingNavRef = useRef(false);
 
   // Restore saved per-chat window arrangement when switching primary chats or rooms.
   useEffect(() => {
     if (!data || !room || !id) return;
     if (arrangementChat === id) return;
-    const saved = arrangements[id];
+    const saved = arrangements && typeof arrangements === 'object' && !Array.isArray(arrangements)
+      ? arrangements[id]
+      : undefined;
+    restoringArrangementRef.current = true;
     if (saved) {
-      const nextChatOpen = forceOpenChatRef.current === id ? true : (saved.chatOpen ?? true);
-      if (forceOpenChatRef.current === id) forceOpenChatRef.current = null;
+      const forced = forceOpenChatRef.current === id;
+      const nextChatOpen = other || forced ? true : (saved.chatOpen ?? true);
+      if (forced) forceOpenChatRef.current = null;
       const restoreRight = nextChatOpen ? width + 12 + (other ? 376 : 0) : 0;
       const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
       const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
@@ -200,34 +205,41 @@ function Bloom() {
       setChatOpen(true);
     }
     setArrangementChat(id);
-  }, [data, room?.id, id, arrangementChat]);
+  }, [data, room?.id, id, arrangementChat, other]);
 
   // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
-    if (!id || arrangementChat !== id) return;
-    if (splitTransitionRef.current) {
-      splitTransitionRef.current = false;
+    if (!id || arrangementChat !== id || pendingNavRef.current) return;
+    if (restoringArrangementRef.current) {
+      restoringArrangementRef.current = false;
       return;
     }
-    const snap = serializeWindowArrangement(wins, desktop.frames, chatOpen);
-    const isDefault = snap.wins.length === 0 && !snap.chatFrames && snap.chatOpen === true;
+    const framesToSave = other ? [] : desktop.frames.slice(0, 1);
+    const snap = serializeWindowArrangement(wins, framesToSave, chatOpen);
     setArrangements((prev) => {
+      const base: Record<string, SavedArrangement> =
+        prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {};
+      const prevSnap = base[id];
+      const merged: SavedArrangement = other
+        ? {
+            wins: snap.wins as Win[],
+            ...(prevSnap?.chatFrames ? { chatFrames: prevSnap.chatFrames } : {}),
+            chatOpen: prevSnap?.chatOpen ?? true,
+          }
+        : (snap as SavedArrangement);
+      const isDefault =
+        merged.wins.length === 0 && !merged.chatFrames && merged.chatOpen === true;
       if (isDefault) {
-        if (!prev[id]) return prev;
-        const next = { ...prev };
+        if (!base[id]) return base;
+        const next = { ...base };
         delete next[id];
         return next;
       }
-      const prevSnap = prev[id];
-      const merged =
-        !snap.chatFrames && other && prevSnap?.chatFrames
-          ? { ...snap, chatFrames: prevSnap.chatFrames }
-          : snap;
       const serialized = JSON.stringify(merged);
-      if (JSON.stringify(prevSnap) === serialized) return prev;
-      const next: Record<string, SavedArrangement> = { ...prev };
+      if (JSON.stringify(prevSnap) === serialized) return base;
+      const next: Record<string, SavedArrangement> = { ...base };
       delete next[id];
-      next[id] = merged as SavedArrangement;
+      next[id] = merged;
       const keys = Object.keys(next);
       if (keys.length > 100) {
         for (const oldKey of keys.slice(0, keys.length - 100)) {
@@ -236,7 +248,7 @@ function Bloom() {
       }
       return next;
     });
-  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen]);
+  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
   const [owner, attachTo] = useState('');
   const [appOwners, assign] = useState<Record<string, string>>({});
   const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
@@ -775,7 +787,6 @@ function Bloom() {
     if (!canLeaveModels() || !canLeaveBooks() || !canLeaveEditor('files') || !canLeaveEditor('notes')) return;
     resetSwapTab();
     ++navigation.current;
-    splitTransitionRef.current = true;
         desktop.reset();
     setRoom(rid);
     setRequestedDraft(undefined);
@@ -793,8 +804,19 @@ function Bloom() {
     windows([]);
     popup('');
   };
+  const openChatIntent = async (cid: string, targetRoom = room?.id || '') => {
+    forceOpenChatRef.current = cid;
+    pendingNavRef.current = true;
+    try {
+      await choose(cid, targetRoom);
+      if (mobile) setSheet('full');
+      else setChatOpen(true);
+    } finally {
+      pendingNavRef.current = false;
+      if (cid === id) forceOpenChatRef.current = null;
+    }
+  };
   const openSplitBranch = async (chatId: string, leafId: string) => {
-    splitTransitionRef.current = true;
         desktop.reset();
     setChatOpen(true);
     setSplit(chatId);
@@ -1240,7 +1262,7 @@ function Bloom() {
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
-        openChat={cid=>{forceOpenChatRef.current=cid;choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
+        openChat={cid=>{void openChatIntent(cid,room.id);}}
         profile={requestProfile} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
@@ -1451,7 +1473,6 @@ function Bloom() {
     }
   };
   async function toggleSplit() {
-    splitTransitionRef.current = true;
         desktop.reset();
     if (other) {
       if (owner === 'second') popup('');
@@ -2307,7 +2328,7 @@ function Bloom() {
               const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
               if (c) {
                 enter(c.room);
-                choose(c.id, c.room);
+                void openChatIntent(c.id, c.room);
               }
             }
             notify(undefined);

@@ -148,6 +148,20 @@ export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH
         chatFrames[i] = undefined;
       }
     }
+    if (chatFrames[0] && chatFrames[1]) {
+      const p0 = chatFrames[0];
+      const maxW0 = Math.max(326, viewportW - 344);
+      const cw0 = Math.min(p0.w, maxW0);
+      const minX0 = Math.max(6, Math.min(viewportW - cw0 - 6, 338));
+      const x0 = Math.min(Math.max(p0.x, minX0), Math.max(minX0, viewportW - cw0 - 6));
+      chatFrames[0] = { ...p0, x: x0, w: cw0 };
+      const p1 = chatFrames[1];
+      const availW1 = Math.max(326, x0 - 12);
+      const cw1 = Math.min(p1.w, availW1);
+      const maxX1 = Math.max(6, x0 - cw1 - 6);
+      const x1 = Math.min(Math.max(p1.x, 6), maxX1);
+      chatFrames[1] = { ...p1, x: x1, w: cw1 };
+    }
   }
   const chatOpen = raw && typeof raw.chatOpen === 'boolean' ? raw.chatOpen : true;
   return { wins, chatFrames, chatOpen };

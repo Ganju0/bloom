@@ -98,3 +98,17 @@ test('normalizeWindowArrangement filters uninstalled apps, deduplicates, clamps 
   assert.ok(norm.chatFrames[0] && norm.chatFrames[0].x + norm.chatFrames[0].w <= 800);
   assert.equal(norm.chatFrames[1], undefined);
 });
+
+test('normalizeWindowArrangement clamps split chatFrames as a non-overlapping pair on narrow viewports', () => {
+  const saved = {
+    wins: [],
+    chatFrames: [
+      { x: 840, y: 6, w: 436, h: 754 },
+      { x: 450, y: 6, w: 370, h: 754 },
+    ],
+    chatOpen: true,
+  };
+  const norm = normalizeWindowArrangement(saved, ['notes'], 900, 800, 900);
+  assert.ok(norm.chatFrames[0] && norm.chatFrames[1]);
+  assert.ok(norm.chatFrames[1].x + norm.chatFrames[1].w + 6 <= norm.chatFrames[0].x);
+});
