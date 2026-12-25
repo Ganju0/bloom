@@ -219,14 +219,13 @@ function Bloom() {
 
   useEffect(() => {
     if (!other) {
+      if (split && data && room) {
+        exitSplit();
+        return;
+      }
       wasSplitRef.current = false;
       splitBaselineRef.current.clear();
       splitEditedWinsRef.current.clear();
-      if (split && data && room) {
-        setSplit('');
-        setSplitLeaf('');
-        setSplitThread(undefined);
-      }
     }
   }, [other, id, split, data, room?.id]);
 
@@ -1002,6 +1001,7 @@ function Bloom() {
     else if (!roomId && room) setRoom(room.id);
   }, [roomId, room?.id, data?.trashedRooms]);
   const perform = async (type: string, input: object = {}, secondary = false) => {
+    const originRoom = latestArrangementStateRef.current.roomId;
     try {
       alert('');
       const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
@@ -1025,13 +1025,23 @@ function Bloom() {
         return result;
       }
       let deletedSplitChat = false;
+      let deletedWasPrimary = false;
       if (type === 'deleteChat' && result.deleted) {
         const deleted = result.deleted;
         const rid = result.room || latestArrangementStateRef.current.roomId;
+        deletedWasPrimary = deleted === latestArrangementStateRef.current.id;
         setOpened((prev) => ({
           ...prev,
           [rid]: (prev[rid] || []).filter((x) => x !== deleted),
         }));
+        if (deletedWasPrimary) {
+          setChosen((prev) => {
+            if (prev[rid] !== deleted) return prev;
+            const next = { ...prev };
+            delete next[rid];
+            return next;
+          });
+        }
         setArrangements((prev) => {
           if (!Object.hasOwn(prev, deleted)) return prev;
           const next = { ...prev };
@@ -1052,12 +1062,16 @@ function Bloom() {
       }
       if (result.chat && type !== 'generate') await load(result.chat);
       await refresh();
-      if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
-      if (result.chat && type !== 'generate') {
-        if (secondary) {
-          if (!deletedSplitChat) await choose(result.chat, result.room, true);
-        } else {
-          await openChatIntent(result.chat, result.room);
+      const userSwitchedRoom =
+        !!originRoom && latestArrangementStateRef.current.roomId !== originRoom;
+      if (!userSwitchedRoom) {
+        if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
+        if (result.chat && type !== 'generate') {
+          if (secondary && !deletedWasPrimary) {
+            if (!deletedSplitChat) await choose(result.chat, result.room, true);
+          } else {
+            await openChatIntent(result.chat, result.room);
+          }
         }
       }
       if (type === 'branch')
