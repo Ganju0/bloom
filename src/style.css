@@ -2589,8 +2589,8 @@ main[data-reduced] .atmosphere {
 .ovisQuickToggle{min-height:38px;flex-shrink:0}
 .ovisQuickEditor{display:flex;gap:6px;flex-wrap:wrap}
 .ovisQuickEditor input{flex:1 1 160px;min-height:38px}
-.phone :is(.ovisQuickChip,.ovisQuickToggle,.ovisQuickDel,.ovisRunLogBar button,.ovisQuickEditor button,.ovisQuickEditor input){min-height:44px;min-width:44px}
+.phone .interior :is(button.ovisQuickChip,button.ovisQuickToggle,button.ovisQuickDel,.ovisRunLogBar button,.ovisQuickEditor button,.ovisQuickEditor input){min-height:44px;min-width:44px}
 @media (max-width: 720px){
-  .ovisQuickChip,.ovisQuickToggle,.ovisQuickDel,.ovisRunLogBar button,.ovisQuickEditor button,.ovisQuickEditor input{min-height:44px;min-width:44px;padding:8px 14px}
-  .ovisQuickDel{padding:0 10px}
+  .interior :is(button.ovisQuickChip,button.ovisQuickToggle,button.ovisQuickDel,.ovisRunLogBar button,.ovisQuickEditor button,.ovisQuickEditor input){min-height:44px;min-width:44px;padding:8px 14px}
+  .interior button.ovisQuickDel{padding:0 10px}
 }
