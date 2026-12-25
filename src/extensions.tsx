@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  api,
   branch,
   type Action,
   type ChatExtension,
@@ -106,7 +107,7 @@ export function ChatExtensions({
         ...profile,
         params: { ...(profile.params || {}) },
       };
-      const res = await act('compare', {
+      const res = await api('compare', {
         chat: thread.chat.id,
         leaf: thread.chat.leaf,
         contextId: thread.chat.contextId,
@@ -130,6 +131,8 @@ export function ChatExtensions({
         ],
       });
       if (res) close();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setComparing(false);
     }
@@ -155,7 +158,7 @@ export function ChatExtensions({
         ...profile,
         params: { ...(profile.params || {}) },
       };
-      const res = await act('compare', {
+      const res = await api('compare', {
         chat: thread.chat.id,
         leaf: thread.chat.leaf,
         contextId: thread.chat.contextId,
@@ -183,7 +186,7 @@ export function ChatExtensions({
       });
       if (res) close();
     } catch (e) {
-      setError(String(e));
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setComparingDialogue(false);
     }
