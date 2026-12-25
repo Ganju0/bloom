@@ -51,16 +51,21 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
   // output or the connection profile on the state feed.
   function launchers() {
     return all(`SELECT a.id,a.room,a.title,a.version,a.source_turn AS sourceTurn,a.chat_id AS chatId,a.html,
+      a.world_save_id AS worldSaveId,w.name AS worldSaveName,w.revision AS worldSaveRevision,a.forked_from AS forkedFrom,
       t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
       t.output_tokens AS outputTokens,t.result IS NOT NULL AS available
-      FROM vault_apps a LEFT JOIN vault_tasks t ON t.rowid=(
+      FROM vault_apps a
+      LEFT JOIN vault_world_saves w ON w.id=a.world_save_id
+      LEFT JOIN vault_tasks t ON t.rowid=(
         SELECT rowid FROM vault_tasks WHERE app=a.id AND version=a.version ORDER BY rowid DESC LIMIT 1
       ) WHERE a.deleted_at IS NULL ORDER BY a.created_at,a.id`).map(
-      ({id,room,title,version,sourceTurn,chatId,html,taskId,...metadata})=>{
+      ({id,room,title,version,sourceTurn,chatId,html,worldSaveId,worldSaveName,worldSaveRevision,forkedFrom,taskId,...metadata})=>{
         const themeColor = themeColorOf(html);
         return {
           id,room,title,version,sourceTurn,
           ...(chatId && {chatId}),
+          ...(worldSaveId && {worldSaveId, worldSaveName, worldSaveRevision}),
+          ...(forkedFrom && {forkedFrom}),
           ...(themeColor && {themeColor}),
           ...(taskId && {task:{id:taskId,...metadata}}),
         };

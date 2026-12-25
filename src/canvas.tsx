@@ -279,16 +279,25 @@ export function VaultFrame({
   app,
   reloadKey,
   onSaved,
+  onReload,
   onPort,
 }: {
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultApp,'id'|'title'|'version'>;
+  app: Pick<VaultApp, 'id' | 'title' | 'version' | 'worldSaveId' | 'worldSaveRevision'>;
   reloadKey: number;
   onSaved?: () => void;
+  onReload?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState('');
+  const [conflict, setConflict] = useState(false);
+  const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
+  useEffect(() => {
+    worldRevRef.current = app.worldSaveRevision;
+    setConflict(false);
+    setError('');
+  }, [app.id, app.worldSaveId, app.worldSaveRevision, reloadKey]);
 
   useLayoutEffect(() => {
     if (!onPort) return;
@@ -315,13 +324,33 @@ export function VaultFrame({
       try {
         const encoded = JSON.stringify(e.data.state);
         if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
-        await api('vaultSaveState', { room: roomId, appId: app.id, version: app.version, state: JSON.parse(encoded) });
+        const payload: Record<string, unknown> = {
+          room: roomId,
+          appId: app.id,
+          version: app.version,
+          state: JSON.parse(encoded),
+        };
+        if (app.worldSaveId) payload.expectedWorldRevision = worldRevRef.current;
+        const res = await api<{ worldSaveRevision?: number }>('vaultSaveState', payload);
+        if (typeof res?.worldSaveRevision === 'number') worldRevRef.current = res.worldSaveRevision;
         if (!stopped) {
           setError('');
+          setConflict(false);
           onSaved?.();
         }
       } catch (err) {
-        if (!stopped) setError(err instanceof Error ? err.message : 'App save failed.');
+        const msg = err instanceof Error ? err.message : 'App save failed.';
+        const isConflict = /changed elsewhere|conflict/i.test(msg);
+        try {
+          frame.current?.contentWindow?.postMessage(
+            { type: 'bloom:save-error', conflict: isConflict, error: msg },
+            '*',
+          );
+        } catch {}
+        if (!stopped) {
+          setConflict(isConflict);
+          setError(msg);
+        }
       }
     };
     window.addEventListener('message', receive);
@@ -329,7 +358,7 @@ export function VaultFrame({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, app.version, onSaved]);
+  }, [roomId, app.id, app.version, app.worldSaveId, onSaved]);
 
   return (
     <>
@@ -340,7 +369,33 @@ export function VaultFrame({
         key={`vault:${app.id}:${app.version}:${reloadKey}`}
         src={`/vault-app?id=${encodeURIComponent(app.id)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}`}
       />
-      {error && <small role="alert">{error}</small>}
+      {error && (
+        <div className="row" role="alert" style={{ gap: 6, padding: '4px 8px', alignItems: 'center' }}>
+          <small style={{ flex: '1 1 auto' }}>{error}</small>
+          {conflict && onReload && (
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setConflict(false);
+                onReload();
+              }}
+            >
+              Reload latest
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setError('');
+              setConflict(false);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </>
   );
 }

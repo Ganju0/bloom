@@ -341,12 +341,13 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
 });
 
 
-test('shared world saves with stale-revision guard and independent vaultForkApp', async () => {
+test('shared world saves with room authorization, strict revision guard, 409 conflict code, and independent vaultForkApp', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-world-saves-'));
   const core = createCore(join(dir, 'bloom.db'));
   try {
     const r1 = await core.action('room', { name: 'Innkeeper' });
     const r2 = await core.action('room', { name: 'Blacksmith' });
+    const r3 = await core.action('room', { name: 'Outsider' });
 
     const a1 = await core.action('vaultSaveApp', {
       room: r1.room,
@@ -358,17 +359,38 @@ test('shared world saves with stale-revision guard and independent vaultForkApp'
       title: 'Forge Ledger',
       html: '<html><body><h1>Forge v1</h1></body></html>',
     });
+    const a3 = await core.action('vaultSaveApp', {
+      room: r3.room,
+      title: 'Outsider Ledger',
+      html: '<html><body><h1>Outsider v1</h1></body></html>',
+    });
 
     // Private save on a1 before linking
     await core.action('vaultSaveState', { room: r1.room, appId: a1.app.id, state: { privateGold: 5 }, version: 1 });
 
-    // Create shared world save and link both rooms' apps
+    // Create shared world save in r1 (no r2 or r3 membership yet)
     const created = await core.action('vaultCreateWorldSave', {
+      room: r1.room,
       name: 'Oakshire Campaign',
       initialState: { gold: 100, day: 1 },
     });
     assert.equal(created.worldSave.revision, 1);
+    assert.deepEqual(created.worldSave.rooms, [r1.room]);
 
+    // Unapproved rooms cannot see or link the world save
+    const outsiderList = await core.action('vaultListWorldSaves', { room: r3.room });
+    assert.equal(outsiderList.worldSaves.some((w) => w.id === created.worldSave.id), false);
+    await assert.rejects(
+      core.action('vaultLinkWorldSave', { room: r3.room, appId: a3.app.id, worldSaveId: created.worldSave.id }),
+      /approved participant/i,
+    );
+
+    // Approve r2 as participant and link both r1 and r2 apps
+    await core.action('vaultShareWorldSave', {
+      room: r1.room,
+      worldSaveId: created.worldSave.id,
+      targetRoom: r2.room,
+    });
     const linked1 = await core.action('vaultLinkWorldSave', {
       room: r1.room,
       appId: a1.app.id,
@@ -381,8 +403,28 @@ test('shared world saves with stale-revision guard and independent vaultForkApp'
       worldSaveId: created.worldSave.id,
     });
 
-    const list = await core.action('vaultListWorldSaves', {});
-    assert.equal(list.worldSaves.find((w) => w.id === created.worldSave.id).linkedAppCount, 2);
+    const list1 = await core.action('vaultListWorldSaves', { room: r1.room });
+    assert.equal(list1.worldSaves.find((w) => w.id === created.worldSave.id).linkedAppCount, 2);
+
+    // Launcher metadata exposes worldSaveId/Name/Revision for UI
+    const launcher1 = core.state().rooms.find((r) => r.id === r1.room).vaultApps.find((v) => v.id === a1.app.id);
+    assert.equal(launcher1.worldSaveId, created.worldSave.id);
+    assert.equal(launcher1.worldSaveName, 'Oakshire Campaign');
+    assert.equal(launcher1.worldSaveRevision, 1);
+
+    // Strict expectedWorldRevision rejects omitted, null, string, and boolean coercions
+    for (const badRev of [undefined, null, '1', true, 1.5]) {
+      await assert.rejects(
+        core.action('vaultSaveState', {
+          room: r1.room,
+          appId: a1.app.id,
+          state: { gold: 0 },
+          version: 1,
+          ...(badRev !== undefined ? { expectedWorldRevision: badRev } : {}),
+        }),
+        /integer expectedWorldRevision/i,
+      );
+    }
 
     // Room 1 updates shared world save with expectedWorldRevision=1 -> bumps to 2
     const save1 = await core.action('vaultSaveState', {
@@ -399,7 +441,7 @@ test('shared world saves with stale-revision guard and independent vaultForkApp'
     assert.deepEqual(JSON.parse(loaded2.state), { gold: 140, day: 2 });
     assert.equal(loaded2.world_save_revision, 2);
 
-    // Stale-revision conflict guard rejects Room 2 writing with stale revision 1
+    // Stale-revision conflict guard rejects Room 2 writing with stale revision 1 with WORLD_SAVE_CONFLICT code (409)
     await assert.rejects(
       core.action('vaultSaveState', {
         room: r2.room,
@@ -408,7 +450,7 @@ test('shared world saves with stale-revision guard and independent vaultForkApp'
         version: 1,
         expectedWorldRevision: 1,
       }),
-      /changed elsewhere/i,
+      (err) => err?.code === 'WORLD_SAVE_CONFLICT' && /changed elsewhere/i.test(err.message),
     );
     assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
 
@@ -435,12 +477,30 @@ test('shared world saves with stale-revision guard and independent vaultForkApp'
     assert.equal(forked.app.worldSaveId, undefined);
     assert.deepEqual(JSON.parse(core.vaultApp(forked.app.id).state), { gold: 140, day: 2 });
 
+    // Fork with copyState=false starts with null state
+    const emptyFork = await core.action('vaultForkApp', {
+      room: r2.room,
+      appId: a2.app.id,
+      copyState: false,
+    });
+    assert.equal(core.vaultApp(emptyFork.app.id).state, null);
+
+    // Updating code/version on fork does NOT affect source app
+    await core.action('vaultSaveApp', {
+      room: r1.room,
+      appId: forked.app.id,
+      title: 'Independent Forge Fork',
+      html: '<html><body><h1>Fork v2</h1></body></html>',
+    });
+    assert.equal(core.vaultApp(forked.app.id).version, 2);
+    assert.equal(core.vaultApp(a2.app.id).version, 1);
+
     // Saving state on fork does NOT mutate shared world save
     await core.action('vaultSaveState', {
       room: r1.room,
       appId: forked.app.id,
       state: { gold: 0, forked: true },
-      version: 1,
+      version: 2,
     });
     assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
   } finally {

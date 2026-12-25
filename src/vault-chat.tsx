@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LinkPanel, useReceived, type Proposal } from './vault-links';
-import { api, type Chat, type VaultAppVersion, type VaultLauncher } from './api';
+import { api, type Chat, type VaultAppVersion, type VaultLauncher, type VaultWorldSave } from './api';
 import { TaskPanel, type TaskProps } from './vault-task';
 import { EditPanel } from './vault-edit';
 import { VaultFrame } from './canvas';
@@ -43,7 +43,12 @@ function formatTime(ms: number) {
 
 export function StandaloneApp(props: Props) {
   const [port, connect] = useState<MessagePort | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const inbox = useReceived(props.app, port, props.paused);
+  const reloadFrame = useCallback(() => {
+    setReloadKey((k) => k + 1);
+    void props.sync();
+  }, [props.sync]);
   return (
     <div className="standaloneHtml">
       {props.paused && (
@@ -51,8 +56,14 @@ export function StandaloneApp(props: Props) {
           <small>Chat sharing paused in Settings → Apps</small>
         </div>
       )}
-      <ChatBar key={props.app.id} {...props} inbox={inbox} port={port} />
-      <VaultFrame roomId={props.app.room} app={props.app} reloadKey={0} onPort={connect} />
+      <ChatBar key={props.app.id} {...props} inbox={inbox} port={port} onReloadFrame={reloadFrame} />
+      <VaultFrame
+        roomId={props.app.room}
+        app={props.app}
+        reloadKey={reloadKey}
+        onReload={reloadFrame}
+        onPort={connect}
+      />
     </div>
   );
 }
@@ -83,7 +94,8 @@ function ChatBar({
   setMenuOpen,
   onAlertChange,
   onDeleted,
-}: Props & { port: MessagePort | null; inbox: ReturnType<typeof useReceived> }) {
+  onReloadFrame,
+}: Props & { port: MessagePort | null; inbox: ReturnType<typeof useReceived>; onReloadFrame: () => void }) {
   const [proposal, proposeEvent] = useState<Proposal>();
   const [links, showLinks] = useState(false);
   const [taskDraft, openTask] = useState<string>();
@@ -95,6 +107,12 @@ function ChatBar({
   const [versionsErr, setVersionsErr] = useState('');
   const [deleting, setDeleting] = useState(false);
   const [forking, setForking] = useState(false);
+  const [forkOpen, setForkOpen] = useState(false);
+  const [worldOpen, setWorldOpen] = useState(false);
+  const [worldSaves, setWorldSaves] = useState<VaultWorldSave[] | null>(null);
+  const [worldBusy, setWorldBusy] = useState(false);
+  const [worldErr, setWorldErr] = useState('');
+  const [newWorldName, setNewWorldName] = useState('');
   const taskBusy = app.task?.status === 'running' || app.task?.status === 'queued';
   const [review, show] = useState(false);
   const [draft, edit] = useState('');
@@ -349,21 +367,87 @@ function ChatBar({
     }
   }
 
-  async function forkApp() {
+  async function loadWorldSaves() {
+    setWorldBusy(true);
+    setWorldErr('');
+    try {
+      const res = await api<{ worldSaves: VaultWorldSave[] }>('vaultListWorldSaves', { room: app.room });
+      if (current.current) setWorldSaves(res.worldSaves || []);
+    } catch (e) {
+      if (current.current) setWorldErr(e instanceof Error ? e.message : 'Could not load shared saves.');
+    } finally {
+      if (current.current) setWorldBusy(false);
+    }
+  }
+
+  async function createAndLinkWorldSave() {
+    const name = newWorldName.trim();
+    if (!name || worldBusy) return;
+    setWorldBusy(true);
+    setWorldErr('');
+    try {
+      const created = await api<{ worldSave: VaultWorldSave }>('vaultCreateWorldSave', {
+        room: app.room,
+        name,
+      });
+      await api('vaultLinkWorldSave', {
+        room: app.room,
+        appId: app.id,
+        worldSaveId: created.worldSave.id,
+      });
+      if (!current.current) return;
+      setNewWorldName('');
+      await sync();
+      onReloadFrame();
+      await loadWorldSaves();
+      report('Linked shared save: ' + created.worldSave.name);
+    } catch (e) {
+      if (current.current) setWorldErr(e instanceof Error ? e.message : 'Could not create shared save.');
+    } finally {
+      if (current.current) setWorldBusy(false);
+    }
+  }
+
+  async function linkToWorldSave(worldSaveId: string | null) {
+    if (worldBusy) return;
+    setWorldBusy(true);
+    setWorldErr('');
+    try {
+      await api('vaultLinkWorldSave', {
+        room: app.room,
+        appId: app.id,
+        worldSaveId,
+      });
+      if (!current.current) return;
+      await sync();
+      onReloadFrame();
+      await loadWorldSaves();
+      report(worldSaveId ? 'Linked to shared save.' : 'Switched back to private save.');
+    } catch (e) {
+      if (current.current) setWorldErr(e instanceof Error ? e.message : 'Could not update shared save link.');
+    } finally {
+      if (current.current) setWorldBusy(false);
+    }
+  }
+
+  async function forkApp(copyState: boolean) {
     if (forking) return;
     setForking(true);
     try {
-      const res = await api<{ app: { title: string } }>('vaultForkApp', {
+      const res = await api<{ app: { id: string; title: string } }>('vaultForkApp', {
         room: app.room,
         appId: app.id,
-        copyState: false,
+        copyState,
       });
+      setForkOpen(false);
       setMenuOpen(false);
       report('Forked independent copy: ' + res.app.title);
       await sync();
+      if (res.app?.id) launch(res.app.id);
     } catch (e) {
       if (current.current) {
         report(e instanceof Error ? e.message : 'Could not fork app.');
+        setForkOpen(false);
         setMenuOpen(false);
       }
     } finally {
@@ -597,6 +681,104 @@ function ChatBar({
       </section>
     );
 
+  if (worldOpen)
+    return (
+      <div className="vaultChat vaultChatOverlay" onClick={(e) => e.target === e.currentTarget && setWorldOpen(false)}>
+        <section className="panel stack compact vaultMenuPanel">
+          <div className="row">
+            <strong>Shared world save</strong>
+            <i />
+            <button type="button" className="quiet" onClick={() => setWorldOpen(false)}>
+              Close
+            </button>
+          </div>
+          <small>
+            {app.worldSaveId
+              ? `Linked to "${app.worldSaveName || 'Shared save'}" (rev ${app.worldSaveRevision ?? 1})`
+              : 'Using private app save'}
+            {app.forkedFrom ? ' · Forked copy' : ''}
+          </small>
+          {app.worldSaveId && (
+            <button
+              type="button"
+              disabled={worldBusy}
+              onClick={() => void linkToWorldSave(null)}
+            >
+              Unlink (return to private save)
+            </button>
+          )}
+          <form
+            className="row"
+            style={{ gap: 6 }}
+            onSubmit={(e) => {
+              e.preventDefault();
+              void createAndLinkWorldSave();
+            }}
+          >
+            <input
+              type="text"
+              aria-label="New shared world save name"
+              placeholder="New shared save name"
+              maxLength={80}
+              value={newWorldName}
+              disabled={worldBusy}
+              onChange={(e) => setNewWorldName(e.target.value)}
+              style={{ flex: '1 1 0', minWidth: 0 }}
+            />
+            <button type="submit" disabled={worldBusy || !newWorldName.trim()}>
+              Create & link
+            </button>
+          </form>
+          {worldSaves && worldSaves.length > 0 && (
+            <div className="stack compact">
+              <small>Approved shared saves in this room</small>
+              {worldSaves.map((ws) => (
+                <div className="row" key={ws.id} style={{ gap: 6, alignItems: 'center' }}>
+                  <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
+                    {ws.name} <small>· rev {ws.revision} · {ws.linkedAppCount} apps</small>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={worldBusy || app.worldSaveId === ws.id}
+                    onClick={() => void linkToWorldSave(ws.id)}
+                  >
+                    {app.worldSaveId === ws.id ? 'Linked' : 'Link'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+          {worldErr && <small role="alert">{worldErr}</small>}
+        </section>
+      </div>
+    );
+
+  if (forkOpen)
+    return (
+      <div className="vaultChat vaultChatOverlay" onClick={(e) => e.target === e.currentTarget && setForkOpen(false)}>
+        <section className="panel stack compact vaultMenuPanel">
+          <div className="row">
+            <strong>Fork independent copy</strong>
+            <i />
+            <button type="button" className="quiet" onClick={() => setForkOpen(false)}>
+              Close
+            </button>
+          </div>
+          <small>
+            Creates a separate app in this room with its own private save (not linked to any shared world save).
+          </small>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" disabled={forking} onClick={() => void forkApp(true)}>
+              {forking ? 'Forking…' : 'Fork with current save'}
+            </button>
+            <button type="button" className="quiet" disabled={forking} onClick={() => void forkApp(false)}>
+              Fork empty
+            </button>
+          </div>
+        </section>
+      </div>
+    );
+
   if (menuOpen)
     return (
       <div
@@ -762,11 +944,29 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
+            onClick={() => {
+              setMenuOpen(false);
+              setWorldOpen(true);
+              void loadWorldSaves();
+            }}
+          >
+            <Icon name="Layers" size={14} />
+            <span>Shared save</span>
+            <small>{app.worldSaveName ? 'Shared · ' + app.worldSaveName : 'Private'}</small>
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="vaultMenuItem"
             disabled={forking}
-            onClick={() => void forkApp()}
+            onClick={() => {
+              setMenuOpen(false);
+              setForkOpen(true);
+            }}
           >
             <Icon name="GitBranch" size={14} />
             <span>{forking ? 'Forking…' : 'Fork independent copy'}</span>
+            {app.forkedFrom && <small>Fork</small>}
           </button>
           <button
             type="button"

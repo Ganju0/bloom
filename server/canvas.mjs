@@ -67,6 +67,15 @@ CREATE TABLE IF NOT EXISTS vault_world_saves (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS vault_world_saves_updated ON vault_world_saves(updated_at DESC);
+
+CREATE TABLE IF NOT EXISTS vault_world_save_rooms (
+  world_save_id TEXT NOT NULL REFERENCES vault_world_saves(id) ON DELETE CASCADE,
+  room TEXT NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+  access TEXT NOT NULL DEFAULT 'member',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (world_save_id, room)
+);
+CREATE INDEX IF NOT EXISTS vault_world_save_rooms_room ON vault_world_save_rooms(room);
 `;
 
 const MAX_SAVE_VERSIONS = 50;
@@ -596,27 +605,44 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     if (app.world_save_id) {
       const ws = one('SELECT id, revision FROM vault_world_saves WHERE id=?', app.world_save_id);
       check(ws, 'Linked shared world save no longer exists.');
-      if (expectedWorldRevision !== undefined && expectedWorldRevision !== null) {
-        check(
-          Number(expectedWorldRevision) === ws.revision,
-          'Shared world save changed elsewhere. Reload before saving.',
-        );
+      const member = one(
+        'SELECT 1 FROM vault_world_save_rooms WHERE world_save_id=? AND room=?',
+        app.world_save_id,
+        roomId,
+      );
+      check(member, 'This room is not an approved participant in that shared world save.');
+      check(
+        typeof expectedWorldRevision === 'number' && Number.isInteger(expectedWorldRevision) && expectedWorldRevision >= 1,
+        'Shared world save requires an integer expectedWorldRevision.',
+      );
+      const upd = run(
+        'UPDATE vault_world_saves SET state=?, revision=revision+1, updated_at=? WHERE id=? AND revision=?',
+        encoded,
+        now,
+        ws.id,
+        expectedWorldRevision,
+      );
+      if (upd.changes !== 1) {
+        const err = new Error('Shared world save changed elsewhere. Reload before saving.');
+        err.code = 'WORLD_SAVE_CONFLICT';
+        throw err;
       }
-      const nextRev = ws.revision + 1;
-      run('UPDATE vault_world_saves SET state=?, revision=?, updated_at=? WHERE id=?', encoded, nextRev, now, ws.id);
       run('UPDATE vault_apps SET updated_at=? WHERE id=?', now, app.id);
-      return { saved: true, worldSaveId: ws.id, worldSaveRevision: nextRev };
+      return { saved: true, worldSaveId: ws.id, worldSaveRevision: expectedWorldRevision + 1 };
     }
     run('UPDATE vault_apps SET state=?, updated_at=? WHERE id=?', encoded, now, app.id);
     return { saved: true };
   }
 
-  function listWorldSaves() {
+  function listWorldSaves(roomId) {
+    check(typeof roomId === 'string' && roomId.trim().length > 0, 'Room is required to list shared world saves.');
     const rows = all(
       `SELECT w.id, w.name, w.state, w.revision, w.created_at, w.updated_at,
               (SELECT COUNT(*) FROM vault_apps a WHERE a.world_save_id = w.id AND a.deleted_at IS NULL) AS linked_count
        FROM vault_world_saves w
+       JOIN vault_world_save_rooms m ON m.world_save_id = w.id AND m.room = ?
        ORDER BY w.updated_at DESC`,
+      roomId,
     );
     return rows.map((w) => ({
       id: w.id,
@@ -625,12 +651,14 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       hasState: w.state != null,
       stateBytes: w.state != null ? Buffer.byteLength(w.state) : 0,
       linkedAppCount: Number(w.linked_count || 0),
+      rooms: all('SELECT room FROM vault_world_save_rooms WHERE world_save_id=? ORDER BY created_at ASC', w.id).map((r) => r.room),
       createdAt: w.created_at,
       updatedAt: w.updated_at,
     }));
   }
 
-  function createWorldSave({ name, initialState = null }) {
+  function createWorldSave({ roomId, name, initialState = null, participantRooms = [] }) {
+    check(typeof roomId === 'string' && roomId.trim().length > 0, 'Room is required to create a shared world save.');
     const cleanName = String(name || '').trim().slice(0, 80);
     check(cleanName.length > 0, 'Enter a name for the shared world save.');
     let encoded = null;
@@ -657,6 +685,24 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
       now,
     );
+    run(
+      "INSERT INTO vault_world_save_rooms(world_save_id, room, access, created_at) VALUES(?, ?, 'owner', ?)",
+      id,
+      roomId,
+      now,
+    );
+    const rooms = [roomId];
+    for (const extra of Array.isArray(participantRooms) ? participantRooms : []) {
+      if (typeof extra === 'string' && extra.trim() && extra !== roomId && !rooms.includes(extra)) {
+        run(
+          "INSERT OR IGNORE INTO vault_world_save_rooms(world_save_id, room, access, created_at) VALUES(?, ?, 'member', ?)",
+          id,
+          extra,
+          now,
+        );
+        rooms.push(extra);
+      }
+    }
     return {
       id,
       name: cleanName,
@@ -664,8 +710,30 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       hasState: encoded != null,
       stateBytes: encoded != null ? Buffer.byteLength(encoded) : 0,
       linkedAppCount: 0,
+      rooms,
       createdAt: now,
       updatedAt: now,
+    };
+  }
+
+  function shareWorldSave(roomId, worldSaveId, targetRoomId) {
+    const ws = one('SELECT id FROM vault_world_saves WHERE id=?', worldSaveId);
+    check(ws, 'Shared world save not found.');
+    const member = one(
+      'SELECT 1 FROM vault_world_save_rooms WHERE world_save_id=? AND room=?',
+      worldSaveId,
+      roomId,
+    );
+    check(member, 'This room is not an approved participant in that shared world save.');
+    run(
+      "INSERT OR IGNORE INTO vault_world_save_rooms(world_save_id, room, access, created_at) VALUES(?, ?, 'member', ?)",
+      worldSaveId,
+      targetRoomId,
+      Date.now(),
+    );
+    return {
+      id: worldSaveId,
+      rooms: all('SELECT room FROM vault_world_save_rooms WHERE world_save_id=? ORDER BY created_at ASC', worldSaveId).map((r) => r.room),
     };
   }
 
@@ -678,6 +746,12 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     }
     const ws = one('SELECT id FROM vault_world_saves WHERE id=?', worldSaveId);
     check(ws, 'Shared world save not found.');
+    const member = one(
+      'SELECT 1 FROM vault_world_save_rooms WHERE world_save_id=? AND room=?',
+      ws.id,
+      roomId,
+    );
+    check(member, 'This room is not an approved participant in that shared world save.');
     run('UPDATE vault_apps SET world_save_id=?, updated_at=? WHERE id=?', ws.id, Date.now(), app.id);
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
   }
@@ -686,7 +760,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const src = getVaultApp(appId);
     check(src && src.room === roomId && !src.deleted_at, 'Saved app not found in this room.');
     const destRoom = targetRoomId || roomId;
-    const forkTitle = String(title || `${src.title} (Fork)`).trim().slice(0, 80) || `${src.title} (Fork)`;
+    const fallbackTitle = `${src.title} (Fork)`.trim().slice(0, 80);
+    const forkTitle = String(title || '').trim().slice(0, 80) || fallbackTitle;
     const newId = randomUUID();
     const now = Date.now();
     const initialState = copyState && src.state != null ? src.state : null;
@@ -819,6 +894,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     saveVaultState,
     listWorldSaves,
     createWorldSave,
+    shareWorldSave,
     linkWorldSave,
     forkVaultApp,
     deleteVaultApp,

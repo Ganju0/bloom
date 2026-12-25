@@ -3582,7 +3582,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
 
         if (opts.apps) {
-          const srcVaultApps = all('SELECT id,title,description,html,version,state,created_at,updated_at FROM vault_apps WHERE room=? AND deleted_at IS NULL', sourceRoomId);
+          const srcVaultApps = all(
+            `SELECT a.id,a.title,a.description,a.html,a.version,COALESCE(w.state,a.state) AS state,a.created_at,a.updated_at
+             FROM vault_apps a LEFT JOIN vault_world_saves w ON w.id=a.world_save_id
+             WHERE a.room=? AND a.deleted_at IS NULL`,
+            sourceRoomId,
+          );
           for (const va of srcVaultApps) {
             const newAppId = uid();
             run(
@@ -4095,13 +4100,31 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision));
+      const res = transaction(() => canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision));
+      if (res?.worldSaveId) changed();
+      return res;
     } else if (type === 'vaultListWorldSaves') {
-      return { worldSaves: canvas.listWorldSaves() };
+      getRoom(p.room);
+      return { worldSaves: canvas.listWorldSaves(p.room) };
     } else if (type === 'vaultCreateWorldSave') {
+      getRoom(p.room);
+      const participantRooms = Array.isArray(p.participantRooms)
+        ? p.participantRooms.map((r) => getRoom(r).id)
+        : [];
       const worldSave = transaction(() =>
-        canvas.createWorldSave({ name: p.name, initialState: p.initialState ?? null }),
+        canvas.createWorldSave({
+          roomId: p.room,
+          name: p.name,
+          initialState: p.initialState ?? null,
+          participantRooms,
+        }),
       );
+      changed();
+      return { worldSave };
+    } else if (type === 'vaultShareWorldSave') {
+      getRoom(p.room);
+      getRoom(p.targetRoom);
+      const worldSave = transaction(() => canvas.shareWorldSave(p.room, p.worldSaveId, p.targetRoom));
       changed();
       return { worldSave };
     } else if (type === 'vaultLinkWorldSave') {
@@ -4910,8 +4933,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     vaultEditPreview(appId, room) {
       const st = appEdits.status({ appId, room });
       if (st.status !== 'done' || !st.html) return null;
-      const appRow = one('SELECT room,state FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', appId, room);
-      if (!appRow) return null;
+      const appRow = canvas.getVaultApp(appId);
+      if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
       return { room: appRow.room, html: st.html, state: appRow.state };
     },
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
