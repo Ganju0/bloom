@@ -151,6 +151,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
   useEffect(() => {
     const el = scrollAreaRef.current;
     if (!el) return;
+    el.scrollTop = el.scrollHeight;
     const raf = requestAnimationFrame(() => {
       el.scrollTop = el.scrollHeight;
     });

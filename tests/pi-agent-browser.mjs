@@ -1,7 +1,25 @@
 import assert from 'node:assert/strict';
 
 async function checkNoProposalOverlap(page, label) {
-  await page.waitForTimeout(80);
+  await page
+    .waitForFunction(
+      () => {
+        const root = document.querySelector('.piAgentRoot');
+        const scroll = document.querySelector('.piScrollArea');
+        const applyBtn = Array.from(document.querySelectorAll('.piProposalActions button')).find((b) =>
+          /Apply v/i.test(b.textContent || ''),
+        );
+        if (!root || !scroll || !applyBtn) return false;
+        const br = applyBtn.getBoundingClientRect();
+        const sr = scroll.getBoundingClientRect();
+        if (br.width <= 0 || br.height <= 0) return false;
+        if (br.bottom > sr.bottom + 2 || br.top < sr.top - 2) return false;
+        const hit = document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2);
+        return Boolean(hit && root.contains(hit));
+      },
+      { timeout: 1500 },
+    )
+    .catch(() => {});
   const layout = await page.evaluate(() => {
     const root = document.querySelector('.piAgentRoot');
     const scroll = document.querySelector('.piScrollArea');
@@ -143,11 +161,23 @@ export async function checkPiAgent(p, core, shot) {
       return Boolean(hit && root.contains(hit));
     });
     if (!hitInPi) {
-      const appsBtn = p.getByRole('button', { name: /^Apps$/i }).first();
-      if (await appsBtn.isVisible()) {
-        await appsBtn.click();
+      const launcherBtn = p.getByRole('button', { name: /^(Recents|Apps)$/i }).first();
+      if (await launcherBtn.isVisible()) {
+        await launcherBtn.click();
         await p.getByRole('button', { name: /Pi Agent/i }).first().click();
-        await p.waitForTimeout(150);
+        await p
+          .waitForFunction(
+            () => {
+              const root = document.querySelector('.piAgentRoot');
+              if (!root) return false;
+              const r = root.getBoundingClientRect();
+              if (r.width <= 0 || r.height <= 0) return false;
+              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+              return Boolean(hit && root.contains(hit));
+            },
+            { timeout: 1500 },
+          )
+          .catch(() => {});
       }
     }
     await p.evaluate(() => {
