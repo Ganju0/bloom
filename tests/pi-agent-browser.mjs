@@ -164,20 +164,19 @@ export async function checkPiAgent(p, core, shot) {
       const launcherBtn = p.getByRole('button', { name: /^(Recents|Apps)$/i }).first();
       if (await launcherBtn.isVisible()) {
         await launcherBtn.click();
-        await p.getByRole('button', { name: /Pi Agent/i }).first().click();
-        await p
-          .waitForFunction(
-            () => {
-              const root = document.querySelector('.piAgentRoot');
-              if (!root) return false;
-              const r = root.getBoundingClientRect();
-              if (r.width <= 0 || r.height <= 0) return false;
-              const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-              return Boolean(hit && root.contains(hit));
-            },
-            { timeout: 1500 },
-          )
-          .catch(() => {});
+        const launcher = p.locator('.shade.launcher');
+        await launcher.getByRole('button', { name: /^Pi Agent$/i }).first().click();
+        await p.waitForFunction(
+          () => {
+            const root = document.querySelector('.piAgentRoot');
+            if (!root) return false;
+            const r = root.getBoundingClientRect();
+            if (r.width <= 0 || r.height <= 0) return false;
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return Boolean(hit && root.contains(hit));
+          },
+          { timeout: 2500 },
+        );
       }
     }
     await p.evaluate(() => {
