@@ -229,7 +229,28 @@ test('app repair job spec validates inline JS syntax, detects dropped bloom hook
     });
     assert.equal(updated.app.version, 2);
   } finally {
-    core.close();
+    await core.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('validateHtmlCandidate catches unclosed scripts, broken ES modules, data-src/charset, and ignores comments/textarea', () => {
+  const unclosed = validateHtmlCandidate('<!doctype html><html><body><script>const x = 1;</body></html>');
+  assert.equal(unclosed.valid, false);
+  assert.ok(unclosed.errors.some((e) => /Unclosed <script>/i.test(e)));
+
+  const badMod = validateHtmlCandidate('<!doctype html><html><body><script type="module">function oops( {</script></body></html>');
+  assert.equal(badMod.valid, false);
+  assert.equal(badMod.scriptCount, 1);
+
+  const goodMod = validateHtmlCandidate('<!doctype html><html><body><script type="module">export const x = 1; await Promise.resolve(x);</script></body></html>');
+  assert.equal(goodMod.valid, true);
+  assert.equal(goodMod.scriptCount, 1);
+
+  const dataSrc = validateHtmlCandidate('<!doctype html><html><body><script data-src="x.js" type="text/javascript; charset=utf-8">function broken( {</script></body></html>');
+  assert.equal(dataSrc.valid, false);
+
+  const inComment = validateHtmlCandidate('<!doctype html><html><body><!-- <script>broken( {</script> --><textarea><script>broken( {</script></textarea><script>const ok = 1;</script></body></html>');
+  assert.equal(inComment.valid, true);
+  assert.equal(inComment.scriptCount, 1);
 });

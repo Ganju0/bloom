@@ -137,7 +137,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
   }
 
   async function applyEdit() {
-    if (pending || job.status !== 'done' || !job.html) return;
+    if (pending || job.status !== 'done' || !job.html || job.validation?.valid === false) return;
     setPending(true);
     setError('');
     try {
@@ -148,6 +148,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
         html: job.html,
         note: (job.instruction || instruction).trim().slice(0, 140),
         expectedVersion: app.version,
+        requireValid: true,
       });
       await api('vaultEditClear', scope).catch(() => {});
       await sync();
@@ -196,11 +197,14 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
       ) : job.status === 'done' && job.html ? (
         <>
           <div role="status">
-            Ready to apply as v{app.version + 1} · {Math.round(job.html.length / 1024)} KB
+            {job.validation?.valid === false
+              ? `Generated — fix ${job.validation.errors.length} error(s) before applying`
+              : `Ready to apply as v${app.version + 1}`}{' '}
+            · {job.html.length < 1024 ? `${job.html.length} B` : `${Math.round(job.html.length / 1024)} KB`}
             {job.outputTokens ? ` · ${job.outputTokens} out tokens` : ''}
           </div>
           {job.validation && (
-            <div className="stack compact" aria-label="Candidate validation">
+            <div id="vaultEditValidation" role="group" className="stack compact" aria-label="Candidate validation">
               <small>
                 Lines: {job.validation.prevLines} → {job.validation.nextLines} ({job.validation.deltaBytes >= 0 ? '+' : ''}
                 {job.validation.deltaBytes} B) · Scripts checked: {job.validation.scriptCount} ·{' '}
@@ -243,7 +247,8 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
               type="button"
               className="primary"
               disabled={pending || job?.validation?.valid === false}
-              title={job?.validation?.valid === false ? 'Fix reported syntax errors before applying' : undefined}
+              aria-describedby={job?.validation?.valid === false ? 'vaultEditValidation' : undefined}
+              title={job?.validation?.valid === false ? 'Fix reported validation errors before applying' : undefined}
               onClick={() => void applyEdit()}
             >
               {pending ? 'Applying…' : `Apply v${app.version + 1}`}
@@ -254,10 +259,22 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
       ) : (
         <>
           <div className="row" role="group" aria-label="Job mode">
-            <button type="button" className={mode === 'edit' ? 'primary' : ''} onClick={() => setMode('edit')}>
+            <button
+              type="button"
+              className={mode === 'edit' ? 'primary' : ''}
+              aria-pressed={mode === 'edit'}
+              disabled={pending}
+              onClick={() => setMode('edit')}
+            >
               Edit
             </button>
-            <button type="button" className={mode === 'repair' ? 'primary' : ''} onClick={() => setMode('repair')}>
+            <button
+              type="button"
+              className={mode === 'repair' ? 'primary' : ''}
+              aria-pressed={mode === 'repair'}
+              disabled={pending}
+              onClick={() => setMode('repair')}
+            >
               Repair
             </button>
           </div>

@@ -1,4 +1,5 @@
 import vm from 'node:vm';
+import * as esbuild from 'esbuild';
 import { complete } from './inference.mjs';
 import { awaitBase } from './swap-queue.mjs';
 import { extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
@@ -19,30 +20,122 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
   if (bytes > MAX_VAULT_HTML_BYTES) errors.push('HTML exceeds 512 KB limit.');
   if (!/<html[\s>]|<!doctype\s+html/i.test(html)) warnings.push('Missing <!doctype html> or <html> root tag.');
 
-  // Syntax-check inline <script> blocks without executing any code
-  const scriptRe = /<script([^>]*)>([\s\S]*?)<\/script>/gi;
+  // Single-pass O(n) HTML-aware inline <script> scanner (skips comments, <textarea>, <template>)
+  const lower = html.toLowerCase();
+  const MAX_SCRIPTS = 64;
   let scriptCount = 0;
-  let match;
-  while ((match = scriptRe.exec(html)) !== null) {
-    const attrs = match[1] || '';
-    if (/\bsrc\s*=/i.test(attrs)) continue;
-    const typeMatch = attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
-    const scriptType = (typeMatch?.[1] || '').toLowerCase();
-    if (scriptType && !['text/javascript', 'application/javascript', 'module'].includes(scriptType)) continue;
-    const body = match[2] || '';
-    if (!body.trim()) continue;
-    scriptCount++;
-    try {
-      if (scriptType === 'module') {
-        // ES modules support multi-line import/export, top-level await, and import.meta
-        // which classic vm.Script cannot accurately parse; skip classic-script syntax check.
-        continue;
-      } else {
-        new vm.Script(body, { filename: `script-${scriptCount}.js` });
-      }
-    } catch (err) {
-      errors.push(`Script #${scriptCount} syntax error: ${err instanceof Error ? err.message : String(err)}`);
+  let pos = 0;
+  while (pos < html.length) {
+    const lt = html.indexOf('<', pos);
+    if (lt < 0) break;
+    if (lower.startsWith('<!--', lt)) {
+      const end = html.indexOf('-->', lt + 4);
+      if (end < 0) break;
+      pos = end + 3;
+      continue;
     }
+    let skipped = false;
+    for (const rawTag of ['textarea', 'template']) {
+      if (lower.startsWith('<' + rawTag, lt)) {
+        const nextCh = html[lt + 1 + rawTag.length] || '';
+        if (!nextCh || /[\s/>]/.test(nextCh)) {
+          const openEnd = html.indexOf('>', lt + 1 + rawTag.length);
+          if (openEnd < 0) {
+            pos = html.length;
+          } else {
+            const closeIdx = lower.indexOf('</' + rawTag, openEnd + 1);
+            if (closeIdx < 0) {
+              pos = html.length;
+            } else {
+              const closeEnd = html.indexOf('>', closeIdx + 2 + rawTag.length);
+              pos = closeEnd < 0 ? html.length : closeEnd + 1;
+            }
+          }
+          skipped = true;
+          break;
+        }
+      }
+    }
+    if (skipped) continue;
+
+    if (lower.startsWith('<script', lt)) {
+      const nextCh = html[lt + 7] || '';
+      if (nextCh && !/[\s/>]/.test(nextCh)) {
+        pos = lt + 7;
+        continue;
+      }
+      // Scan opening tag respecting quoted attribute values
+      let i = lt + 7;
+      let quote = '';
+      let openEnd = -1;
+      while (i < html.length) {
+        const ch = html[i];
+        if (quote) {
+          if (ch === quote) quote = '';
+        } else if (ch === '"' || ch === "'") {
+          quote = ch;
+        } else if (ch === '>') {
+          openEnd = i;
+          break;
+        }
+        i++;
+      }
+      if (openEnd < 0) {
+        errors.push('Unclosed <script> opening tag.');
+        break;
+      }
+      const attrs = html.slice(lt + 7, openEnd);
+      if (/\/\s*$/.test(attrs)) {
+        pos = openEnd + 1;
+        continue;
+      }
+      // Find matching </script ... >
+      let searchFrom = openEnd + 1;
+      let closeStart = -1;
+      let closeEnd = -1;
+      while (searchFrom < html.length) {
+        const c = lower.indexOf('</script', searchFrom);
+        if (c < 0) break;
+        let k = c + 8;
+        while (k < html.length && /\s/.test(html[k])) k++;
+        if (html[k] === '>') {
+          closeStart = c;
+          closeEnd = k;
+          break;
+        }
+        searchFrom = c + 8;
+      }
+      if (closeStart < 0) {
+        errors.push('Unclosed <script> tag (missing </script>).');
+        break;
+      }
+      const body = html.slice(openEnd + 1, closeStart);
+      pos = closeEnd + 1;
+
+      if (/(?:^|\s)src\s*=/i.test(attrs)) continue;
+      const typeMatch = attrs.match(/(?:^|\s)type\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+      const rawType = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
+      const scriptType = rawType.split(';')[0].trim();
+      if (scriptType && !['text/javascript', 'application/javascript', 'module'].includes(scriptType)) continue;
+      if (!body.trim()) continue;
+      if (scriptCount >= MAX_SCRIPTS) {
+        warnings.push(`Stopped syntax checking after ${MAX_SCRIPTS} inline scripts.`);
+        break;
+      }
+      scriptCount++;
+      try {
+        if (scriptType === 'module') {
+          esbuild.transformSync(body, { loader: 'js', format: 'esm', sourcefile: `script-${scriptCount}.mjs` });
+        } else {
+          new vm.Script(body, { filename: `script-${scriptCount}.js` });
+        }
+      } catch (err) {
+        const msg = err?.errors?.[0]?.text || (err instanceof Error ? err.message : String(err));
+        errors.push(`Script #${scriptCount} syntax error: ${msg}`);
+      }
+      continue;
+    }
+    pos = lt + 1;
   }
 
   // Check preserved window.bloom hooks
@@ -75,7 +168,7 @@ export function buildRepairSpecPrompt({ title, html, mode = 'edit', instruction,
   const cleanMode = mode === 'repair' ? 'repair' : 'edit';
   const cleanErr = String(errorContext || '').trim().slice(0, 4000);
   const cleanConstraints = (Array.isArray(constraints) ? constraints : [])
-    .map((c) => String(c || '').trim())
+    .map((c) => String(c || '').trim().slice(0, 500))
     .filter(Boolean)
     .slice(0, 8);
   if (cleanMode === 'repair') {

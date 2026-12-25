@@ -1,6 +1,6 @@
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
-import { vaultEdits } from './vault-edit.mjs';
+import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
 import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
@@ -4034,6 +4034,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.room);
       if (p.install) ensure(p.chat && p.turn && typeof p.reviewedHtml === 'string', 'Review the app first.');
       let html = typeof p.html === 'string' ? p.html : '';
+      if (p.requireValid) {
+        const v = validateHtmlCandidate(html);
+        ensure(v.valid, v.errors[0] || 'Candidate HTML failed static validation.');
+      }
       let initialState = null;
       let sourceChat = null;
       let sourceTurn = null;
