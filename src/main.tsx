@@ -119,8 +119,14 @@ function Bloom() {
   const [splitThread, setSplitThread] = useState<Thread>();
   const splitRead = useRef(0);
   const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>('full');
+  const lastChatModeRef = useRef<'full' | 'compact'>('full');
+  if (chatMode === 'full' || chatMode === 'compact') lastChatModeRef.current = chatMode;
+  const lastSheetRef = useRef<'full' | 'compact'>(sheet === 'compact' ? 'compact' : 'full');
+  if (sheet === 'full' || sheet === 'compact') lastSheetRef.current = sheet;
+  const showSheet = () => setSheet(lastSheetRef.current);
   const chatOpen = chatMode !== 'hidden';
-  const setChatOpen = (next: boolean) => setChatMode((m) => (next ? (m === 'hidden' ? 'full' : m) : 'hidden'));
+  const setChatOpen = (next: boolean) =>
+    setChatMode((m) => (next ? (m === 'hidden' ? lastChatModeRef.current : m) : 'hidden'));
   const [askOpen, setAskOpen] = useState(false);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
@@ -717,7 +723,7 @@ function Bloom() {
     setSplitLeaf('');
     setSplitThread(undefined);
     setSplitThread(undefined);
-    setSheet('full');
+    showSheet();
     setChatOpen(true);
     windows([]);
     popup('');
@@ -788,7 +794,7 @@ function Bloom() {
         });
       const target = (input as { chat?: string }).chat;
       if (target && type !== 'deleteChat') await load(target);
-      if (type === 'new' && mobile) setSheet('full');
+      if (type === 'new' && mobile) showSheet();
       return result;
     } catch (e) {
       errorOf(e);
@@ -1162,7 +1168,7 @@ function Bloom() {
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
-        openChat={cid=>{choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
+        openChat={cid=>{choose(cid,room.id);if(mobile)showSheet();else setChatOpen(true);}}
         profile={requestProfile} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
@@ -1225,7 +1231,7 @@ function Bloom() {
             key={managed.chat.id}
             close={() => {
               patch('chats', { hidden: true });
-              setSheet('full');
+              showSheet();
               setChatOpen(true);
             }}
             chats={chats}
@@ -1890,7 +1896,7 @@ function Bloom() {
             active={visible}
             run={() => {
               setSheetHeight(null);
-              setSheet(sheet === 'peek' ? 'full' : 'peek');
+              setSheet(sheet === 'peek' ? lastSheetRef.current : 'peek');
             }}
           />
           {stop}

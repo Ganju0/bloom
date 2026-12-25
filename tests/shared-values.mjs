@@ -301,10 +301,27 @@ export async function checkValues(p, core, shot) {
   if (await p.locator('.pop').count()) await p.keyboard.press('Escape');
   await p.locator('.compactView').waitFor();
 
-  // Active stream survives switching between Compact and Full chat, and Stop works
+  // Desktop Hide -> Toggle chat preserves Compact mode
+  await p.locator('.compactHead button[aria-label="Hide chat"]').tap();
+  assert.equal(await p.locator('.chat.compact').count(), 0, 'Hide chat hides compact pane');
+  await p.locator('.taskbar button[aria-label="Toggle chat"]').tap();
+  await p.locator('.chat.compact').waitFor();
+
+  // Active stream survives switching between Compact and Full chat, and Stop truly aborts the running job
+  const turnsBefore = await p.evaluate(async () => {
+    const st = await (await fetch('/api/state')).json();
+    const chatId = st.chats[0].id;
+    const th = await (await fetch('/api/chat?id=' + encodeURIComponent(chatId))).json();
+    return th.turns.length;
+  });
   await composer.fill('Run slow stream now.');
   await tap('Send');
   await p.locator('.composer button.stopCompose').waitFor();
+  const runningBeforeStop = await p.evaluate(async () => {
+    const st = await (await fetch('/api/state')).json();
+    return st.jobs.some((j) => j.status === 'running');
+  });
+  assert.equal(runningBeforeStop, true, 'stream job is running before Stop');
   await tap('Full chat');
   await p.locator('.streamWrap').waitFor();
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives compact -> full');
@@ -313,6 +330,17 @@ export async function checkValues(p, core, shot) {
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives full -> compact');
   await p.locator('.composer button.stopCompose').tap();
   await p.locator('.composer button.stopCompose').waitFor({ state: 'detached' });
+  const afterStop = await p.evaluate(async () => {
+    const st = await (await fetch('/api/state')).json();
+    const chatId = st.chats[0].id;
+    const th = await (await fetch('/api/chat?id=' + encodeURIComponent(chatId))).json();
+    return {
+      running: st.jobs.some((j) => j.status === 'running'),
+      turnCount: th.turns.length,
+    };
+  });
+  assert.equal(afterStop.running, false, 'job is no longer running after Stop');
+  assert.equal(afterStop.turnCount, turnsBefore + 2, 'Stop produced exactly one user + one assistant turn (no duplicate)');
 
   // Phone viewports: 320px portrait, 390px portrait, short landscape 667x375
   for (const [vw, vh, label] of [
@@ -322,10 +350,7 @@ export async function checkValues(p, core, shot) {
   ]) {
     await p.setViewportSize({ width: vw, height: vh });
     await p.waitForTimeout(120);
-    if ((await p.locator('.chat.compact').count()) === 0) {
-      await p.locator('button[aria-label="Compact chat"]').first().tap();
-      await p.locator('.chat.compact').waitFor();
-    }
+    assert.equal(await p.locator('.chat.compact').count(), 1, `compact mode persists without fallback at ${label}`);
     assert.ok(await p.locator('.compactView').isVisible(), `compactView visible at ${label}`);
     assert.ok(await composer.isVisible(), `composer visible at ${label}`);
     assert.equal(
