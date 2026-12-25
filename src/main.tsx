@@ -13,7 +13,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
-import { cycleWindowFocus, gridRects } from './desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
@@ -49,7 +49,7 @@ import { LlamaSwapApp } from './llamaswap';
 import { Ovis } from './ovis';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
-import { Badge, Btn, Pop, Window, type Win } from './ui';
+import { Badge, Btn, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
@@ -103,6 +103,16 @@ function Bloom() {
     iosInputs: typeof savedPrefs?.iosInputs === 'boolean' ? savedPrefs.iosInputs : uiDefaults.iosInputs,
   };
   const [hiddenApps, hide] = usePref<Record<string, AppId[]>>('hiddenApps', {});
+  type SavedArrangement = {
+    wins: Win[];
+    chatFrames?: (Rect | null)[];
+    chatOpen?: boolean;
+  };
+  const [arrangements, setArrangements] = usePref<Record<string, SavedArrangement>>(
+    'windowArrangements',
+    {},
+  );
+  const [arrangementChat, setArrangementChat] = useState('');
   const [pins, pin] = usePref<AppId[]>('pins', [
     'rooms',
     'models',
@@ -187,7 +197,249 @@ function Bloom() {
   );
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
+  const forceOpenChatRef = useRef<string | null>(null);
+  const suppressedSnapRef = useRef<{ chatId: string; sig: string } | null>(null);
+  const pendingSplitExitRef = useRef(false);
+  const arrangementChatRef = useRef(arrangementChat);
+  arrangementChatRef.current = arrangementChat;
+  const navIntentTokenRef = useRef(0);
+  const roomVisitEpochRef = useRef(0);
+  const localCursorInvalidationRef = useRef(0);
+  const localCursorNextSeqRef = useRef(0);
+  const localCursorAcceptedSeqRef = useRef(0);
+  const lastEffectiveRoomRef = useRef<string | undefined>(room?.id);
+  if (room?.id && lastEffectiveRoomRef.current && room.id !== lastEffectiveRoomRef.current) {
+    ++roomVisitEpochRef.current;
+  }
+  if (room?.id) lastEffectiveRoomRef.current = room.id;
+  const wasSplitRef = useRef(false);
+  const splitBaselineRef = useRef<Map<string, string>>(new Map());
+  const splitEditedWinsRef = useRef<Set<string>>(new Set());
+
+  const isFiniteRect = (r: unknown): r is { x: number; y: number; w: number; h: number } =>
+    !!r &&
+    typeof r === 'object' &&
+    !Array.isArray(r) &&
+    typeof (r as { x?: unknown }).x === 'number' &&
+    typeof (r as { y?: unknown }).y === 'number' &&
+    typeof (r as { w?: unknown }).w === 'number' &&
+    typeof (r as { h?: unknown }).h === 'number' &&
+    Number.isFinite((r as { x: number }).x) &&
+    Number.isFinite((r as { y: number }).y) &&
+    Number.isFinite((r as { w: number }).w) &&
+    Number.isFinite((r as { h: number }).h);
+
+  const winGeomKey = (w: { rect: unknown; restore?: unknown }) =>
+    JSON.stringify({ rect: w.rect, restore: isFiniteRect(w.restore) ? w.restore : null });
+
+  const seedSplitBaseline = (winList: Array<{ id: string; rect: unknown; restore?: unknown }>) => {
+    splitBaselineRef.current.clear();
+    splitEditedWinsRef.current.clear();
+    for (const w of winList) {
+      splitBaselineRef.current.set(w.id, winGeomKey(w));
+    }
+  };
+
+  const readSavedArrangement = (
+    map: unknown,
+    chatId: string,
+  ): SavedArrangement | undefined => {
+    if (!chatId || !map || typeof map !== 'object' || Array.isArray(map)) return undefined;
+    const entry = (map as Record<string, unknown>)[chatId];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return undefined;
+    return entry as SavedArrangement;
+  };
+
+  useEffect(() => {
+    if (!other) {
+      if (split && data && room) {
+        exitSplit(true);
+        return;
+      }
+      wasSplitRef.current = false;
+      splitBaselineRef.current.clear();
+      splitEditedWinsRef.current.clear();
+    }
+  }, [other, id, split, data, room?.id]);
+
+  // Restore saved per-chat window arrangement when switching primary chats or rooms.
+  useEffect(() => {
+    if (!data || !room || !id) return;
+    if (arrangementChat === id) return;
+    pendingSplitExitRef.current = false;
+    const saved = readSavedArrangement(arrangements, id);
+    if (saved) {
+      const forced = forceOpenChatRef.current === id;
+      const nextChatOpen =
+        other || forced ? true : typeof saved.chatOpen === 'boolean' ? saved.chatOpen : true;
+      if (forced) forceOpenChatRef.current = null;
+      const restoreRight = nextChatOpen ? width + 12 + (other ? 376 : 0) : 0;
+      const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
+      const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
+      const nextWins = normalized.wins as Win[];
+      const nextFrames = other ? [] : normalized.chatFrames.slice(0, 1);
+      suppressedSnapRef.current = {
+        chatId: id,
+        sig: JSON.stringify(serializeWindowArrangement(nextWins, nextFrames, nextChatOpen)),
+      };
+      if (other) {
+        wasSplitRef.current = true;
+        seedSplitBaseline(nextWins);
+      } else {
+        wasSplitRef.current = false;
+        splitBaselineRef.current.clear();
+        splitEditedWinsRef.current.clear();
+      }
+      windows(nextWins);
+      desktop.restore(normalized.chatFrames);
+      setChatOpen(nextChatOpen);
+    } else {
+      if (forceOpenChatRef.current === id) forceOpenChatRef.current = null;
+      suppressedSnapRef.current = {
+        chatId: id,
+        sig: JSON.stringify(serializeWindowArrangement([], [], true)),
+      };
+      if (other) {
+        wasSplitRef.current = true;
+        seedSplitBaseline([]);
+      } else {
+        wasSplitRef.current = false;
+        splitBaselineRef.current.clear();
+        splitEditedWinsRef.current.clear();
+      }
+      windows([]);
+      desktop.reset();
+      setChatOpen(true);
+    }
+    arrangementChatRef.current = id;
+    setArrangementChat(id);
+  }, [data, room?.id, id, arrangementChat, other]);
+
+  // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
+  useEffect(() => {
+    if (!id || arrangementChat !== id) return;
+    if (pendingSplitExitRef.current) {
+      pendingSplitExitRef.current = false;
+      return;
+    }
+    const framesToSave = other ? [] : desktop.frames.slice(0, 1);
+    const snap = serializeWindowArrangement(wins, framesToSave, chatOpen);
+    if (suppressedSnapRef.current) {
+      const sup = suppressedSnapRef.current;
+      suppressedSnapRef.current = null;
+      if (sup.chatId === id && sup.sig === JSON.stringify(snap)) return;
+    }
+    let editedIds: Set<string> = new Set();
+    if (other) {
+      if (!wasSplitRef.current) {
+        wasSplitRef.current = true;
+        seedSplitBaseline(snap.wins as Win[]);
+      } else {
+        for (const w of snap.wins as Win[]) {
+          const key = winGeomKey(w);
+          if (!splitBaselineRef.current.has(w.id)) {
+            splitBaselineRef.current.set(w.id, key);
+            splitEditedWinsRef.current.add(w.id);
+          } else if (splitBaselineRef.current.get(w.id) !== key) {
+            splitEditedWinsRef.current.add(w.id);
+          }
+        }
+      }
+      editedIds = new Set(splitEditedWinsRef.current);
+    } else {
+      wasSplitRef.current = false;
+      splitBaselineRef.current.clear();
+      splitEditedWinsRef.current.clear();
+    }
+    setArrangements((prev) => {
+      const base: Record<string, SavedArrangement> =
+        prev && typeof prev === 'object' && !Array.isArray(prev) ? prev : {};
+      const prevSnap = readSavedArrangement(base, id);
+      let mergedWins = snap.wins as Win[];
+      if (other && prevSnap && Array.isArray(prevSnap.wins) && prevSnap.wins.length) {
+        const prevCanonical = new Map<string, Win>();
+        for (const item of prevSnap.wins) {
+          if (item && typeof item === 'object' && typeof item.id === 'string' && isFiniteRect(item.rect)) {
+            prevCanonical.set(item.id, item as Win);
+          }
+        }
+        mergedWins = mergedWins.map((w) => {
+          const canon = prevCanonical.get(w.id);
+          if (!canon || editedIds.has(w.id)) return w;
+          const { restore: _dropRestore, ...restWin } = w;
+          return {
+            ...restWin,
+            rect: canon.rect,
+            ...(isFiniteRect(canon.restore) ? { restore: canon.restore } : {}),
+          };
+        });
+      }
+      const prevChatOpen = typeof prevSnap?.chatOpen === 'boolean' ? prevSnap.chatOpen : true;
+      const prevChatFrames =
+        prevSnap && Array.isArray(prevSnap.chatFrames) && prevSnap.chatFrames.length
+          ? prevSnap.chatFrames
+          : undefined;
+      const merged: SavedArrangement = other
+        ? {
+            wins: mergedWins,
+            ...(prevChatFrames ? { chatFrames: prevChatFrames } : {}),
+            chatOpen: prevChatOpen,
+          }
+        : (snap as SavedArrangement);
+      const isDefault =
+        merged.wins.length === 0 && !merged.chatFrames && merged.chatOpen === true;
+      if (isDefault) {
+        if (!base[id]) return base;
+        const next = { ...base };
+        delete next[id];
+        return next;
+      }
+      const serialized = JSON.stringify(merged);
+      if (JSON.stringify(prevSnap) === serialized) return base;
+      const next: Record<string, SavedArrangement> = { ...base };
+      delete next[id];
+      next[id] = merged;
+      const keys = Object.keys(next);
+      if (keys.length > 100) {
+        for (const oldKey of keys.slice(0, keys.length - 100)) {
+          if (oldKey !== id) delete next[oldKey];
+        }
+      }
+      return next;
+    });
+  }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
   const [owner, attachTo] = useState('');
+  const splitCreatingRef = useRef<number | null>(null);
+  const deletedChatsRef = useRef<Set<string>>(new Set());
+  const stateApplyGenRef = useRef(0);
+  const latestArrangementStateRef = useRef({
+    id,
+    other,
+    split,
+    splitLeaf,
+    roomId: room?.id || '',
+    arrangements,
+    ids,
+    wins,
+    width,
+    owner,
+    mobile,
+    chatIds: new Set<string>(chats.map((c) => c.id)),
+  });
+  latestArrangementStateRef.current = {
+    id,
+    other,
+    split,
+    splitLeaf,
+    roomId: room?.id || '',
+    arrangements,
+    ids,
+    wins,
+    width,
+    owner,
+    mobile,
+    chatIds: new Set<string>(chats.map((c) => c.id)),
+  };
   const [appOwners, assign] = useState<Record<string, string>>({});
   const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
   const second = !mobile && appOwners.chats === 'second' && other && otherThread;
@@ -196,6 +448,7 @@ function Bloom() {
   const thread = threads[id];
   const managed = second || thread;
   const navigation = useRef(0);
+  const secondaryNavigation = useRef(0);
   useEffect(() => {
     if (id && room && !chosen[room.id])
       setChosen((prev) => ({ ...prev, [room.id]: prev[room.id] || id }));
@@ -639,8 +892,13 @@ function Bloom() {
     try {
       const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit);
       const thread = withCheckpoint(result, read.patch);
-      if (reads.current.get(key) === read)
-        setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
+      if (!deletedChatsRef.current.has(key)) {
+        if (reads.current.get(key) === read) {
+          setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
+        } else {
+          setThreads((prev) => (prev[key] ? prev : { ...prev, [key]: thread }));
+        }
+      }
       if (key === views.current.id && views.current.splitLeaf) {
         const leaf = views.current.splitLeaf;
         const token = ++splitRead.current;
@@ -667,6 +925,7 @@ function Bloom() {
   function refresh() {
     const request = api<Data>('state').then((d) => {
       if (stateRequest.current !== request) return;
+      ++stateApplyGenRef.current;
       setData(d);
       alert((prev) => (prev === 'Server unavailable' ? '' : prev));
     });
@@ -688,34 +947,53 @@ function Bloom() {
       request = stateRequest.current;
     }
   }
-  const choose = async (key: string, rid = room?.id || '', secondary = false) => {
-    const n = ++navigation.current;
+  const choose = async (key: string, rid?: string, secondary = false): Promise<boolean> => {
+    const targetRid = rid || latestArrangementStateRef.current.roomId;
+    const navRef = secondary ? secondaryNavigation : navigation;
+    const n = ++navRef.current;
     try {
       if (!threads[key]) await load(key);
     } catch (e) {
       errorOf(e);
-      return;
+      return false;
     }
-    if (n !== navigation.current) return;
-    if (secondary && key !== id) {
+    if (n !== navRef.current) return false;
+    const cur = latestArrangementStateRef.current;
+    const curIdValid = !!cur.id && cur.chatIds.has(cur.id);
+    const curOtherValid = !!cur.other && cur.chatIds.has(cur.other);
+    if (secondary && key !== cur.id) {
+      ++localCursorInvalidationRef.current;
       setOpened((prev) => ({
         ...prev,
-        [rid]: Array.from(new Set([...(prev[rid] || []), ...(other ? [other] : []), key])),
+        [targetRid]: Array.from(
+          new Set([...(prev[targetRid] || []), ...(curOtherValid ? [cur.other!] : []), key]),
+        ),
       }));
       setSplit(key);
-      return;
+      return true;
     }
-    if (secondary && other) {
-      setSplit(id);
-      key = other;
+    if (secondary && curOtherValid) {
+      ++localCursorInvalidationRef.current;
+      setSplit(curIdValid ? cur.id! : '');
+      key = cur.other!;
     }
 
-    setChosen((prev) => ({ ...prev, [rid]: key }));
+    setChosen((prev) => ({ ...prev, [targetRid]: key }));
     setOpened((prev) => ({
       ...prev,
-      [rid]: Array.from(new Set([...(prev[rid] || []), ...(room?.id === rid && id ? [id] : []), key])),
+      [targetRid]: Array.from(
+        new Set([
+          ...(prev[targetRid] || []),
+          ...(cur.roomId === targetRid && curIdValid ? [cur.id!] : []),
+          key,
+        ]),
+      ),
     }));
-    if (key === other) setSplit(id);
+    if (key === cur.other) {
+      ++localCursorInvalidationRef.current;
+      setSplit(curIdValid ? cur.id! : '');
+    }
+    return true;
   };
   const canLeaveEditor = (key:string) => window.dispatchEvent(new Event('bloom-leave-'+key,{cancelable:true}));
   const canLeaveBooks = () => window.dispatchEvent(new Event('bloom-leave-books', { cancelable: true }));
@@ -724,7 +1002,17 @@ function Bloom() {
   const enter = (rid: string) => {
     if (!canLeaveModels() || !canLeaveBooks() || !canLeaveEditor('files') || !canLeaveEditor('notes')) return;
     resetSwapTab();
+    ++roomVisitEpochRef.current;
     ++navigation.current;
+    ++secondaryNavigation.current;
+    ++localCursorInvalidationRef.current;
+    arrangementChatRef.current = '';
+    pendingSplitExitRef.current = false;
+    suppressedSnapRef.current = null;
+    splitCreatingRef.current = null;
+    wasSplitRef.current = false;
+    splitBaselineRef.current.clear();
+    splitEditedWinsRef.current.clear();
     desktop.reset();
     setRoom(rid);
     setRequestedDraft(undefined);
@@ -735,13 +1023,42 @@ function Bloom() {
     splitRead.current++;
     setSplitLeaf('');
     setSplitThread(undefined);
-    setSplitThread(undefined);
     showSheet();
     setChatOpen(true);
+    setArrangementChat('');
     windows([]);
     popup('');
   };
+  const openChatIntent = async (cid: string, targetRoom?: string) => {
+    const resolvedRoom = targetRoom || latestArrangementStateRef.current.roomId;
+    const token = ++navIntentTokenRef.current;
+    forceOpenChatRef.current = cid;
+    try {
+      const ok = await choose(cid, resolvedRoom);
+      if (!ok || navIntentTokenRef.current !== token) {
+        if (navIntentTokenRef.current === token && forceOpenChatRef.current === cid) {
+          forceOpenChatRef.current = null;
+        }
+        return;
+      }
+      const cur = latestArrangementStateRef.current;
+      if (!resolvedRoom || resolvedRoom === cur.roomId) {
+        if (cur.mobile) showSheet();
+        else setChatOpen(true);
+      }
+    } finally {
+      if (
+        navIntentTokenRef.current === token &&
+        cid === latestArrangementStateRef.current.id &&
+        arrangementChatRef.current === cid
+      ) {
+        forceOpenChatRef.current = null;
+      }
+    }
+  };
   const openSplitBranch = async (chatId: string, leafId: string) => {
+    ++secondaryNavigation.current;
+    ++localCursorInvalidationRef.current;
     desktop.reset();
     setChatOpen(true);
     setSplit(chatId);
@@ -760,13 +1077,44 @@ function Bloom() {
     else if (!roomId && room) setRoom(room.id);
   }, [roomId, room?.id, data?.trashedRooms]);
   const perform = async (type: string, input: object = {}, secondary = false) => {
+    const originEpoch = roomVisitEpochRef.current;
+    const originNav = navigation.current;
+    const originSecondaryNav = secondaryNavigation.current;
+    const originSplit = latestArrangementStateRef.current.split;
+    const originRoom = latestArrangementStateRef.current.roomId;
     try {
       alert('');
       const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
+      const originInvalidation = localCursorInvalidationRef.current;
+      const originSeq = localCursor ? ++localCursorNextSeqRef.current : 0;
+      const originChatId = id;
       const result = await api(type, localCursor ? { ...input, local: true } : input);
       if (localCursor && result?.leaf) {
+        const cur1 = latestArrangementStateRef.current;
+        if (
+          roomVisitEpochRef.current !== originEpoch ||
+          localCursorInvalidationRef.current !== originInvalidation ||
+          cur1.id !== originChatId ||
+          cur1.split !== originChatId ||
+          !cur1.splitLeaf ||
+          originSeq < localCursorAcceptedSeqRef.current
+        ) {
+          return result;
+        }
+        localCursorAcceptedSeqRef.current = originSeq;
+        const t = await api<Thread>('thread?id=' + originChatId + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
+        const cur2 = latestArrangementStateRef.current;
+        if (
+          roomVisitEpochRef.current !== originEpoch ||
+          localCursorInvalidationRef.current !== originInvalidation ||
+          cur2.id !== originChatId ||
+          cur2.split !== originChatId ||
+          !cur2.splitLeaf ||
+          originSeq < localCursorAcceptedSeqRef.current
+        ) {
+          return result;
+        }
         setSplitLeaf(result.leaf);
-        const t = await api<Thread>('thread?id=' + id + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
         setSplitThread(t);
         return result;
       }
@@ -782,24 +1130,129 @@ function Bloom() {
         await Promise.all([refresh(), ...panes.map(load)]);
         return result;
       }
+      let deletedSplitChat = false;
+      let deletedWasPrimary = false;
       if (type === 'deleteChat' && result.deleted) {
         const deleted = result.deleted;
-        const rid = result.room || room?.id || '';
+        deletedChatsRef.current.add(deleted);
+        const rid = result.room || originRoom;
+        const sameVisit = roomVisitEpochRef.current === originEpoch;
+        const userChangedSecondary =
+          secondaryNavigation.current !== originSecondaryNav ||
+          latestArrangementStateRef.current.split !== originSplit;
+        deletedWasPrimary = sameVisit && deleted === latestArrangementStateRef.current.id;
         setOpened((prev) => ({
           ...prev,
           [rid]: (prev[rid] || []).filter((x) => x !== deleted),
         }));
-        if (split === deleted) setSplit('');
+        setChosen((prev) => {
+          if (prev[rid] !== deleted) return prev;
+          const next = { ...prev };
+          delete next[rid];
+          return next;
+        });
+        setArrangements((prev) => {
+          if (!Object.hasOwn(prev, deleted)) return prev;
+          const next = { ...prev };
+          delete next[deleted];
+          return next;
+        });
+        if (sameVisit) {
+          if (latestArrangementStateRef.current.split === deleted) {
+            deletedSplitChat = true;
+            exitSplit();
+          } else if (!userChangedSecondary) {
+            ++secondaryNavigation.current;
+          }
+        }
+        stateRequest.current = Promise.resolve();
+        setData((prev) => {
+          if (!prev) return prev;
+          const filtered = prev.chats.filter((c) => c.id !== deleted);
+          const replacementId = result.chat;
+          const targetRoom = result.room || rid;
+          const roomHasChats = filtered.some((c) => c.room === targetRoom);
+          if (!replacementId || roomHasChats || filtered.some((c) => c.id === replacementId)) {
+            return { ...prev, chats: filtered };
+          }
+          const seedChat: Data['chats'][number] = {
+            id: replacementId,
+            room: targetRoom,
+            title: 'New chat',
+            leaf: '',
+            note: '',
+            updated: Date.now(),
+            persona: '',
+          };
+          return { ...prev, chats: [seedChat, ...filtered] };
+        });
         setThreads((prev) => {
           const next = { ...prev };
           delete next[deleted];
           return next;
         });
       }
-      if (result.chat && type !== 'generate') await load(result.chat);
-      await refresh();
-      if (result.room && result.room !== room?.id) enter(result.room);
-      if (result.chat && type !== 'generate') await choose(result.chat, result.room, secondary);
+      if (type === 'deleteChat') {
+        const hydrateStateGen = stateApplyGenRef.current;
+        const refreshReq = refresh();
+        const refreshOutcome = refreshReq.then(
+          () => ({ ok: true as const }),
+          (error) => ({ ok: false as const, error }),
+        );
+        if (result.chat) {
+          try {
+            const loaded = await load(result.chat);
+            if (
+              loaded?.chat &&
+              !deletedChatsRef.current.has(loaded.chat.id) &&
+              stateApplyGenRef.current === hydrateStateGen
+            ) {
+              setThreads((prev) => (prev[loaded.chat.id] ? prev : { ...prev, [loaded.chat.id]: loaded }));
+              setData((prev) => {
+                if (!prev || deletedChatsRef.current.has(loaded.chat.id) || stateApplyGenRef.current !== hydrateStateGen) {
+                  return prev;
+                }
+                const idx = prev.chats.findIndex((c) => c.id === loaded.chat.id);
+                if (idx >= 0) {
+                  const existing = prev.chats[idx];
+                  if (existing.leaf && (existing.updated || 0) > (loaded.chat.updated || 0)) {
+                    return prev;
+                  }
+                  const nextChats = prev.chats.slice();
+                  nextChats[idx] = loaded.chat;
+                  return { ...prev, chats: nextChats };
+                }
+                return { ...prev, chats: [loaded.chat, ...prev.chats] };
+              });
+            }
+          } catch (e) {
+            if (!deletedChatsRef.current.has(result.chat)) errorOf(e);
+          }
+        }
+        const outcome = await refreshOutcome;
+        if (!outcome.ok && stateRequest.current === refreshReq) errorOf(outcome.error);
+      } else {
+        if (result.chat && type !== 'generate') await load(result.chat);
+        await refresh();
+      }
+      const userSwitchedRoom = roomVisitEpochRef.current !== originEpoch;
+      const userSwitchedPrimary = navigation.current !== originNav;
+      const userSwitchedSecondary =
+        secondaryNavigation.current !== originSecondaryNav ||
+        latestArrangementStateRef.current.split !== originSplit ||
+        !latestArrangementStateRef.current.split;
+      if (!userSwitchedRoom) {
+        if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
+        if (result.chat && type !== 'generate') {
+          if (secondary && !deletedWasPrimary) {
+            if (!deletedSplitChat && (type !== 'deleteChat' || !userSwitchedSecondary)) {
+              await choose(result.chat, result.room, true);
+            }
+          } else if (type !== 'deleteChat' || !userSwitchedPrimary) {
+            await openChatIntent(result.chat, result.room);
+          }
+        }
+      }
       if (type === 'branch')
         notify({
           id: (input as { chat: string }).chat,
@@ -1182,7 +1635,7 @@ function Bloom() {
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
-        openChat={cid=>{choose(cid,room.id);if(mobile)showSheet();else setChatOpen(true);}}
+        openChat={cid=>{void openChatIntent(cid,room.id);}}
         profile={requestProfile} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
@@ -1252,7 +1705,7 @@ function Bloom() {
             thread={managed}
             profile={{ ...profile(choice ? choice.baseRef : '', tune, choice?.capacity), provider: engine }}
             activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
-            choose={(key) => choose(key, rid, !!second)}
+            choose={(key) => (second ? choose(key, rid, true) : openChatIntent(key, rid))}
             openSplit={!mobile ? (chatId, turnId) => void openSplitBranch(chatId, turnId) : undefined}
             act={second ? secondAct : act}
           />
@@ -1392,28 +1845,81 @@ function Bloom() {
       }
     }
   };
-  async function toggleSplit() {
-    desktop.reset();
-    if (other) {
-      if (owner === 'second') popup('');
-      setSplit('');
-      splitRead.current++;
+  function exitSplit(fromEffect = false) {
+    const cur = latestArrangementStateRef.current;
+    ++secondaryNavigation.current;
+    ++localCursorInvalidationRef.current;
+    wasSplitRef.current = false;
+    splitBaselineRef.current.clear();
+    splitEditedWinsRef.current.clear();
+    if (cur.owner === 'second') popup('');
+    const saved = readSavedArrangement(cur.arrangements, cur.id);
+    if (fromEffect) pendingSplitExitRef.current = true;
+    if (saved) {
+      const nextChatOpen = typeof saved.chatOpen === 'boolean' ? saved.chatOpen : true;
+      const restoreRight = nextChatOpen ? cur.width + 12 : 0;
+      const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
+      const normalized = normalizeWindowArrangement(saved, cur.ids, innerWidth, innerHeight, restoreWide);
+      const nextWins = normalized.wins as Win[];
+      if (cur.id) {
+        suppressedSnapRef.current = {
+          chatId: cur.id,
+          sig: JSON.stringify(
+            serializeWindowArrangement(nextWins, normalized.chatFrames.slice(0, 1), nextChatOpen),
+          ),
+        };
+      }
+      windows(nextWins);
+      desktop.restore(normalized.chatFrames);
+      setChatOpen(nextChatOpen);
+    } else {
+      if (cur.id) {
+        suppressedSnapRef.current = {
+          chatId: cur.id,
+          sig: JSON.stringify(serializeWindowArrangement(cur.wins, [], true)),
+        };
+      }
+      desktop.reset();
+      setChatOpen(true);
+    }
+    setSplit('');
+    splitRead.current++;
     setSplitLeaf('');
     setSplitThread(undefined);
-      setSplitThread(undefined);
+  }
+  async function toggleSplit() {
+    if (other) {
+      exitSplit();
       return;
     }
-    setChatOpen(true);
+    if (splitCreatingRef.current !== null) return;
+    const token = ++secondaryNavigation.current;
+    const originRoom = latestArrangementStateRef.current.roomId;
     const next = chats.find((c) => c.id !== id);
-    if (next) setSplit(next.id);
-    else
+    if (next) {
+      desktop.reset();
+      setChatOpen(true);
+      setSplit(next.id);
+    } else {
+      splitCreatingRef.current = token;
       try {
-        const r = await api('new', { room: room!.id });
+        const r = await api('new', { room: originRoom });
         await refresh();
-        setSplit(r.chat!);
+        if (
+          secondaryNavigation.current === token &&
+          latestArrangementStateRef.current.roomId === originRoom &&
+          r.chat
+        ) {
+          desktop.reset();
+          setChatOpen(true);
+          setSplit(r.chat);
+        }
       } catch (e) {
-        errorOf(e);
+        if (secondaryNavigation.current === token) errorOf(e);
+      } finally {
+        if (splitCreatingRef.current === token) splitCreatingRef.current = null;
       }
+    }
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
@@ -1606,14 +2112,23 @@ function Bloom() {
             ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
             : tabs.filter((k) => mobile || k !== other)
         }
-        choose={(k) => choose(k, rid, secondary)}
+        choose={(k) => (secondary ? choose(k, rid, true) : openChatIntent(k, rid))}
         closeTab={(k) => {
           const rest = tabs.filter((x) => x !== k);
-          if (k === other) setSplit(rest.find((x) => x !== id) || '');
+          if (k === other) {
+            const nextOther = rest.find((x) => x !== id);
+            if (nextOther) {
+              ++secondaryNavigation.current;
+              ++localCursorInvalidationRef.current;
+              setSplit(nextOther);
+            } else {
+              exitSplit();
+            }
+          }
           setOpened({ ...opened, [room!.id]: rest });
           if (k === id) {
             const next = rest.find((x) => x !== other);
-            if (next) setChosen((prev) => ({ ...prev, [rid]: next }));
+            if (next) void openChatIntent(next, rid);
           }
         }}
         split={!!other}
@@ -2274,7 +2789,7 @@ function Bloom() {
               const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
               if (c) {
                 enter(c.room);
-                choose(c.id, c.room);
+                void openChatIntent(c.id, c.room);
               }
             }
             notify(undefined);

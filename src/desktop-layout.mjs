@@ -80,3 +80,151 @@ export function cycleWindowFocus(wins, direction = 1) {
   const last = rotated[rotated.length - 1];
   return [...rotated.slice(0, -1), { ...last, hidden: false }];
 }
+
+/**
+ * Clamp a floating window rect inside the current desktop viewport (above the taskbar).
+ * Guarantees width/height fit on smaller screens or after window resize/rotation.
+ * @param {{ x: number; y: number; w: number; h: number }} rect
+ * @param {number} viewportW
+ * @param {number} viewportH
+ * @param {number} [taskbarH]
+ * @param {number} [minW]
+ * @param {number} [minH]
+ * @returns {{ x: number; y: number; w: number; h: number }}
+ */
+export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 34, minW = 280, minH = 180) {
+  const maxW = Math.max(0, Math.floor(Number(viewportW) || 1280));
+  const maxH = Math.max(0, Math.floor((Number(viewportH) || 720) - taskbarH));
+  const effMinW = Math.min(minW, maxW);
+  const effMinH = Math.min(minH, maxH);
+  const rawW = Number(rect?.w);
+  const rawH = Number(rect?.h);
+  const w = Math.round(Math.min(maxW, Math.max(effMinW, Number.isFinite(rawW) ? rawW : effMinW)));
+  const h = Math.round(Math.min(maxH, Math.max(effMinH, Number.isFinite(rawH) ? rawH : effMinH)));
+  const rawX = Number(rect?.x);
+  const rawY = Number(rect?.y);
+  const x = Math.round(Math.max(0, Math.min(Number.isFinite(rawX) ? rawX : 0, maxW - w)));
+  const y = Math.round(Math.max(0, Math.min(Number.isFinite(rawY) ? rawY : 0, maxH - h)));
+  return { x, y, w, h };
+}
+
+/**
+ * Normalize a persisted per-chat window arrangement against currently installed app IDs
+ * and the active viewport dimensions.
+ * @param {any} raw
+ * @param {Iterable<string>} allowedIds
+ * @param {number} viewportW
+ * @param {number} viewportH
+ * @returns {{ wins: Array<{ id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean; fullscreen?: boolean; restore?: { x: number; y: number; w: number; h: number } }>; chatFrames: Array<{ x: number; y: number; w: number; h: number } | undefined>; chatOpen: boolean }}
+ */
+export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH, workspaceW = viewportW) {
+  const allowed = new Set(allowedIds || []);
+  const seen = new Set();
+  const wins = [];
+  const winAreaW = Number.isFinite(Number(workspaceW)) && Number(workspaceW) > 0 ? Number(workspaceW) : viewportW;
+  if (raw && Array.isArray(raw.wins)) {
+    for (const item of raw.wins) {
+      if (!item || typeof item.id !== 'string' || !allowed.has(item.id) || seen.has(item.id)) continue;
+      seen.add(item.id);
+      const entry = {
+        id: item.id,
+        rect: clampWindowRect(item.rect, winAreaW, viewportH),
+      };
+      if (item.hidden) entry.hidden = true;
+      if (item.fullscreen) entry.fullscreen = true;
+      if (
+        item.restore &&
+        typeof item.restore === 'object' &&
+        !Array.isArray(item.restore) &&
+        typeof item.restore.x === 'number' &&
+        typeof item.restore.y === 'number' &&
+        typeof item.restore.w === 'number' &&
+        typeof item.restore.h === 'number' &&
+        Number.isFinite(item.restore.x) &&
+        Number.isFinite(item.restore.y) &&
+        Number.isFinite(item.restore.w) &&
+        Number.isFinite(item.restore.h)
+      ) {
+        entry.restore = clampWindowRect(item.restore, winAreaW, viewportH);
+      }
+      wins.push(entry);
+    }
+  }
+  const chatFrames = [];
+  if (raw && Array.isArray(raw.chatFrames)) {
+    for (let i = 0; i < Math.min(2, raw.chatFrames.length); i++) {
+      const f = raw.chatFrames[i];
+      if (f && typeof f === 'object' && Number.isFinite(Number(f.w)) && Number.isFinite(Number(f.h))) {
+        chatFrames[i] = clampWindowRect(f, viewportW, viewportH, 40, 326, 240);
+      } else {
+        chatFrames[i] = undefined;
+      }
+    }
+    if (chatFrames[0] && chatFrames[1]) {
+      const p0 = chatFrames[0];
+      const maxW0 = Math.max(326, viewportW - 344);
+      const cw0 = Math.min(p0.w, maxW0);
+      const minX0 = Math.max(6, Math.min(viewportW - cw0 - 6, 338));
+      const x0 = Math.min(Math.max(p0.x, minX0), Math.max(minX0, viewportW - cw0 - 6));
+      chatFrames[0] = { ...p0, x: x0, w: cw0 };
+      const p1 = chatFrames[1];
+      const availW1 = Math.max(326, x0 - 12);
+      const cw1 = Math.min(p1.w, availW1);
+      const maxX1 = Math.max(6, x0 - cw1 - 6);
+      const x1 = Math.min(Math.max(p1.x, 6), maxX1);
+      chatFrames[1] = { ...p1, x: x1, w: cw1 };
+    }
+  }
+  const chatOpen = raw && typeof raw.chatOpen === 'boolean' ? raw.chatOpen : true;
+  return { wins, chatFrames, chatOpen };
+}
+
+/**
+ * Serialize open desktop windows and chat pane frames for per-chat persistence.
+ * @param {Array<any>} wins
+ * @param {Array<any>} chatFrames
+ * @param {boolean} chatOpen
+ */
+export function serializeWindowArrangement(wins, chatFrames = [], chatOpen = true) {
+  const cleanWins = Array.isArray(wins)
+    ? wins.map((w) => ({
+        id: w.id,
+        rect: {
+          x: Math.round(w.rect.x),
+          y: Math.round(w.rect.y),
+          w: Math.round(w.rect.w),
+          h: Math.round(w.rect.h),
+        },
+        ...(w.hidden ? { hidden: true } : {}),
+        ...(w.fullscreen ? { fullscreen: true } : {}),
+        ...(w.restore
+          ? {
+              restore: {
+                x: Math.round(w.restore.x),
+                y: Math.round(w.restore.y),
+                w: Math.round(w.restore.w),
+                h: Math.round(w.restore.h),
+              },
+            }
+          : {}),
+      }))
+    : [];
+  const cleanFrames = Array.isArray(chatFrames)
+    ? chatFrames.slice(0, 2).map((f) =>
+        f
+          ? {
+              x: Math.round(f.x),
+              y: Math.round(f.y),
+              w: Math.round(f.w),
+              h: Math.round(f.h),
+            }
+          : null,
+      )
+    : [];
+  const hasFrames = cleanFrames.some(Boolean);
+  return {
+    wins: cleanWins,
+    ...(hasFrames ? { chatFrames: cleanFrames } : {}),
+    chatOpen: !!chatOpen,
+  };
+}

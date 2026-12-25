@@ -307,10 +307,10 @@ export function Window({
         aria-label={title}
         style={{
           display: win.hidden ? 'none' : 'flex',
-          left: Math.max(0, Math.min(x, innerWidth - w)),
-          top: Math.max(0, Math.min(y, innerHeight - h - 34)),
-          width: w,
-          height: h,
+          left: Math.max(0, Math.min(x, Math.max(0, innerWidth - Math.min(w, innerWidth)))),
+          top: Math.max(0, Math.min(y, Math.max(0, innerHeight - 34 - Math.min(h, Math.max(120, innerHeight - 34))))),
+          width: Math.min(w, Math.max(120, innerWidth)),
+          height: Math.min(h, Math.max(120, innerHeight - 34)),
           ...(themeColor ? ({ '--app-theme': themeColor } as React.CSSProperties) : {}),
         }}
         onPointerDownCapture={focus}

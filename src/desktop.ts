@@ -7,22 +7,50 @@ export function useChatWindows(split: boolean, width: number) {
   const [focused, focus] = useState(0);
   const w = clamp(width, 326, innerWidth - (split ? 388 : 12));
   const height = innerHeight - 46;
+  function computePrimaryRect(): Rect {
+    const orig0 = { x: innerWidth - w - 6, y: 6, w, h: height };
+    const saved0 = frames[0] || orig0;
+    const maxW0 = Math.max(326, innerWidth - (split ? 344 : 12));
+    const cw0 = clamp(saved0.w, 326, maxW0);
+    const ch0 = clamp(saved0.h, 240, height);
+    const minX0 = split ? Math.max(6, Math.min(innerWidth - cw0 - 6, 338)) : 6;
+    return {
+      x: clamp(saved0.x, minX0, Math.max(minX0, innerWidth - cw0 - 6)),
+      y: clamp(saved0.y, 6, Math.max(6, innerHeight - ch0 - 40)),
+      w: cw0,
+      h: ch0,
+    };
+  }
   function frame(index: number) {
-    const original = {
-      x: index ? innerWidth - w - 382 : innerWidth - w - 6,
-      y: 6,
-      w: index ? 370 : w,
-      h: height,
-    };
-    const saved = frames[index] || original;
-    const cw = clamp(saved.w, 326, innerWidth - 12),
-      ch = clamp(saved.h, 240, height);
-    const rect = {
-      x: clamp(saved.x, 6, innerWidth - cw - 6),
-      y: clamp(saved.y, 6, innerHeight - ch - 40),
-      w: cw,
-      h: ch,
-    };
+    const primaryRect = computePrimaryRect();
+    let rect: Rect;
+    let minX = 6;
+    let maxRight = innerWidth - 6;
+    if (index === 0) {
+      rect = primaryRect;
+      minX = split ? Math.max(6, Math.min(innerWidth - rect.w - 6, 338)) : 6;
+      maxRight = innerWidth - 6;
+    } else {
+      const availW = Math.max(326, primaryRect.x - 12);
+      const orig1 = {
+        x: Math.max(6, primaryRect.x - Math.min(370, availW) - 6),
+        y: 6,
+        w: Math.min(370, availW),
+        h: height,
+      };
+      const saved1 = frames[1] || orig1;
+      const cw1 = clamp(saved1.w, 326, availW);
+      const ch1 = clamp(saved1.h, 240, height);
+      const maxX1 = Math.max(6, primaryRect.x - cw1 - 6);
+      rect = {
+        x: clamp(saved1.x, 6, maxX1),
+        y: clamp(saved1.y, 6, Math.max(6, innerHeight - ch1 - 40)),
+        w: cw1,
+        h: ch1,
+      };
+      minX = 6;
+      maxRight = Math.max(minX + 326, primaryRect.x - 6);
+    }
     const update = (r?: Rect) =>
       set((prev) => {
         const next = prev.slice();
@@ -40,13 +68,13 @@ export function useChatWindows(split: boolean, width: number) {
         if (!edge && Math.hypot(dx, dy) < 3) return;
         const r = { ...rect };
         if (edge === 'left') {
-          r.x = clamp(r.x + dx, 6, r.x + r.w - 326);
+          r.x = clamp(r.x + dx, minX, r.x + r.w - 326);
           r.w += rect.x - r.x;
         } else if (edge === 'corner') {
-          r.w = clamp(r.w + dx, 326, innerWidth - r.x - 6);
+          r.w = clamp(r.w + dx, 326, Math.max(326, maxRight - r.x));
           r.h = clamp(r.h + dy, 240, innerHeight - r.y - 40);
         } else {
-          r.x = clamp(r.x + dx, 6, innerWidth - r.w - 6);
+          r.x = clamp(r.x + dx, minX, Math.max(minX, maxRight - r.w));
           r.y = clamp(r.y + dy, 6, innerHeight - r.h - 40);
         }
         update(r);
@@ -83,6 +111,11 @@ export function useChatWindows(split: boolean, width: number) {
   }
   return {
     frame,
+    frames,
+    restore: (saved?: (Rect | undefined)[]) => {
+      set(Array.isArray(saved) ? saved.slice(0, 2) : []);
+      focus(0);
+    },
     reset: () => {
       set([]);
       focus(0);

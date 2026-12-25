@@ -57,3 +57,80 @@ test('cycleWindowFocus visits every visible window deterministically forward and
   assert.equal(next[0].hidden, true);
   assert.equal(next.at(-1).id, 'x');
 });
+
+import {
+  clampWindowRect,
+  normalizeWindowArrangement,
+  serializeWindowArrangement,
+} from '../src/desktop-layout.mjs';
+
+test('clampWindowRect fits oversized or offscreen saved rects inside a smaller viewport', () => {
+  const r = clampWindowRect({ x: 1100, y: 700, w: 960, h: 820 }, 800, 600);
+  assert.ok(r.w <= 800 && r.h <= 600 - 34);
+  assert.ok(r.x >= 0 && r.x + r.w <= 800);
+  assert.ok(r.y >= 0 && r.y + r.h <= 600 - 34);
+
+  const neg = clampWindowRect({ x: -50, y: -20, w: 100, h: 80 }, 1280, 720);
+  assert.equal(neg.x, 0);
+  assert.equal(neg.y, 0);
+  assert.equal(neg.w, 280);
+  assert.equal(neg.h, 180);
+});
+
+test('normalizeWindowArrangement filters uninstalled apps, deduplicates, clamps rects, and round-trips', () => {
+  const snap = serializeWindowArrangement(
+    [
+      { id: 'notes', rect: { x: 1200, y: 650, w: 900, h: 700 }, hidden: true },
+      { id: 'notes', rect: { x: 10, y: 10, w: 400, h: 300 } },
+      { id: 'removed-vault-app', rect: { x: 20, y: 20, w: 400, h: 300 } },
+      { id: 'files', rect: { x: 40, y: 50, w: 500, h: 400 }, restore: { x: 1000, y: 500, w: 800, h: 600 } },
+    ],
+    [{ x: 900, y: 10, w: 500, h: 700 }, undefined],
+    false,
+  );
+  const norm = normalizeWindowArrangement(snap, ['notes', 'files'], 800, 600);
+  assert.equal(norm.wins.length, 2);
+  assert.deepEqual(norm.wins.map((w) => w.id), ['notes', 'files']);
+  assert.equal(norm.wins[0].hidden, true);
+  assert.ok(norm.wins[0].rect.x + norm.wins[0].rect.w <= 800);
+  assert.ok(norm.wins[1].restore.x + norm.wins[1].restore.w <= 800);
+  assert.equal(norm.chatOpen, false);
+  assert.ok(norm.chatFrames[0] && norm.chatFrames[0].x + norm.chatFrames[0].w <= 800);
+  assert.equal(norm.chatFrames[1], undefined);
+});
+
+test('normalizeWindowArrangement clamps split chatFrames as a non-overlapping pair on narrow viewports', () => {
+  const saved = {
+    wins: [],
+    chatFrames: [
+      { x: 840, y: 6, w: 436, h: 754 },
+      { x: 450, y: 6, w: 370, h: 754 },
+    ],
+    chatOpen: true,
+  };
+  const norm = normalizeWindowArrangement(saved, ['notes'], 900, 800, 900);
+  assert.ok(norm.chatFrames[0] && norm.chatFrames[1]);
+  assert.ok(norm.chatFrames[1].x + norm.chatFrames[1].w + 6 <= norm.chatFrames[0].x);
+});
+
+test('normalizeWindowArrangement ignores malformed nested restore values', () => {
+  const normalized = normalizeWindowArrangement(
+    {
+      wins: [
+        { id: 'notes', rect: { x: 10, y: 20, w: 400, h: 300 }, restore: {} },
+        { id: 'files', rect: { x: 30, y: 40, w: 400, h: 300 }, restore: [1, 2, 3, 4] },
+        { id: 'books', rect: { x: 50, y: 60, w: 400, h: 300 }, restore: { x: 10, y: 20 } },
+        { id: 'tools', rect: { x: 70, y: 80, w: 400, h: 300 }, restore: { x: 12, y: 24, w: 320, h: 240 } },
+      ],
+      chatOpen: true,
+    },
+    ['notes', 'files', 'books', 'tools'],
+    1280,
+    800,
+    900,
+  );
+  assert.equal(normalized.wins.find((w) => w.id === 'notes')?.restore, undefined);
+  assert.equal(normalized.wins.find((w) => w.id === 'files')?.restore, undefined);
+  assert.equal(normalized.wins.find((w) => w.id === 'books')?.restore, undefined);
+  assert.deepEqual(normalized.wins.find((w) => w.id === 'tools')?.restore, { x: 12, y: 24, w: 320, h: 240 });
+});
