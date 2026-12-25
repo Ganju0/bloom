@@ -183,7 +183,9 @@ function Bloom() {
   arrangementChatRef.current = arrangementChat;
   const navIntentTokenRef = useRef(0);
   const roomVisitEpochRef = useRef(0);
-  const localCursorTokenRef = useRef(0);
+  const localCursorInvalidationRef = useRef(0);
+  const localCursorNextSeqRef = useRef(0);
+  const localCursorAcceptedSeqRef = useRef(0);
   const lastEffectiveRoomRef = useRef<string | undefined>(room?.id);
   if (room?.id && lastEffectiveRoomRef.current && room.id !== lastEffectiveRoomRef.current) {
     ++roomVisitEpochRef.current;
@@ -391,6 +393,7 @@ function Bloom() {
     id,
     other,
     split,
+    splitLeaf,
     roomId: room?.id || '',
     arrangements,
     ids,
@@ -404,6 +407,7 @@ function Bloom() {
     id,
     other,
     split,
+    splitLeaf,
     roomId: room?.id || '',
     arrangements,
     ids,
@@ -929,6 +933,7 @@ function Bloom() {
     const curIdValid = !!cur.id && cur.chatIds.has(cur.id);
     const curOtherValid = !!cur.other && cur.chatIds.has(cur.other);
     if (secondary && key !== cur.id) {
+      ++localCursorInvalidationRef.current;
       setOpened((prev) => ({
         ...prev,
         [targetRid]: Array.from(
@@ -939,6 +944,7 @@ function Bloom() {
       return true;
     }
     if (secondary && curOtherValid) {
+      ++localCursorInvalidationRef.current;
       setSplit(curIdValid ? cur.id! : '');
       key = cur.other!;
     }
@@ -954,7 +960,10 @@ function Bloom() {
         ]),
       ),
     }));
-    if (key === cur.other) setSplit(curIdValid ? cur.id! : '');
+    if (key === cur.other) {
+      ++localCursorInvalidationRef.current;
+      setSplit(curIdValid ? cur.id! : '');
+    }
     return true;
   };
   const canLeaveEditor = (key:string) => window.dispatchEvent(new Event('bloom-leave-'+key,{cancelable:true}));
@@ -967,7 +976,7 @@ function Bloom() {
     ++roomVisitEpochRef.current;
     ++navigation.current;
     ++secondaryNavigation.current;
-    ++localCursorTokenRef.current;
+    ++localCursorInvalidationRef.current;
     arrangementChatRef.current = '';
     pendingSplitExitRef.current = false;
     suppressedSnapRef.current = null;
@@ -1019,7 +1028,7 @@ function Bloom() {
   };
   const openSplitBranch = async (chatId: string, leafId: string) => {
     ++secondaryNavigation.current;
-    ++localCursorTokenRef.current;
+    ++localCursorInvalidationRef.current;
     desktop.reset();
     setChatOpen(true);
     setSplit(chatId);
@@ -1040,19 +1049,39 @@ function Bloom() {
   const perform = async (type: string, input: object = {}, secondary = false) => {
     const originEpoch = roomVisitEpochRef.current;
     const originNav = navigation.current;
+    const originSecondaryNav = secondaryNavigation.current;
+    const originSplit = latestArrangementStateRef.current.split;
     const originRoom = latestArrangementStateRef.current.roomId;
     try {
       alert('');
       const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
-      const cursorToken = localCursor ? ++localCursorTokenRef.current : localCursorTokenRef.current;
+      const originInvalidation = localCursorInvalidationRef.current;
+      const originSeq = localCursor ? ++localCursorNextSeqRef.current : 0;
       const originChatId = id;
       const result = await api(type, localCursor ? { ...input, local: true } : input);
       if (localCursor && result?.leaf) {
-        if (roomVisitEpochRef.current !== originEpoch || localCursorTokenRef.current !== cursorToken) {
+        const cur1 = latestArrangementStateRef.current;
+        if (
+          roomVisitEpochRef.current !== originEpoch ||
+          localCursorInvalidationRef.current !== originInvalidation ||
+          cur1.id !== originChatId ||
+          cur1.split !== originChatId ||
+          !cur1.splitLeaf ||
+          originSeq < localCursorAcceptedSeqRef.current
+        ) {
           return result;
         }
+        localCursorAcceptedSeqRef.current = originSeq;
         const t = await api<Thread>('thread?id=' + originChatId + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
-        if (roomVisitEpochRef.current !== originEpoch || localCursorTokenRef.current !== cursorToken) {
+        const cur2 = latestArrangementStateRef.current;
+        if (
+          roomVisitEpochRef.current !== originEpoch ||
+          localCursorInvalidationRef.current !== originInvalidation ||
+          cur2.id !== originChatId ||
+          cur2.split !== originChatId ||
+          !cur2.splitLeaf ||
+          originSeq < localCursorAcceptedSeqRef.current
+        ) {
           return result;
         }
         setSplitLeaf(result.leaf);
@@ -1077,6 +1106,9 @@ function Bloom() {
         const deleted = result.deleted;
         const rid = result.room || originRoom;
         const sameVisit = roomVisitEpochRef.current === originEpoch;
+        const userChangedSecondary =
+          secondaryNavigation.current !== originSecondaryNav ||
+          latestArrangementStateRef.current.split !== originSplit;
         deletedWasPrimary = sameVisit && deleted === latestArrangementStateRef.current.id;
         setOpened((prev) => ({
           ...prev,
@@ -1098,7 +1130,7 @@ function Bloom() {
           if (latestArrangementStateRef.current.split === deleted) {
             deletedSplitChat = true;
             exitSplit();
-          } else {
+          } else if (!userChangedSecondary) {
             ++secondaryNavigation.current;
           }
         }
@@ -1112,12 +1144,18 @@ function Bloom() {
       await refresh();
       const userSwitchedRoom = roomVisitEpochRef.current !== originEpoch;
       const userSwitchedPrimary = navigation.current !== originNav;
+      const userSwitchedSecondary =
+        secondaryNavigation.current !== originSecondaryNav ||
+        latestArrangementStateRef.current.split !== originSplit ||
+        !latestArrangementStateRef.current.split;
       if (!userSwitchedRoom) {
         if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
         if (result.chat && type !== 'generate') {
           if (secondary && !deletedWasPrimary) {
-            if (!deletedSplitChat) await choose(result.chat, result.room, true);
-          } else if (type !== 'deleteChat' || deletedWasPrimary || !userSwitchedPrimary) {
+            if (!deletedSplitChat && (type !== 'deleteChat' || !userSwitchedSecondary)) {
+              await choose(result.chat, result.room, true);
+            }
+          } else if (type !== 'deleteChat' || !userSwitchedPrimary) {
             await openChatIntent(result.chat, result.room);
           }
         }
@@ -1716,7 +1754,7 @@ function Bloom() {
   function exitSplit(fromEffect = false) {
     const cur = latestArrangementStateRef.current;
     ++secondaryNavigation.current;
-    ++localCursorTokenRef.current;
+    ++localCursorInvalidationRef.current;
     wasSplitRef.current = false;
     splitBaselineRef.current.clear();
     splitEditedWinsRef.current.clear();
@@ -1968,6 +2006,7 @@ function Bloom() {
             const nextOther = rest.find((x) => x !== id);
             if (nextOther) {
               ++secondaryNavigation.current;
+              ++localCursorInvalidationRef.current;
               setSplit(nextOther);
             } else {
               exitSplit();
