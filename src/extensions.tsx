@@ -97,7 +97,7 @@ export function ChatExtensions({
   };
 
   const runComparison = async () => {
-    if (!validRange || !latestAssistant || !profile.connection || !profile.model || running || paused)
+    if (comparing || comparingDialogue || !validRange || !latestAssistant || !profile.connection || !profile.model || running || paused)
       return;
     setError('');
     setNotice('');

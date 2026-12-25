@@ -4215,8 +4215,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const gsRow = one('SELECT data FROM generation_settings WHERE job=?', p.job);
           const restoredRow = !gsRow ? one('SELECT data FROM restored_runs WHERE id=? AND chat=?', p.job, chat.id) : null;
           const gs = gsRow ? JSON.parse(gsRow.data) : restoredRow?.data ? JSON.parse(restoredRow.data) : null;
+          const extEffects = gs?.extensionEffects?.length
+            ? gs.extensionEffects
+            : gs?.settings?.extensionEffects;
           const withExt = (rep) =>
-            rep && gs?.extensionEffects?.length ? { ...rep, extensionEffects: gs.extensionEffects } : rep;
+            rep && extEffects?.length ? { ...rep, extensionEffects: extEffects } : rep;
           const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
             JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
           if (saved) {
