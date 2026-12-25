@@ -30,12 +30,13 @@ export type CompareDraftEntry = {
   tuning?: Tuning;
   label?: string;
   variant?: string;
+  extension?: Candidate['extension'];
 };
 
 export type CompareTarget = {
   comparison?: Comparison;
   turn?: Turn;
-  seed?: { choiceId?: string; tuning?: Partial<Tuning>; label?: string };
+  seed?: { choiceId?: string; tuning?: Partial<Tuning>; label?: string; extension?: Candidate['extension'] };
 };
 
 export type FocusedComparison = {
@@ -208,7 +209,7 @@ export function Compare({
     selectedChoice.id === currentModel;
   const needsVariant =
     !!selectedChoice &&
-    (modified || existingLanes.has(selectedChoice.id) || sameAsOriginal);
+    (modified || existingLanes.has(selectedChoice.id) || sameAsOriginal || !!target.seed?.extension);
   const effectiveLabel =
     customLabel.trim() ||
     (selectedChoice ? autoVariantLabel(selectedChoice, baseTuning, draftTuning) : '');
@@ -228,6 +229,7 @@ export function Compare({
             tuning: modified ? draftTuning : undefined,
             label: customLabel.trim() || (modified ? effectiveLabel : undefined),
             variant,
+            ...(target.seed?.extension ? { extension: target.seed.extension } : {}),
           },
         ],
         target,

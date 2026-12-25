@@ -1124,6 +1124,7 @@ function Bloom() {
       preset: typeof entry === 'string' || !entry.tuning ? item.custom?.id : undefined,
       updated: typeof entry === 'string' || !entry.tuning ? item.custom?.updated : undefined,
       ...(typeof entry !== 'string' && entry.variant ? { variant: entry.variant } : {}),
+    ...(typeof entry !== 'string' && entry.extension ? { extension: entry.extension } : {}),
       ...(typeof entry !== 'string' && entry.label ? { label: entry.label } : {}),
       ...(typeof entry !== 'string' && entry.tuning ? { tuning: effectiveTuning } : {}),
       pre: prefs.instructions,
@@ -1510,6 +1511,7 @@ function Bloom() {
             choiceId: base?.id || ref,
             tuning: item.tuning || (base ? tuningOf(base) : undefined),
             label: '',
+            ...(item.extension ? { extension: item.extension } : {}),
           });
           attachTo(secondary ? 'second' : 'first');
           popup('compare:' + group.id);

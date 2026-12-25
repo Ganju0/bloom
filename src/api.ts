@@ -426,7 +426,7 @@ export type Candidate = {
   tuning?: Partial<Tuning>;
   cost?: number;
   error?: string;
-  extension?: { id: string; config: Record<string, number> };
+  extension?: { id: string; config: Record<string, number | string> };
   extensionEffects?: ExtensionEffect[];
 };
 export type ExtensionEffect = {
@@ -437,8 +437,8 @@ export type ExtensionEffect = {
   field: string;
   range?: [number, number];
   step?: number;
-  value: number | null;
-  replaced: number | null;
+  value: number | string | null;
+  replaced: number | string | null;
   reason: string;
 };
 export type ChatExtension = {
@@ -450,11 +450,11 @@ export type ChatExtension = {
   scope: 'off' | 'branch' | 'chat';
   active: boolean;
   anchorTurn: string | null;
-  config: { min: number; max: number; step: number };
+  config: Record<string, number | string>;
   lastEffect: {
     field: string;
-    value: number;
-    replaced: number | null;
+    value: number | string;
+    replaced: number | string | null;
     range: [number, number] | null;
     job: string | null;
     mode: string;

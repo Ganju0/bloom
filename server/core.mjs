@@ -1255,11 +1255,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
         const savedTuning =
           selection.tuning && typeof selection.tuning === 'object' ? selection.tuning : undefined;
+        const priorMatch = !selection.extension
+          ? candidates.find(
+              (c) =>
+                c.extension &&
+                c.connection === resolved.conn.id &&
+                c.model === resolved.profile.model &&
+                (c.preset || null) === (resolved.profile.preset || null) &&
+                (c.variant || null) === (variantId || null),
+            )
+          : null;
+        const rawExt = selection.extension || priorMatch?.extension;
         const extension =
-          selection.extension && typeof selection.extension === 'object' && typeof selection.extension.id === 'string'
+          rawExt && typeof rawExt === 'object' && typeof rawExt.id === 'string'
             ? {
-                id: selection.extension.id,
-                config: normalizeExtensionConfig(selection.extension.id, selection.extension.config || selection.extension),
+                id: rawExt.id,
+                config: normalizeExtensionConfig(rawExt.id, rawExt.config || rawExt),
               }
             : undefined;
         return { resolved, parent, scope, name, variantId, savedTuning, extension, speaker: groupContext?.speaker };
@@ -1279,13 +1290,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
         }
       }
+      if (!staging) ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
       const rounds = staging ? [{ round: 1 }] : comparisonRounds(candidates, plans, repeats);
       const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
       for (const plan of plans) {
         const { conn, profile, engine, supported } = plan.resolved;
+        let planAdditions = null;
         for (const round of rounds) {
           let extensionEffects;
-          if (plan.extension && !staging && !extPaused) {
+          if (plan.extension && !extPaused && (!staging || plan.extension.id === 'dialogue-example')) {
             const prepped = prepareTurnRequest({
               profile,
               engine,
@@ -1295,6 +1308,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               paused: false,
             });
             if (prepped.extensionEffects.length) extensionEffects = prepped.extensionEffects;
+            if (prepped.promptAdditions && Object.keys(prepped.promptAdditions).length) {
+              planAdditions = prepped.promptAdditions;
+            }
           }
           candidates.push({
             name: plan.name,
@@ -1310,7 +1326,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             ...round,
           });
         }
-        plan.variant = comparisonVariant(frozen, plan.resolved.profile);
+        plan.variant = comparisonVariant(frozen, plan.resolved.profile, planAdditions);
         plan.report = comparisonReport(frozen, plan.variant);
         ensure(plan.report.input + Math.max(1, plan.report.reserve) <= plan.report.context,
           plan.name + ' needs a larger context or smaller reply limit.');
@@ -4275,9 +4291,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const path = pathTo(chat.id, chat.leaf, chat);
         if (p.job) {
           const gsRow = one('SELECT data FROM generation_settings WHERE job=?', p.job);
-          const gs = gsRow ? JSON.parse(gsRow.data) : null;
+          const restoredRow = !gsRow ? one('SELECT data FROM restored_runs WHERE id=? AND chat=?', p.job, chat.id) : null;
+          const gs = gsRow ? JSON.parse(gsRow.data) : restoredRow?.data ? JSON.parse(restoredRow.data) : null;
+          const extEffects = gs?.extensionEffects?.length
+            ? gs.extensionEffects
+            : gs?.settings?.extensionEffects;
           const withExt = (rep) =>
-            rep && gs?.extensionEffects?.length ? { ...rep, extensionEffects: gs.extensionEffects } : rep;
+            rep && extEffects?.length ? { ...rep, extensionEffects: extEffects } : rep;
           const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
             JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
           if (saved) {

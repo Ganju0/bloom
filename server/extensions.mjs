@@ -27,6 +27,16 @@ export const BUILTIN_EXTENSIONS = [
       'Draws one temperature inside your chosen range before each intended run and records the exact value in Prompt & settings.',
     defaults: { min: 0.6, max: 0.9, step: 0.05 },
   },
+  {
+    id: 'dialogue-example',
+    name: 'Dialogue example',
+    version: '1.0.0',
+    parameter: 'dialogueExample',
+    compareOnly: true,
+    description:
+      'Adds one approved user/character dialogue example to a single comparison variant and preserves the exact input for Inspect and restart.',
+    defaults: { user: '', assistant: '' },
+  },
 ];
 
 const catalogById = new Map(BUILTIN_EXTENSIONS.map((e) => [e.id, e]));
@@ -50,6 +60,20 @@ export function normalizeExtensionConfig(extensionId, raw) {
     if (step < 0.01 || step > 0.5)
       throw Error('Choose a temperature step between 0.01 and 0.5.');
     return { min: round4(min), max: round4(max), step: round4(step) };
+  }
+  if (extensionId === 'dialogue-example') {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    for (const key of ['user', 'assistant']) {
+      if (src[key] !== undefined && src[key] !== null && typeof src[key] !== 'string')
+        throw Error('Dialogue example fields must be text.');
+    }
+    const user = typeof src.user === 'string' ? src.user.trim() : '';
+    const assistant = typeof src.assistant === 'string' ? src.assistant.trim() : '';
+    if (user.length > 4000 || assistant.length > 4000)
+      throw Error('Dialogue example fields must be 4000 characters or fewer.');
+    if (!user && !assistant)
+      throw Error('Provide at least a user line or character reply for the dialogue example.');
+    return { user, assistant };
   }
   return {};
 }
@@ -78,20 +102,32 @@ export function prepareTurnRequest({
   previewOnly = false,
   rng = Math.random,
 }) {
+  const formatDialogueExample = (cfg) => {
+    const lines = [];
+    if (cfg.user) lines.push(`{{user}}: ${cfg.user}`);
+    if (cfg.assistant) lines.push(`{{char}}: ${cfg.assistant}`);
+    return lines.join('\n');
+  };
+
   const auxiliary = mode === 'title' || mode === 'summary';
   if (auxiliary) {
-    return { profile, extensionEffects: [] };
+    return { profile, extensionEffects: [], promptAdditions: {} };
   }
 
   if (paused) {
-    return { profile, extensionEffects: [] };
+    return { profile, extensionEffects: [], promptAdditions: {} };
   }
 
   // Replaying an already-drawn run (e.g., staged comparison execution or Inspect)
   if (Array.isArray(precomputedEffects) && precomputedEffects.length > 0) {
     const nextParams = { ...(profile.params || {}) };
+    const promptAdditions = {};
     const owners = new Map();
     for (const eff of precomputedEffects) {
+      const effMeta = catalogById.get(eff.id);
+      if (effMeta?.compareOnly && mode !== 'compare') {
+        throw Error(`${effMeta.name} applies to comparison variants only.`);
+      }
       if (owners.has(eff.field)) {
         throw Error(
           `Conflicting extensions for "${eff.field}": ${owners.get(eff.field)} and ${eff.name}. Disable one before running.`,
@@ -101,25 +137,33 @@ export function prepareTurnRequest({
       if (eff.field === 'temperature' && typeof eff.value === 'number') {
         nextParams.temperature = eff.value;
       }
+      if (eff.field === 'dialogueExample' && typeof eff.value === 'string' && eff.value) {
+        promptAdditions.dialogueExample = eff.value;
+      }
     }
     const validated = parameters(engine, nextParams, mode === 'continue', supported);
     return {
       profile: { ...profile, params: validated },
       extensionEffects: precomputedEffects,
+      promptAdditions,
     };
   }
 
   if (paused || !Array.isArray(activeExtensions) || activeExtensions.length === 0) {
-    return { profile, extensionEffects: [] };
+    return { profile, extensionEffects: [], promptAdditions: {} };
   }
 
   const nextParams = { ...(profile.params || {}) };
+  const promptAdditions = {};
   const owners = new Map();
   const extensionEffects = [];
 
   for (const ext of activeExtensions) {
     const meta = catalogById.get(ext.id);
     if (!meta) continue;
+    if (meta.compareOnly && (mode !== 'compare' || ext.scope !== 'compare')) {
+      throw Error(`${meta.name} applies to comparison variants only.`);
+    }
     const field = meta.parameter;
     if (owners.has(field)) {
       throw Error(
@@ -150,6 +194,20 @@ export function prepareTurnRequest({
             : `Will draw temperature from ${cfg.min}–${cfg.max} (step ${cfg.step})` +
               (replaced !== null ? ` replacing ${replaced}` : ''),
       });
+    } else if (ext.id === 'dialogue-example') {
+      const cfg = normalizeExtensionConfig(ext.id, ext.config);
+      const formatted = formatDialogueExample(cfg);
+      promptAdditions.dialogueExample = formatted;
+      extensionEffects.push({
+        id: meta.id,
+        name: meta.name,
+        version: meta.version,
+        scope: ext.scope || 'compare',
+        field: 'dialogueExample',
+        value: formatted,
+        replaced: null,
+        reason: `Added dialogue example (${formatted.length} chars)`,
+      });
     }
   }
 
@@ -160,6 +218,7 @@ export function prepareTurnRequest({
   return {
     profile: previewOnly ? profile : { ...profile, params: validated },
     extensionEffects,
+    promptAdditions,
   };
 }
 
@@ -186,8 +245,9 @@ export function chatExtensions({ one, all, run }) {
       }
       const anchorTurn = row?.anchor_turn || null;
       const active =
-        scope === 'chat' ||
-        (scope === 'branch' && (!anchorTurn || !onBranch || onBranch.has(anchorTurn)));
+        !meta.compareOnly &&
+        (scope === 'chat' ||
+          (scope === 'branch' && (!anchorTurn || !onBranch || onBranch.has(anchorTurn))));
       return {
         id: meta.id,
         name: meta.name,
@@ -217,7 +277,12 @@ export function chatExtensions({ one, all, run }) {
     const scope = String(input?.scope || 'off');
     if (!['off', 'branch', 'chat'].includes(scope))
       throw Error('Choose Off, This branch, or This chat.');
-    const config = normalizeExtensionConfig(extensionId, input?.config);
+    if (meta.compareOnly && scope !== 'off')
+      throw Error(`${meta.name} applies to comparison variants only.`);
+    const config =
+      scope === 'off' && meta.compareOnly
+        ? { user: '', assistant: '' }
+        : normalizeExtensionConfig(extensionId, input?.config);
     const existing = one(
       'SELECT id, last_effect FROM chat_extensions WHERE chat=? AND extension_id=?',
       chat.id,
