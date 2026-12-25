@@ -1134,14 +1134,32 @@ function Bloom() {
             ++secondaryNavigation.current;
           }
         }
+        setData((prev) =>
+          prev ? { ...prev, chats: prev.chats.filter((c) => c.id !== deleted) } : prev,
+        );
         setThreads((prev) => {
           const next = { ...prev };
           delete next[deleted];
           return next;
         });
       }
-      if (result.chat && type !== 'generate') await load(result.chat);
-      await refresh();
+      if (type === 'deleteChat') {
+        if (result.chat) {
+          try {
+            await load(result.chat);
+          } catch (e) {
+            errorOf(e);
+          }
+        }
+        try {
+          await refresh();
+        } catch (e) {
+          errorOf(e);
+        }
+      } else {
+        if (result.chat && type !== 'generate') await load(result.chat);
+        await refresh();
+      }
       const userSwitchedRoom = roomVisitEpochRef.current !== originEpoch;
       const userSwitchedPrimary = navigation.current !== originNav;
       const userSwitchedSecondary =
@@ -1801,11 +1819,12 @@ function Bloom() {
     if (splitCreatingRef.current) return;
     const token = ++secondaryNavigation.current;
     const originRoom = latestArrangementStateRef.current.roomId;
-    desktop.reset();
-    setChatOpen(true);
     const next = chats.find((c) => c.id !== id);
-    if (next) setSplit(next.id);
-    else {
+    if (next) {
+      desktop.reset();
+      setChatOpen(true);
+      setSplit(next.id);
+    } else {
       splitCreatingRef.current = true;
       try {
         const r = await api('new', { room: originRoom });
@@ -1815,6 +1834,8 @@ function Bloom() {
           latestArrangementStateRef.current.roomId === originRoom &&
           r.chat
         ) {
+          desktop.reset();
+          setChatOpen(true);
           setSplit(r.chat);
         }
       } catch (e) {
