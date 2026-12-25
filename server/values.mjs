@@ -269,9 +269,6 @@ export function sanitizeVisualSnapshot(raw = {}) {
     ...(raw?.valuesRevision !== undefined && Number.isFinite(Number(raw.valuesRevision))
       ? { valuesRevision: clamp(raw.valuesRevision, 0, 1000000) }
       : {}),
-    ...(typeof raw?.decorationRevision === 'string' && raw.decorationRevision.trim()
-      ? { decorationRevision: raw.decorationRevision.trim().slice(0, 80) }
-      : {}),
     hasIssues,
     reportedAt: Date.now(),
   };
@@ -300,10 +297,11 @@ export function displayValues({ one, run, isPaused = () => false }) {
     if (!entry) return null;
     const liveView =
       entry.liveView &&
-      (currentViewRevision === null || entry.liveView.revision === currentViewRevision) &&
+      currentViewRevision !== null &&
+      entry.liveView.revision === currentViewRevision &&
       (currentValuesRevision === null ||
-        entry.liveView.valuesRevision === undefined ||
-        entry.liveView.valuesRevision === currentValuesRevision)
+        (entry.liveView.valuesRevision !== undefined &&
+          entry.liveView.valuesRevision === currentValuesRevision))
         ? entry.liveView
         : null;
     const decoration =

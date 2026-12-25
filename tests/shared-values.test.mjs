@@ -778,6 +778,7 @@ test('opt-in visual verification check reports layout/binding diagnostics to val
     visibleBindings: ['hp'],
     reducedMotion: false,
     revision: 1,
+    valuesRevision: 0,
   });
   const res2 = await readValues();
   assert.equal(res2.visibility, 'verified');
