@@ -153,18 +153,23 @@ export const themePresets: ThemePreset[] = [
     popBlur: 22,
   },
 ];
+export type SavedWindowRect = { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean };
 export function DesktopHistory({
   room,
   chatId,
   revision,
   act,
   onCount,
+  currentWindows,
+  onRestoreWindows,
 }: {
   room: string;
   chatId?: string;
   revision: string;
   act: Action;
   onCount?: (count: number) => void;
+  currentWindows?: SavedWindowRect[];
+  onRestoreWindows?: (windows: SavedWindowRect[]) => void;
 }) {
   const [items, setItems] = useState<DesktopHistoryEntry[]>();
   const [error, setError] = useState('');
@@ -200,12 +205,17 @@ export function DesktopHistory({
     setBusy(item.id);
     setError('');
     try {
-      await act('desktopUndo', {
+      const res = await act('desktopUndo', {
         room,
         ...(item.scopeType === 'chat' ? { chat: item.scopeId } : {}),
         entryId: item.id,
         mode,
+        ...(currentWindows ? { currentWindows } : {}),
       });
+      const restoredWins = (res as { windows?: SavedWindowRect[] } | undefined)?.windows;
+      if (Array.isArray(restoredWins) && onRestoreWindows) {
+        onRestoreWindows(restoredWins);
+      }
     } finally {
       setBusy('');
     }
@@ -254,6 +264,10 @@ export function Theme({
   hasDefaultTheme,
   onSaveDefaultTheme,
   onResetDefaultTheme,
+  configs,
+  onSaveConfig,
+  onApplyConfig,
+  onDeleteConfig,
 }: {
   theme: Chrome;
   save: (v: Chrome) => void;
@@ -262,10 +276,21 @@ export function Theme({
   update: (v: Look) => void;
   applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
-  historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  historyProps?: {
+    room: string;
+    chatId?: string;
+    revision: string;
+    act: Action;
+    currentWindows?: SavedWindowRect[];
+    onRestoreWindows?: (windows: SavedWindowRect[]) => void;
+  };
   hasDefaultTheme?: boolean;
   onSaveDefaultTheme?: () => Promise<void> | void;
   onResetDefaultTheme?: () => Promise<void> | void;
+  configs?: { id: string; name: string; scope?: 'room' | 'chat'; windows: unknown[]; hasDecoration?: boolean }[];
+  onSaveConfig?: (name: string) => Promise<boolean>;
+  onApplyConfig?: (id: string) => Promise<boolean>;
+  onDeleteConfig?: (id: string) => Promise<boolean>;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
   const [defaultBusy, setDefaultBusy] = useState(false);
@@ -278,6 +303,10 @@ export function Theme({
       setDefaultBusy(false);
     }
   };
+  const [configName, setConfigName] = useState('');
+  const [configBusy, setConfigBusy] = useState(false);
+  const [confirmOverwrite, setConfirmOverwrite] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState('');
   const applyPreset = (preset: ThemePreset) => {
     const nextTheme = {
       surface: preset.surface,
@@ -328,6 +357,131 @@ export function Theme({
             </button>
           )}
         </div>
+      )}
+      {onSaveConfig && (
+        <details className="desktopHistoryBox savedDesktops">
+          <summary>Saved desktops{configs?.length ? ' · ' + configs.length : ''}</summary>
+          <div className="stack compact" style={{ paddingTop: 6 }}>
+            <form
+              className="row savedDesktopForm"
+              onSubmit={(e) => {
+                e.preventDefault();
+                const trimmed = configName.trim();
+                if (!trimmed || configBusy) return;
+                const exists = (configs || []).some((c) => c.name === trimmed);
+                if (exists && confirmOverwrite !== trimmed) {
+                  setConfirmOverwrite(trimmed);
+                  return;
+                }
+                setConfigBusy(true);
+                void onSaveConfig(trimmed).then((ok) => {
+                  if (ok) {
+                    setConfigName('');
+                    setConfirmOverwrite('');
+                  }
+                }).finally(() => setConfigBusy(false));
+              }}
+            >
+              <input
+                type="text"
+                aria-label="Desktop configuration name"
+                enterKeyHint="done"
+                placeholder="Name (e.g. Radio Booth)"
+                maxLength={64}
+                value={configName}
+                disabled={configBusy}
+                onChange={(e) => {
+                  setConfigName(e.target.value);
+                  if (confirmOverwrite) setConfirmOverwrite('');
+                }}
+              />
+              <button type="submit" disabled={!configName.trim() || configBusy}>
+                {confirmOverwrite && confirmOverwrite === configName.trim() ? 'Overwrite' : 'Save'}
+              </button>
+            </form>
+            {confirmOverwrite && confirmOverwrite === configName.trim() && (
+              <div className="row savedDesktopConfirm">
+                <small>Replace "{confirmOverwrite}"?</small>
+                <i />
+                <button
+                  type="button"
+                  className="quiet"
+                  disabled={configBusy}
+                  onClick={() => setConfirmOverwrite('')}
+                >
+                  Cancel
+                </button>
+              </div>
+            )}
+            {(configs || []).map((cfg) => (
+              <div className="row savedDesktopRow" key={cfg.id}>
+                <span className="savedDesktopName">
+                  {cfg.name}
+                  <small>
+                    {' · '}
+                    {cfg.scope === 'room' ? 'Room' : 'Chat'}
+                    {' · '}
+                    {cfg.windows.length} win
+                  </small>
+                </span>
+                <div className="savedDesktopActions">
+                  {confirmDeleteId === cfg.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className="danger"
+                        disabled={configBusy}
+                        onClick={() => {
+                          if (!onDeleteConfig || configBusy) return;
+                          setConfigBusy(true);
+                          void onDeleteConfig(cfg.id).then((ok) => {
+                            if (ok) setConfirmDeleteId('');
+                          }).finally(() => setConfigBusy(false));
+                        }}
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        className="quiet"
+                        disabled={configBusy}
+                        onClick={() => setConfirmDeleteId('')}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      {onApplyConfig && (
+                        <button
+                          type="button"
+                          disabled={configBusy}
+                          onClick={() => {
+                            if (configBusy) return;
+                            setConfigBusy(true);
+                            void onApplyConfig(cfg.id).finally(() => setConfigBusy(false));
+                          }}
+                        >
+                          Restore
+                        </button>
+                      )}
+                      {onDeleteConfig && (
+                        <button
+                          type="button"
+                          className="quiet danger"
+                          disabled={configBusy}
+                          onClick={() => setConfirmDeleteId(cfg.id)}
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
       <div className="stack compact">
         <small>Presets</small>
