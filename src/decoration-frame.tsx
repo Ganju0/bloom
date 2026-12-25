@@ -17,6 +17,7 @@ export type VisualCheckPayload = {
   visibleBindings: string[];
   reducedMotion: boolean;
   revision: number;
+  decorationRevision?: string;
 };
 
 export function DecorationFrame({ room, chatId, decoration, values, revision, onVisualCheck }: {
@@ -60,6 +61,8 @@ export function DecorationFrame({ room, chatId, decoration, values, revision, on
         if (!session || message.session !== session) return;
         if (message.room !== room || message.scope !== decoration.source || message.chat !== identity) return;
         const m = message as Record<string, unknown>;
+        const reportedRev = typeof m.revision === 'number' && Number.isInteger(m.revision) ? m.revision : revision;
+        if (reportedRev !== revision) return;
         onVisualCheck({
           surface: 'decoration',
           viewport: {
@@ -72,7 +75,8 @@ export function DecorationFrame({ room, chatId, decoration, values, revision, on
           hiddenBindings: Array.isArray(m.hiddenBindings) ? m.hiddenBindings.map(String) : [],
           visibleBindings: Array.isArray(m.visibleBindings) ? m.visibleBindings.map(String) : [],
           reducedMotion: m.reducedMotion === true,
-          revision,
+          revision: reportedRev,
+          decorationRevision: decoration.revision,
         });
         return;
       }

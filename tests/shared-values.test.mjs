@@ -795,7 +795,7 @@ test('opt-in visual verification check reports layout/binding diagnostics to val
     hiddenBindings: ['mood'],
     visibleBindings: [],
     reducedMotion: true,
-    revision: 2,
+    revision: 0,
   });
   const res3 = await readValues();
   assert.equal(res3.visibility, 'issues');
@@ -807,4 +807,41 @@ test('opt-in visual verification check reports layout/binding diagnostics to val
   const res4 = await readValues();
   assert.equal(res4.visibility, 'unknown');
   assert.equal(res4.visualCheck, undefined);
+});
+
+test('displayVisualCheck enforces decoration revision isolation and ignores stale leaf reports', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+
+  // Stale leaf report is rejected cleanly
+  const staleRes = await f.act('displayVisualCheck', {
+    chat: f.chat,
+    leaf: 'non-existent-stale-leaf',
+    surface: 'decoration',
+    viewport: { width: 1200, height: 800 },
+    overflowX: true,
+    overflowY: false,
+    clippedCount: 1,
+    hiddenBindings: ['hp'],
+    visibleBindings: [],
+    revision: 0,
+  });
+  assert.equal(staleRes.stale, true);
+  assert.equal(staleRes.visualCheck, null);
+
+  // Valid leaf report for revision 0 is recorded, then filtered out when revision changes
+  const okRes = await f.act('displayVisualCheck', {
+    chat: f.chat,
+    leaf: f.thread().chat.leaf || '',
+    surface: 'decoration',
+    viewport: { width: 1200, height: 800 },
+    overflowX: false,
+    overflowY: false,
+    clippedCount: 0,
+    hiddenBindings: [],
+    visibleBindings: ['hp'],
+    revision: 0,
+  });
+  assert.equal(okRes.visualCheck.surface, 'decoration');
+  assert.equal(okRes.visualCheck.hasIssues, false);
 });

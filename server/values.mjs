@@ -266,6 +266,12 @@ export function sanitizeVisualSnapshot(raw = {}) {
     visibleBindings,
     reducedMotion: raw?.reducedMotion === true,
     revision: clamp(raw?.revision, 0, 1000000),
+    ...(raw?.valuesRevision !== undefined && Number.isFinite(Number(raw.valuesRevision))
+      ? { valuesRevision: clamp(raw.valuesRevision, 0, 1000000) }
+      : {}),
+    ...(typeof raw?.decorationRevision === 'string' && raw.decorationRevision.trim()
+      ? { decorationRevision: raw.decorationRevision.trim().slice(0, 80) }
+      : {}),
     hasIssues,
     reportedAt: Date.now(),
   };
@@ -288,16 +294,23 @@ export function displayValues({ one, run, isPaused = () => false }) {
     return snap;
   }
 
-  function getVisualCheck(chatId, leaf = '', currentViewRevision = null) {
+  function getVisualCheck(chatId, leaf = '', currentViewRevision = null, currentValuesRevision = null) {
     if (!chatId) return null;
     const entry = visualChecks.get(vcKey(chatId, leaf));
     if (!entry) return null;
     const liveView =
       entry.liveView &&
-      (currentViewRevision === null || entry.liveView.revision === currentViewRevision)
+      (currentViewRevision === null || entry.liveView.revision === currentViewRevision) &&
+      (currentValuesRevision === null ||
+        entry.liveView.valuesRevision === undefined ||
+        entry.liveView.valuesRevision === currentValuesRevision)
         ? entry.liveView
         : null;
-    const decoration = entry.decoration || null;
+    const decoration =
+      entry.decoration &&
+      (currentValuesRevision === null || entry.decoration.revision === currentValuesRevision)
+        ? entry.decoration
+        : null;
     const surfaces = [liveView, decoration].filter(Boolean);
     if (!surfaces.length) return null;
     return {
@@ -383,7 +396,7 @@ export function displayValues({ one, run, isPaused = () => false }) {
               problem: target.reason,
             }));
           const curViewRev = Number.isInteger(ctx.scene?.revision) ? ctx.scene.revision : null;
-          const vc = getVisualCheck(chat.id, chat.leaf || '', curViewRev);
+          const vc = getVisualCheck(chat.id, chat.leaf || '', curViewRev, document.revision);
           value = {
             revision: document.revision,
             staged: changed,

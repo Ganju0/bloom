@@ -4105,6 +4105,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return res;
     } else if (type === 'displayVisualCheck') {
       const chat = getChat(p.chat);
+      if (p.leaf !== undefined && String(p.leaf || '') !== String(chat.leaf || '')) {
+        return { visualCheck: null, stale: true };
+      }
       const visualCheck = values.recordVisualCheck(chat.id, chat.leaf || '', p);
       return { visualCheck };
     } else if (type === 'displayVisualCheckClear') {
