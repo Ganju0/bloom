@@ -1,0 +1,148 @@
+import assert from 'node:assert/strict';
+
+async function checkNoProposalOverlap(page, label) {
+  const layout = await page.evaluate(() => {
+    const root = document.querySelector('.piAgentRoot');
+    const card = document.querySelector('.piProposalCard');
+    const body = document.querySelector('.piProposalBody');
+    const actions = document.querySelector('.piProposalActions');
+    const iframe = document.querySelector('.piProposalBody iframe');
+    const applyBtn = Array.from(document.querySelectorAll('.piProposalActions button')).find((b) =>
+      /Apply v/i.test(b.textContent || ''),
+    );
+    const r = (el) => (el ? el.getBoundingClientRect().toJSON() : null);
+    return {
+      root: r(root),
+      card: r(card),
+      body: r(body),
+      actions: r(actions),
+      iframe: r(iframe),
+      applyBtn: r(applyBtn),
+      rootScrollable: root ? root.scrollHeight > root.clientHeight : false,
+    };
+  });
+  assert.ok(layout.card && layout.card.height >= 60, `${label}: proposal card collapsed (${layout.card?.height}px)`);
+  assert.ok(layout.actions && layout.actions.height >= 30, `${label}: actions row collapsed`);
+  assert.ok(layout.applyBtn && layout.applyBtn.height >= 28, `${label}: Apply button missing or collapsed`);
+  if (layout.body) {
+    assert.ok(
+      layout.actions.top >= layout.body.bottom - 2,
+      `${label}: actions row (${layout.actions.top}) overlaps proposal body (${layout.body.bottom})`,
+    );
+  }
+  if (layout.iframe) {
+    assert.ok(
+      layout.actions.top >= layout.iframe.bottom - 2,
+      `${label}: actions row (${layout.actions.top}) overlaps preview iframe (${layout.iframe.bottom})`,
+    );
+  }
+}
+
+export async function checkPiAgent(p, core, shot) {
+  await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['pi-model'] });
+  const roomA = core.state().chats[0].room;
+  const saved = await core.action('vaultSaveApp', {
+    room: roomA,
+    title: 'Dice Broken',
+    description: 'Keep this description',
+    html: '<!doctype html><html><head><title>Dice Broken</title></head><body><button>Broken</button></body></html>',
+  });
+  const appId = saved.app.id;
+
+  // Desktop 1280x820 check
+  await p.setViewportSize({ width: 1280, height: 820 });
+  await p.goto('http://127.0.0.1:3003/');
+  await p.locator('.composer textarea').waitFor();
+
+  // Type a background chat draft so we can confirm Pi Agent leaves it intact
+  await p.locator('.composer textarea').fill('Keep my room A draft intact');
+
+  // Open Apps -> Pi Agent
+  await p.getByRole('button', { name: /^Apps$/i }).first().click();
+  await p.getByRole('button', { name: /Pi Agent/i }).first().click();
+  const piRoot = p.locator('.piAgentRoot');
+  await piRoot.waitFor();
+
+  // Confirm no duplicate Pi windows if triggered again
+  assert.equal(await p.locator('.piAgentRoot').count(), 1);
+
+  // Confirm default persona is visible & keyboard focus works on Pi textarea
+  await p.getByText(/practical workspace assistant/i).waitFor();
+  const piInput = piRoot.getByLabel('Message Pi Agent');
+  await piInput.focus();
+  assert.equal(await piInput.evaluate((el) => document.activeElement === el), true);
+
+  // Per-session draft preservation
+  const sessionSelect = piRoot.getByLabel('Pi session');
+  const firstSessionVal = await sessionSelect.inputValue();
+  await piInput.fill('Session 1 unsent draft');
+  await piRoot.getByRole('button', { name: /New session/i }).click();
+  await p.waitForFunction(() => {
+    const el = document.querySelector('.piAgentRoot textarea');
+    return el && el.value === '';
+  });
+  await sessionSelect.selectOption(firstSessionVal);
+  assert.equal(await piInput.inputValue(), 'Session 1 unsent draft');
+
+  // General question answer
+  await piInput.fill('What is 6 * 7?');
+  await piRoot.getByRole('button', { name: /^Send$/i }).click();
+  await piRoot.getByText('Answer: 42.').waitFor();
+
+  // Visible Stop cancels a slow run cleanly
+  await piInput.fill('SLOW_PI_TASK');
+  await piRoot.getByRole('button', { name: /^Send$/i }).click();
+  const stopBtn = piRoot.getByRole('button', { name: /^Stop$/i }).first();
+  await stopBtn.waitFor();
+  await stopBtn.click();
+  await piRoot.getByText('Stopped').waitFor();
+
+  // Attach saved Vault app and run inspect + propose
+  const attachSelect = piRoot.getByLabel('Attach saved Vault app');
+  await attachSelect.selectOption(`${roomA}:${appId}`);
+  await piRoot.getByText(/Attached source:/i).waitFor();
+  await piInput.fill('Fix Dice Broken');
+  await piRoot.getByRole('button', { name: /^Send$/i }).click();
+  await piRoot.getByText(/Proposed update: Dice Fixed/i).waitFor();
+
+  // Open preview and check desktop layout (1280x820)
+  await piRoot.getByRole('button', { name: /^Preview$/i }).click();
+  await piRoot.locator('iframe[title="Preview Dice Fixed"]').waitFor();
+  await checkNoProposalOverlap(p, 'desktop-1280x820');
+  await shot('pi-desktop-1280');
+
+  // Phone portrait 390x844
+  await p.setViewportSize({ width: 390, height: 844 });
+  await p.waitForTimeout(120);
+  await checkNoProposalOverlap(p, 'phone-390x844');
+  const touchHeight390 = await piRoot.getByRole('button', { name: /Apply v2/i }).evaluate((el) => el.getBoundingClientRect().height);
+  assert.ok(touchHeight390 >= 44, `phone 390 Apply button height ${touchHeight390} < 44`);
+  await shot('pi-phone-390');
+
+  // Phone narrow 320x660
+  await p.setViewportSize({ width: 320, height: 660 });
+  await p.waitForTimeout(120);
+  await checkNoProposalOverlap(p, 'phone-320x660');
+  await shot('pi-phone-320');
+
+  // Phone landscape 844x390
+  await p.setViewportSize({ width: 844, height: 390 });
+  await p.waitForTimeout(120);
+  const applyBtn = piRoot.getByRole('button', { name: /Apply v2/i });
+  await applyBtn.scrollIntoViewIfNeeded();
+  await checkNoProposalOverlap(p, 'phone-landscape-844x390');
+  await shot('pi-landscape-844x390');
+
+  // Apply proposal explicitly and confirm Vault app upgraded to v2 while preserving description
+  await p.setViewportSize({ width: 1280, height: 820 });
+  await p.waitForTimeout(100);
+  await piRoot.getByRole('button', { name: /Apply v2/i }).click();
+  await p.waitForFunction(() => !document.querySelector('.piProposalActions'));
+  const updated = core.vaultApp(appId);
+  assert.equal(updated.version, 2);
+  assert.equal(updated.description, 'Keep this description');
+  assert.ok(updated.html.includes('Roll Fixed'));
+
+  // Confirm background chat draft stayed completely intact
+  assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
+}

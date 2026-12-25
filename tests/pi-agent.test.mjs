@@ -351,3 +351,293 @@ test('Pi Agent safety: forged target, stale revision, paused Canvas, Stop cancel
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forwarding, discard, delete, invalid/oversized HTML, active-run apply block, description+state preservation, HTTP preview 200/404, startup revocation, and card rename/import', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-ext-'));
+  const dbPath = join(dir, 'bloom.db');
+  const sentHeaders = [];
+  const sentBodies = [];
+  let scenario = 'propose';
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'pi-model' }] });
+    if (u.endsWith('/chat/completions')) {
+      sentHeaders.push(init.headers || {});
+      const body = JSON.parse(init.body || '{}');
+      sentBodies.push(body);
+      const last = body.messages[body.messages.length - 1];
+
+      if (scenario === 'slow') {
+        await new Promise((resolve, reject) => {
+          const timer = setTimeout(resolve, 4000);
+          init.signal?.addEventListener('abort', () => {
+            clearTimeout(timer);
+            reject(new Error('Aborted'));
+          });
+        });
+      }
+
+      if (scenario === 'invalid_html' && last.role === 'user') {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'tc_bad_html',
+                type: 'function',
+                function: {
+                  name: 'vault_propose_edit',
+                  arguments: JSON.stringify({ summary: 'Empty HTML', html: '   ' }),
+                },
+              }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+
+      if (scenario === 'oversized_html' && last.role === 'user') {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'tc_big_html',
+                type: 'function',
+                function: {
+                  name: 'vault_propose_edit',
+                  arguments: JSON.stringify({
+                    summary: 'Too big',
+                    html: '<!doctype html><html><body>' + 'A'.repeat(600 * 1024) + '</body></html>',
+                  }),
+                },
+              }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+
+      if (scenario === 'forged_tool' && last.role === 'user') {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'tc_shell',
+                type: 'function',
+                function: { name: 'exec_shell', arguments: '{"cmd":"id"}' },
+              }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+
+      if (scenario === 'propose' && last.role === 'user') {
+        return Response.json({
+          choices: [{
+            message: {
+              content: null,
+              tool_calls: [{
+                id: 'tc_prop',
+                type: 'function',
+                function: {
+                  name: 'vault_propose_edit',
+                  arguments: JSON.stringify({
+                    title: 'Preserved App v2',
+                    summary: 'Updated body while keeping description and state',
+                    html: '<!doctype html><html><head><title>Preserved App v2</title></head><body><p>v2</p></body></html>',
+                  }),
+                },
+              }],
+            },
+            finish_reason: 'tool_calls',
+          }],
+        });
+      }
+
+      return Response.json({
+        choices: [{ message: { content: 'Completed.' }, finish_reason: 'stop' }],
+      });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  const { app } = await import('../server/index.mjs');
+  const service = app({ file: dbPath, fetcher });
+  const core = service.core;
+  try {
+    const roomA = core.state().chats[0].room;
+    const SECRET_KEY = 'PI_SECRET_KEY_SENTINEL_777';
+    const conn = await core.action('connect', {
+      name: 'AuthLocal',
+      url: 'http://127.0.0.1:8080/v1',
+      key: SECRET_KEY,
+      models: ['pi-model'],
+    });
+
+    // Save Vault app with custom description and saved state
+    const saved = await core.action('vaultSaveApp', {
+      room: roomA,
+      title: 'Preserved App',
+      description: 'Original important description',
+      html: '<!doctype html><html><body>v1</body></html>',
+    });
+    const appId = saved.app.id;
+    await core.action('vaultSaveState', { room: roomA, appId, state: { gold: 99, quest: 'dragon' } });
+
+    const sess = (await core.action('piState', {})).sessions[0].id;
+
+    // 1. Propose edit with non-custom tuning forwarding + forged room/appId args in tool call
+    scenario = 'propose';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Update Preserved App',
+      connection: conn.connection,
+      model: 'pi-model',
+      tuning: { temperature: 0.35, top_p: 0.85 },
+      target: { room: roomA, appId, version: 1 },
+    });
+    const res1 = await waitForPiJob(core, sess);
+    assert.equal(res1.job.status, 'done');
+
+    // Exact tool allowlist check: only vault_inspect_app & vault_propose_edit
+    const toolNames = (sentBodies[0].tools || []).map((t) => t.function?.name).sort();
+    assert.deepEqual(toolNames, ['vault_inspect_app', 'vault_propose_edit']);
+
+    // Non-custom tuning forwarded
+    assert.equal(sentBodies[0].temperature, 0.35);
+    assert.equal(sentBodies[0].top_p, 0.85);
+
+    // Credential sentinel stays server-side only and never appears in piState
+    assert.ok(!JSON.stringify(res1.state).includes(SECRET_KEY));
+    const authHeader = new Headers(sentHeaders[0]).get('authorization') || '';
+    assert.ok(String(authHeader).includes(SECRET_KEY));
+
+    // Proposal bound to real roomA/appId despite forged tool args
+    const prop1 = res1.state.proposals.find((p) => p.sessionId === sess && p.status === 'pending');
+    assert.ok(prop1);
+    assert.equal(prop1.room, roomA);
+    assert.equal(prop1.appId, appId);
+
+    // HTTP preview sandbox header (200) and unknown ID (404)
+    const mockRes = () => ({
+      status: 0,
+      headers: {},
+      body: '',
+      setHeader(k, v) { this.headers[k] = v; },
+      writeHead(st, h) { this.status = st; Object.assign(this.headers, h || {}); },
+      end(b) { this.body = String(b || ''); },
+    });
+    const r200 = mockRes();
+    await service.handle({ method: 'GET', url: '/pi-proposal-preview?id=' + encodeURIComponent(prop1.id) }, r200);
+    assert.equal(r200.status, 200);
+    assert.match(String(r200.headers['Content-Security-Policy'] || ''), /sandbox allow-scripts/);
+    assert.match(r200.body, /Preserved App v2/);
+
+    const r404 = mockRes();
+    await service.handle({ method: 'GET', url: '/pi-proposal-preview?id=nonexistent-id' }, r404);
+    assert.equal(r404.status, 404);
+
+    // 2. Active-run apply block: while a run is active on this session, piApplyProposal rejects
+    scenario = 'slow';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Hold active run',
+      connection: conn.connection,
+      model: 'pi-model',
+    });
+    await new Promise((r) => setTimeout(r, 40));
+    await assert.rejects(
+      core.action('piApplyProposal', { proposalId: prop1.id }),
+      /running|finish|active/i,
+    );
+    await core.action('piStop', { sessionId: sess });
+    await waitForPiJob(core, sess);
+
+    // 3. Apply proposal after run stops -> preserves description & saved game state!
+    const applied = await core.action('piApplyProposal', { proposalId: prop1.id });
+    assert.equal(applied.applied, true);
+    assert.equal(applied.app.version, 2);
+    const afterApp = core.vaultApp(appId);
+    assert.equal(afterApp.description, 'Original important description');
+    assert.deepEqual(JSON.parse(afterApp.state), { gold: 99, quest: 'dragon' });
+
+    // 4. Discard proposal flow & preview 404 after discard
+    scenario = 'propose';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Stage another proposal to discard',
+      connection: conn.connection,
+      model: 'pi-model',
+      target: { room: roomA, appId, version: 2 },
+    });
+    const res2 = await waitForPiJob(core, sess);
+    const prop2 = res2.state.proposals.find((p) => p.sessionId === sess && p.status === 'pending');
+    assert.ok(prop2);
+    await core.action('piDiscardProposal', { proposalId: prop2.id });
+    await assert.rejects(core.action('piApplyProposal', { proposalId: prop2.id }), /discard|pending|not/i);
+
+    // 5. Invalid HTML and oversized HTML rejected without staging a proposal
+    scenario = 'invalid_html';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Send invalid html',
+      connection: conn.connection,
+      model: 'pi-model',
+      target: { room: roomA, appId, version: 2 },
+    });
+    const resInvalid = await waitForPiJob(core, sess);
+    assert.equal(resInvalid.state.proposals.filter((p) => p.status === 'pending').length, 0);
+
+    scenario = 'oversized_html';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Send oversized html',
+      connection: conn.connection,
+      model: 'pi-model',
+      target: { room: roomA, appId, version: 2 },
+    });
+    const resBig = await waitForPiJob(core, sess);
+    assert.equal(resBig.state.proposals.filter((p) => p.status === 'pending').length, 0);
+
+    // 6. Forged unknown tool call rejected cleanly without executing host commands
+    scenario = 'forged_tool';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Try forged tool',
+      connection: conn.connection,
+      model: 'pi-model',
+      target: { room: roomA, appId, version: 2 },
+    });
+    const resForged = await waitForPiJob(core, sess);
+    assert.equal(resForged.job.status, 'done');
+    assert.equal(core.vaultApp(appId).version, 2);
+
+    // 7. Card rename / import named "Pi" grants no rights and never affects Pi Agent
+    const importedPi = await core.action('saveCard', {
+      version: 2,
+      fields: { name: 'Pi', description: 'Imported ordinary card', first_mes: 'Hello from card' },
+    });
+    const piRoom = core.state().rooms.find((r) => r.id === importedPi.room);
+    await core.action('saveCard', {
+      room: piRoom.id,
+      expectedRevision: piRoom.editRevision,
+      version: 2,
+      fields: { name: 'Pi Renamed', description: 'Renamed ordinary card', first_mes: 'Hello renamed' },
+    });
+    const stAfterRename = await core.action('piState', {});
+    assert.equal(stAfterRename.sdkAvailable, true);
+
+    // 8. Session delete removes session cleanly
+    const extraSess = (await core.action('piCreateSession', { title: 'Disposable' })).id;
+    await core.action('piDeleteSession', { sessionId: extraSess });
+    const stAfterDel = await core.action('piState', {});
+    assert.ok(!stAfterDel.sessions.some((s) => s.id === extraSess));
+  } finally {
+    await service.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

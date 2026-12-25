@@ -244,7 +244,6 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
     <section
       className="stack piAgentRoot"
       aria-label="Pi Agent"
-      style={{ height: '100%', padding: 12, gap: 10, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
     >
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <select
@@ -322,8 +321,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
       )}
 
       <div
-        className="stack compact"
-        style={{ flex: '1 1 auto', overflowY: 'auto', padding: '6px 2px', gap: 8 }}
+        className="stack compact piConversation"
         aria-label="Pi conversation"
       >
         <div
@@ -401,36 +399,36 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
         <div
           className="stack compact piProposalTray"
           aria-label="Pending proposals"
-          style={{ flex: '0 1 auto', maxHeight: '46%', overflowY: 'auto' }}
         >
           {sessionProposals.map((prop) => (
             <div
               key={prop.id}
-              className="stack compact"
+              className="stack compact piProposalCard"
               aria-label={`Proposal for ${prop.title}`}
-              style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(156, 230, 255, 0.35)' }}
             >
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <strong>
-                  Proposed update: {prop.title} (v{prop.expectedVersion} → v{prop.expectedVersion + 1})
-                </strong>
-                <i />
-                <small>
-                  {roomNameOf(prop.room)} · {prop.stale ? 'stale' : prop.status} ·{' '}
-                  {prop.chars < 1024 ? `${prop.chars} B` : `${Math.round(prop.chars / 1024)} KB`}
-                </small>
+              <div className="stack compact piProposalBody">
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  <strong>
+                    Proposed update: {prop.title} (v{prop.expectedVersion} → v{prop.expectedVersion + 1})
+                  </strong>
+                  <i />
+                  <small>
+                    {roomNameOf(prop.room)} · {prop.stale ? 'stale' : prop.status} ·{' '}
+                    {prop.chars < 1024 ? `${prop.chars} B` : `${Math.round(prop.chars / 1024)} KB`}
+                  </small>
+                </div>
+                {prop.summary && <small>{prop.summary}</small>}
+                {previewId === prop.id && (
+                  <iframe
+                    title={`Preview ${prop.title}`}
+                    sandbox="allow-scripts"
+                    src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
+                    className="piProposalPreview"
+                  />
+                )}
               </div>
-              {prop.summary && <small>{prop.summary}</small>}
-              {previewId === prop.id && (
-                <iframe
-                  title={`Preview ${prop.title}`}
-                  sandbox="allow-scripts"
-                  src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
-                  style={{ width: '100%', height: 'min(220px, 30dvh)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8 }}
-                />
-              )}
               {prop.status === 'pending' && !prop.stale && (
-                <div className="row" style={{ flexWrap: 'wrap', gap: 6, position: 'sticky', bottom: 0 }}>
+                <div className="row piProposalActions">
                   <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
                     {previewId === prop.id ? 'Hide preview' : 'Preview'}
                   </button>
