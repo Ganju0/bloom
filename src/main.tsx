@@ -1140,18 +1140,19 @@ function Bloom() {
           if (!prev) return prev;
           const filtered = prev.chats.filter((c) => c.id !== deleted);
           const replacementId = result.chat;
-          if (!replacementId || filtered.some((c) => c.id === replacementId)) {
+          const targetRoom = result.room || rid;
+          const roomHasChats = filtered.some((c) => c.room === targetRoom);
+          if (!replacementId || roomHasChats || filtered.some((c) => c.id === replacementId)) {
             return { ...prev, chats: filtered };
           }
-          const deletedChat = prev.chats.find((c) => c.id === deleted);
           const seedChat: Data['chats'][number] = {
             id: replacementId,
-            room: result.room || rid,
+            room: targetRoom,
             title: 'New chat',
             leaf: '',
             note: '',
             updated: Date.now(),
-            persona: deletedChat?.persona || '',
+            persona: '',
           };
           return { ...prev, chats: [seedChat, ...filtered] };
         });
@@ -1162,19 +1163,31 @@ function Bloom() {
         });
       }
       if (type === 'deleteChat') {
-        const refreshPromise = refresh();
+        const refreshErrPromise = refresh().then(
+          () => null,
+          (e) => e,
+        );
         if (result.chat) {
           try {
-            await load(result.chat);
+            const loaded = await load(result.chat);
+            if (loaded?.chat) {
+              setData((prev) => {
+                if (!prev) return prev;
+                const idx = prev.chats.findIndex((c) => c.id === loaded.chat.id);
+                if (idx >= 0) {
+                  const nextChats = prev.chats.slice();
+                  nextChats[idx] = loaded.chat;
+                  return { ...prev, chats: nextChats };
+                }
+                return { ...prev, chats: [loaded.chat, ...prev.chats] };
+              });
+            }
           } catch (e) {
             errorOf(e);
           }
         }
-        try {
-          await refreshPromise;
-        } catch (e) {
-          errorOf(e);
-        }
+        const refreshErr = await refreshErrPromise;
+        if (refreshErr) errorOf(refreshErr);
       } else {
         if (result.chat && type !== 'generate') await load(result.chat);
         await refresh();
