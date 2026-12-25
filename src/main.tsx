@@ -177,8 +177,9 @@ function Bloom() {
   const drafts = useDrafts(id, other);
   const desktop = useChatWindows(!!other, width);
   const forceOpenChatRef = useRef<string | null>(null);
-  const restoringArrangementRef = useRef(false);
+  const skipPersistCountRef = useRef(0);
   const navIntentTokenRef = useRef(0);
+  const roomVisitEpochRef = useRef(0);
   const wasSplitRef = useRef(false);
   const splitBaselineRef = useRef<Map<string, string>>(new Map());
   const splitEditedWinsRef = useRef<Set<string>>(new Set());
@@ -220,7 +221,7 @@ function Bloom() {
   useEffect(() => {
     if (!other) {
       if (split && data && room) {
-        exitSplit();
+        exitSplit(true);
         return;
       }
       wasSplitRef.current = false;
@@ -234,7 +235,7 @@ function Bloom() {
     if (!data || !room || !id) return;
     if (arrangementChat === id) return;
     const saved = readSavedArrangement(arrangements, id);
-    restoringArrangementRef.current = true;
+    skipPersistCountRef.current = Math.max(skipPersistCountRef.current, 1);
     if (saved) {
       const forced = forceOpenChatRef.current === id;
       const nextChatOpen =
@@ -275,8 +276,8 @@ function Bloom() {
   // Persist current chat's window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
     if (!id || arrangementChat !== id) return;
-    if (restoringArrangementRef.current) {
-      restoringArrangementRef.current = false;
+    if (skipPersistCountRef.current > 0) {
+      skipPersistCountRef.current -= 1;
       return;
     }
     const framesToSave = other ? [] : desktop.frames.slice(0, 1);
@@ -937,6 +938,7 @@ function Bloom() {
   const enter = (rid: string) => {
     if (!canLeaveModels() || !canLeaveBooks() || !canLeaveEditor('files') || !canLeaveEditor('notes')) return;
     resetSwapTab();
+    ++roomVisitEpochRef.current;
     ++navigation.current;
     ++secondaryNavigation.current;
     wasSplitRef.current = false;
@@ -1001,14 +1003,22 @@ function Bloom() {
     else if (!roomId && room) setRoom(room.id);
   }, [roomId, room?.id, data?.trashedRooms]);
   const perform = async (type: string, input: object = {}, secondary = false) => {
-    const originRoom = latestArrangementStateRef.current.roomId;
+    const originEpoch = roomVisitEpochRef.current;
     try {
       alert('');
       const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
+      const originSplitRead = localCursor ? ++splitRead.current : splitRead.current;
+      const originChatId = id;
       const result = await api(type, localCursor ? { ...input, local: true } : input);
       if (localCursor && result?.leaf) {
+        if (roomVisitEpochRef.current !== originEpoch || splitRead.current !== originSplitRead) {
+          return result;
+        }
+        const t = await api<Thread>('thread?id=' + originChatId + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
+        if (roomVisitEpochRef.current !== originEpoch || splitRead.current !== originSplitRead) {
+          return result;
+        }
         setSplitLeaf(result.leaf);
-        const t = await api<Thread>('thread?id=' + id + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
         setSplitThread(t);
         return result;
       }
@@ -1062,8 +1072,7 @@ function Bloom() {
       }
       if (result.chat && type !== 'generate') await load(result.chat);
       await refresh();
-      const userSwitchedRoom =
-        !!originRoom && latestArrangementStateRef.current.roomId !== originRoom;
+      const userSwitchedRoom = roomVisitEpochRef.current !== originEpoch;
       if (!userSwitchedRoom) {
         if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
         if (result.chat && type !== 'generate') {
@@ -1665,7 +1674,7 @@ function Bloom() {
       }
     }
   };
-  function exitSplit() {
+  function exitSplit(fromEffect = false) {
     const cur = latestArrangementStateRef.current;
     ++secondaryNavigation.current;
     wasSplitRef.current = false;
@@ -1673,7 +1682,9 @@ function Bloom() {
     splitEditedWinsRef.current.clear();
     if (cur.owner === 'second') popup('');
     const saved = readSavedArrangement(cur.arrangements, cur.id);
-    restoringArrangementRef.current = true;
+    const willQueuePersistDep = !!saved || desktop.frames.length > 0 || !chatOpen;
+    const skipsNeeded = fromEffect ? (willQueuePersistDep ? 2 : 1) : 1;
+    skipPersistCountRef.current = Math.max(skipPersistCountRef.current, skipsNeeded);
     if (saved) {
       const nextChatOpen = typeof saved.chatOpen === 'boolean' ? saved.chatOpen : true;
       const restoreRight = nextChatOpen ? cur.width + 12 : 0;
