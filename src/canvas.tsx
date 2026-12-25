@@ -295,31 +295,10 @@ export function VaultFrame({
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
   const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);
   latestPropRevRef.current = app.worldSaveRevision;
-  const awaitingReloadSyncRef = useRef(false);
   useEffect(() => {
-    worldRevRef.current = latestPropRevRef.current;
+    worldRevRef.current = app.worldSaveId ? undefined : latestPropRevRef.current;
     setConflict(false);
     setError('');
-    if (reloadKey > 0 && app.worldSaveId) {
-      awaitingReloadSyncRef.current = true;
-      let alive = true;
-      void api<{ worldSaves?: { id: string; revision: number }[] }>('vaultListWorldSaves', { room: roomId })
-        .then((res) => {
-          if (!alive) return;
-          const ws = res?.worldSaves?.find((w) => w.id === app.worldSaveId);
-          if (ws && typeof ws.revision === 'number') {
-            worldRevRef.current = ws.revision;
-            awaitingReloadSyncRef.current = false;
-            setConflict(false);
-            setError('');
-          }
-        })
-        .catch(() => {});
-      return () => {
-        alive = false;
-      };
-    }
-    awaitingReloadSyncRef.current = false;
   }, [roomId, app.id, app.version, app.worldSaveId, reloadKey]);
   useEffect(() => {
     if (
@@ -328,13 +307,6 @@ export function VaultFrame({
       typeof worldRevRef.current === 'number' &&
       app.worldSaveRevision !== worldRevRef.current
     ) {
-      if (awaitingReloadSyncRef.current) {
-        worldRevRef.current = app.worldSaveRevision;
-        awaitingReloadSyncRef.current = false;
-        setConflict(false);
-        setError('');
-        return;
-      }
       setConflict(true);
       setError('Shared world save changed elsewhere. Reload before saving.');
     }
@@ -361,6 +333,29 @@ export function VaultFrame({
     let stopped = false;
     const receive = async (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
+      if (e.data?.type === 'bloom:vault-loaded') {
+        if (
+          e.data.appId === app.id &&
+          e.data.worldSaveId === app.worldSaveId &&
+          String(e.data.reloadKey ?? '0') === String(reloadKey) &&
+          typeof e.data.worldSaveRevision === 'number'
+        ) {
+          worldRevRef.current = e.data.worldSaveRevision;
+          if (!stopped) {
+            if (
+              typeof latestPropRevRef.current === 'number' &&
+              latestPropRevRef.current !== e.data.worldSaveRevision
+            ) {
+              setConflict(true);
+              setError('Shared world save changed elsewhere. Reload before saving.');
+            } else {
+              setConflict(false);
+              setError('');
+            }
+          }
+        }
+        return;
+      }
       if (e.data?.type !== 'bloom:save') return;
       try {
         const encoded = JSON.stringify(e.data.state);
@@ -399,7 +394,7 @@ export function VaultFrame({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, app.version, app.worldSaveId, onSaved]);
+  }, [roomId, app.id, app.version, app.worldSaveId, reloadKey, onSaved]);
 
   return (
     <>
