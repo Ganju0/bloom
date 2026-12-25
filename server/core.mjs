@@ -4452,20 +4452,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return res;
       }
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      const canvasChat = () =>
+        p.leaf && p.leaf !== chat.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', chat.id, p.leaf)
+          ? tree.context({ ...chat, leaf: p.leaf })
+          : chat;
       if (type === 'game') {
-        canvas.activeCanvasTurn(chat, p);
+        canvas.activeCanvasTurn(canvasChat(), p);
         const state = JSON.stringify(p.state);
         ensure(state.length < 100000, 'Game save too large.');
         const saved = transaction(() => canvas.recordSave(chat.id, p.turn, state, 'save'));
         return { versionId: saved.id };
       }
       if (type === 'canvasRestoreSave') {
-        const res = transaction(() => canvas.restoreSave(chat, p));
+        const res = transaction(() => canvas.restoreSave(canvasChat(), p));
         changed(chat.id);
         return res;
       }
       if (type === 'canvasClearSave') {
-        const res = transaction(() => canvas.clearSave(chat, p));
+        const res = transaction(() => canvas.clearSave(canvasChat(), p));
         changed(chat.id);
         return res;
       }

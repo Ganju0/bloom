@@ -159,11 +159,13 @@ function Bloom() {
   const resolveCanvasThread = (winId: AppId, turnId: string): Thread | undefined => {
     const origin = canvasOriginMeta[winId];
     const snap = canvasOriginThreads[winId];
+    const hasHydratedTurn = (t?: Thread) =>
+      !!t?.turns.some((x) => x.id === turnId && !!x.content);
     if (
       origin?.leaf &&
       origin.chatId === other &&
       origin.leaf === splitLeaf &&
-      splitThread?.turns.some((x) => x.id === turnId)
+      hasHydratedTurn(splitThread)
     ) {
       return splitThread;
     }
@@ -172,12 +174,17 @@ function Bloom() {
       if (
         live &&
         (!origin.leaf || live.chat.leaf === origin.leaf) &&
-        live.turns.some((x) => x.id === turnId)
+        hasHydratedTurn(live)
       ) {
         return live;
       }
-      if (snap?.turns.some((x) => x.id === turnId)) return snap;
+      if (hasHydratedTurn(snap)) return snap;
     }
+    if (hasHydratedTurn(splitThread)) return splitThread;
+    for (const t of Object.values(threads)) {
+      if (hasHydratedTurn(t)) return t;
+    }
+    if (snap?.turns.some((x) => x.id === turnId)) return snap;
     if (splitThread?.turns.some((x) => x.id === turnId)) return splitThread;
     for (const t of Object.values(threads)) {
       if (t?.turns.some((x) => x.id === turnId)) return t;
@@ -988,9 +995,13 @@ function Bloom() {
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const focusWindow = (key: AppId) => {
-    if (mobile && sheet === 'full') {
-      mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
-      setSheet('peek');
+    if (mobile) {
+      if (sheet === 'full') {
+        mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
+        setSheet('peek');
+      } else if (mobileReturnToChat.current && mobileReturnToChat.current !== key) {
+        mobileReturnToChat.current = null;
+      }
     }
     windows((prev) => {
       const target = prev.find((w) => w.id === key);
@@ -1083,9 +1094,13 @@ function Bloom() {
       setCanvasOriginThreads((prev) => ({ ...prev, [key]: originThread }));
     }
     if (key === 'canvas' && selected) setCanvas(selected);
-    if (mobile && sheet === 'full') {
-      mobileReturnToChat.current = name === 'canvas' ? key : null;
-      setSheet('peek');
+    if (mobile) {
+      if (sheet === 'full') {
+        mobileReturnToChat.current = name === 'canvas' ? key : null;
+        setSheet('peek');
+      } else if (mobileReturnToChat.current && mobileReturnToChat.current !== key) {
+        mobileReturnToChat.current = null;
+      }
     }
     windows((prev) => {
       const existing = prev.find((w) => w.id === key);
