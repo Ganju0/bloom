@@ -857,8 +857,12 @@ export function ChatPane(p: ChatProps) {
 
   const compactFollowKeyRef = useRef('');
   useLayoutEffect(() => {
+    if (!compact) {
+      compactFollowKeyRef.current = '';
+      return;
+    }
     const el = compactReplyRef.current;
-    if (!compact || !el) return;
+    if (!el) return;
     const key = `${thread.chat.id}:${thread.chat.leaf}`;
     const switched = compactFollowKeyRef.current !== key;
     compactFollowKeyRef.current = key;

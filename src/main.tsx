@@ -127,6 +127,15 @@ function Bloom() {
   const lastSheetRef = useRef<'full' | 'compact'>(sheet === 'compact' ? 'compact' : lastSheet);
   if (sheet === 'full' || sheet === 'compact') lastSheetRef.current = sheet;
   const showSheet = () => setSheet(lastSheetRef.current);
+  const setCompactMode = (next: boolean) => {
+    const mode = next ? 'compact' : 'full';
+    lastSheetRef.current = mode;
+    lastChatModeRef.current = mode;
+    setLastSheet(mode);
+    setChatMode(mode);
+    setSheetHeight(null);
+    setSheet(mode);
+  };
   const chatOpen = chatMode !== 'hidden';
   const setChatOpen = (next: boolean) =>
     setChatMode((m) => (next ? (m === 'hidden' ? lastChatModeRef.current : m) : 'hidden'));
@@ -1573,19 +1582,7 @@ function Bloom() {
         sheet={sheet}
         setSheet={setSheet}
         compact={!secondary && (mobile ? sheet === 'compact' : chatMode === 'compact')}
-        setCompact={
-          secondary
-            ? undefined
-            : (next) => {
-                const mode = next ? 'compact' : 'full';
-                lastSheetRef.current = mode;
-                lastChatModeRef.current = mode;
-                setLastSheet(mode);
-                setChatMode(mode);
-                setSheetHeight(null);
-                setSheet(mode);
-              }
-        }
+        setCompact={secondary ? undefined : setCompactMode}
         hideChat={
           secondary
             ? undefined
@@ -1983,7 +1980,7 @@ function Bloom() {
             label="Compact chat"
             icon="Minimize2"
             active={chatMode === 'compact'}
-            run={() => setChatMode((m) => (m === 'compact' ? 'full' : 'compact'))}
+            run={() => setCompactMode(chatMode !== 'compact')}
           />
           <Btn
             label="Toggle chat"
