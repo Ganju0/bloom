@@ -251,6 +251,9 @@ export function Theme({
   applyBoth,
   scopeInfo,
   historyProps,
+  hasDefaultTheme,
+  onSaveDefaultTheme,
+  onResetDefaultTheme,
 }: {
   theme: Chrome;
   save: (v: Chrome) => void;
@@ -260,8 +263,21 @@ export function Theme({
   applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
   historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  hasDefaultTheme?: boolean;
+  onSaveDefaultTheme?: () => Promise<void> | void;
+  onResetDefaultTheme?: () => Promise<void> | void;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
+  const [defaultBusy, setDefaultBusy] = useState(false);
+  const runDefaultAction = async (fn?: () => Promise<void> | void) => {
+    if (!fn || defaultBusy) return;
+    setDefaultBusy(true);
+    try {
+      await fn();
+    } finally {
+      setDefaultBusy(false);
+    }
+  };
   const applyPreset = (preset: ThemePreset) => {
     const nextTheme = {
       surface: preset.surface,
@@ -287,6 +303,31 @@ export function Theme({
           <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
           <DesktopHistory {...historyProps} onCount={setHistoryCount} />
         </details>
+      )}
+      {(onSaveDefaultTheme || (hasDefaultTheme && onResetDefaultTheme)) && (
+        <div className="row defaultThemeActions" style={{ flexWrap: 'wrap', gap: 6 }}>
+          {onSaveDefaultTheme && (
+            <button
+              type="button"
+              disabled={defaultBusy}
+              aria-busy={defaultBusy || undefined}
+              onClick={() => void runDefaultAction(onSaveDefaultTheme)}
+            >
+              Save as default theme
+            </button>
+          )}
+          {hasDefaultTheme && onResetDefaultTheme && (
+            <button
+              type="button"
+              className="quiet"
+              disabled={defaultBusy}
+              aria-busy={defaultBusy || undefined}
+              onClick={() => void runDefaultAction(onResetDefaultTheme)}
+            >
+              Reset Bloom default
+            </button>
+          )}
+        </div>
       )}
       <div className="stack compact">
         <small>Presets</small>

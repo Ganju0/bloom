@@ -1931,6 +1931,58 @@ function Bloom() {
                     look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
                   });
                 }}
+                hasDefaultTheme={Boolean(
+                  (data.desktopAppearances?.global?.data?.look &&
+                    Object.keys(data.desktopAppearances.global.data.look).length > 0) ||
+                    (data.desktopAppearances?.global?.data?.theme &&
+                      Object.keys(data.desktopAppearances.global.data.theme).length > 0),
+                )}
+                onSaveDefaultTheme={
+                  rid
+                    ? async () => {
+                        const scope = themeScope === 'chat' && id ? 'chat' : 'room';
+                        const pending = [
+                          appearQueue.current.get(`room:${rid}`),
+                          scope === 'chat' && id ? appearQueue.current.get(`chat:${id}`) : undefined,
+                        ].filter(Boolean) as Promise<void>[];
+                        if (pending.length) await Promise.allSettled(pending);
+                        const baseLook = fromBloom && room?.original?.look ? room.original.look : undefined;
+                        const hasRoomEntry = Boolean(
+                          data.desktopAppearances?.rooms?.[rid] || optimisticAppear['room:' + rid],
+                        );
+                        const legacyLook = !hasRoomEntry ? looks[appearanceKey] : undefined;
+                        const legacyTheme = !hasRoomEntry ? surfaces[rid] : undefined;
+                        const snapshot =
+                          baseLook || legacyLook || legacyTheme
+                            ? {
+                                ...(baseLook ? { baseLook: { ...baseLook } } : {}),
+                                ...(legacyLook ? { look: { ...legacyLook } } : {}),
+                                ...(legacyTheme ? { theme: { ...legacyTheme } } : {}),
+                              }
+                            : undefined;
+                        const res = await act('desktopSaveDefaultTheme', {
+                          sourceScope: scope,
+                          room: rid,
+                          chat: id || undefined,
+                          expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                          ...(snapshot ? { snapshot } : {}),
+                        });
+                        if (res) {
+                          notify({
+                            text: (res as { empty?: boolean }).empty
+                              ? 'Already using Bloom Auto defaults — customize a theme first to save as default.'
+                              : 'Saved as Bloom default theme. Existing room and chat overrides stay intact.',
+                          });
+                        }
+                      }
+                    : undefined
+                }
+                onResetDefaultTheme={async () => {
+                  const res = await act('desktopResetDefaultTheme', {
+                    expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                  });
+                  if (res) notify({ text: 'Bloom default theme reset to Auto.' });
+                }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
               />

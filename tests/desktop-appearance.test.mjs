@@ -453,3 +453,51 @@ test('default-on AI desktop_read and desktop_update transform chat atomically wi
   await waitDone(chat1);
   assert.equal(requests[beforeReqs].tools?.some((x) => x.function.name.startsWith('desktop_')) ?? false, false);
 });
+
+test('save as default theme copies visual look/chrome to Bloom global default without leaking wallpapers or breaking overrides', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-default-theme-'));
+  const core = createCore(join(dir, 'bloom.db'));
+  try {
+    const roomA = core.state().chats[0].room;
+    const chatA = core.state().chats[0].id;
+    const roomB = (await core.action('saveCard', { version: 2, fields: { name: 'Library', first_mes: 'Quiet.' } })).room;
+
+    await core.action('desktopAppearance', {
+      scope: 'chat',
+      room: roomA,
+      chat: chatA,
+      look: { accent: '#fabd2f', autoTint: false, opacity: 80 },
+      theme: { surface: '#282828', popup: '#1d2021' },
+    });
+
+    const saved = await core.action('desktopSaveDefaultTheme', {
+      sourceScope: 'chat',
+      room: roomA,
+      chat: chatA,
+      expectedRevision: null,
+    });
+    assert.equal(saved.scopeType, 'global');
+    assert.equal(saved.data.look.accent, '#fabd2f');
+    assert.equal(saved.data.theme.surface, '#282828');
+
+    const st1 = core.state();
+    assert.equal(st1.desktopAppearances.global.data.look.accent, '#fabd2f');
+    assert.equal(st1.desktopAppearances.rooms[roomB], undefined);
+
+    await core.action('desktopAppearance', {
+      scope: 'chat',
+      room: roomA,
+      chat: chatA,
+      look: { accent: '#ff0000' },
+    });
+    assert.equal(core.state().desktopAppearances.global.data.look.accent, '#fabd2f');
+
+    await core.action('desktopResetDefaultTheme', { expectedRevision: saved.revision });
+    const st2 = core.state();
+    assert.equal(st2.desktopAppearances.global, null);
+    assert.equal(st2.desktopAppearances.chats[chatA].data.look.accent, '#ff0000');
+  } finally {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
