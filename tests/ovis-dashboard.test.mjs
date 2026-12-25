@@ -97,3 +97,25 @@ test('Ovis UI wires Quick Actions strictly to draft prefill (never auto-executes
   assert.ok(snippet.includes('setDraft(qa.prompt)'), 'Clicking a quick action must prefill the draft');
   assert.equal(snippet.includes('send('), false, 'Quick action click must never auto-send or execute shell commands');
 });
+
+test('buildOvisRunLog preserves raw tool input/output and classifies state/error accurately', () => {
+  const longOutput = 'line\n'.repeat(100) + 'TAIL_MARKER_999';
+  const entries = buildOvisRunLog([
+    {
+      role: 'assistant',
+      ts: '2026-12-25T12:00:00Z',
+      parts: [
+        { kind: 'tool', name: 'read_file', summary: 'Read config', input: '{"path":"a.json"}', output: longOutput, state: 'completed' },
+        { kind: 'tool', name: 'bash', summary: 'Run tests', output: 'Exit 1: assertion failed', state: 'failed' },
+      ],
+    },
+  ]);
+  assert.equal(entries.length, 2);
+  assert.equal(entries[0].kind, 'tool');
+  assert.equal(entries[0].status, 'completed');
+  assert.ok(entries[0].detail.includes('TAIL_MARKER_999'));
+  assert.ok(entries[0].detail.includes('{"path":"a.json"}'));
+  assert.equal(entries[1].kind, 'error');
+  assert.equal(entries[1].status, 'failed');
+  assert.ok(entries[1].detail.includes('Exit 1: assertion failed'));
+});

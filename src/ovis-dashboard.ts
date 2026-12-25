@@ -93,6 +93,9 @@ type LoosePart = {
   command?: string;
   stdout?: string;
   stderr?: string;
+  state?: string;
+  input?: string;
+  output?: string;
   tasks?: { id: string; title: string; status: string; result?: string }[];
   skill?: { name: string; status: string };
 };
@@ -115,24 +118,35 @@ export function buildOvisRunLog(
     for (const part of turn.parts || []) {
       if (part.kind === 'tool' || part.kind === 'tool_use' || part.kind === 'tool_call') {
         seq += 1;
-        const isErr = part.error === true || String(part.status || '').toLowerCase() === 'error';
+        const rawState = String(part.state || part.status || '').trim();
+        const isErr = part.error === true || /error|fail|denied|aborted/i.test(rawState);
+        const sections = [
+          part.summary && String(part.summary).trim(),
+          part.input && String(part.input).trim() ? `Input:\n${String(part.input).trim()}` : '',
+          part.output && String(part.output).trim() ? `Output:\n${String(part.output).trim()}` : '',
+          !part.summary && !part.output && part.text ? String(part.text).trim() : '',
+        ].filter(Boolean);
         entries.push({
           id: `log-${seq}`,
           ts: turn.ts,
           kind: isErr ? 'error' : 'tool',
           title: String(part.name || 'Tool call'),
-          detail: String(part.summary || part.text || '').trim().slice(0, 240),
-          status: isErr ? 'error' : String(part.status || 'ok'),
+          detail: sections.join('\n\n'),
+          status: isErr ? (rawState || 'error') : (rawState || 'ok'),
         });
       } else if (part.kind === 'shell') {
         seq += 1;
         const hasErr = Boolean(part.stderr && part.stderr.trim());
+        const out = [
+          part.stdout && String(part.stdout).trim(),
+          part.stderr && String(part.stderr).trim() ? `stderr:\n${String(part.stderr).trim()}` : '',
+        ].filter(Boolean).join('\n\n');
         entries.push({
           id: `log-${seq}`,
           ts: turn.ts,
           kind: hasErr ? 'error' : 'shell',
           title: String(part.command || 'Shell command').slice(0, 120),
-          detail: String((hasErr ? part.stderr : part.stdout) || '').trim().slice(0, 240),
+          detail: out,
           status: hasErr ? 'stderr' : 'ok',
         });
       } else if (part.kind === 'task_result' && Array.isArray(part.tasks)) {
@@ -144,7 +158,7 @@ export function buildOvisRunLog(
             ts: turn.ts,
             kind: isErr ? 'error' : 'task',
             title: String(task.title || task.id || 'Task'),
-            detail: String(task.result || '').trim().slice(0, 240),
+            detail: String(task.result || '').trim(),
             status: String(task.status || 'done'),
           });
         }
@@ -157,7 +171,7 @@ export function buildOvisRunLog(
           ts: turn.ts,
           kind: isErr ? 'error' : 'notice',
           title: part.kind === 'compact' ? 'Context compacted' : 'Notice',
-          detail: txt.slice(0, 240),
+          detail: txt,
           status: isErr ? 'error' : 'info',
         });
       }

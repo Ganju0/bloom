@@ -1916,7 +1916,7 @@ export function Ovis({
           {pane?.agent && (
             <Btn
               label={mode === 'runlog' ? 'Show chat' : 'Run log'}
-              icon={mode === 'runlog' ? 'MessageCircle' : 'List'}
+              icon={mode === 'runlog' ? 'MessageCircle' : 'ScrollText'}
               run={() => {
                 chatStick.current = true;
                 setMode((value) => (value === 'runlog' ? 'chat' : 'runlog'));
