@@ -4103,6 +4103,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       appEdits.revokeInvalid();
       changed();
       return res;
+    } else if (type === 'displayVisualCheck') {
+      const chat = getChat(p.chat);
+      if (p.leaf !== undefined && String(p.leaf || '') !== String(chat.leaf || '')) {
+        return { visualCheck: null, stale: true };
+      }
+      const visualCheck = values.recordVisualCheck(chat.id, chat.leaf || '', p);
+      return { visualCheck };
+    } else if (type === 'displayVisualCheckClear') {
+      const chat = getChat(p.chat);
+      values.clearVisualCheck(chat.id, chat.leaf || '');
+      return { cleared: true };
     } else if (type === 'vaultRestoreApp') {
       getRoom(p.room);
       const app = transaction(() => canvas.restoreVaultApp(p.room, p.appId));

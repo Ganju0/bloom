@@ -1773,6 +1773,10 @@ function Bloom() {
           decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string; bindings?: string[] }}
           values={thread?.displayValues?.values || {}}
           revision={thread?.displayValues?.revision || 0}
+          onVisualCheck={(snap) => {
+            if (!id) return;
+            void api('displayVisualCheck', { chat: id, leaf: thread?.chat?.leaf || '', ...snap }).catch(() => {});
+          }}
         />
       )}
       {(mobile ? !active : look.icons) && (

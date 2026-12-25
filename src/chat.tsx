@@ -1606,6 +1606,10 @@ export function ChatPane(p: ChatProps) {
       {scene && <LiveView key={thread.chat.id+scene.id}
         scene={scene} wallpaper={p.wallpaper} path={path} layout={viewLayout} room={room} mobile={mobile} split={p.split}
         values={thread.displayValues?.values}
+        valuesRevision={thread.displayValues?.revision ?? 0}
+        onVisualCheck={(snap) => {
+          void api('displayVisualCheck', { chat: thread.chat.id, leaf: thread.chat.leaf || '', ...snap }).catch(() => {});
+        }}
         frame={p.frame} reply={recent?.role==='assistant'?visibleReply(recent.content):''}
         open={()=>setMenu('Live view')} disabled={p.restoring}
         append={value=>setDraft(draft+(draft && !draft.endsWith('\n')?'\n':'')+value)}

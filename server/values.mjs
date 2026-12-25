@@ -233,7 +233,94 @@ function patchDocument(current, rawArgs) {
   return { revision: revision + 1, values };
 }
 
+
+const VISUAL_BINDING_RE = /^[a-zA-Z0-9_.-]{1,40}$/;
+
+export function sanitizeVisualSnapshot(raw = {}) {
+  const surface = raw?.surface === 'decoration' ? 'decoration' : 'live-view';
+  const clamp = (n, min, max) => {
+    const num = Number(n);
+    if (!Number.isFinite(num)) return 0;
+    return Math.max(min, Math.min(max, Math.round(num)));
+  };
+  const cleanNames = (arr) =>
+    Array.isArray(arr)
+      ? [...new Set(arr.filter((x) => typeof x === 'string' && VISUAL_BINDING_RE.test(x)))].slice(0, 30)
+      : [];
+  const overflowX = raw?.overflowX === true;
+  const overflowY = raw?.overflowY === true;
+  const clippedCount = clamp(raw?.clippedCount, 0, 500);
+  const hiddenBindings = cleanNames(raw?.hiddenBindings);
+  const visibleBindings = cleanNames(raw?.visibleBindings);
+  const hasIssues = overflowX || overflowY || clippedCount > 0 || hiddenBindings.length > 0;
+  return {
+    surface,
+    viewport: {
+      width: clamp(raw?.viewport?.width, 0, 10000),
+      height: clamp(raw?.viewport?.height, 0, 10000),
+    },
+    overflowX,
+    overflowY,
+    clippedCount,
+    hiddenBindings,
+    visibleBindings,
+    reducedMotion: raw?.reducedMotion === true,
+    revision: clamp(raw?.revision, 0, 1000000),
+    ...(raw?.valuesRevision !== undefined && Number.isFinite(Number(raw.valuesRevision))
+      ? { valuesRevision: clamp(raw.valuesRevision, 0, 1000000) }
+      : {}),
+    hasIssues,
+    reportedAt: Date.now(),
+  };
+}
+
 export function displayValues({ one, run, isPaused = () => false }) {
+  const visualChecks = new Map();
+  const vcKey = (chatId, leaf) => `${chatId}:${leaf || ''}`;
+
+  function recordVisualCheck(chatId, leafOrRaw, maybeRaw) {
+    if (!chatId) return null;
+    const hasLeaf = typeof leafOrRaw === 'string' || leafOrRaw === null;
+    const leaf = hasLeaf ? leafOrRaw : '';
+    const raw = hasLeaf ? maybeRaw : leafOrRaw;
+    const snap = sanitizeVisualSnapshot(raw);
+    const key = vcKey(chatId, leaf);
+    const entry = visualChecks.get(key) || {};
+    entry[snap.surface === 'decoration' ? 'decoration' : 'liveView'] = snap;
+    visualChecks.set(key, entry);
+    return snap;
+  }
+
+  function getVisualCheck(chatId, leaf = '', currentViewRevision = null, currentValuesRevision = null) {
+    if (!chatId) return null;
+    const entry = visualChecks.get(vcKey(chatId, leaf));
+    if (!entry) return null;
+    const liveView =
+      entry.liveView &&
+      currentViewRevision !== null &&
+      entry.liveView.revision === currentViewRevision &&
+      (currentValuesRevision === null ||
+        (entry.liveView.valuesRevision !== undefined &&
+          entry.liveView.valuesRevision === currentValuesRevision))
+        ? entry.liveView
+        : null;
+    const decoration =
+      entry.decoration &&
+      (currentValuesRevision === null || entry.decoration.revision === currentValuesRevision)
+        ? entry.decoration
+        : null;
+    const surfaces = [liveView, decoration].filter(Boolean);
+    if (!surfaces.length) return null;
+    return {
+      ...(liveView ? { liveView } : {}),
+      ...(decoration ? { decoration } : {}),
+      hasIssues: surfaces.some((s) => s.hasIssues),
+    };
+  }
+
+  function clearVisualCheck(chatId, leaf = '') {
+    if (chatId) visualChecks.delete(vcKey(chatId, leaf));
+  }
   const empty = () => ({ revision: 0, values: {} });
 
   // Inherit the closest completed snapshot along the selected branch. A fork
@@ -306,6 +393,8 @@ export function displayValues({ one, run, isPaused = () => false }) {
               ...(target.block ? { block: target.block } : {}),
               problem: target.reason,
             }));
+          const curViewRev = Number.isInteger(ctx.scene?.revision) ? ctx.scene.revision : null;
+          const vc = getVisualCheck(chat.id, chat.leaf || '', curViewRev, document.revision);
           value = {
             revision: document.revision,
             staged: changed,
@@ -313,8 +402,9 @@ export function displayValues({ one, run, isPaused = () => false }) {
             bindings: { decoration: ctx.decoration, view: ctx.view },
             targets,
             unbound,
-            viewRevision: Number.isInteger(ctx.scene?.revision) ? ctx.scene.revision : null,
-            visibility: 'unknown',
+            viewRevision: curViewRev,
+            visibility: !vc ? 'unknown' : vc.hasIssues ? 'issues' : 'verified',
+            ...(vc ? { visualCheck: vc } : {}),
             ...(invalid.length ? { invalid } : {}),
             ...(ctx.last ? { last: ctx.last } : {}),
           };
@@ -375,5 +465,5 @@ export function displayValues({ one, run, isPaused = () => false }) {
     };
   }
 
-  return { current, session };
+  return { current, session, recordVisualCheck, getVisualCheck, clearVisualCheck };
 }

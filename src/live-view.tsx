@@ -184,8 +184,10 @@ type Props={
   path:Turn[];scene:Scene;room:Room;wallpaper:string;layout:Layout;mobile:boolean;split:boolean;
   frame:import('./desktop').ChatFrame;append:(text:string)=>void;
   disabled:boolean;reply:string;open:()=>void;values?:Record<string,string|number>;
+  valuesRevision?:number;
+  onVisualCheck?:(snapshot:NonNullable<ReturnType<typeof collectLiveViewVisualSnapshot>>)=>void;
 };
-export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,reply,append,disabled,open,values}:Props) {
+export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,reply,append,disabled,open,values,valuesRevision,onVisualCheck}:Props) {
   const left=Number(frame.style.left);
   const side=!mobile && !split && layout.mode==='auto' && left>=322;
   const focus=layout.mode==='focus';
@@ -197,6 +199,21 @@ export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,re
     const timeout=setTimeout(()=>tell(false),3500);
     return ()=>clearTimeout(timeout);
   },[notice]);
+  const lastVisualSig = useRef('');
+  const bindingKey = scene.blocks.map((b) => b.bind || '').filter(Boolean).join(',');
+  useEffect(() => {
+    if (!onVisualCheck || layout.mode === 'hidden') return;
+    const raf = requestAnimationFrame(() => {
+      const names = [...new Set(scene.blocks.map((b) => b.bind).filter((n): n is string => Boolean(n)))];
+      const snap = collectLiveViewVisualSnapshot(scroll.current, names, scene.revision ?? 0, valuesRevision);
+      if (!snap) return;
+      const sig = JSON.stringify(snap);
+      if (sig === lastVisualSig.current) return;
+      lastVisualSig.current = sig;
+      onVisualCheck(snap);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [onVisualCheck, layout.mode, layout.height, mobile, split, scene.id, scene.revision, bindingKey, valuesRevision, values]);
   function jumpToChoices() {
     const el=scroll.current;
     const choices=el?.querySelector('.vb-choices');
@@ -277,4 +294,51 @@ export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,re
     </div>
   </aside>;
   return side?createPortal(view,document.querySelector('main')!):view;
+}
+
+
+export function collectLiveViewVisualSnapshot(
+  container: HTMLElement | null,
+  bindingNames: string[],
+  revision: number,
+  valuesRevision?: number,
+) {
+  if (!container) return null;
+  const rect = container.getBoundingClientRect();
+  const overflowX = container.scrollWidth > container.clientWidth + 1;
+  const overflowY = container.scrollHeight > container.clientHeight + 1;
+  const visibleBindings: string[] = [];
+  const hiddenBindings: string[] = [];
+  let clippedCount = 0;
+  for (const name of bindingNames) {
+    const escaped = CSS.escape(name);
+    const el = container.querySelector(`[data-bind="${escaped}"], [data-bloom-binding="${escaped}"]`) as HTMLElement | null;
+    if (!el) {
+      hiddenBindings.push(name);
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) {
+      hiddenBindings.push(name);
+    } else {
+      visibleBindings.push(name);
+      if (r.right > rect.right + 1 || r.bottom > rect.bottom + 1) clippedCount += 1;
+    }
+  }
+  const reducedMotion =
+    typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  return {
+    surface: 'live-view' as const,
+    viewport: { width: Math.round(rect.width), height: Math.round(rect.height) },
+    overflowX,
+    overflowY,
+    clippedCount,
+    hiddenBindings,
+    visibleBindings,
+    reducedMotion,
+    revision,
+    ...(typeof valuesRevision === 'number' ? { valuesRevision } : {}),
+  };
 }
