@@ -466,7 +466,7 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
   };
 
   const { app } = await import('../server/index.mjs');
-  const service = app({ file: dbPath, fetcher });
+  const service = app({ directory: dir, fetcher });
   const core = service.core;
   try {
     const roomA = core.state().chats[0].room;
@@ -579,6 +579,9 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     assert.ok(prop2);
     await core.action('piDiscardProposal', { proposalId: prop2.id });
     await assert.rejects(core.action('piApplyProposal', { proposalId: prop2.id }), /discard|pending|not/i);
+    const rDiscarded = mockRes();
+    await service.handle({ method: 'GET', url: '/pi-proposal-preview?id=' + encodeURIComponent(prop2.id) }, rDiscarded);
+    assert.equal(rDiscarded.status, 404);
 
     // 5. Invalid HTML and oversized HTML rejected without staging a proposal
     scenario = 'invalid_html';
@@ -638,6 +641,34 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     assert.ok(!stAfterDel.sessions.some((s) => s.id === extraSess));
   } finally {
     await service.close();
+  }
+
+  // 9. Startup recovery revokes pending proposals belonging to interrupted/in-flight jobs
+  const rawDb = new DatabaseSync(join(dir, 'bloom.db'));
+  const sRow = rawDb.prepare('SELECT id FROM pi_sessions LIMIT 1').get();
+  const aRow = rawDb.prepare('SELECT id, room FROM vault_apps LIMIT 1').get();
+  const now = Date.now();
+  rawDb.prepare(
+    `INSERT INTO pi_jobs(id,session_id,status,model_label,error,chars,created_at)
+     VALUES('crash-job-rev',?,'running','pi-model','',10,?)`
+  ).run(sRow.id, now);
+  rawDb.prepare(
+    `INSERT INTO pi_proposals(id,session_id,job_id,room,app_id,expected_version,title,summary,html,status,created_at,updated_at)
+     VALUES('crash-prop-1',?,'crash-job-rev',?,?,2,'Crash Prop','Should revoke','<!doctype html><html><body>x</body></html>','pending',?,?)`
+  ).run(sRow.id, aRow.room, aRow.id, now, now);
+  rawDb.close();
+
+  const service2 = app({ directory: dir, fetcher });
+  try {
+    const stRec = await service2.core.action('piState', {});
+    const revProp = stRec.proposals.find((p) => p.id === 'crash-prop-1');
+    assert.equal(revProp?.status, 'revoked');
+    await assert.rejects(
+      service2.core.action('piApplyProposal', { proposalId: 'crash-prop-1' }),
+      /revoked|pending|not/i,
+    );
+  } finally {
+    await service2.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

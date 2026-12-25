@@ -2591,23 +2591,25 @@ main[data-reduced] .atmosphere {
 .piAgentRoot {
   height: 100%;
   min-height: 0;
-  padding: 12px;
-  gap: 10px;
+  padding: 10px 12px;
+  gap: 8px;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
-.piConversation {
-  flex: 1 1 80px;
-  min-height: 72px;
+.piScrollArea {
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
-  padding: 6px 2px;
+  gap: 10px;
+  padding: 2px;
+}
+.piConversation {
+  flex: 0 0 auto;
   gap: 8px;
 }
 .piProposalTray {
   flex: 0 0 auto;
-  max-height: min(52%, 380px);
-  overflow-y: auto;
 }
 .piProposalCard {
   flex: 0 0 auto;
@@ -2617,13 +2619,12 @@ main[data-reduced] .atmosphere {
   background: var(--bg2, #181a20);
 }
 .piProposalBody {
-  overflow-y: auto;
-  max-height: min(240px, 30dvh);
+  flex: 0 0 auto;
 }
 .piProposalPreview {
   width: 100%;
-  height: min(200px, 26dvh);
-  min-height: 100px;
+  height: min(220px, 30dvh);
+  min-height: 120px;
   border: 1px solid rgba(255, 255, 255, 0.15);
   border-radius: 8px;
   display: block;
@@ -2637,6 +2638,9 @@ main[data-reduced] .atmosphere {
   border-top: 1px solid rgba(255, 255, 255, 0.12);
   background: var(--bg2, #181a20);
 }
+.piComposer {
+  flex: 0 0 auto;
+}
 .phone .piAgentRoot :is(button, select) {
   min-height: 44px;
 }
@@ -2647,25 +2651,11 @@ main[data-reduced] .atmosphere {
 }
 @media (max-height: 520px) {
   .piAgentRoot {
-    overflow-y: auto;
-    padding: 8px;
+    padding: 6px 8px;
     gap: 6px;
   }
-  .piConversation {
-    flex: 0 0 auto;
-    min-height: 60px;
-    max-height: 120px;
-  }
-  .piProposalTray {
-    flex: 0 0 auto;
-    max-height: none;
-    overflow: visible;
-  }
-  .piProposalBody {
-    max-height: none;
-    overflow: visible;
-  }
   .piProposalPreview {
-    height: 110px;
+    height: 120px;
+    min-height: 100px;
   }
 }

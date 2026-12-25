@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 
 async function checkNoProposalOverlap(page, label) {
+  const applyLoc = page.locator('.piProposalActions button').filter({ hasText: /Apply v/i });
+  await applyLoc.scrollIntoViewIfNeeded();
   const layout = await page.evaluate(() => {
     const root = document.querySelector('.piAgentRoot');
+    const scroll = document.querySelector('.piScrollArea');
     const card = document.querySelector('.piProposalCard');
     const body = document.querySelector('.piProposalBody');
     const actions = document.querySelector('.piProposalActions');
+    const composer = document.querySelector('.piComposer');
     const iframe = document.querySelector('.piProposalBody iframe');
     const applyBtn = Array.from(document.querySelectorAll('.piProposalActions button')).find((b) =>
       /Apply v/i.test(b.textContent || ''),
@@ -13,17 +17,26 @@ async function checkNoProposalOverlap(page, label) {
     const r = (el) => (el ? el.getBoundingClientRect().toJSON() : null);
     return {
       root: r(root),
+      scroll: r(scroll),
       card: r(card),
       body: r(body),
       actions: r(actions),
+      composer: r(composer),
       iframe: r(iframe),
       applyBtn: r(applyBtn),
-      rootScrollable: root ? root.scrollHeight > root.clientHeight : false,
     };
   });
   assert.ok(layout.card && layout.card.height >= 60, `${label}: proposal card collapsed (${layout.card?.height}px)`);
   assert.ok(layout.actions && layout.actions.height >= 30, `${label}: actions row collapsed`);
   assert.ok(layout.applyBtn && layout.applyBtn.height >= 28, `${label}: Apply button missing or collapsed`);
+  assert.ok(
+    layout.composer && layout.root && layout.composer.bottom <= layout.root.bottom + 2 && layout.composer.height >= 36,
+    `${label}: composer clipped (composer.bottom=${layout.composer?.bottom}, root.bottom=${layout.root?.bottom})`,
+  );
+  assert.ok(
+    layout.scroll && layout.applyBtn.bottom <= layout.scroll.bottom + 2 && layout.applyBtn.top >= layout.scroll.top - 2,
+    `${label}: Apply button clipped outside scroll area (apply=${layout.applyBtn.top}..${layout.applyBtn.bottom}, scroll=${layout.scroll?.top}..${layout.scroll?.bottom})`,
+  );
   if (layout.body) {
     assert.ok(
       layout.actions.top >= layout.body.bottom - 2,
@@ -51,7 +64,7 @@ export async function checkPiAgent(p, core, shot) {
 
   // Desktop 1280x820 check
   await p.setViewportSize({ width: 1280, height: 820 });
-  await p.goto('http://127.0.0.1:3003/');
+  await p.goto('https://127.0.0.1:3003/');
   await p.locator('.composer textarea').waitFor();
 
   // Type a background chat draft so we can confirm Pi Agent leaves it intact

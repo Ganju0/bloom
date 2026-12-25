@@ -320,6 +320,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
         </small>
       )}
 
+      <div className="stack compact piScrollArea">
       <div
         className="stack compact piConversation"
         aria-label="Pi conversation"
@@ -452,7 +453,9 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
         </div>
       )}
 
-      <div className="row" style={{ gap: 6, alignItems: 'flex-end' }}>
+      </div>
+
+      <div className="row piComposer" style={{ gap: 6, alignItems: 'flex-end' }}>
         <textarea
           ref={inputRef}
           rows={2}
