@@ -431,3 +431,48 @@ test('branch-scoped Voice Reminder & Dialogue Budget controls (off by default, v
   assert.equal(reportAAgain.voiceCueActive, true);
   assert.equal(reportAAgain.dialogueBudget, 180);
 });
+
+test('voice cue and dialogue budget persist across other branch context saves and enforce stale-branch guard', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+
+  const leaf = f.thread().chat.leaf;
+  const ctxId = f.thread().chat.contextId;
+  await f.act('contextVoiceBudget', {
+    chat: f.chat,
+    leaf,
+    contextId: ctxId,
+    voiceCue: true,
+    voiceCueText: 'Keep replies sharp and nautical.',
+    dialogueBudget: 400,
+  });
+  assert.equal(f.thread().chat.voiceCue, true);
+  assert.equal(f.thread().chat.dialogueBudget, 400);
+
+  // Stale contextId must be rejected on contextVoiceBudget
+  await assert.rejects(
+    f.act('contextVoiceBudget', {
+      chat: f.chat,
+      leaf,
+      contextId: 'stale-context-id',
+      voiceCue: false,
+      dialogueBudget: null,
+    }),
+    /changed/i,
+  );
+
+  // Subsequent ordinary context save (without voiceCue/dialogueBudget fields) must preserve them
+  await f.act('context', {
+    chat: f.chat,
+    leaf: f.thread().chat.leaf,
+    contextId: f.thread().chat.contextId,
+    persona: f.thread().chat.persona,
+    note: 'Updated note',
+    system: '',
+    depth: 3,
+  });
+  assert.equal(f.thread().chat.note, 'Updated note');
+  assert.equal(f.thread().chat.voiceCue, true);
+  assert.equal(f.thread().chat.voiceCueText, 'Keep replies sharp and nautical.');
+  assert.equal(f.thread().chat.dialogueBudget, 400);
+});

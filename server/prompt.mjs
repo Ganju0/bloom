@@ -735,9 +735,10 @@ export function assemble(
     history.reverse();
   } else {
     const selected = new Set();
-    const fits = (tokens, isDialogue = true) =>
-      (reserve ? input + tokens + reserve <= context : input + tokens < context) &&
-      (!isDialogue || dialogueBudget === null || dialogueTokens + tokens <= dialogueBudget);
+    const fitsContext = (tokens) => (reserve ? input + tokens + reserve <= context : input + tokens < context);
+    const fitsDialogue = (tokens, isDialogue = true) =>
+      !isDialogue || dialogueBudget === null || dialogueTokens + tokens <= dialogueBudget;
+    const fits = (tokens, isDialogue = true) => fitsContext(tokens) && fitsDialogue(tokens, isDialogue);
     for (let i = entries.length - 1; i >= 0 && kept < required; i--) {
       const { turn, item } = entries[i];
       selected.add(i);
@@ -751,34 +752,41 @@ export function assemble(
     for (let i = entries.length - 1; i >= 0; i--) {
       if (selected.has(i) || !entries[i].turn.pinned) continue;
       const isDlg = !entries[i].turn.position;
-      if (fits(entries[i].item.tokens, isDlg)) {
+      const tok = entries[i].item.tokens;
+      if (fits(tok, isDlg)) {
         selected.add(i);
-        input += entries[i].item.tokens;
-        if (isDlg) dialogueTokens += entries[i].item.tokens;
+        input += tok;
+        if (isDlg) dialogueTokens += tok;
       } else {
-        omittedPinned.push(entries[i].turn.number);
+        omittedPinned.push({ num: entries[i].turn.number, byDialogue: fitsContext(tok) && !fitsDialogue(tok, isDlg) });
         trimmed++;
       }
     }
     const omittedUnpinned = [];
     let stop = false;
+    let unpinnedByDialogue = false;
     for (let i = entries.length - 1; i >= 0; i--) {
       if (selected.has(i) || entries[i].turn.pinned) continue;
       const isDlg = !entries[i].turn.position;
-      if (stop || !fits(entries[i].item.tokens, isDlg) || i < minimumTrim) {
+      const tok = entries[i].item.tokens;
+      const okCtx = fitsContext(tok);
+      const okDlg = fitsDialogue(tok, isDlg);
+      if (stop || !okCtx || !okDlg || i < minimumTrim) {
+        if (!stop && okCtx && !okDlg && i >= minimumTrim) unpinnedByDialogue = true;
         stop = true;
         omittedUnpinned.push(entries[i]);
         trimmed++;
       } else {
         selected.add(i);
-        input += entries[i].item.tokens;
-        if (isDlg) dialogueTokens += entries[i].item.tokens;
+        input += tok;
+        if (isDlg) dialogueTokens += tok;
       }
     }
     if (omittedUnpinned.length) {
       const nums = [...new Set(omittedUnpinned.filter((e) => !e.turn.position).map((e) => e.turn.number))].sort(
         (a, b) => a - b,
       );
+      const reason = unpinnedByDialogue ? ' omitted to fit the dialogue budget.' : ' omitted to fit the context.';
       if (nums.length) {
         const ranges = [];
         for (let i = 0; i < nums.length; i++) {
@@ -786,17 +794,17 @@ export function assemble(
           while (nums[i + 1] === nums[i] + 1) i++;
           ranges.push('#' + start + (nums[i] === start ? '' : '–' + nums[i]));
         }
-        omissions.push(
-          (nums.length === 1 ? 'Message ' : 'Messages ') +
-            ranges.join(', ') +
-            ' omitted to fit the context.',
-        );
+        omissions.push((nums.length === 1 ? 'Message ' : 'Messages ') + ranges.join(', ') + reason);
       } else {
-        omissions.push(omittedUnpinned[0].source + ' omitted to fit the context.');
+        omissions.push(omittedUnpinned[0].source + reason);
       }
     }
-    for (const num of omittedPinned.sort((a, b) => a - b))
-      omissions.push('Pinned message #' + num + ' omitted to fit the context.');
+    for (const { num, byDialogue } of omittedPinned.sort((a, b) => a.num - b.num))
+      omissions.push(
+        'Pinned message #' +
+          num +
+          (byDialogue ? ' omitted to fit the dialogue budget.' : ' omitted to fit the context.'),
+      );
     for (let i = 0; i < entries.length; i++) {
       if (!selected.has(i)) continue;
       const { turn, item, changed } = entries[i];
