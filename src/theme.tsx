@@ -264,10 +264,20 @@ export function Theme({
   scopeInfo?: ScopeInfo;
   historyProps?: { room: string; chatId?: string; revision: string; act: Action };
   hasDefaultTheme?: boolean;
-  onSaveDefaultTheme?: () => void;
-  onResetDefaultTheme?: () => void;
+  onSaveDefaultTheme?: () => Promise<void> | void;
+  onResetDefaultTheme?: () => Promise<void> | void;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
+  const [defaultBusy, setDefaultBusy] = useState(false);
+  const runDefaultAction = async (fn?: () => Promise<void> | void) => {
+    if (!fn || defaultBusy) return;
+    setDefaultBusy(true);
+    try {
+      await fn();
+    } finally {
+      setDefaultBusy(false);
+    }
+  };
   const applyPreset = (preset: ThemePreset) => {
     const nextTheme = {
       surface: preset.surface,
@@ -295,14 +305,25 @@ export function Theme({
         </details>
       )}
       {(onSaveDefaultTheme || (hasDefaultTheme && onResetDefaultTheme)) && (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <div className="row defaultThemeActions" style={{ flexWrap: 'wrap', gap: 6 }}>
           {onSaveDefaultTheme && (
-            <button type="button" onClick={onSaveDefaultTheme}>
+            <button
+              type="button"
+              disabled={defaultBusy}
+              aria-busy={defaultBusy || undefined}
+              onClick={() => void runDefaultAction(onSaveDefaultTheme)}
+            >
               Save as default theme
             </button>
           )}
           {hasDefaultTheme && onResetDefaultTheme && (
-            <button type="button" className="quiet" onClick={onResetDefaultTheme}>
+            <button
+              type="button"
+              className="quiet"
+              disabled={defaultBusy}
+              aria-busy={defaultBusy || undefined}
+              onClick={() => void runDefaultAction(onResetDefaultTheme)}
+            >
               Reset Bloom default
             </button>
           )}

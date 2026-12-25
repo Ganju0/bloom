@@ -1313,33 +1313,53 @@ function Bloom() {
                     look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
                   });
                 }}
-                hasDefaultTheme={Boolean(data.desktopAppearances?.global?.revision)}
+                hasDefaultTheme={Boolean(
+                  (data.desktopAppearances?.global?.data?.look &&
+                    Object.keys(data.desktopAppearances.global.data.look).length > 0) ||
+                    (data.desktopAppearances?.global?.data?.theme &&
+                      Object.keys(data.desktopAppearances.global.data.theme).length > 0),
+                )}
                 onSaveDefaultTheme={
                   rid
-                    ? () => {
-                        void act('desktopSaveDefaultTheme', {
-                          sourceScope: themeScope === 'chat' && id ? 'chat' : 'room',
+                    ? async () => {
+                        const scope = themeScope === 'chat' && id ? 'chat' : 'room';
+                        const pending = [
+                          appearQueue.current.get(`room:${rid}`),
+                          scope === 'chat' && id ? appearQueue.current.get(`chat:${id}`) : undefined,
+                        ].filter(Boolean) as Promise<void>[];
+                        if (pending.length) await Promise.allSettled(pending);
+                        const baseLook = originals[rid] && room?.original?.look ? room.original.look : undefined;
+                        const legacyLook = looks[rid];
+                        const legacyTheme = surfaces[rid];
+                        const snapshot =
+                          baseLook || legacyLook || legacyTheme
+                            ? {
+                                look: { ...(baseLook || {}), ...(legacyLook || {}) },
+                                theme: legacyTheme ? { ...legacyTheme } : undefined,
+                              }
+                            : undefined;
+                        const res = await act('desktopSaveDefaultTheme', {
+                          sourceScope: scope,
                           room: rid,
                           chat: id || undefined,
                           expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                        })
-                          .then(() =>
-                            notify({ text: 'Saved as Bloom default theme. Existing room and chat overrides stay intact.' }),
-                          )
-                          .catch((e: unknown) =>
-                            notify({ text: e instanceof Error ? e.message : 'Could not save default theme.' }),
-                          );
+                          ...(snapshot ? { snapshot } : {}),
+                        });
+                        if (res) {
+                          notify({
+                            text: (res as { empty?: boolean }).empty
+                              ? 'Already using Bloom Auto defaults — customize a theme first to save as default.'
+                              : 'Saved as Bloom default theme. Existing room and chat overrides stay intact.',
+                          });
+                        }
                       }
                     : undefined
                 }
-                onResetDefaultTheme={() => {
-                  void act('desktopResetDefaultTheme', {
+                onResetDefaultTheme={async () => {
+                  const res = await act('desktopResetDefaultTheme', {
                     expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                  })
-                    .then(() => notify({ text: 'Bloom default theme reset to Auto.' }))
-                    .catch((e: unknown) =>
-                      notify({ text: e instanceof Error ? e.message : 'Could not reset default theme.' }),
-                    );
+                  });
+                  if (res) notify({ text: 'Bloom default theme reset to Auto.' });
                 }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
                 historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
