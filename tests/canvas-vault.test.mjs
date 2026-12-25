@@ -503,6 +503,25 @@ test('shared world saves with room authorization, strict revision guard, 409 con
       version: 2,
     });
     assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // groupClone preserves NULL shared world-save state instead of leaking stale private state
+    const emptyWs = await core.action('vaultCreateWorldSave', {
+      room: r1.room,
+      name: 'Empty World',
+      initialState: null,
+    });
+    await core.action('vaultLinkWorldSave', { room: r1.room, appId: a1.app.id, worldSaveId: emptyWs.worldSave.id });
+    assert.equal(core.vaultApp(a1.app.id).state, null);
+    const r1Chat = core.state().chats.find((c) => c.room === r1.room).id;
+    const cloned = await core.action('groupClone', {
+      sourceRoom: r1.room,
+      sourceChat: r1Chat,
+      extraMembers: [r2.room],
+      options: { apps: true },
+    });
+    const clonedApp = core.state().rooms.find((r) => r.id === cloned.room).vaultApps.find((v) => v.title === 'Tavern Ledger');
+    assert.ok(clonedApp);
+    assert.equal(core.vaultApp(clonedApp.id).state, null);
   } finally {
     core.close();
     rmSync(dir, { recursive: true, force: true });

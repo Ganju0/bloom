@@ -3583,7 +3583,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
         if (opts.apps) {
           const srcVaultApps = all(
-            `SELECT a.id,a.title,a.description,a.html,a.version,COALESCE(w.state,a.state) AS state,a.created_at,a.updated_at
+            `SELECT a.id,a.title,a.description,a.html,a.version,CASE WHEN a.world_save_id IS NOT NULL THEN w.state ELSE a.state END AS state,a.created_at,a.updated_at
              FROM vault_apps a LEFT JOIN vault_world_saves w ON w.id=a.world_save_id
              WHERE a.room=? AND a.deleted_at IS NULL`,
             sourceRoomId,

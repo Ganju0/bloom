@@ -293,11 +293,24 @@ export function VaultFrame({
   const [error, setError] = useState('');
   const [conflict, setConflict] = useState(false);
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
+  const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);
+  latestPropRevRef.current = app.worldSaveRevision;
   useEffect(() => {
-    worldRevRef.current = app.worldSaveRevision;
+    worldRevRef.current = latestPropRevRef.current;
     setConflict(false);
     setError('');
-  }, [app.id, app.worldSaveId, app.worldSaveRevision, reloadKey]);
+  }, [app.id, app.version, app.worldSaveId, reloadKey]);
+  useEffect(() => {
+    if (
+      app.worldSaveId &&
+      typeof app.worldSaveRevision === 'number' &&
+      typeof worldRevRef.current === 'number' &&
+      app.worldSaveRevision !== worldRevRef.current
+    ) {
+      setConflict(true);
+      setError('Shared world save changed elsewhere. Reload before saving.');
+    }
+  }, [app.worldSaveId, app.worldSaveRevision]);
 
   useLayoutEffect(() => {
     if (!onPort) return;

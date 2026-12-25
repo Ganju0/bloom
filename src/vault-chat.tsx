@@ -10,6 +10,7 @@ import type { PromptProfile } from './inspector';
 type Props = TaskProps & {
   app: VaultLauncher;
   apps: VaultLauncher[];
+  rooms?: { id: string; name: string }[];
   launch: (id: string) => void;
   chat: Chat;
   boundChat?: Chat;
@@ -86,6 +87,7 @@ function ChatBar({
   preferred,
   connections,
   apps,
+  rooms,
   launch,
   inbox,
   fullscreen,
@@ -113,6 +115,14 @@ function ChatBar({
   const [worldBusy, setWorldBusy] = useState(false);
   const [worldErr, setWorldErr] = useState('');
   const [newWorldName, setNewWorldName] = useState('');
+  const [shareTargets, setShareTargets] = useState<Record<string, string>>({});
+  const [pendingLaunchId, setPendingLaunchId] = useState('');
+  useEffect(() => {
+    if (pendingLaunchId && apps.some((a) => a.id === pendingLaunchId)) {
+      launch(pendingLaunchId);
+      setPendingLaunchId('');
+    }
+  }, [pendingLaunchId, apps, launch]);
   const taskBusy = app.task?.status === 'running' || app.task?.status === 'queued';
   const [review, show] = useState(false);
   const [draft, edit] = useState('');
@@ -408,6 +418,28 @@ function ChatBar({
     }
   }
 
+  async function shareWorldSaveWithRoom(worldSaveId: string, targetRoom: string) {
+    if (!targetRoom || worldBusy) return;
+    setWorldBusy(true);
+    setWorldErr('');
+    try {
+      await api('vaultShareWorldSave', {
+        room: app.room,
+        worldSaveId,
+        targetRoom,
+      });
+      if (!current.current) return;
+      setShareTargets((prev) => ({ ...prev, [worldSaveId]: '' }));
+      await loadWorldSaves();
+      const targetName = rooms?.find((r) => r.id === targetRoom)?.name || 'room';
+      report('Shared world save with ' + targetName + '.');
+    } catch (e) {
+      if (current.current) setWorldErr(e instanceof Error ? e.message : 'Could not share world save.');
+    } finally {
+      if (current.current) setWorldBusy(false);
+    }
+  }
+
   async function linkToWorldSave(worldSaveId: string | null) {
     if (worldBusy) return;
     setWorldBusy(true);
@@ -442,8 +474,8 @@ function ChatBar({
       setForkOpen(false);
       setMenuOpen(false);
       report('Forked independent copy: ' + res.app.title);
+      if (res.app?.id) setPendingLaunchId(res.app.id);
       await sync();
-      if (res.app?.id) launch(res.app.id);
     } catch (e) {
       if (current.current) {
         report(e instanceof Error ? e.message : 'Could not fork app.');
@@ -732,20 +764,50 @@ function ChatBar({
           {worldSaves && worldSaves.length > 0 && (
             <div className="stack compact">
               <small>Approved shared saves in this room</small>
-              {worldSaves.map((ws) => (
-                <div className="row" key={ws.id} style={{ gap: 6, alignItems: 'center' }}>
-                  <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
-                    {ws.name} <small>· rev {ws.revision} · {ws.linkedAppCount} apps</small>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={worldBusy || app.worldSaveId === ws.id}
-                    onClick={() => void linkToWorldSave(ws.id)}
-                  >
-                    {app.worldSaveId === ws.id ? 'Linked' : 'Link'}
-                  </button>
-                </div>
-              ))}
+              {worldSaves.map((ws) => {
+                const roomName = (rid: string) => rooms?.find((r) => r.id === rid)?.name || rid.slice(0, 8);
+                const shareableRooms = (rooms || []).filter((r) => !ws.rooms.includes(r.id));
+                const pickedRoom = shareTargets[ws.id] || shareableRooms[0]?.id || '';
+                return (
+                  <div className="stack compact" key={ws.id} style={{ padding: '4px 0' }}>
+                    <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                      <span style={{ flex: '1 1 0', minWidth: 0, overflowWrap: 'anywhere' }}>
+                        {ws.name} <small>· rev {ws.revision} · {ws.linkedAppCount} apps</small>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={worldBusy || app.worldSaveId === ws.id}
+                        onClick={() => void linkToWorldSave(ws.id)}
+                      >
+                        {app.worldSaveId === ws.id ? 'Linked' : 'Link'}
+                      </button>
+                    </div>
+                    <small>Participants: {ws.rooms.map(roomName).join(', ')}</small>
+                    {shareableRooms.length > 0 && (
+                      <div className="row" style={{ gap: 6, alignItems: 'center' }}>
+                        <select
+                          aria-label={'Share ' + ws.name + ' with room'}
+                          value={pickedRoom}
+                          disabled={worldBusy}
+                          onChange={(e) => setShareTargets((prev) => ({ ...prev, [ws.id]: e.target.value }))}
+                          style={{ flex: '1 1 0', minWidth: 0 }}
+                        >
+                          {shareableRooms.map((r) => (
+                            <option key={r.id} value={r.id}>{r.name}</option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          disabled={worldBusy || !pickedRoom}
+                          onClick={() => void shareWorldSaveWithRoom(ws.id, pickedRoom)}
+                        >
+                          Share room
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
           {worldErr && <small role="alert">{worldErr}</small>}
