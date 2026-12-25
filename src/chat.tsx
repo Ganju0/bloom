@@ -855,10 +855,17 @@ export function ChatPane(p: ChatProps) {
     };
   }, [mobile, compact]);
 
+  const compactFollowKeyRef = useRef('');
   useLayoutEffect(() => {
     const el = compactReplyRef.current;
     if (!compact || !el) return;
-    el.scrollTop = el.scrollHeight;
+    const key = `${thread.chat.id}:${thread.chat.leaf}`;
+    const switched = compactFollowKeyRef.current !== key;
+    compactFollowKeyRef.current = key;
+    const nearBottom = el.scrollHeight - el.clientHeight - el.scrollTop <= 48;
+    if (switched || nearBottom) {
+      el.scrollTop = el.scrollHeight;
+    }
   }, [compact, compactReplyText, thread.chat.id, thread.chat.leaf]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);

@@ -118,10 +118,13 @@ function Bloom() {
   const [splitLeaf, setSplitLeaf] = useState('');
   const [splitThread, setSplitThread] = useState<Thread>();
   const splitRead = useRef(0);
-  const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>('full');
-  const lastChatModeRef = useRef<'full' | 'compact'>('full');
+  const [lastSheet, setLastSheet] = usePref<'full' | 'compact'>('lastSheet', sheet === 'compact' ? 'compact' : 'full');
+  const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>(() =>
+    sheet === 'compact' ? 'compact' : 'full',
+  );
+  const lastChatModeRef = useRef<'full' | 'compact'>(sheet === 'compact' ? 'compact' : 'full');
   if (chatMode === 'full' || chatMode === 'compact') lastChatModeRef.current = chatMode;
-  const lastSheetRef = useRef<'full' | 'compact'>(sheet === 'compact' ? 'compact' : 'full');
+  const lastSheetRef = useRef<'full' | 'compact'>(sheet === 'compact' ? 'compact' : lastSheet);
   if (sheet === 'full' || sheet === 'compact') lastSheetRef.current = sheet;
   const showSheet = () => setSheet(lastSheetRef.current);
   const chatOpen = chatMode !== 'hidden';
@@ -989,7 +992,7 @@ function Bloom() {
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (selected) setCanvas(selected);
-    if (mobile && sheet === 'full') setSheet('peek');
+    if (mobile && sheet !== 'peek') setSheet('peek');
     windows((prev) => {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
@@ -1574,12 +1577,13 @@ function Bloom() {
           secondary
             ? undefined
             : (next) => {
-                if (mobile) {
-                  setSheetHeight(null);
-                  setSheet(next ? 'compact' : 'full');
-                } else {
-                  setChatMode(next ? 'compact' : 'full');
-                }
+                const mode = next ? 'compact' : 'full';
+                lastSheetRef.current = mode;
+                lastChatModeRef.current = mode;
+                setLastSheet(mode);
+                setChatMode(mode);
+                setSheetHeight(null);
+                setSheet(mode);
               }
         }
         hideChat={

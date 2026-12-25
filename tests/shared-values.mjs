@@ -311,17 +311,17 @@ export async function checkValues(p, core, shot) {
   const turnsBefore = await p.evaluate(async () => {
     const st = await (await fetch('/api/state')).json();
     const chatId = st.chats[0].id;
-    const th = await (await fetch('/api/chat?id=' + encodeURIComponent(chatId))).json();
+    const th = await (await fetch('/api/thread?id=' + encodeURIComponent(chatId))).json();
     return th.turns.length;
   });
   await composer.fill('Run slow stream now.');
   await tap('Send');
   await p.locator('.composer button.stopCompose').waitFor();
-  const runningBeforeStop = await p.evaluate(async () => {
+  const runningJobId = await p.evaluate(async () => {
     const st = await (await fetch('/api/state')).json();
-    return st.jobs.some((j) => j.status === 'running');
+    return st.jobs.find((j) => j.status === 'running')?.id || '';
   });
-  assert.equal(runningBeforeStop, true, 'stream job is running before Stop');
+  assert.ok(runningJobId, 'stream job is running before Stop');
   await tap('Full chat');
   await p.locator('.streamWrap').waitFor();
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives compact -> full');
@@ -330,16 +330,19 @@ export async function checkValues(p, core, shot) {
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives full -> compact');
   await p.locator('.composer button.stopCompose').tap();
   await p.locator('.composer button.stopCompose').waitFor({ state: 'detached' });
-  const afterStop = await p.evaluate(async () => {
+  const afterStop = await p.evaluate(async (jobId) => {
     const st = await (await fetch('/api/state')).json();
     const chatId = st.chats[0].id;
-    const th = await (await fetch('/api/chat?id=' + encodeURIComponent(chatId))).json();
+    const th = await (await fetch('/api/thread?id=' + encodeURIComponent(chatId))).json();
+    const job = (st.jobs || []).find((j) => j.id === jobId) || (th.runs || []).find((r) => r.id === jobId);
     return {
       running: st.jobs.some((j) => j.status === 'running'),
+      jobStatus: job?.status || '',
       turnCount: th.turns.length,
     };
-  });
+  }, runningJobId);
   assert.equal(afterStop.running, false, 'job is no longer running after Stop');
+  assert.equal(afterStop.jobStatus, 'stopped', 'target job transitioned to stopped');
   assert.equal(afterStop.turnCount, turnsBefore + 2, 'Stop produced exactly one user + one assistant turn (no duplicate)');
 
   // Phone viewports: 320px portrait, 390px portrait, short landscape 667x375
@@ -370,7 +373,7 @@ export async function checkValues(p, core, shot) {
   await tap('Hide chat');
   await p.locator('.chat.peek').waitFor();
   await tap('Chat');
-  await p.locator('.streamWrap').waitFor();
+  await p.locator('.chat.compact').waitFor();
 
   // --- Compact desktop chat fixture 2 (Deploy board: unrelated fixture + draft isolation + reference pane + reload) ---
   await screen(1280);
