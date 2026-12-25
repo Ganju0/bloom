@@ -37,7 +37,7 @@ test('an existing raw reply works across preview, saves, library, installation a
   assert.equal(f.core().canvasLibrary(f.room,f.chat).chatCanvases[0].title,'Story');
   await f.act('game',{...source,state:{scene:1}});
   const {app}=await f.act('vaultSaveApp',{...source,title:'Story',install:true,reviewedHtml:document});
-  assert.equal(f.core().vaultApp(app.id).html,document);
+  assert.equal(f.core().vaultApp(app.id, f.room).html,document);
   await f.act('htmlWallpaper',{...source,view:'mobile',reviewedHtml:document});
   assert.equal(Buffer.from(f.core().wallpaper(f.room,'mobile')).toString(),document);
   await f.send({text:'Continue'});
