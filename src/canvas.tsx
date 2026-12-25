@@ -295,11 +295,32 @@ export function VaultFrame({
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
   const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);
   latestPropRevRef.current = app.worldSaveRevision;
+  const awaitingReloadSyncRef = useRef(false);
   useEffect(() => {
     worldRevRef.current = latestPropRevRef.current;
     setConflict(false);
     setError('');
-  }, [app.id, app.version, app.worldSaveId, reloadKey]);
+    if (reloadKey > 0 && app.worldSaveId) {
+      awaitingReloadSyncRef.current = true;
+      let alive = true;
+      void api<{ worldSaves?: { id: string; revision: number }[] }>('vaultListWorldSaves', { room: roomId })
+        .then((res) => {
+          if (!alive) return;
+          const ws = res?.worldSaves?.find((w) => w.id === app.worldSaveId);
+          if (ws && typeof ws.revision === 'number') {
+            worldRevRef.current = ws.revision;
+            awaitingReloadSyncRef.current = false;
+            setConflict(false);
+            setError('');
+          }
+        })
+        .catch(() => {});
+      return () => {
+        alive = false;
+      };
+    }
+    awaitingReloadSyncRef.current = false;
+  }, [roomId, app.id, app.version, app.worldSaveId, reloadKey]);
   useEffect(() => {
     if (
       app.worldSaveId &&
@@ -307,6 +328,13 @@ export function VaultFrame({
       typeof worldRevRef.current === 'number' &&
       app.worldSaveRevision !== worldRevRef.current
     ) {
+      if (awaitingReloadSyncRef.current) {
+        worldRevRef.current = app.worldSaveRevision;
+        awaitingReloadSyncRef.current = false;
+        setConflict(false);
+        setError('');
+        return;
+      }
       setConflict(true);
       setError('Shared world save changed elsewhere. Reload before saving.');
     }

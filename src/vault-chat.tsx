@@ -47,8 +47,9 @@ export function StandaloneApp(props: Props) {
   const [reloadKey, setReloadKey] = useState(0);
   const inbox = useReceived(props.app, port, props.paused);
   const reloadFrame = useCallback(() => {
-    setReloadKey((k) => k + 1);
-    void props.sync();
+    void Promise.resolve(props.sync())
+      .catch(() => {})
+      .finally(() => setReloadKey((k) => k + 1));
   }, [props.sync]);
   return (
     <div className="standaloneHtml">
