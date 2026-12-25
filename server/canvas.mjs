@@ -639,7 +639,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         const cleaned = normalizeBundlePath(rawVal.replace(/^\.\//, ''));
         if (!cleaned || !fileSet.has(cleaned)) return match;
         const quote = dq !== undefined ? '"' : "'";
-        const rewritten = `/vault-app-asset?id=${encodeURIComponent(appId)}&path=${encodeURIComponent(cleaned)}`;
+        const encodedPath = cleaned.split('/').map(encodeURIComponent).join('/');
+        const rewritten = `/vault-app-asset/${encodeURIComponent(appId)}/${encodedPath}`;
         return `${attr}=${quote}${rewritten}${quote}`;
       },
     );

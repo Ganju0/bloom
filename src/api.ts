@@ -1166,6 +1166,7 @@ export type CanvasSaveVersion = {
   kind: 'save' | 'restore' | 'clear';
   summary: string;
   bytes: number;
+  fileCount?: number;
   hasState: boolean;
   createdAt: number;
   current: boolean;

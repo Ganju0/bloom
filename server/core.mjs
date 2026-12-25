@@ -3610,6 +3610,17 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 v.created_at,
               );
             }
+            const bundleFiles = all('SELECT path,mime,content,updated_at FROM vault_app_files WHERE app_id=? ORDER BY path', va.id);
+            for (const f of bundleFiles) {
+              run(
+                'INSERT INTO vault_app_files(app_id,path,mime,content,updated_at) VALUES(?,?,?,?,?)',
+                newAppId,
+                f.path,
+                f.mime,
+                f.content,
+                f.updated_at,
+              );
+            }
           }
         }
 

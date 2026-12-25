@@ -403,20 +403,33 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
       /not found in this room/i,
     );
 
-    // Rendered /vault-app rewrites relative bundle URLs to /vault-app-asset
+    // Rendered /vault-app rewrites relative bundle URLs to path-scoped /vault-app-asset/<id>/<path>
+    // and CSP allowlists that app's asset prefix for scripts, styles, media, fonts, and connect.
     const renderedRes = await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}`);
     assert.equal(renderedRes.status, 200);
+    const csp = renderedRes.headers.get('content-security-policy') || '';
+    const expectedPrefix = `${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/`;
+    assert.match(csp, /sandbox allow-scripts; default-src 'none'/);
+    assert.ok(csp.includes(`script-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing script-src prefix: ${csp}`);
+    assert.ok(csp.includes(`style-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing style-src prefix: ${csp}`);
+    assert.ok(csp.includes(`img-src ${expectedPrefix}`), `CSP missing img-src prefix: ${csp}`);
+    assert.ok(csp.includes(`connect-src ${expectedPrefix}`), `CSP missing connect-src prefix: ${csp}`);
     const renderedHtml = await renderedRes.text();
-    assert.ok(renderedHtml.includes(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles%2Fmain.css`));
-    assert.ok(renderedHtml.includes(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`));
+    assert.ok(renderedHtml.includes(`/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`));
+    assert.ok(renderedHtml.includes(`/vault-app-asset/${encodeURIComponent(appId)}/app.js`));
 
-    // Live HTTP /vault-app-asset check with sandbox headers
-    const assetRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    // Live HTTP path-scoped /vault-app-asset/<id>/<path> check with sandbox headers
+    const assetRes = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`);
     assert.equal(assetRes.status, 200);
     assert.match(assetRes.headers.get('content-type') || '', /text\/css/i);
     assert.equal(assetRes.headers.get('x-content-type-options'), 'nosniff');
     assert.match(assetRes.headers.get('content-security-policy') || '', /sandbox/i);
     assert.equal(await assetRes.text(), 'body { color: #fabd2f; }');
+
+    // Legacy query-string /vault-app-asset?id=&path= remains supported
+    const legacyRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    assert.equal(legacyRes.status, 200);
+    assert.equal(await legacyRes.text(), 'body { color: #fabd2f; }');
 
     // Traversal over HTTP returns 404
     const badRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=../secret.css`);
@@ -436,6 +449,22 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
     const impAsset = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(imported.app.id)}&path=data/config.json`);
     assert.equal(impAsset.status, 200);
     assert.deepEqual(await impAsset.json(), { theme: 'retro' });
+
+    // Cloning the room with apps=true preserves vault_app_files on the cloned app
+    const cloned = await core.action('groupClone', {
+      sourceRoom: r1.room,
+      sourceChat: r1.chat,
+      name: 'Cloned Bundle Room',
+      options: { apps: true },
+    });
+    const clonedLib = core.canvasLibrary(cloned.room, '');
+    assert.equal(clonedLib.vaultApps.length, 1);
+    const clonedApp = clonedLib.vaultApps[0];
+    assert.notEqual(clonedApp.id, appId);
+    assert.equal(clonedApp.fileCount, 3);
+    const clonedAsset = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(clonedApp.id)}/styles/main.css`);
+    assert.equal(clonedAsset.status, 200);
+    assert.equal(await clonedAsset.text(), 'body { color: #fabd2f; }');
 
     // Delete a file & verify 404
     await core.action('vaultFileDelete', { room: r1.room, appId, path: 'app.js' });
