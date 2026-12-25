@@ -388,7 +388,7 @@ function Bloom() {
     });
   }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
   const [owner, attachTo] = useState('');
-  const splitCreatingRef = useRef(false);
+  const splitCreatingRef = useRef<number | null>(null);
   const latestArrangementStateRef = useRef({
     id,
     other,
@@ -980,6 +980,7 @@ function Bloom() {
     arrangementChatRef.current = '';
     pendingSplitExitRef.current = false;
     suppressedSnapRef.current = null;
+    splitCreatingRef.current = null;
     wasSplitRef.current = false;
     splitBaselineRef.current.clear();
     splitEditedWinsRef.current.clear();
@@ -1134,9 +1135,26 @@ function Bloom() {
             ++secondaryNavigation.current;
           }
         }
-        setData((prev) =>
-          prev ? { ...prev, chats: prev.chats.filter((c) => c.id !== deleted) } : prev,
-        );
+        stateRequest.current = Promise.resolve();
+        setData((prev) => {
+          if (!prev) return prev;
+          const filtered = prev.chats.filter((c) => c.id !== deleted);
+          const replacementId = result.chat;
+          if (!replacementId || filtered.some((c) => c.id === replacementId)) {
+            return { ...prev, chats: filtered };
+          }
+          const deletedChat = prev.chats.find((c) => c.id === deleted);
+          const seedChat: Data['chats'][number] = {
+            id: replacementId,
+            room: result.room || rid,
+            title: 'New chat',
+            leaf: '',
+            note: '',
+            updated: Date.now(),
+            persona: deletedChat?.persona || '',
+          };
+          return { ...prev, chats: [seedChat, ...filtered] };
+        });
         setThreads((prev) => {
           const next = { ...prev };
           delete next[deleted];
@@ -1144,6 +1162,7 @@ function Bloom() {
         });
       }
       if (type === 'deleteChat') {
+        const refreshPromise = refresh();
         if (result.chat) {
           try {
             await load(result.chat);
@@ -1152,7 +1171,7 @@ function Bloom() {
           }
         }
         try {
-          await refresh();
+          await refreshPromise;
         } catch (e) {
           errorOf(e);
         }
@@ -1816,7 +1835,7 @@ function Bloom() {
       exitSplit();
       return;
     }
-    if (splitCreatingRef.current) return;
+    if (splitCreatingRef.current !== null) return;
     const token = ++secondaryNavigation.current;
     const originRoom = latestArrangementStateRef.current.roomId;
     const next = chats.find((c) => c.id !== id);
@@ -1825,7 +1844,7 @@ function Bloom() {
       setChatOpen(true);
       setSplit(next.id);
     } else {
-      splitCreatingRef.current = true;
+      splitCreatingRef.current = token;
       try {
         const r = await api('new', { room: originRoom });
         await refresh();
@@ -1841,7 +1860,7 @@ function Bloom() {
       } catch (e) {
         if (secondaryNavigation.current === token) errorOf(e);
       } finally {
-        splitCreatingRef.current = false;
+        if (splitCreatingRef.current === token) splitCreatingRef.current = null;
       }
     }
   }
