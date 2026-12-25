@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cycleWindowFocus, gridRects } from '../src/desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from '../src/desktop-layout.mjs';
 
 function overlaps(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -133,4 +133,21 @@ test('normalizeWindowArrangement ignores malformed nested restore values', () =>
   assert.equal(normalized.wins.find((w) => w.id === 'files')?.restore, undefined);
   assert.equal(normalized.wins.find((w) => w.id === 'books')?.restore, undefined);
   assert.deepEqual(normalized.wins.find((w) => w.id === 'tools')?.restore, { x: 12, y: 24, w: 320, h: 240 });
+});
+
+test('multiple coexisting temporary canvas window IDs parse, title, and tile cleanly', () => {
+  const idA = canvasWindowId('turn-101');
+  const idB = canvasWindowId('turn-202');
+  assert.equal(idA, 'canvas-turn-101');
+  assert.notEqual(idA, idB);
+  assert.equal(isCanvasWindowId(idA), true);
+  assert.equal(isCanvasWindowId('canvas'), false);
+  assert.equal(isCanvasWindowId('canvas-'), false);
+  assert.equal(isCanvasWindowId('vault-abc'), false);
+  assert.equal(canvasTurnFromWindowId(idB), 'turn-202');
+  assert.equal(titleOfHtml('<html><head><title>  Party   Map </title></head></html>'), 'Party Map');
+  assert.equal(titleOfHtml('<div>no title</div>', 'Canvas'), 'Canvas');
+  const rects = gridRects(2, 1200, 800, 2);
+  assert.equal(rects.length, 2);
+  assert.ok(rects[0].x + rects[0].w <= rects[1].x);
 });

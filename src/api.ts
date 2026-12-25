@@ -1132,7 +1132,7 @@ export const appList = {
   plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
   settings: ['Settings', 'Settings', '#ff9aba'],
 } as const;
-export type AppId = keyof typeof appList | `vault-${string}`;
+export type AppId = keyof typeof appList | `vault-${string}` | `canvas-${string}`;
 export const ids = Object.keys(appList) as (keyof typeof appList)[];
 export type WallFit = '' | 'cover' | 'contain';
 export type WallFrame = {

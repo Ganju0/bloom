@@ -109,7 +109,7 @@ export function Badge({ id, title, mark, large = false }: { id: AppId; title?: s
       {mark || initials.toUpperCase()}
     </span>;
   }
-  const [, icon, color] = appList[id as keyof typeof appList];
+  const [, icon, color] = appList[(id.startsWith('canvas-') ? 'canvas' : id) as keyof typeof appList];
   return (
     <span className={large ? 'badge' : 'glyph'} style={{ color, borderColor: color + '60' }}>
       <Icon name={icon} size={large ? 22 : 16} />
@@ -229,6 +229,7 @@ export function Window({
   headerLeft,
   headerExtra,
   themeColor,
+  zIndex,
 }: {
   win: Win;
   mark?: string;
@@ -242,6 +243,7 @@ export function Window({
   headerLeft?: ReactNode;
   headerExtra?: ReactNode;
   themeColor?: string;
+  zIndex?: number;
 }) {
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
@@ -311,6 +313,7 @@ export function Window({
           top: Math.max(0, Math.min(y, Math.max(0, innerHeight - 34 - Math.min(h, Math.max(120, innerHeight - 34))))),
           width: Math.min(w, Math.max(120, innerWidth)),
           height: Math.min(h, Math.max(120, innerHeight - 34)),
+          ...(zIndex !== undefined ? { zIndex } : {}),
           ...(themeColor ? ({ '--app-theme': themeColor } as React.CSSProperties) : {}),
         }}
         onPointerDownCapture={focus}

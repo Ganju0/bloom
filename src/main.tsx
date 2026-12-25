@@ -13,7 +13,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
-import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement } from './desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
@@ -172,6 +172,11 @@ function Bloom() {
   const [swapTab, setSwapTab] = useState({ page: 0, seq: 0, connection: '' });
   const jobStartedAt = useRef(new Map<string, number>());
   const activeJob = useRef(false);
+  const mobileReturnToChat = useRef<string | null>(null);
+  const [canvasOriginMeta, setCanvasOriginMeta] = usePref<
+    Record<string, { chatId: string; leaf?: string; title?: string }>
+  >('canvasOrigins', {});
+  const [canvasOriginThreads, setCanvasOriginThreads] = useState<Record<string, Thread>>({});
   const [ovisQuota, setOvisQuota] = useState<{
     weekly: number | null;
     fiveHour: number | null;
@@ -181,13 +186,68 @@ function Bloom() {
   const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
-  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id);
-  const appTitle = (id: AppId) => vault.get(id)?.title ?? builtins[id as keyof typeof builtins][0];
+  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id) || isCanvasWindowId(id);
+  const resolveCanvasThread = (winId: AppId, turnId: string): Thread | undefined => {
+    const origin = canvasOriginMeta[winId];
+    const snap = canvasOriginThreads[winId];
+    const hasHydratedTurn = (t?: Thread) =>
+      !!t?.turns.some((x) => x.id === turnId && !!x.content);
+    if (
+      origin?.leaf &&
+      origin.chatId === other &&
+      origin.leaf === splitLeaf &&
+      hasHydratedTurn(splitThread)
+    ) {
+      return splitThread;
+    }
+    if (origin) {
+      const live = threads[origin.chatId];
+      if (
+        live &&
+        (!origin.leaf || live.chat.leaf === origin.leaf) &&
+        hasHydratedTurn(live)
+      ) {
+        return live;
+      }
+      if (hasHydratedTurn(snap)) return snap;
+    }
+    if (hasHydratedTurn(splitThread)) return splitThread;
+    for (const t of Object.values(threads)) {
+      if (hasHydratedTurn(t)) return t;
+    }
+    if (snap?.turns.some((x) => x.id === turnId)) return snap;
+    if (splitThread?.turns.some((x) => x.id === turnId)) return splitThread;
+    for (const t of Object.values(threads)) {
+      if (t?.turns.some((x) => x.id === turnId)) return t;
+    }
+    return snap || (origin ? threads[origin.chatId] : undefined);
+  };
+  const appTitle = (id: AppId) => {
+    const v = vault.get(id);
+    if (v) return v.title;
+    if (isCanvasWindowId(id)) {
+      const turnId = canvasTurnFromWindowId(id);
+      const origin = canvasOriginMeta[id];
+      const originThread = resolveCanvasThread(id, turnId);
+      const originHit = originThread?.turns.find((x) => x.id === turnId);
+      if (originHit) return titleOfHtml(originHit.content, origin?.title || 'Canvas');
+      if (origin?.title) return origin.title;
+      return 'Canvas';
+    }
+    return builtins[id as keyof typeof builtins][0];
+  };
   const wins = allWindows.filter(w => installed(w.id));
   useEffect(() => {
     if (room && wins.length !== allWindows.length)
       windows(prev => prev.filter(w => installed(w.id)));
   }, [vault, allWindows]);
+  useEffect(() => {
+    for (const w of wins) {
+      if (!isCanvasWindowId(w.id)) continue;
+      const cid = canvasOriginMeta[w.id]?.chatId;
+      if (cid && !threads[cid]) void load(cid);
+    }
+  }, [wins, canvasOriginMeta, threads]);
   const chats = data?.chats.filter((c) => c.room === room?.id) || [];
   const chat = chats.find((c) => c.id === chosen[room?.id || '']) || chats[0];
   const id = chat?.id,
@@ -1019,6 +1079,8 @@ function Bloom() {
     setCanvas('');
     attachTo('');
     assign({});
+    setCanvasOriginMeta({}); setCanvasOriginThreads({});
+    mobileReturnToChat.current = null;
     setSplit('');
     splitRead.current++;
     setSplitLeaf('');
@@ -1406,13 +1468,48 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
+  const focusWindow = (key: AppId) => {
+    if (mobile) {
+      if (sheet === 'full') {
+        mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
+        setSheet('peek');
+      } else if (mobileReturnToChat.current && mobileReturnToChat.current !== key) {
+        mobileReturnToChat.current = null;
+      }
+    }
+    windows((prev) => {
+      const target = prev.find((w) => w.id === key);
+      if (!target) return prev;
+      return [...prev.filter((w) => w.id !== key), { ...target, hidden: false }];
+    });
+  };
   const close = (key: AppId) => {
     if (key === 'models' && !canLeaveModels()) return;
     if ((key === 'notes' || key === 'files') && !canLeaveEditor(key)) return;
     if (key === 'lorebooks' && !canLeaveBooks()) return;
     if (key === 'llamaswap') resetSwapTab();
     if (key === 'media') setRequestedDraft(undefined);
+    if (isCanvasWindowId(key)) {
+      setCanvasOriginMeta((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+      setCanvasOriginThreads((prev) => {
+        if (!prev[key]) return prev;
+        const next = { ...prev };
+        delete next[key];
+        return next;
+      });
+    }
     windows((prev) => prev.filter((w) => w.id !== key));
+    if (mobile && mobileReturnToChat.current === key && sheet === 'peek') {
+      mobileReturnToChat.current = null;
+      setSheet('full');
+    } else if (mobileReturnToChat.current === key) {
+      mobileReturnToChat.current = null;
+    }
   };
   const quietRefreshCatalog = () => {
     void api<{ changed?: boolean }>('refreshAll', { minAgeMs: 10000 })
@@ -1449,13 +1546,36 @@ function Bloom() {
       return;
     }
     popup('');
-    const [name, selected] = value.split(':'),
-      key = name as AppId;
+    const [name, selected] = value.split(':');
+    const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
-    if (selected) setCanvas(selected);
-    if (mobile && sheet !== 'peek') setSheet('peek');
+    if (isCanvasWindowId(key) && selected) {
+      const originThread =
+        !mobile && source === 'second' && other
+          ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
+          : thread;
+      const hit = originThread?.turns.find((x) => x.id === selected);
+      setCanvasOriginMeta((prev) => ({
+        ...prev,
+        [key]: {
+          chatId: originThread.chat.id,
+          leaf: (!mobile && source === 'second' && other && splitLeaf ? splitLeaf : originThread.chat.leaf) || undefined,
+          title: hit ? titleOfHtml(hit.content, 'Canvas') : prev[key]?.title || 'Canvas',
+        },
+      }));
+      setCanvasOriginThreads((prev) => ({ ...prev, [key]: originThread }));
+    }
+    if (key === 'canvas' && selected) setCanvas(selected);
+    if (mobile) {
+      if (sheet !== 'peek') {
+        mobileReturnToChat.current = name === 'canvas' ? key : null;
+        setSheet('peek');
+      } else if (mobileReturnToChat.current && mobileReturnToChat.current !== key) {
+        mobileReturnToChat.current = null;
+      }
+    }
     windows((prev) => {
       const existing = prev.find((w) => w.id === key);
       const w = Math.min(
@@ -1648,6 +1768,28 @@ function Bloom() {
         onDeleted={title=>{close(key);notify({text:'Moved "'+title+'" to Trash. Restore from Canvas → Trash.'});}}
         sync={(cid)=>Promise.all([load(id),...(cid && cid!==id ? [load(cid)] : []),refresh()])} />;
     }
+    if (key !== 'appearance' && isCanvasWindowId(key)) {
+      const turnId = canvasTurnFromWindowId(key);
+      const pinnedThread = resolveCanvasThread(key, turnId) || threads[id];
+      return (
+        <Canvas
+          key={key}
+          roomId={room.id}
+          selected={turnId}
+          pinned
+          libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
+          thread={pinnedThread}
+          character={room.card.name}
+          act={act}
+          profile={requestProfile}
+          model={modelName}
+          installedApps={data.installedApps || []}
+          onOpenApp={(appId) => open('vault-' + appId)}
+          onCloseWindow={() => close(key)}
+          busy={data.jobs.some((job) => job.chat === pinnedThread.chat.id && job.status === 'running')}
+        />
+      );
+    }
     switch (key) {
       case 'rooms':
         return (
@@ -1740,6 +1882,7 @@ function Bloom() {
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
+          onPopOut={!mobile ? (turnId) => open('canvas:' + turnId, appOwners.canvas || '') : undefined}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
@@ -2347,7 +2490,9 @@ function Bloom() {
         </div>
       )}
       <div className="windows">
-        {wins.map((w) => (
+        {[...wins]
+          .sort((a, b) => a.id.localeCompare(b.id))
+          .map((w) => (
           <Window
             key={w.id}
             title={appTitle(w.id)}
@@ -2356,6 +2501,7 @@ function Bloom() {
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
+            zIndex={wins.indexOf(w) + 1}
             focus={() => {
               if (w !== wins.at(-1)) windows((prev) => [...prev.filter((v) => v.id !== w.id), w]);
             }}
@@ -2408,6 +2554,7 @@ function Bloom() {
             label="Home"
             icon="House"
             run={() => {
+              mobileReturnToChat.current = null;
               windows(wins.map((w) => ({ ...w, hidden: true })));
               setSheetHeight(null);
               setSheet('peek');
@@ -2419,6 +2566,7 @@ function Bloom() {
             icon="MessageCircle"
             active={visible}
             run={() => {
+              mobileReturnToChat.current = null;
               setSheetHeight(null);
               setSheet(sheet === 'peek' ? lastSheetRef.current : 'peek');
             }}
@@ -2457,8 +2605,10 @@ function Bloom() {
                     pin(arr);
                   }}
                   onClick={() =>
-                    win && !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
-                      ? patch(key, { hidden: true })
+                    win
+                      ? !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
+                        ? patch(key, { hidden: true })
+                        : focusWindow(key)
                       : open(key)
                   }
                 >
@@ -2551,7 +2701,7 @@ function Bloom() {
               .reverse()
               .map((w) => (
                 <div className="row" key={w.id}>
-                  <button className="line" onClick={() => open(w.id)}>
+                  <button className="line" onClick={() => { popup(''); focusWindow(w.id); }}>
                     <Badge id={w.id} mark={vault.get(w.id)?.linkIcon} title={appTitle(w.id)} />
                     {appTitle(w.id)}
                   </button>
