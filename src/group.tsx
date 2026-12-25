@@ -5,7 +5,7 @@ import {
   type Action,
   type Chat,
   type GroupMember,
-  type Room,
+  type ModelChoice, type Room,
 } from './api';
 import { Btn } from './ui';
 
@@ -206,12 +206,14 @@ export function GroupCreator({
 export function GroupCastModal({
   room,
   rooms,
+  choices = [],
   chatId,
   act,
   close,
 }: {
   room: Room;
   rooms: Room[];
+  choices?: ModelChoice[];
   chatId: string;
   act: Action;
   close: () => void;
@@ -255,6 +257,42 @@ export function GroupCastModal({
       setEditing(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not update member.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function choiceIdFor(m: GroupMember): string {
+    const ov = m.modelOverride;
+    if (!ov) return '';
+    if (ov.preset) {
+      const hit = choices.find((c) => c.custom?.id === ov.preset);
+      return hit ? hit.id : '__missing__';
+    }
+    if (ov.connection && ov.model) {
+      const hit = choices.find((c) => !c.custom && c.connectionId === ov.connection && c.baseModel === ov.model);
+      return hit ? hit.id : '__missing__';
+    }
+    return '';
+  }
+
+  async function setMemberModel(m: GroupMember, choiceId: string) {
+    setError('');
+    setBusy(true);
+    try {
+      const picked = choiceId ? choices.find((c) => c.id === choiceId) : null;
+      const modelOverride = picked
+        ? picked.custom
+          ? { connection: picked.connectionId, model: picked.baseModel, preset: picked.custom.id }
+          : { connection: picked.connectionId, model: picked.baseModel, preset: null }
+        : null;
+      await act('groupUpdateMember', {
+        room: room.id,
+        memberId: m.id,
+        modelOverride,
+      });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update member model.');
     } finally {
       setBusy(false);
     }
@@ -347,6 +385,38 @@ export function GroupCastModal({
                 </button>
               </div>
             </div>
+            {(choices.length > 0 || !!m.modelOverride) && (() => {
+              const selectedChoice = choiceIdFor(m);
+              return (
+                <label className="stack compact">
+                  <small>Model override</small>
+                  <select
+                    aria-label={`Model for ${m.name}`}
+                    value={selectedChoice}
+                    disabled={busy}
+                    onChange={(e) => void setMemberModel(m, e.target.value)}
+                  >
+                    {selectedChoice === '__missing__' && (
+                      <option value="__missing__" disabled>
+                        Saved model unavailable
+                      </option>
+                    )}
+                    <option value="">Use chat default</option>
+                    {choices.map((c) => {
+                      const label = c.server ? `${c.server} · ${c.name}` : c.name;
+                      return (
+                        <option key={c.id} value={c.id}>
+                          {c.custom ? `Preset · ${label}` : label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                  {selectedChoice === '__missing__' && (
+                    <small>Saved model unavailable — using chat default.</small>
+                  )}
+                </label>
+              );
+            })()}
             {m.arrivalTurn && (
               <label className="row groupCheckRow">
                 <input

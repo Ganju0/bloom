@@ -152,6 +152,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       run('DROP TABLE consistency_trials_old');
     });
   }
+  const gmCols = new Set(all('PRAGMA table_info(group_members)').map((c) => c.name));
+  if (!gmCols.has('model_connection')) run('ALTER TABLE group_members ADD COLUMN model_connection TEXT');
+  if (!gmCols.has('model_id')) run('ALTER TABLE group_members ADD COLUMN model_id TEXT');
+  if (!gmCols.has('model_preset')) run('ALTER TABLE group_members ADD COLUMN model_preset TEXT');
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -1072,12 +1076,146 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   // Ordinary regens stay ordinary swipe alternatives. Snapshot the branch once
   // so an earlier run never becomes part of the next run's input.
+  function normalizePresetTuning(tuning) {
+    const params = {};
+    if (tuning?.params && typeof tuning.params === 'object') {
+      Object.assign(params, tuning.params);
+    }
+    const skip = new Set([
+      'context',
+      'autoContext',
+      'autoReply',
+      'system',
+      'authorNote',
+      'thinking',
+      'reserve',
+      'params',
+      'pre',
+      'post',
+    ]);
+    const stringKeys = new Set([
+      'reasoning_budget_message',
+      'reasoning_effort',
+      'grammar',
+      'json_schema',
+      'chat_template',
+    ]);
+    for (const [key, v] of Object.entries(tuning || {})) {
+      if (skip.has(key) || v === '' || v == null) continue;
+      if (key === 'cache_prompt' || key === 'allow_fallbacks') {
+        params[key] = typeof v === 'boolean' ? v : v === 'on';
+      } else if (typeof v === 'object') {
+        if (Array.isArray(v) ? v.length : Object.keys(v).length) params[key] = v;
+      } else if (stringKeys.has(key)) {
+        params[key] = v;
+      } else {
+        const num = Number(v);
+        if (Number.isFinite(num)) params[key] = num;
+      }
+    }
+    if (tuning?.thinking === 'on' || tuning?.thinking === 'off') {
+      params.chat_template_kwargs = { enable_thinking: tuning.thinking === 'on' };
+    }
+    let reserve = 0;
+    if (Number.isSafeInteger(tuning?.reserve) && tuning.reserve >= 0) {
+      reserve = tuning.reserve;
+    } else if (tuning?.autoReply === true || tuning?.max_tokens === '' || tuning?.max_tokens == null) {
+      reserve = 0;
+    } else {
+      const mt = Number(tuning.max_tokens);
+      if (Number.isSafeInteger(mt) && mt >= 0) reserve = mt;
+    }
+    return {
+      params,
+      reserve,
+      system: typeof tuning?.system === 'string' ? tuning.system : '',
+      authorNote: typeof tuning?.authorNote === 'string' ? tuning.authorNote : '',
+    };
+  }
+
+  function resolveGroupMemberProfile(member, fallbackSelection) {
+    const ov = member?.modelOverride;
+    if (!ov || !fallbackSelection) return { selection: fallbackSelection, fallback: false };
+    if (ov.preset) {
+      const custom = one('SELECT * FROM custom_models WHERE id=?', ov.preset);
+      const conn = custom && one('SELECT * ' + connections + ' WHERE id=?', custom.connection);
+      if (!custom || !conn || !JSON.parse(conn.models).includes(custom.model)) {
+        return { selection: fallbackSelection, fallback: true };
+      }
+      let tuning = {};
+      try {
+        tuning = JSON.parse(custom.tuning || '{}') || {};
+      } catch {}
+      const limits = JSON.parse(conn.limits || '{}');
+      const reported =
+        Object.hasOwn(limits, custom.model) && Number.isSafeInteger(limits[custom.model]) && limits[custom.model] > 0
+          ? limits[custom.model]
+          : undefined;
+      const autoContext = tuning.autoContext !== false;
+      const manualCtx = Number(tuning.context);
+      const context = autoContext
+        ? (reported ?? fallbackContext)
+        : Number.isSafeInteger(manualCtx) && manualCtx > 0
+          ? manualCtx
+          : (reported ?? fallbackContext);
+      const contextSource = autoContext ? (reported ? 'reported' : 'fallback') : 'manual';
+      const provider = modelProvider({ ...conn, engines: modelCatalog(conn).engines }, custom.model);
+      const normalized = normalizePresetTuning(tuning);
+      return {
+        selection: {
+          ...fallbackSelection,
+          connection: custom.connection,
+          provider,
+          model: custom.model,
+          preset: custom.id,
+          autoContext,
+          context,
+          contextSource,
+          reserve: normalized.reserve,
+          system: normalized.system,
+          authorNote: normalized.authorNote,
+          params: normalized.params,
+        },
+        fallback: false,
+      };
+    }
+    if (ov.connection && ov.model) {
+      const conn = one('SELECT * ' + connections + ' WHERE id=?', ov.connection);
+      if (!conn || !JSON.parse(conn.models).includes(ov.model)) {
+        return { selection: fallbackSelection, fallback: true };
+      }
+      const limits = JSON.parse(conn.limits || '{}');
+      const reported =
+        Object.hasOwn(limits, ov.model) && Number.isSafeInteger(limits[ov.model]) && limits[ov.model] > 0
+          ? limits[ov.model]
+          : undefined;
+      const provider = modelProvider({ ...conn, engines: modelCatalog(conn).engines }, ov.model);
+      return {
+        selection: {
+          ...fallbackSelection,
+          connection: conn.id,
+          provider,
+          model: ov.model,
+          preset: undefined,
+          autoContext: true,
+          context: reported ?? fallbackContext,
+          contextSource: reported ? 'reported' : 'fallback',
+          reserve: 0,
+          system: '',
+          authorNote: '',
+          params: {},
+        },
+        fallback: false,
+      };
+    }
+    return { selection: fallbackSelection, fallback: false };
+  }
+
   function regenerate(chat, input, repeats) {
     checkBranchVersion(chat, input);
     const target = getTurn(chat.id, input.turn || chat.leaf);
     ensure(target.role === 'assistant' && target.parent && onPath(chat, target.id),
       'Choose an assistant reply on the selected branch.');
-    const resolved = resolveModel(input.profile, 'regen');
     const path = pathTo(chat.id, target.parent, chat);
     let groupContext = null;
     if (groups.isGroup(chat.room)) {
@@ -1093,6 +1231,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(speaker && speaker.active, 'That character is no longer active in this group.');
       groupContext = { speaker, members: allMembers };
     }
+    const effectiveRegenProfile = resolveGroupMemberProfile(groupContext?.speaker, input.profile).selection;
+    const resolved = resolveModel(effectiveRegenProfile, 'regen');
     const report = assemble(
       getRoom(chat.room).card,
       withBooks(chat),
@@ -1461,7 +1601,43 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       batch || ['send', 'speak', 'regen', 'correct', 'guided', 'retry', 'continue', 'summary', 'title'].includes(mode),
       'Unknown action.',
     );
-    const resolved = batch?.plan.resolved ?? resolveModel(selection, mode);
+    const isGroupRoom = groups.isGroup(chat.room);
+    let earlyGroupSpeaker = null;
+    if (isGroupRoom && !batch && !auxiliary) {
+      const allMembers = groups.listMembers(chat.room, { includeInactive: true });
+      const activeMembers = allMembers.filter((m) => m.active);
+      if (activeMembers.length > 0) {
+        const refTurn =
+          options.turn && ['regen', 'correct', 'guided', 'continue', 'retry'].includes(mode)
+            ? one('SELECT id, role FROM turns WHERE chat=? AND id=?', chat.id, options.turn)
+            : chat.leaf
+              ? one('SELECT id, role FROM turns WHERE chat=? AND id=?', chat.id, chat.leaf)
+              : null;
+        if (options.speakerId) {
+          const found = allMembers.find((m) => m.id === options.speakerId);
+          if (found?.active) earlyGroupSpeaker = found;
+        } else if (refTurn && ['regen', 'correct', 'guided', 'continue'].includes(mode)) {
+          const prevSp = groups.getTurnSpeaker(refTurn.id);
+          const found = prevSp && allMembers.find((m) => m.id === prevSp.speakerId);
+          if (found?.active) earlyGroupSpeaker = found;
+        } else if (mode === 'retry' && refTurn) {
+          const sib = one(
+            `SELECT id FROM turns WHERE chat=? AND parent=? AND role='assistant' ORDER BY rowid DESC LIMIT 1`,
+            chat.id,
+            refTurn.id,
+          );
+          const prevSp = sib && groups.getTurnSpeaker(sib.id);
+          const found = prevSp && allMembers.find((m) => m.id === prevSp.speakerId);
+          if (found?.active) earlyGroupSpeaker = found;
+        }
+        if (!earlyGroupSpeaker) earlyGroupSpeaker = activeMembers[0];
+      }
+    }
+    const effectiveSelection =
+      batch || auxiliary
+        ? selection
+        : resolveGroupMemberProfile(earlyGroupSpeaker, selection).selection;
+    const resolved = batch?.plan.resolved ?? resolveModel(effectiveSelection, mode);
     const { conn, engine, supported } = resolved;
     const candidate = comparing ? batch.task.candidates[batch.task.index] : null;
     // Repeats share a plan, but never mutate the preset or a previous run.
@@ -1485,7 +1661,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
     const profile = preparedTurn.profile;
     const extensionEffects = preparedTurn.extensionEffects;
-    const isGroupRoom = groups.isGroup(chat.room);
     const appTools = !isGroupRoom && !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
     const memProfile = appTools ? memory.profile(chat.room) : null;
     const comfyGrant = appTools ? studioGrant(chat.room) : null;
@@ -1746,7 +1921,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           JSON.stringify(batch.plan.variant));
       }
       // Remember opaque IDs for routing and attribution, never endpoints or keys.
-      run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, selection.preset || null);
+      run('INSERT INTO job_models VALUES(?,?,?)', job, conn.id, profile.preset ?? null);
       // Prompt snapshots belong to the comparison, separate from usage statistics.
       const { context, reserve, params } = profile;
       run(
@@ -3466,6 +3641,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               arrivalChat: null,
               arrivalTurn: null,
               allowEarlierHistory: m.allowEarlierHistory,
+            modelOverride: m.modelOverride || null,
             });
             if (!m.active) run('UPDATE group_members SET active=0 WHERE id=?', cloned.id);
             memberIdMap.set(m.id, cloned);
@@ -4343,26 +4519,33 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           chat.rules = validateContextRules(chat, p);
         }
         const cg = studioGrant(chat.room);
-        const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
-        const caps = selected && modelCatalog(selected).capabilities || {};
         const isGroupRoom = groups.isGroup(chat.room);
         let groupContext = null;
+        let inspectProfile = p.profile;
+        let speakerModelFallback = false;
         if (isGroupRoom) {
           const allMembers = groups.listMembers(chat.room, { includeInactive: true });
           const activeMembers = allMembers.filter((m) => m.active);
           const speaker = (p.speakerId && allMembers.find((m) => m.id === p.speakerId && m.active)) || activeMembers[0] || null;
-          if (speaker) groupContext = { speaker, members: allMembers };
+          if (speaker) {
+            groupContext = { speaker, members: allMembers };
+            const resolvedMember = resolveGroupMemberProfile(speaker, p.profile);
+            inspectProfile = resolvedMember.selection;
+            speakerModelFallback = resolvedMember.fallback;
+          }
         }
+        const selected = inspectProfile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', inspectProfile.connection);
+        const caps = selected && modelCatalog(selected).capabilities || {};
         const inspectView = views.access(chat);
         const preview = isGroupRoom
           ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
           : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene));
+              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene));
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
           path,
-          p.profile,
+          inspectProfile,
           p.text?.trim() ? clean(p.text) : '',
           !!p.image,
           preview.memory,
@@ -4377,10 +4560,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
-        if (!extPaused && activeExts.length && p.profile) {
+        if (!extPaused && activeExts.length && inspectProfile) {
           const previewTurn = prepareTurnRequest({
-            profile: p.profile,
-            engine: selected?.provider || 'compatible',
+            profile: inspectProfile,
+            engine: inspectProfile.provider || selected?.provider || 'compatible',
             supported: Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
             mode: 'send',
             activeExtensions: activeExts,
@@ -4389,7 +4572,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           });
           if (previewTurn.extensionEffects.length) draftReport.extensionEffects = previewTurn.extensionEffects;
         }
-        return draftReport;
+        return speakerModelFallback ? { ...draftReport, speakerModelFallback: true } : draftReport;
       }
       if (type === 'chatExtension') {
         const list = transaction(() => extensions.configure(chat, p));
