@@ -1268,6 +1268,7 @@ function Bloom() {
             choices={choices}
             preferred={choice?.id}
             connections={data.connections}
+            profiles={profiles}
             openModels={() => open('models')}
             refresh={refresh}
           />

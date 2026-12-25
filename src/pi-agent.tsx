@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api, type Connection, type ModelChoice, type Room } from './api';
+import { usePref } from './api';
+import { api, type Connection, Tuning, type ModelChoice, type Room } from './api';
 import { Icon } from './ui';
 
 type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
@@ -54,15 +55,16 @@ type Props = {
   choices: ModelChoice[];
   preferred?: string;
   connections: Connection[];
+  profiles?: Record<string, Tuning>;
   openModels: () => void;
   refresh: () => Promise<unknown>;
 };
 
-export function PiAgent({ rooms, choices, preferred, connections, openModels, refresh }: Props) {
+export function PiAgent({ rooms, choices, preferred, connections, profiles, openModels, refresh }: Props) {
   const [piState, setPiState] = useState<PiState | null>(null);
   const [sessionId, setSessionId] = useState('');
   const [selectedModelId, setSelectedModelId] = useState(() => preferred || choices[0]?.id || '');
-  const [draft, setDraft] = useState('');
+  const [drafts, setDrafts] = usePref<Record<string, string>>('piDrafts', {});
   const [attachedKey, setAttachedKey] = useState('');
   const [previewId, setPreviewId] = useState('');
   const [busyAction, setBusyAction] = useState(false);
@@ -117,6 +119,19 @@ export function PiAgent({ rooms, choices, preferred, connections, openModels, re
     () => piState?.sessions.find((s) => s.id === sessionId) || piState?.sessions[0] || null,
     [piState, sessionId],
   );
+  const draftKey = activeSession?.id || sessionId || '__new__';
+  const draft = drafts[draftKey] || '';
+  const setDraft = (val: string) => {
+    setDrafts((prev) => {
+      if (!val) {
+        if (!prev[draftKey]) return prev;
+        const next = { ...prev };
+        delete next[draftKey];
+        return next;
+      }
+      return { ...prev, [draftKey]: val };
+    });
+  };
   const latestJob = activeSession?.latestJob || null;
   const running = latestJob?.status === 'queued' || latestJob?.status === 'running';
 
@@ -140,7 +155,6 @@ export function PiAgent({ rooms, choices, preferred, connections, openModels, re
       await loadState();
       if (alive.current) {
         setSessionId(created.id);
-        setDraft('');
         setAttachedKey('');
         setPreviewId('');
       }
@@ -165,6 +179,7 @@ export function PiAgent({ rooms, choices, preferred, connections, openModels, re
         preset: choice.custom?.id,
         updated: choice.custom?.updated,
         url: connUrl,
+        ...(!choice.custom && profiles?.[choice.baseRef] ? { tuning: profiles[choice.baseRef] } : {}),
         ...(attached
           ? { target: { room: attached.room, appId: attached.appId, version: attached.version } }
           : {}),
@@ -380,53 +395,64 @@ export function PiAgent({ rooms, choices, preferred, connections, openModels, re
           </div>
         )}
 
-        {sessionProposals.map((prop) => (
-          <div
-            key={prop.id}
-            className="stack compact"
-            aria-label={`Proposal for ${prop.title}`}
-            style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(156, 230, 255, 0.35)' }}
-          >
-            <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-              <strong>
-                Proposed update: {prop.title} (v{prop.expectedVersion} → v{prop.expectedVersion + 1})
-              </strong>
-              <i />
-              <small>
-                {roomNameOf(prop.room)} · {prop.stale ? 'stale' : prop.status} · {Math.round(prop.chars / 1024)} KB
-              </small>
-            </div>
-            {prop.summary && <small>{prop.summary}</small>}
-            {previewId === prop.id && (
-              <iframe
-                title={`Preview ${prop.title}`}
-                sandbox="allow-scripts"
-                src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
-                style={{ width: '100%', height: 220, border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8 }}
-              />
-            )}
-            {prop.status === 'pending' && !prop.stale && (
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
-                  {previewId === prop.id ? 'Hide preview' : 'Preview'}
-                </button>
-                <button type="button" disabled={busyAction} onClick={() => void discardProposal(prop.id)}>
-                  Discard
-                </button>
-                <i />
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={busyAction}
-                  onClick={() => void applyProposal(prop.id)}
-                >
-                  Apply v{prop.expectedVersion + 1}
-                </button>
-              </div>
-            )}
-          </div>
-        ))}
       </div>
+
+      {sessionProposals.length > 0 && (
+        <div
+          className="stack compact piProposalTray"
+          aria-label="Pending proposals"
+          style={{ flex: '0 1 auto', maxHeight: '46%', overflowY: 'auto' }}
+        >
+          {sessionProposals.map((prop) => (
+            <div
+              key={prop.id}
+              className="stack compact"
+              aria-label={`Proposal for ${prop.title}`}
+              style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(156, 230, 255, 0.35)' }}
+            >
+              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <strong>
+                  Proposed update: {prop.title} (v{prop.expectedVersion} → v{prop.expectedVersion + 1})
+                </strong>
+                <i />
+                <small>
+                  {roomNameOf(prop.room)} · {prop.stale ? 'stale' : prop.status} ·{' '}
+                  {prop.chars < 1024 ? `${prop.chars} B` : `${Math.round(prop.chars / 1024)} KB`}
+                </small>
+              </div>
+              {prop.summary && <small>{prop.summary}</small>}
+              {previewId === prop.id && (
+                <iframe
+                  title={`Preview ${prop.title}`}
+                  sandbox="allow-scripts"
+                  src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
+                  style={{ width: '100%', height: 'min(220px, 30dvh)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8 }}
+                />
+              )}
+              {prop.status === 'pending' && !prop.stale && (
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6, position: 'sticky', bottom: 0 }}>
+                  <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
+                    {previewId === prop.id ? 'Hide preview' : 'Preview'}
+                  </button>
+                  <button type="button" disabled={busyAction} onClick={() => void discardProposal(prop.id)}>
+                    Discard
+                  </button>
+                  <i />
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={busyAction || running}
+                    title={running ? 'Wait for the current Pi run to finish before applying' : undefined}
+                    onClick={() => void applyProposal(prop.id)}
+                  >
+                    Apply v{prop.expectedVersion + 1}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
 
       <div className="row" style={{ gap: 6, alignItems: 'flex-end' }}>
         <textarea

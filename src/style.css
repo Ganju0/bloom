@@ -2573,3 +2573,16 @@ main[data-reduced] .atmosphere {
 @media print {
   .popupAssistantTrigger, .popupAssistantDialog { display: none !important; }
 }
+
+.phone .piAgentRoot button,
+.phone .piAgentRoot select {
+  min-height: 44px;
+  min-width: 44px;
+}
+@media (pointer: coarse) {
+  .piAgentRoot button,
+  .piAgentRoot select {
+    min-height: 44px;
+    min-width: 44px;
+  }
+}

@@ -105,14 +105,22 @@ export function createPiAgent({
 }) {
   const activeRuns = new Map(); // sessionId -> { jobId, controller, target, done }
 
-  // Honest startup recovery: never replay interrupted jobs silently
+  // Honest startup recovery: never replay interrupted jobs silently, and revoke their pending proposals
+  const bootNow = Date.now();
+  run(
+    `UPDATE pi_proposals
+     SET status = 'revoked', updated_at = ?
+     WHERE status = 'pending'
+       AND job_id IN (SELECT id FROM pi_jobs WHERE status IN ('queued', 'running'))`,
+    bootNow,
+  );
   run(
     `UPDATE pi_jobs
      SET status = 'interrupted',
          error = 'Interrupted by server restart. Nothing was applied.',
          finished_at = ?
      WHERE status IN ('queued', 'running')`,
-    Date.now(),
+    bootNow,
   );
 
   function cleanError(err) {
@@ -244,7 +252,7 @@ export function createPiAgent({
         model: p.model,
         provider: p.provider,
         preset: p.preset,
-        params: preset ? samplerValues(JSON.parse(preset.tuning)) : {},
+        params: preset ? samplerValues(JSON.parse(preset.tuning)) : (p.tuning && typeof p.tuning === 'object' ? samplerValues(p.tuning) : {}),
         reserve: limit,
       },
       'task',
@@ -298,8 +306,11 @@ export function createPiAgent({
     try {
       slot = modelQueue.acquire([{ resolved }], signal, modelQueue.ticket(), conn.router !== 'llama-swap');
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Could not acquire model queue slot.';
-      run("UPDATE pi_jobs SET status='failed', error=?, ended=? WHERE id=?", msg, Date.now(), jobId);
+      const msg = cleanError(err);
+      transaction(() => {
+        run("UPDATE pi_jobs SET status='failed', error=?, finished_at=? WHERE id=?", msg, Date.now(), jobId);
+        run('DELETE FROM pi_messages WHERE id=?', userMsgId);
+      });
       changed();
       throw err;
     }
@@ -473,6 +484,7 @@ export function createPiAgent({
           run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE job_id=? AND status='pending'", finishedAt, jobId);
           run("UPDATE pi_jobs SET status='cancelled', error='Cancelled.', finished_at=? WHERE id=?", finishedAt, jobId);
         } else {
+          run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE job_id=? AND status='pending'", finishedAt, jobId);
           run(
             "UPDATE pi_jobs SET status='failed', error=?, finished_at=? WHERE id=?",
             cleanError(err),
@@ -505,8 +517,9 @@ export function createPiAgent({
     const prop = one('SELECT * FROM pi_proposals WHERE id=?', proposalId);
     check(prop, 'Proposal not found.');
     check(prop.status === 'pending', `Proposal cannot be applied (status: ${prop.status}).`);
+    check(!activeRuns.has(prop.session_id), 'Wait for the active Pi run to finish (or stop it) before applying this proposal.');
     check(!one('SELECT 1 FROM room_trash WHERE room=?', prop.room), 'This room is in Trash. Restore it before applying.');
-    const appRow = one('SELECT id, room, version, deleted_at FROM vault_apps WHERE id=? AND room=?', prop.app_id, prop.room);
+    const appRow = one('SELECT id, room, version, description, deleted_at FROM vault_apps WHERE id=? AND room=?', prop.app_id, prop.room);
     if (!appRow || appRow.deleted_at || appRow.version !== prop.expected_version) {
       run("UPDATE pi_proposals SET status='stale', updated_at=? WHERE id=?", Date.now(), prop.id);
       changed();
@@ -517,6 +530,7 @@ export function createPiAgent({
         roomId: prop.room,
         appId: prop.app_id,
         title: prop.title,
+        description: appRow.description || '',
         html: prop.html,
         note: `Pi Agent: ${prop.summary}`.slice(0, 160),
         expectedVersion: prop.expected_version,

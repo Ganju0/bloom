@@ -4141,7 +4141,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'piStop') {
       return piAgent.stop(p.sessionId);
     } else if (type === 'piApplyProposal') {
-      return piAgent.applyProposal(p.proposalId);
+      const out = piAgent.applyProposal(p.proposalId);
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      changed();
+      return out;
     } else if (type === 'piDiscardProposal') {
       return piAgent.discardProposal(p.proposalId);
     } else if (type === 'mediaShare') {
