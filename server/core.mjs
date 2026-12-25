@@ -1076,7 +1076,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ? allMembers.find((m) => m.id === input.speakerId)
         : prevSp
           ? allMembers.find((m) => m.id === prevSp.speakerId)
-          : activeMembers[0];
+          : null;
+      if (!speaker && !input.speakerId && !prevSp) {
+        const recentSpeakerIds = path
+          .filter((t) => t.role === 'assistant')
+          .map((t) => groups.getTurnSpeaker(t.id)?.speakerId)
+          .filter(Boolean);
+        speaker = groups.pickNextSpeaker(chat.room, recentSpeakerIds, activeMembers) || activeMembers[0];
+      }
       ensure(speaker && speaker.active, 'That character is no longer active in this group.');
       groupContext = { speaker, members: allMembers };
     }
@@ -1208,9 +1215,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let groupContext = null;
       if (groups.isGroup(chat.room)) {
         const members = groups.listMembers(chat.room, { includeInactive: true });
+        const activeMembers = members.filter((m) => m.active);
         const speakerId = frozen?.report?.speaker?.id ||
           (promoting && groups.getTurnSpeaker(promoting.id)?.speakerId) || input.speakerId;
-        const speaker = members.find((m) => m.active && (!speakerId || m.id === speakerId));
+        let speaker = speakerId
+          ? activeMembers.find((m) => m.id === speakerId)
+          : null;
+        if (!speaker && !speakerId) {
+          const histPath = path || pathTo(chat.id, parent, scope);
+          const recentSpeakerIds = histPath
+            .filter((t) => t.role === 'assistant')
+            .map((t) => groups.getTurnSpeaker(t.id)?.speakerId)
+            .filter(Boolean);
+          speaker = groups.pickNextSpeaker(chat.room, recentSpeakerIds, activeMembers) || activeMembers[0];
+        }
         ensure(speaker, 'Choose an active character for this comparison.');
         groupContext = { speaker, members };
       }
@@ -3426,7 +3444,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           data: { name: groupName, description: 'Cloned group session', first_mes: '' },
         };
         run('INSERT INTO rooms VALUES(?,?,?)', groupId, JSON.stringify(groupCard), srcRoom.image || null);
-        groups.createGroup(groupId);
+        groups.createGroup(groupId, groups.isGroup(sourceRoomId) ? groups.getTurnOrder(sourceRoomId) : 'manual');
 
         const memberIdMap = new Map();
         const sourceMembers = groups.isGroup(sourceRoomId)

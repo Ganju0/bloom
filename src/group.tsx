@@ -336,7 +336,6 @@ export function GroupCastModal({
         <label>
           Automatic speaker selection
           <select
-            aria-label="Group turn order"
             value={turnOrder}
             disabled={busy}
             onChange={(e) => void changeTurnOrder(e.target.value as GroupTurnOrder)}

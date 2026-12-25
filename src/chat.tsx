@@ -840,15 +840,17 @@ export function ChatPane(p: ChatProps) {
   }, [mobile]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
+  const isGroup = !!room.group;
   const groupMembers = room.group?.members || [];
   const activeMembers = useMemo(() => groupMembers.filter((m) => m.active), [room.group]);
+  const activeMemberIdsKey = activeMembers.map((m) => m.id).join(',');
   const turnOrder = room.group?.turnOrder || 'manual';
   const suggestedSpeakerId = useMemo(() => {
-    if (!room.group || !activeMembers.length) return '';
+    if (!isGroup || !activeMembers.length) return '';
     if (turnOrder === 'manual') return activeMembers[0]?.id || '';
     const activeSet = new Set(activeMembers.map((m) => m.id));
     const recentIds: string[] = [];
-    for (const t of thread.turns) {
+    for (const t of path) {
       if (t.role === 'assistant' && t.speakerId && activeSet.has(t.speakerId)) {
         recentIds.push(t.speakerId);
       }
@@ -875,21 +877,20 @@ export function ChatPane(p: ChatProps) {
       return best.id;
     }
     return activeMembers[0].id;
-  }, [room.group, activeMembers, turnOrder, thread.turns]);
+  }, [isGroup, activeMemberIdsKey, turnOrder, path]);
   const [speakerId, setSpeakerId] = useState<string>(() => suggestedSpeakerId || activeMembers[0]?.id || '');
   useEffect(() => {
-    if (!room.group) {
-      if (speakerId) setSpeakerId('');
+    if (!isGroup) {
+      setSpeakerId((prev) => (prev ? '' : prev));
       return;
     }
     if (turnOrder !== 'manual' && suggestedSpeakerId) {
       setSpeakerId(suggestedSpeakerId);
       return;
     }
-    if (!activeMembers.some((m) => m.id === speakerId)) {
-      setSpeakerId(activeMembers[0]?.id || '');
-    }
-  }, [room.id, room.group, turnOrder, suggestedSpeakerId, thread.chat.leaf, activeMembers]);
+    const ids = activeMemberIdsKey ? activeMemberIdsKey.split(',') : [];
+    setSpeakerId((prev) => (ids.includes(prev) ? prev : ids[0] || ''));
+  }, [room.id, isGroup, turnOrder, suggestedSpeakerId, thread.chat.leaf, activeMemberIdsKey]);
   const activeSpeaker = activeMembers.find((m) => m.id === speakerId) || activeMembers[0];
   const closeMenu = () => setMenu('');
   const go = (app: string) => {
@@ -1774,9 +1775,9 @@ export function ChatPane(p: ChatProps) {
       {room.group && (
         <div className="groupSpeakerBar" aria-label="Group speaker controls">
           <label className="groupSpeakerPick">
-            <span>Next speaker</span>
+            <span>Speaking as</span>
             <select
-              aria-label="Next speaker"
+              aria-label="Speaking as"
               value={activeSpeaker?.id || ''}
               disabled={!activeMembers.length || running}
               onChange={(e) => setSpeakerId(e.target.value)}
@@ -1793,13 +1794,14 @@ export function ChatPane(p: ChatProps) {
             className="quiet"
             disabled={!activeSpeaker || running || sending || tooLarge}
             onClick={speakNext}
+            aria-label={activeSpeaker ? `Generate reply as ${activeSpeaker.name}` : 'Generate reply'}
             title={
               turnOrder === 'manual'
                 ? 'Have the selected character reply without sending a user message'
-                : `Advance turn (${turnOrder === 'round_robin' ? 'round-robin' : 'least recent'}) without sending a user message`
+                : `Generate reply as ${activeSpeaker?.name || 'selected speaker'} (${turnOrder === 'round_robin' ? 'round-robin' : 'least recent'})`
             }
           >
-            {turnOrder === 'manual' ? 'Reply' : 'Next speaker'}
+            {turnOrder === 'manual' ? 'Reply' : 'Generate reply'}
           </button>
           <button
             type="button"
