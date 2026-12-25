@@ -277,7 +277,10 @@ export type ActiveJob = {
 };
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
-export type VaultLauncher = Pick<VaultApp, 'id' | 'room' | 'homeRoom' | 'shared' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked'> & {
+export type VaultLauncher = Pick<
+  VaultApp,
+  'id' | 'room' | 'homeRoom' | 'shared' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked' | 'worldSaveId' | 'worldSaveName' | 'worldSaveRevision' | 'forkedFrom'
+> & {
   chatId?: string;
   linkIcon?: string;
   linkRevision?: string;
@@ -1196,6 +1199,17 @@ export type VaultTask = {
   outputTokens: number | null;
   available: number;
 };
+export type VaultWorldSave = {
+  id: string;
+  name: string;
+  revision: number;
+  hasState: boolean;
+  stateBytes: number;
+  linkedAppCount: number;
+  rooms: string[];
+  createdAt: number;
+  updatedAt: number;
+};
 export type VaultApp = {
   task?: VaultTask;
   branchLinked?: boolean;
@@ -1209,6 +1223,10 @@ export type VaultApp = {
   version: number;
   bytes: number;
   hasState: boolean;
+  worldSaveId?: string;
+  worldSaveName?: string;
+  worldSaveRevision?: number;
+  forkedFrom?: string;
   sourceChat?: string;
   sourceTurn?: string;
   createdAt: number;

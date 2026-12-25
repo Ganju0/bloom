@@ -1753,7 +1753,7 @@ function Bloom() {
       return <StandaloneApp key={savedApp.id+':'+savedApp.version}
         onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
         choices={choices} preferred={choice?.id} connections={data.connections}
-        apps={room.vaultApps || []} rooms={data.rooms.map(r=>({id:r.id,name:r.card.name}))} launch={id=>open('vault-'+id)}
+        apps={room.vaultApps || []} rooms={data.rooms.map(r => ({ id: r.id, name: r.card.name }))} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
         openChat={cid=>{void openChatIntent(cid,room.id);}}
         profile={requestProfile} model={modelName}

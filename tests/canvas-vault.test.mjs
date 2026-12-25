@@ -514,6 +514,193 @@ test('shared vault apps across rooms keep single app code/versions with isolated
   }
 });
 
+test('shared world saves with room authorization, strict revision guard, 409 conflict code, and independent vaultForkApp', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-world-saves-'));
+  const core = createCore(join(dir, 'bloom.db'));
+  try {
+    const r1 = await core.action('room', { name: 'Innkeeper' });
+    const r2 = await core.action('room', { name: 'Blacksmith' });
+    const r3 = await core.action('room', { name: 'Outsider' });
+
+    const a1 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Tavern Ledger',
+      html: '<html><body><h1>Ledger v1</h1></body></html>',
+    });
+    const a2 = await core.action('vaultSaveApp', {
+      room: r2.room,
+      title: 'Forge Ledger',
+      html: '<html><body><h1>Forge v1</h1></body></html>',
+    });
+    const a3 = await core.action('vaultSaveApp', {
+      room: r3.room,
+      title: 'Outsider Ledger',
+      html: '<html><body><h1>Outsider v1</h1></body></html>',
+    });
+
+    // Private save on a1 before linking
+    await core.action('vaultSaveState', { room: r1.room, appId: a1.app.id, state: { privateGold: 5 }, version: 1 });
+
+    // Create shared world save in r1 (no r2 or r3 membership yet)
+    const created = await core.action('vaultCreateWorldSave', {
+      room: r1.room,
+      name: 'Oakshire Campaign',
+      initialState: { gold: 100, day: 1 },
+    });
+    assert.equal(created.worldSave.revision, 1);
+    assert.deepEqual(created.worldSave.rooms, [r1.room]);
+
+    // Unapproved rooms cannot see or link the world save
+    const outsiderList = await core.action('vaultListWorldSaves', { room: r3.room });
+    assert.equal(outsiderList.worldSaves.some((w) => w.id === created.worldSave.id), false);
+    await assert.rejects(
+      core.action('vaultLinkWorldSave', { room: r3.room, appId: a3.app.id, worldSaveId: created.worldSave.id }),
+      /approved participant/i,
+    );
+
+    // Approve r2 as participant and link both r1 and r2 apps
+    await core.action('vaultShareWorldSave', {
+      room: r1.room,
+      worldSaveId: created.worldSave.id,
+      targetRoom: r2.room,
+    });
+    const linked1 = await core.action('vaultLinkWorldSave', {
+      room: r1.room,
+      appId: a1.app.id,
+      worldSaveId: created.worldSave.id,
+    });
+    assert.equal(linked1.app.worldSaveId, created.worldSave.id);
+    await core.action('vaultLinkWorldSave', {
+      room: r2.room,
+      appId: a2.app.id,
+      worldSaveId: created.worldSave.id,
+    });
+
+    const list1 = await core.action('vaultListWorldSaves', { room: r1.room });
+    assert.equal(list1.worldSaves.find((w) => w.id === created.worldSave.id).linkedAppCount, 2);
+
+    // Launcher metadata exposes worldSaveId/Name/Revision for UI
+    const launcher1 = core.state().rooms.find((r) => r.id === r1.room).vaultApps.find((v) => v.id === a1.app.id);
+    assert.equal(launcher1.worldSaveId, created.worldSave.id);
+    assert.equal(launcher1.worldSaveName, 'Oakshire Campaign');
+    assert.equal(launcher1.worldSaveRevision, 1);
+
+    // Strict expectedWorldRevision rejects omitted, null, string, and boolean coercions
+    for (const badRev of [undefined, null, '1', true, 1.5]) {
+      await assert.rejects(
+        core.action('vaultSaveState', {
+          room: r1.room,
+          appId: a1.app.id,
+          state: { gold: 0 },
+          version: 1,
+          ...(badRev !== undefined ? { expectedWorldRevision: badRev } : {}),
+        }),
+        /integer expectedWorldRevision/i,
+      );
+    }
+
+    // Room 1 updates shared world save with expectedWorldRevision=1 -> bumps to 2
+    const save1 = await core.action('vaultSaveState', {
+      room: r1.room,
+      appId: a1.app.id,
+      state: { gold: 140, day: 2 },
+      version: 1,
+      expectedWorldRevision: 1,
+    });
+    assert.equal(save1.worldSaveRevision, 2);
+
+    // Room 2 immediately sees updated shared world save
+    const loaded2 = core.vaultApp(a2.app.id);
+    assert.deepEqual(JSON.parse(loaded2.state), { gold: 140, day: 2 });
+    assert.equal(loaded2.world_save_revision, 2);
+
+    // Stale-revision conflict guard rejects Room 2 writing with stale revision 1 with WORLD_SAVE_CONFLICT code (409)
+    await assert.rejects(
+      core.action('vaultSaveState', {
+        room: r2.room,
+        appId: a2.app.id,
+        state: { gold: 999 },
+        version: 1,
+        expectedWorldRevision: 1,
+      }),
+      (err) => err?.code === 'WORLD_SAVE_CONFLICT' && /changed elsewhere/i.test(err.message),
+    );
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // Unlink Room 1 app -> restores access to its private save without disturbing shared world save
+    const unlinked1 = await core.action('vaultLinkWorldSave', {
+      room: r1.room,
+      appId: a1.app.id,
+      worldSaveId: null,
+    });
+    assert.equal(unlinked1.app.worldSaveId, undefined);
+    assert.deepEqual(JSON.parse(core.vaultApp(a1.app.id).state), { privateGold: 5 });
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // Fork a2 into r1 with copyState=true -> independent code & independent save (not linked to shared world)
+    const forked = await core.action('vaultForkApp', {
+      room: r2.room,
+      appId: a2.app.id,
+      targetRoom: r1.room,
+      title: 'Independent Forge Fork',
+      copyState: true,
+    });
+    assert.equal(forked.app.room, r1.room);
+    assert.equal(forked.app.forkedFrom, a2.app.id);
+    assert.equal(forked.app.worldSaveId, undefined);
+    assert.deepEqual(JSON.parse(core.vaultApp(forked.app.id).state), { gold: 140, day: 2 });
+
+    // Fork with copyState=false starts with null state
+    const emptyFork = await core.action('vaultForkApp', {
+      room: r2.room,
+      appId: a2.app.id,
+      copyState: false,
+    });
+    assert.equal(core.vaultApp(emptyFork.app.id).state, null);
+
+    // Updating code/version on fork does NOT affect source app
+    await core.action('vaultSaveApp', {
+      room: r1.room,
+      appId: forked.app.id,
+      title: 'Independent Forge Fork',
+      html: '<html><body><h1>Fork v2</h1></body></html>',
+    });
+    assert.equal(core.vaultApp(forked.app.id).version, 2);
+    assert.equal(core.vaultApp(a2.app.id).version, 1);
+
+    // Saving state on fork does NOT mutate shared world save
+    await core.action('vaultSaveState', {
+      room: r1.room,
+      appId: forked.app.id,
+      state: { gold: 0, forked: true },
+      version: 2,
+    });
+    assert.deepEqual(JSON.parse(core.vaultApp(a2.app.id).state), { gold: 140, day: 2 });
+
+    // groupClone preserves NULL shared world-save state instead of leaking stale private state
+    const emptyWs = await core.action('vaultCreateWorldSave', {
+      room: r1.room,
+      name: 'Empty World',
+      initialState: null,
+    });
+    await core.action('vaultLinkWorldSave', { room: r1.room, appId: a1.app.id, worldSaveId: emptyWs.worldSave.id });
+    assert.equal(core.vaultApp(a1.app.id).state, null);
+    const r1Chat = core.state().chats.find((c) => c.room === r1.room).id;
+    const cloned = await core.action('groupClone', {
+      sourceRoom: r1.room,
+      sourceChat: r1Chat,
+      extraMembers: [r2.room],
+      options: { apps: true },
+    });
+    const clonedApp = core.state().rooms.find((r) => r.id === cloned.room).vaultApps.find((v) => v.title === 'Tavern Ledger');
+    assert.ok(clonedApp);
+    assert.equal(core.vaultApp(clonedApp.id).state, null);
+  } finally {
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('vault_links old-schema migration drops triggers, preserves rows, and supports per-room links', async () => {
   const { DatabaseSync } = await import('node:sqlite');
   const dir = mkdtempSync(join(tmpdir(), 'bloom-vl-mig-'));

@@ -282,21 +282,43 @@ export function VaultFrame({
   leafId,
   reloadKey,
   onSaved,
+  onReload,
   onPort,
 }: {
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultApp,'id'|'title'|'version'|'branchLinked'>;
+  app: Pick<VaultApp, 'id' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision'>;
   chatId?: string;
   leafId?: string;
   reloadKey: number;
   onSaved?: () => void;
+  onReload?: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState('');
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
   const branchScope = app.branchLinked ? `${chatId || ''}:${leafId || ''}` : '';
+  const [conflict, setConflict] = useState(false);
+  const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
+  const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);
+  latestPropRevRef.current = app.worldSaveRevision;
+  useEffect(() => {
+    worldRevRef.current = app.worldSaveId ? undefined : latestPropRevRef.current;
+    setConflict(false);
+    setError('');
+  }, [roomId, app.id, app.version, app.worldSaveId, reloadKey]);
+  useEffect(() => {
+    if (
+      app.worldSaveId &&
+      typeof app.worldSaveRevision === 'number' &&
+      typeof worldRevRef.current === 'number' &&
+      app.worldSaveRevision !== worldRevRef.current
+    ) {
+      setConflict(true);
+      setError('Shared world save changed elsewhere. Reload before saving.');
+    }
+  }, [app.worldSaveId, app.worldSaveRevision]);
 
   useLayoutEffect(() => {
     if (!onPort) return;
@@ -324,6 +346,29 @@ export function VaultFrame({
     let queue = Promise.resolve();
     const receive = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
+      if (e.data?.type === 'bloom:vault-loaded') {
+        if (
+          e.data.appId === app.id &&
+          e.data.worldSaveId === app.worldSaveId &&
+          String(e.data.reloadKey ?? '0') === String(reloadKey) &&
+          typeof e.data.worldSaveRevision === 'number'
+        ) {
+          worldRevRef.current = e.data.worldSaveRevision;
+          if (!stopped) {
+            if (
+              typeof latestPropRevRef.current === 'number' &&
+              latestPropRevRef.current !== e.data.worldSaveRevision
+            ) {
+              setConflict(true);
+              setError('Shared world save changed elsewhere. Reload before saving.');
+            } else {
+              setConflict(false);
+              setError('');
+            }
+          }
+        }
+        return;
+      }
       if (e.data?.type !== 'bloom:save') return;
       const rawState = e.data.state;
       queue = queue.then(async () => {
@@ -331,19 +376,34 @@ export function VaultFrame({
         try {
           const encoded = JSON.stringify(rawState);
           if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
-          await api('vaultSaveState', {
+          const payload: Record<string, unknown> = {
             room: roomId,
             appId: app.id,
             version: app.version,
             ...(app.branchLinked && chatId && leafId ? { chat: chatId, leaf: leafId } : {}),
             state: JSON.parse(encoded),
-          });
+          };
+          if (app.worldSaveId) payload.expectedWorldRevision = worldRevRef.current;
+          const res = await api<{ worldSaveRevision?: number }>('vaultSaveState', payload);
+          if (typeof res?.worldSaveRevision === 'number') worldRevRef.current = res.worldSaveRevision;
           if (!stopped) {
             setError('');
+            setConflict(false);
             onSavedRef.current?.();
           }
         } catch (err) {
-          if (!stopped) setError(err instanceof Error ? err.message : 'App save failed.');
+          const msg = err instanceof Error ? err.message : 'App save failed.';
+          const isConflict = /changed elsewhere|conflict/i.test(msg);
+          try {
+            frame.current?.contentWindow?.postMessage(
+              { type: 'bloom:save-error', conflict: isConflict, error: msg },
+              '*',
+            );
+          } catch {}
+          if (!stopped) {
+            setConflict(isConflict);
+            setError(msg);
+          }
         }
       });
     };
@@ -352,7 +412,7 @@ export function VaultFrame({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [roomId, app.id, app.version, app.branchLinked, branchScope]);
+  }, [roomId, app.id, app.version, app.branchLinked, branchScope, app.worldSaveId, reloadKey]);
 
   return (
     <>
@@ -363,7 +423,33 @@ export function VaultFrame({
         key={`vault:${app.id}:${app.version}:${reloadKey}:${branchScope}`}
         src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
       />
-      {error && <small role="alert">{error}</small>}
+      {error && (
+        <div className="row" role="alert" style={{ gap: 6, padding: '4px 8px', alignItems: 'center' }}>
+          <small style={{ flex: '1 1 auto' }}>{error}</small>
+          {conflict && onReload && (
+            <button
+              type="button"
+              onClick={() => {
+                setError('');
+                setConflict(false);
+                onReload();
+              }}
+            >
+              Reload latest
+            </button>
+          )}
+          <button
+            type="button"
+            className="quiet"
+            onClick={() => {
+              setError('');
+              setConflict(false);
+            }}
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
     </>
   );
 }

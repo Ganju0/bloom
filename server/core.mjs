@@ -4363,18 +4363,61 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { app };
     } else if (type === 'vaultSaveState') {
       getRoom(p.room);
-      return transaction(() => {
-        const appRow = canvas.getVaultApp(p.appId);
+      const res = transaction(() => {
+        const appRow = canvas.getVaultApp(p.appId, p.room);
         if (appRow && appRow.branch_linked) {
           ensure(p.chat && p.leaf, 'Branch-linked app saves require an active chat branch.');
           return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
         }
-        return canvas.saveVaultState(p.room, p.appId, p.state, p.version);
+        return canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision);
       });
+      if (res?.worldSaveId) changed();
+      return res;
     } else if (type === 'vaultSetBranchLinked') {
       getRoom(p.room);
       const app = transaction(() =>
         canvas.setVaultBranchLinked(p.room, p.appId, p.branchLinked, p.chat || null, p.leaf || null),
+      );
+      changed();
+      return { app };
+    } else if (type === 'vaultListWorldSaves') {
+      getRoom(p.room);
+      return { worldSaves: canvas.listWorldSaves(p.room) };
+    } else if (type === 'vaultCreateWorldSave') {
+      getRoom(p.room);
+      const participantRooms = Array.isArray(p.participantRooms)
+        ? p.participantRooms.map((r) => getRoom(r).id)
+        : [];
+      const worldSave = transaction(() =>
+        canvas.createWorldSave({
+          roomId: p.room,
+          name: p.name,
+          initialState: p.initialState ?? null,
+          participantRooms,
+        }),
+      );
+      changed();
+      return { worldSave };
+    } else if (type === 'vaultShareWorldSave') {
+      getRoom(p.room);
+      getRoom(p.targetRoom);
+      const worldSave = transaction(() => canvas.shareWorldSave(p.room, p.worldSaveId, p.targetRoom));
+      changed();
+      return { worldSave };
+    } else if (type === 'vaultLinkWorldSave') {
+      getRoom(p.room);
+      const app = transaction(() => canvas.linkWorldSave(p.room, p.appId, p.worldSaveId || null));
+      changed();
+      return { app };
+    } else if (type === 'vaultForkApp') {
+      getRoom(p.room);
+      const targetRoomId = p.targetRoom ? getRoom(p.targetRoom).id : p.room;
+      const app = transaction(() =>
+        canvas.forkVaultApp(p.room, p.appId, {
+          targetRoomId,
+          title: p.title,
+          copyState: p.copyState === true,
+        }),
       );
       changed();
       return { app };
@@ -5428,8 +5471,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     vaultEditPreview(appId, room) {
       const st = appEdits.status({ appId, room });
       if (st.status !== 'done' || !st.html) return null;
-      const appRow = one('SELECT room,state FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL', appId, room);
-      if (!appRow) return null;
+      const appRow = canvas.getVaultApp(appId);
+      if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
       return { room: appRow.room, html: st.html, state: appRow.state };
     },
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,

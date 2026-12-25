@@ -296,7 +296,12 @@ else ready();
         const app = core.vaultApp(id, roomParam, url.searchParams.get('chat') || '', url.searchParams.get('leaf') || '');
         if (!app) return json({ error: 'Saved app not found.' }, 404);
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
-        return renderCanvas(app.room,app.html,canvasBridge(app.state, null) + bridge);
+        const reloadToken = url.searchParams.get('r') || '0';
+        const revBridge =
+          app.world_save_id && typeof app.world_save_revision === 'number'
+            ? `<script>(function(){try{parent.postMessage({type:'bloom:vault-loaded',appId:${JSON.stringify(app.id)},worldSaveId:${JSON.stringify(app.world_save_id)},worldSaveRevision:${app.world_save_revision},reloadKey:${JSON.stringify(reloadToken)}},'*');}catch{}})();</script>`
+            : '';
+        return renderCanvas(app.room, app.html, canvasBridge(app.state, null) + revBridge + bridge);
       }
       if (path === '/vault-edit-preview') {
         const preview = core.vaultEditPreview(id, url.searchParams.get('room') || '');
@@ -421,7 +426,7 @@ else ready();
     } catch (e) {
       json(
         { error: e.code === 'ENOENT' ? 'Not found' : e.message },
-        e.code === 'ENOENT' ? 404 : e.code === 'FILE_CONFLICT' ? 409 : 400,
+        e.code === 'ENOENT' ? 404 : (e.code === 'FILE_CONFLICT' || e.code === 'WORLD_SAVE_CONFLICT') ? 409 : 400,
       );
     }
   }

@@ -59,19 +59,23 @@ export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, 
   function launchers() {
     return all(`SELECT a.id,av.room AS room,a.room AS homeRoom,a.title,a.version,a.source_turn AS sourceTurn,
       COALESCE(av.chat_id, CASE WHEN av.room = a.room THEN a.chat_id ELSE NULL END) AS chatId,a.branch_linked AS branchLinked,a.html,
+      a.world_save_id AS worldSaveId,w.name AS worldSaveName,w.revision AS worldSaveRevision,a.forked_from AS forkedFrom,
       t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
       t.output_tokens AS outputTokens,t.result IS NOT NULL AS available
       FROM vault_app_availability av
       JOIN vault_apps a ON a.id = av.app_id
+      LEFT JOIN vault_world_saves w ON w.id = a.world_save_id
       LEFT JOIN vault_tasks t ON t.rowid=(
         SELECT rowid FROM vault_tasks WHERE app=a.id AND room=av.room AND version=a.version ORDER BY rowid DESC LIMIT 1
       ) WHERE av.enabled = 1 AND a.deleted_at IS NULL ORDER BY a.created_at,a.id,av.room`).map(
-      ({id,room,homeRoom,title,version,sourceTurn,chatId,branchLinked,html,taskId,...metadata})=>{
+      ({id,room,homeRoom,title,version,sourceTurn,chatId,branchLinked,html,worldSaveId,worldSaveName,worldSaveRevision,forkedFrom,taskId,...metadata})=>{
         const themeColor = themeColorOf(html);
         return {
           id,room,homeRoom,shared: room !== homeRoom,title,version,sourceTurn,
           ...(chatId && {chatId}),
           ...(branchLinked ? {branchLinked: true} : {}),
+          ...(worldSaveId && {worldSaveId, worldSaveName, worldSaveRevision}),
+          ...(forkedFrom && {forkedFrom}),
           ...(themeColor && {themeColor}),
           ...(taskId && {task:{id:taskId,...metadata}}),
         };
