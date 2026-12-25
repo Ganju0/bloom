@@ -2248,12 +2248,16 @@ label.groupCheckRow > span {
 .phone :is(.decoBar, .historyRow) button {
   min-height: 40px;
 }
-.phone .savedDesktops :is(input, button) {
+.savedDesktops > summary {
+  display: flex;
+  align-items: center;
+}
+.phone .savedDesktops :is(input, button, summary) {
   min-height: 44px;
 }
 @media (pointer: coarse) {
   :is(.decoBar, .historyRow) button,
-  .savedDesktops :is(input, button) {
+  .savedDesktops :is(input, button, summary) {
     min-height: 44px;
   }
 }
