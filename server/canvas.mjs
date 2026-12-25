@@ -560,28 +560,32 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', id), roomId);
   }
 
-  function getVaultApp(appId, roomId = '') {
+  function getVaultApp(appId, roomId = '', { allowHomeFallback = false } = {}) {
     const app = one('SELECT * FROM vault_apps WHERE id=?', appId);
-    if (!app || app.deleted_at) return app;
-    if (roomId) {
-      if (!isAvailableInRoom(appId, roomId)) return null;
-      return { ...app, room: roomId, homeRoom: app.room, state: readRoomState(appId, roomId) };
+    if (!app || app.deleted_at) return null;
+    if (!roomId) {
+      if (!allowHomeFallback) return null;
+      if (!isAvailableInRoom(appId, app.room)) return null;
+      return { ...app, homeRoom: app.room, state: readRoomState(appId, app.room) };
     }
-    return { ...app, homeRoom: app.room, state: readRoomState(appId, app.room) };
+    if (!isAvailableInRoom(appId, roomId)) return null;
+    return { ...app, room: roomId, homeRoom: app.room, state: readRoomState(appId, roomId) };
   }
 
-  function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null } = {}) {
+  function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null, overwriteState = false } = {}) {
     const app = one('SELECT * FROM vault_apps WHERE id=? AND deleted_at IS NULL', appId);
     check(app, 'Saved app not found.');
-    check(targetRoomId !== app.room, 'App is already in its home room.');
+    check(targetRoomId && targetRoomId !== app.room, 'App is already in its home room.');
     const target = one('SELECT id FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', targetRoomId);
     check(target, 'Target room not found.');
-    const sourceRoom = fromRoom || app.room;
     if (copyState) {
-      const src = one('SELECT id FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', sourceRoom);
-      check(src && isAvailableInRoom(app.id, sourceRoom), 'Source room does not have this app.');
+      check(typeof fromRoom === 'string' && fromRoom.trim(), 'Specify a source room when copying save state.');
     }
+    const sourceRoom = (typeof fromRoom === 'string' && fromRoom.trim()) ? fromRoom.trim() : app.room;
+    const src = one('SELECT id FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', sourceRoom);
+    check(src && isAvailableInRoom(app.id, sourceRoom), 'Source room does not have this app.');
     const now = Date.now();
+    const hadSave = Boolean(one('SELECT 1 FROM vault_app_saves WHERE app_id=? AND room=?', app.id, targetRoomId));
     run(
       `INSERT INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
        VALUES(?,?,1,NULL,?,?)
@@ -591,7 +595,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
       now,
     );
-    if (copyState) {
+    if (copyState && (!hadSave || overwriteState)) {
       const sourceState = readRoomState(app.id, sourceRoom);
       if (sourceState != null) {
         run(
@@ -604,8 +608,6 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
           sourceState,
           now,
         );
-      } else {
-        run('DELETE FROM vault_app_saves WHERE app_id=? AND room=?', app.id, targetRoomId);
       }
     }
     return formatVaultApp(app, targetRoomId);
@@ -618,7 +620,11 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     run('DELETE FROM vault_app_availability WHERE app_id=? AND room=?', app.id, roomId);
     run('DELETE FROM vault_app_saves WHERE app_id=? AND room=?', app.id, roomId);
     try {
+      run('DELETE FROM vault_tasks WHERE app=? AND room=?', app.id, roomId);
+    } catch {}
+    try {
       run('UPDATE vault_links SET value=NULL WHERE (source=? OR target=?) AND room=? AND value IS NOT NULL', app.id, app.id, roomId);
+      run('DELETE FROM vault_link_revisions WHERE app=? AND room=?', app.id, roomId);
     } catch {}
     return { unshared: true, appId: app.id, room: roomId };
   }

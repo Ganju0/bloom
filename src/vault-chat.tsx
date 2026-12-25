@@ -27,6 +27,7 @@ type Props = TaskProps & {
   onAlertChange?: (alert: boolean) => void;
   onDeleted?: (title: string) => void;
   onRemoved?: (title: string) => void;
+  rooms?: { id: string; name: string }[];
   onFollowing: (leaf: string) => void;
   sync: (chatId?: string) => Promise<unknown>;
 };
@@ -76,6 +77,7 @@ function ChatBar({
   preferred,
   connections,
   apps,
+  rooms = [],
   launch,
   inbox,
   fullscreen,
@@ -92,6 +94,12 @@ function ChatBar({
   const [editOpen, setEditOpen] = useState(false);
   const [confirmUnshare, setConfirmUnshare] = useState(false);
   const [unsharingApp, setUnsharingApp] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState('');
+  const [shareCopyState, setShareCopyState] = useState(false);
+  const [sharingApp, setSharingApp] = useState(false);
+  const otherRooms = rooms.filter((r) => r.id !== app.room && r.id !== app.homeRoom);
+  const homeRoomName = rooms.find((r) => r.id === app.homeRoom)?.name;
   const [bindingChat, setBindingChat] = useState(false);
   const [versionsOpen, setVersionsOpen] = useState(false);
   const [versions, setVersions] = useState<VaultAppVersion[]>([]);
@@ -142,6 +150,10 @@ function ChatBar({
       openTask(undefined);
       setEditOpen(false);
       setVersionsOpen(false);
+      report('');
+    } else {
+      setConfirmUnshare(false);
+      setShareOpen(false);
     }
   }, [menuOpen]);
 
@@ -599,6 +611,11 @@ function ChatBar({
             <Icon name={fullscreen ? 'Minimize2' : 'Maximize'} size={14} />
             <span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
+          {app.shared && (
+            <small className="vaultSharedBadge">
+              Shared{homeRoomName ? ` · from ${homeRoomName}` : ''}
+            </small>
+          )}
           {!paused && !app.shared && (
             <button
               type="button"
@@ -613,13 +630,91 @@ function ChatBar({
               <span>Edit app</span>
             </button>
           )}
+          {!app.shared && otherRooms.length > 0 && !shareOpen && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vaultMenuItem"
+              onClick={() => {
+                setShareTarget(otherRooms[0]?.id || '');
+                setShareCopyState(false);
+                report('');
+                setShareOpen(true);
+              }}
+            >
+              <Icon name="ArrowRight" size={14} />
+              <span>Share to room…</span>
+            </button>
+          )}
+          {!app.shared && shareOpen && (
+            <div className="vaultMenuConfirm">
+              <small>Share “{app.title}” into another room with its own separate save:</small>
+              <select
+                aria-label="Target room"
+                value={shareTarget}
+                disabled={sharingApp}
+                onChange={(e) => setShareTarget(e.target.value)}
+              >
+                {otherRooms.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name}
+                  </option>
+                ))}
+              </select>
+              <label className="row" style={{ gap: 6 }}>
+                <input
+                  type="checkbox"
+                  checked={shareCopyState}
+                  disabled={sharingApp}
+                  onChange={(e) => setShareCopyState(e.target.checked)}
+                />
+                <small>Seed with current save state</small>
+              </label>
+              {message && <small role="alert">{message}</small>}
+              <div className="row">
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={sharingApp || !shareTarget}
+                  onClick={async () => {
+                    if (sharingApp || !shareTarget) return;
+                    setSharingApp(true);
+                    report('');
+                    try {
+                      await api('vaultShareApp', {
+                        appId: app.id,
+                        targetRoom: shareTarget,
+                        fromRoom: app.room,
+                        copyState: shareCopyState,
+                      });
+                      setShareOpen(false);
+                      setMenuOpen(false);
+                      void sync().catch(() => {});
+                    } catch (e) {
+                      report(e instanceof Error ? e.message : 'Could not share app.');
+                    } finally {
+                      setSharingApp(false);
+                    }
+                  }}
+                >
+                  {sharingApp ? 'Sharing…' : 'Share app'}
+                </button>
+                <button type="button" disabled={sharingApp} onClick={() => setShareOpen(false)}>
+                  Cancel
+                </button>
+              </div>
+            </div>
+          )}
           {app.shared && !confirmUnshare && (
             <button
               type="button"
               role="menuitem"
               className="vaultMenuItem danger"
               disabled={unsharingApp}
-              onClick={() => setConfirmUnshare(true)}
+              onClick={() => {
+                report('');
+                setConfirmUnshare(true);
+              }}
             >
               <Icon name="X" size={14} />
               <span>Remove from this room</span>
@@ -628,6 +723,7 @@ function ChatBar({
           {app.shared && confirmUnshare && (
             <div className="vaultMenuConfirm">
               <small>Remove “{app.title}” and its local save from this room? The home room keeps its own copy.</small>
+              {message && <small role="alert">{message}</small>}
               <div className="row">
                 <button
                   type="button"

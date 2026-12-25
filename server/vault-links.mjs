@@ -16,13 +16,61 @@ export function vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanv
       target_version INTEGER NOT NULL, name TEXT NOT NULL, value TEXT, icon TEXT,
       created INTEGER NOT NULL, UNIQUE(source,room,version,action)
     );
-    CREATE INDEX IF NOT EXISTS vault_links_active ON vault_links(target) WHERE value IS NOT NULL;
     CREATE TABLE IF NOT EXISTS vault_link_revisions(
       app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
       room TEXT NOT NULL DEFAULT '',
       revision TEXT NOT NULL,
       PRIMARY KEY (app, room)
     );
+  `);
+  const vlCols = all('PRAGMA table_info(vault_links)').map(c => c.name);
+  const vrCols = all('PRAGMA table_info(vault_link_revisions)').map(c => c.name);
+  if (!vlCols.includes('room') || !vrCols.includes('room')) {
+    transaction(() => {
+      db.exec(`
+        DROP TRIGGER IF EXISTS vault_links_changed;
+        DROP TRIGGER IF EXISTS vault_links_removed;
+        DROP TRIGGER IF EXISTS vault_links_revision;
+      `);
+      if (!vlCols.includes('room')) {
+        db.exec(`
+          DROP TABLE IF EXISTS vault_links_new;
+          CREATE TABLE vault_links_new(
+            id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+            room TEXT NOT NULL DEFAULT '',
+            version INTEGER NOT NULL, action TEXT NOT NULL,
+            target TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+            target_version INTEGER NOT NULL, name TEXT NOT NULL, value TEXT, icon TEXT,
+            created INTEGER NOT NULL, UNIQUE(source,room,version,action)
+          );
+          INSERT INTO vault_links_new(id,source,room,version,action,target,target_version,name,value,icon,created)
+            SELECT l.id, l.source, COALESCE((SELECT room FROM vault_apps WHERE id = l.target), ''),
+                   l.version, l.action, l.target, l.target_version, l.name, l.value, l.icon, l.created
+            FROM vault_links l;
+          DROP TABLE vault_links;
+          ALTER TABLE vault_links_new RENAME TO vault_links;
+        `);
+      }
+      if (!vrCols.includes('room')) {
+        db.exec(`
+          DROP TABLE IF EXISTS vault_link_revisions_new;
+          CREATE TABLE vault_link_revisions_new(
+            app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+            room TEXT NOT NULL DEFAULT '',
+            revision TEXT NOT NULL,
+            PRIMARY KEY (app, room)
+          );
+          INSERT OR IGNORE INTO vault_link_revisions_new(app,room,revision)
+            SELECT r.app, COALESCE(a.room, ''), r.revision FROM vault_link_revisions r LEFT JOIN vault_apps a ON a.id = r.app;
+          DROP TABLE vault_link_revisions;
+          ALTER TABLE vault_link_revisions_new RENAME TO vault_link_revisions;
+        `);
+      }
+    });
+  }
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS vault_links_active ON vault_links(target) WHERE value IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS vault_links_target_room ON vault_links(target,room) WHERE value IS NOT NULL;
     CREATE TRIGGER IF NOT EXISTS vault_links_changed AFTER UPDATE OF version,deleted_at ON vault_apps
     BEGIN
       UPDATE vault_links SET value=NULL WHERE (source=NEW.id OR target=NEW.id) AND value IS NOT NULL;
@@ -37,46 +85,6 @@ export function vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanv
       INSERT OR REPLACE INTO vault_link_revisions(app,room,revision) VALUES(NEW.target,NEW.room,hex(randomblob(16)));
     END;
   `);
-  const vlCols = all('PRAGMA table_info(vault_links)').map(c => c.name);
-  if (!vlCols.includes('room')) {
-    db.exec(`
-      CREATE TABLE vault_links_new(
-        id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
-        room TEXT NOT NULL DEFAULT '',
-        version INTEGER NOT NULL, action TEXT NOT NULL,
-        target TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
-        target_version INTEGER NOT NULL, name TEXT NOT NULL, value TEXT, icon TEXT,
-        created INTEGER NOT NULL, UNIQUE(source,room,version,action)
-      );
-      INSERT INTO vault_links_new(id,source,room,version,action,target,target_version,name,value,icon,created)
-        SELECT l.id, l.source, COALESCE((SELECT room FROM vault_apps WHERE id = l.target), ''),
-               l.version, l.action, l.target, l.target_version, l.name, l.value, l.icon, l.created
-        FROM vault_links l;
-      DROP TABLE vault_links;
-      ALTER TABLE vault_links_new RENAME TO vault_links;
-      CREATE INDEX IF NOT EXISTS vault_links_active ON vault_links(target) WHERE value IS NOT NULL;
-      CREATE TRIGGER IF NOT EXISTS vault_links_revision AFTER UPDATE OF value ON vault_links
-      BEGIN
-        INSERT OR REPLACE INTO vault_link_revisions(app,room,revision) VALUES(NEW.target,NEW.room,hex(randomblob(16)));
-      END;
-    `);
-  }
-  const vrCols = all('PRAGMA table_info(vault_link_revisions)').map(c => c.name);
-  if (!vrCols.includes('room')) {
-    db.exec(`
-      CREATE TABLE vault_link_revisions_new(
-        app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
-        room TEXT NOT NULL DEFAULT '',
-        revision TEXT NOT NULL,
-        PRIMARY KEY (app, room)
-      );
-      INSERT OR IGNORE INTO vault_link_revisions_new(app,room,revision)
-        SELECT r.app, COALESCE(a.room, ''), r.revision FROM vault_link_revisions r LEFT JOIN vault_apps a ON a.id = r.app;
-      DROP TABLE vault_link_revisions;
-      ALTER TABLE vault_link_revisions_new RENAME TO vault_link_revisions;
-    `);
-  }
-  db.exec('CREATE INDEX IF NOT EXISTS vault_links_target_room ON vault_links(target,room) WHERE value IS NOT NULL');
 
   function decorate(apps) {
     const byKey=new Map(apps.map(a=>[`${a.id}:${a.room}`,a]));

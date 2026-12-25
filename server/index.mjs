@@ -276,7 +276,9 @@ else ready();
         return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult));
       }
       if (path === '/vault-app') {
-        const app = core.vaultApp(id, url.searchParams.get('room') || '');
+        const roomParam = (url.searchParams.get('room') || '').trim();
+        if (!roomParam) return json({ error: 'Saved app not found.' }, 404);
+        const app = core.vaultApp(id, roomParam);
         if (!app) return json({ error: 'Saved app not found.' }, 404);
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         return renderCanvas(app.room,app.html,canvasBridge(app.state, null) + bridge);

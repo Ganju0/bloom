@@ -151,7 +151,7 @@ function Bloom() {
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
   const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id);
-  const appTitle = (id: AppId) => vault.get(id)?.title ?? builtins[id as keyof typeof builtins][0];
+  const appTitle = (id: AppId) => { const v = vault.get(id); return v ? (v.shared ? `${v.title} · Shared` : v.title) : builtins[id as keyof typeof builtins][0]; };
   const wins = allWindows.filter(w => installed(w.id));
   useEffect(() => {
     if (room && wins.length !== allWindows.length)
@@ -1158,7 +1158,7 @@ function Bloom() {
       return <StandaloneApp key={savedApp.id+':'+savedApp.version}
         onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
         choices={choices} preferred={choice?.id} connections={data.connections}
-        apps={room.vaultApps || []} launch={id=>open('vault-'+id)}
+        apps={room.vaultApps || []} rooms={data.rooms.map(r=>({id:r.id,name:r.card.name}))} launch={id=>open('vault-'+id)}
         app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
         openChat={cid=>{choose(cid,room.id);if(mobile)setSheet('full');else setChatOpen(true);}}
         profile={requestProfile} model={modelName}

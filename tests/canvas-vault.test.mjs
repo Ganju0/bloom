@@ -247,7 +247,7 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     ).app;
     assert.equal(rolled.version, 3);
     assert.equal(rolled.title, 'Dice Roller');
-    assert.ok(core.vaultApp(savedV1.id).html.includes('Dice v1'));
+    assert.ok(core.vaultApp(savedV1.id, roomA).html.includes('Dice v1'));
 
     // Save Vault app state & verify persistence + zero prompt leakage
     await core.action('vaultSaveState', {
@@ -264,10 +264,10 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
 
     // Soft delete -> Trash -> Restore
     await core.action('vaultDeleteApp', { room: roomA, appId: savedV1.id, permanent: false });
-    assert.equal(core.vaultApp(savedV1.id), null);
+    assert.equal(core.vaultApp(savedV1.id, roomA), null);
     assert.equal(core.canvasLibrary(roomA, chat2).trashedApps.length, 1);
     await core.action('vaultRestoreApp', { room: roomA, appId: savedV1.id });
-    assert.ok(core.vaultApp(savedV1.id));
+    assert.ok(core.vaultApp(savedV1.id, roomA));
 
     // Exercise the same routes in restricted test environments where Node cannot listen.
     const server = createHttpServer(service.handle);
@@ -309,7 +309,9 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     assert.ok(liveBody.includes('<h1>Dice v1</h1>'));
     assert.equal((await get('/api/background' + target)).status, 404);
 
-    const vaultRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}`);
+    const noRoomRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}`);
+    assert.equal(noRoomRes.status, 404);
+    const vaultRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}&room=${encodeURIComponent(roomA)}`);
     assert.equal(vaultRes.status, 200);
     assert.match(vaultRes.headers.get('content-security-policy') || '', /sandbox allow-scripts/);
     const vaultBody = await vaultRes.text();
@@ -328,9 +330,9 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     assert.equal(libJson.vaultApps.length, 1);
 
     // Persistence across DB reopen
-    await core.close();
+    core.close();
     const reopened = createCore(join(dir, 'bloom.db'));
-    const reopenedApp = reopened.vaultApp(savedV1.id);
+    const reopenedApp = reopened.vaultApp(savedV1.id, roomA);
     assert.ok(reopenedApp);
     assert.equal(reopenedApp.version, 3);
     assert.deepEqual(JSON.parse(reopenedApp.state), { vaultSecret: 'VAULT_PRIVATE_STATE_DO_NOT_LEAK' });
@@ -410,6 +412,68 @@ test('shared vault apps across rooms keep single app code/versions with isolated
     assert.ok(core.vaultApp(appId, roomA));
   } finally {
     core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('vault_links old-schema migration drops triggers, preserves rows, and supports per-room links', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-vl-mig-'));
+  try {
+    const dbPath = join(dir, 'bloom.sqlite');
+    const pre = new DatabaseSync(dbPath);
+    pre.exec(`
+      CREATE TABLE rooms(id TEXT PRIMARY KEY, card TEXT NOT NULL, image TEXT);
+      INSERT INTO rooms VALUES('r1', '{"data":{"name":"R1"}}', NULL);
+      CREATE TABLE vault_apps(
+        id TEXT PRIMARY KEY, room TEXT NOT NULL, title TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+        html TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, state TEXT, chat_id TEXT,
+        source_chat TEXT, source_turn TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, deleted_at INTEGER
+      );
+      INSERT INTO vault_apps VALUES('a1','r1','App1','','<html></html>',1,NULL,NULL,NULL,NULL,1,1,NULL);
+      INSERT INTO vault_apps VALUES('a2','r1','App2','','<html></html>',1,NULL,NULL,NULL,NULL,1,1,NULL);
+      CREATE TABLE vault_links(
+        id TEXT PRIMARY KEY, source TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+        version INTEGER NOT NULL, action TEXT NOT NULL,
+        target TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+        target_version INTEGER NOT NULL, name TEXT NOT NULL, value TEXT, icon TEXT,
+        created INTEGER NOT NULL, UNIQUE(source,version,action)
+      );
+      CREATE TABLE vault_link_revisions(
+        app TEXT PRIMARY KEY REFERENCES vault_apps ON DELETE CASCADE,
+        revision TEXT NOT NULL
+      );
+      CREATE TRIGGER vault_links_changed AFTER UPDATE OF version,deleted_at ON vault_apps
+      BEGIN
+        UPDATE vault_links SET value=NULL WHERE (source=NEW.id OR target=NEW.id) AND value IS NOT NULL;
+      END;
+      CREATE TRIGGER vault_links_removed BEFORE DELETE ON vault_apps
+      BEGIN
+        UPDATE vault_links SET value=NULL WHERE source=OLD.id AND value IS NOT NULL;
+      END;
+      CREATE TRIGGER vault_links_revision AFTER UPDATE OF value ON vault_links
+      BEGIN
+        INSERT OR REPLACE INTO vault_link_revisions(app,revision) VALUES(NEW.target,hex(randomblob(16)));
+      END;
+      INSERT INTO vault_links VALUES('l1','a1',1,'act','a2',1,'Name','val',NULL,1);
+      INSERT INTO vault_link_revisions VALUES('a2','rev1');
+    `);
+    pre.close();
+
+    const core = createCore(dbPath);
+    try {
+      const checkDb = new DatabaseSync(dbPath);
+      const linkRow = checkDb.prepare('SELECT id, room, value FROM vault_links WHERE id=?').get('l1');
+      assert.equal(linkRow?.room, 'r1');
+      assert.equal(linkRow?.value, 'val');
+      const revRow = checkDb.prepare('SELECT app, room, revision FROM vault_link_revisions WHERE app=?').get('a2');
+      assert.equal(revRow?.room, 'r1');
+      assert.equal(revRow?.revision, 'rev1');
+      checkDb.close();
+    } finally {
+      core.close();
+    }
+  } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 });

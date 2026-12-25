@@ -4118,7 +4118,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(p.targetRoom);
       if (p.fromRoom) getRoom(p.fromRoom);
       const app = transaction(() =>
-        canvas.shareVaultApp(p.appId, p.targetRoom, { copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null }),
+        canvas.shareVaultApp(p.appId, p.targetRoom, { copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null, overwriteState: Boolean(p.overwriteState) }),
       );
       changed();
       return { app };
@@ -4835,7 +4835,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { filename: sanitizeDownloadFilename(extractCanvasTitle(turn.content, 'canvas')), html };
     },
     vaultDownload: (appId) => {
-      const app = canvas.getVaultApp(appId);
+      const app = canvas.getVaultApp(appId, '', { allowHomeFallback: true });
       if (!app || app.deleted_at) return null;
       return { filename: sanitizeDownloadFilename(app.title, 'vault-app'), html: app.html };
     },
