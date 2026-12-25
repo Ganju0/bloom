@@ -275,13 +275,16 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
       className="stack"
       onSubmit={async (e) => {
         e.preventDefault();
+        const fd = new FormData(e.currentTarget);
+        const rawForm = Object.fromEntries(fd);
         if (
           !stale &&
           (await act('context', {
             chat: opened.id,
             leaf: opened.leaf,
             contextId: opened.contextId,
-            ...Object.fromEntries(new FormData(e.currentTarget)),
+            ...rawForm,
+            voiceCue: fd.get('voiceCue') === 'on',
           }))
         )
           done();
@@ -313,6 +316,31 @@ export function ChatContext({ chat, act, done }: { chat: Chat; act: Action; done
       <label>
         Depth from last message
         <input type="number" name="depth" min="0" max="100" defaultValue={chat.depth ?? 4} />
+      </label>
+      <label className="row" style={{ alignItems: 'center', gap: '8px' }}>
+        <input type="checkbox" name="voiceCue" defaultChecked={Boolean(chat.voiceCue)} />
+        <span>Include voice-consistency cue</span>
+      </label>
+      <label>
+        Voice cue note (optional)
+        <input
+          type="text"
+          name="voiceCueText"
+          maxLength={400}
+          defaultValue={chat.voiceCueText || ''}
+          placeholder="Default: stay in character voice and tone"
+        />
+      </label>
+      <label>
+        Dialogue token budget (optional)
+        <input
+          type="number"
+          name="dialogueBudget"
+          min="50"
+          max="200000"
+          defaultValue={chat.dialogueBudget ?? ''}
+          placeholder="Automatic (full context)"
+        />
       </label>
       {stale && (
         <small role="alert">

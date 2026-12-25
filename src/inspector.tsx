@@ -50,6 +50,9 @@ export type Prompt = {
   desktopEnabled?:boolean;
   characterEnabled?:boolean;
   notesEnabled?: boolean;
+  voiceCueActive?: boolean;
+  dialogueBudget?: number | null;
+  dialogueTokens?: number;
   appCalls?: AppCall[];
   extensionEffects?: import('./api').ExtensionEffect[];
   contextRules?: {
@@ -336,6 +339,18 @@ function PromptView({
         <small>Live view enabled. No view tools used.</small>}
       {result.characterEnabled && !result.appCalls?.some(c=>c.tool.startsWith('character_')) &&
         <small>Character proposals enabled. No character tools used.</small>}
+      {(result.voiceCueActive || result.dialogueBudget != null) && (
+        <small aria-label="Voice reminder and dialogue budget status">
+          {[
+            result.voiceCueActive ? 'Voice reminder active near generation' : '',
+            result.dialogueBudget != null
+              ? `Dialogue budget: ${result.dialogueTokens ?? 0} / ${result.dialogueBudget} tokens`
+              : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+        </small>
+      )}
       {result.notesEnabled && !result.appCalls?.some(c=>c.tool.startsWith('notes_')) &&
         <small>Notes access enabled. No notes retrieved.</small>}
       {!!result.extensionEffects?.length && (

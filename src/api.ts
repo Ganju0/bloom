@@ -358,6 +358,9 @@ export type Chat = {
   persona: string;
   personaBio?: string;
   personaSettings?: PersonaSettings | null;
+  voiceCue?: boolean;
+  voiceCueText?: string;
+  dialogueBudget?: number | null;
 };
 export type Turn = {
   at: number;

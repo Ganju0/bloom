@@ -4886,6 +4886,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (
         [
           'context',
+          'contextVoiceBudget',
           'edit',
           'messageHistory',
           'restoreMessage',
@@ -5048,7 +5049,24 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'The chat was renamed on another device. Check the latest title.',
         );
         run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
-      } else if (type === 'context')
+      } else if (type === 'contextVoiceBudget')
+        transaction(() => {
+          const voiceCue = p.voiceCue === true;
+          const voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
+          let dialogueBudget = null;
+          const rawBudget = typeof p.dialogueBudget === 'string' ? p.dialogueBudget.trim() : p.dialogueBudget;
+          if (rawBudget !== null && rawBudget !== undefined && rawBudget !== '') {
+            const parsed = Number(rawBudget);
+            ensure(
+              Number.isInteger(parsed) && parsed >= 50 && parsed <= 200000,
+              'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
+            );
+            dialogueBudget = parsed;
+          }
+          tree.setContext(chat, { voiceCue, voiceCueText, dialogueBudget });
+          result = { voiceCue, voiceCueText, dialogueBudget };
+        });
+      else if (type === 'context')
         transaction(() => {
           const depth = Number(p.depth ?? 4);
           ensure(
@@ -5056,6 +5074,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'Choose a note depth from 0 to 100.',
           );
           const persona = clean(p.persona, 100);
+          const extraVoice = {};
+          if (p.voiceCue !== undefined) extraVoice.voiceCue = p.voiceCue === true || p.voiceCue === 'on' || p.voiceCue === 'true';
+          if (p.voiceCueText !== undefined) extraVoice.voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
+          if (p.dialogueBudget !== undefined) {
+            const rawB = typeof p.dialogueBudget === 'string' ? p.dialogueBudget.trim() : p.dialogueBudget;
+            if (rawB === null || rawB === '') {
+              extraVoice.dialogueBudget = null;
+            } else {
+              const parsedB = Number(rawB);
+              ensure(
+                Number.isInteger(parsedB) && parsedB >= 50 && parsedB <= 200000,
+                'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
+              );
+              extraVoice.dialogueBudget = parsedB;
+            }
+          }
           tree.setContext(chat, {
             persona,
             personaSettings: chat.persona === persona ? chat.personaSettings : null,
@@ -5063,6 +5097,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             note: String(p.note || ''),
             system: String(p.system || ''),
             depth,
+            ...extraVoice,
           });
           if (persona !== chat.persona && chat.personaSettings?.portrait) personas.prune();
         });
