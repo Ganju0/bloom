@@ -389,6 +389,8 @@ function Bloom() {
   }, [id, arrangementChat, allWindows, desktop.frames, chatOpen, other]);
   const [owner, attachTo] = useState('');
   const splitCreatingRef = useRef<number | null>(null);
+  const deletedChatsRef = useRef<Set<string>>(new Set());
+  const stateApplyGenRef = useRef(0);
   const latestArrangementStateRef = useRef({
     id,
     other,
@@ -869,8 +871,13 @@ function Bloom() {
     try {
       const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit);
       const thread = withCheckpoint(result, read.patch);
-      if (reads.current.get(key) === read)
-        setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
+      if (!deletedChatsRef.current.has(key)) {
+        if (reads.current.get(key) === read) {
+          setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
+        } else {
+          setThreads((prev) => (prev[key] ? prev : { ...prev, [key]: thread }));
+        }
+      }
       if (key === views.current.id && views.current.splitLeaf) {
         const leaf = views.current.splitLeaf;
         const token = ++splitRead.current;
@@ -897,6 +904,7 @@ function Bloom() {
   function refresh() {
     const request = api<Data>('state').then((d) => {
       if (stateRequest.current !== request) return;
+      ++stateApplyGenRef.current;
       setData(d);
       alert((prev) => (prev === 'Server unavailable' ? '' : prev));
     });
@@ -1105,6 +1113,7 @@ function Bloom() {
       let deletedWasPrimary = false;
       if (type === 'deleteChat' && result.deleted) {
         const deleted = result.deleted;
+        deletedChatsRef.current.add(deleted);
         const rid = result.room || originRoom;
         const sameVisit = roomVisitEpochRef.current === originEpoch;
         const userChangedSecondary =
@@ -1163,18 +1172,31 @@ function Bloom() {
         });
       }
       if (type === 'deleteChat') {
-        const refreshErrPromise = refresh().then(
-          () => null,
-          (e) => e,
+        const hydrateStateGen = stateApplyGenRef.current;
+        const refreshReq = refresh();
+        const refreshOutcome = refreshReq.then(
+          () => ({ ok: true as const }),
+          (error) => ({ ok: false as const, error }),
         );
         if (result.chat) {
           try {
             const loaded = await load(result.chat);
-            if (loaded?.chat) {
+            if (
+              loaded?.chat &&
+              !deletedChatsRef.current.has(loaded.chat.id) &&
+              stateApplyGenRef.current === hydrateStateGen
+            ) {
+              setThreads((prev) => (prev[loaded.chat.id] ? prev : { ...prev, [loaded.chat.id]: loaded }));
               setData((prev) => {
-                if (!prev) return prev;
+                if (!prev || deletedChatsRef.current.has(loaded.chat.id) || stateApplyGenRef.current !== hydrateStateGen) {
+                  return prev;
+                }
                 const idx = prev.chats.findIndex((c) => c.id === loaded.chat.id);
                 if (idx >= 0) {
+                  const existing = prev.chats[idx];
+                  if (existing.leaf && (existing.updated || 0) > (loaded.chat.updated || 0)) {
+                    return prev;
+                  }
                   const nextChats = prev.chats.slice();
                   nextChats[idx] = loaded.chat;
                   return { ...prev, chats: nextChats };
@@ -1183,11 +1205,11 @@ function Bloom() {
               });
             }
           } catch (e) {
-            errorOf(e);
+            if (!deletedChatsRef.current.has(result.chat)) errorOf(e);
           }
         }
-        const refreshErr = await refreshErrPromise;
-        if (refreshErr) errorOf(refreshErr);
+        const outcome = await refreshOutcome;
+        if (!outcome.ok && stateRequest.current === refreshReq) errorOf(outcome.error);
       } else {
         if (result.chat && type !== 'generate') await load(result.chat);
         await refresh();
