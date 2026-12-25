@@ -1007,10 +1007,12 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ? one("SELECT data FROM desktop_appearances WHERE scope_type='chat' AND scope_id=?", target.scopeId)
       : null;
     const cData = cRow ? JSON.parse(cRow.data || '{}') : {};
+    const baseLook = p.snapshot?.baseLook ? sanitizeLook(pickKeys(p.snapshot.baseLook, GLOBAL_THEME_LOOK_KEYS), {}) : {};
     const snapLook = p.snapshot?.look ? sanitizeLook(pickKeys(p.snapshot.look, GLOBAL_THEME_LOOK_KEYS), {}) : {};
     const snapTheme = p.snapshot?.theme ? sanitizeTheme(pickKeys(p.snapshot.theme, GLOBAL_THEME_CHROME_KEYS), {}) : {};
 
     const mergedLook = sanitizeLook({
+      ...baseLook,
       ...pickKeys(gData.look, GLOBAL_THEME_LOOK_KEYS),
       ...snapLook,
       ...pickKeys(rData.look, GLOBAL_THEME_LOOK_KEYS),

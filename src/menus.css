@@ -2209,8 +2209,16 @@ label.groupCheckRow > span {
 .phone :is(.decoBar, .historyRow) button {
   min-height: 40px;
 }
+.phone .defaultThemeActions button {
+  min-height: 44px;
+  min-width: 44px;
+}
 @media (pointer: coarse) {
   :is(.decoBar, .historyRow) button {
     min-height: 44px;
+  }
+  .defaultThemeActions button {
+    min-height: 44px;
+    min-width: 44px;
   }
 }

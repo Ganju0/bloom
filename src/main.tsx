@@ -1328,14 +1328,18 @@ function Bloom() {
                           scope === 'chat' && id ? appearQueue.current.get(`chat:${id}`) : undefined,
                         ].filter(Boolean) as Promise<void>[];
                         if (pending.length) await Promise.allSettled(pending);
-                        const baseLook = originals[rid] && room?.original?.look ? room.original.look : undefined;
-                        const legacyLook = looks[rid];
-                        const legacyTheme = surfaces[rid];
+                        const baseLook = fromBloom && room?.original?.look ? room.original.look : undefined;
+                        const hasRoomEntry = Boolean(
+                          data.desktopAppearances?.rooms?.[rid] || optimisticAppear['room:' + rid],
+                        );
+                        const legacyLook = !hasRoomEntry ? looks[appearanceKey] : undefined;
+                        const legacyTheme = !hasRoomEntry ? surfaces[rid] : undefined;
                         const snapshot =
                           baseLook || legacyLook || legacyTheme
                             ? {
-                                look: { ...(baseLook || {}), ...(legacyLook || {}) },
-                                theme: legacyTheme ? { ...legacyTheme } : undefined,
+                                ...(baseLook ? { baseLook: { ...baseLook } } : {}),
+                                ...(legacyLook ? { look: { ...legacyLook } } : {}),
+                                ...(legacyTheme ? { theme: { ...legacyTheme } } : {}),
                               }
                             : undefined;
                         const res = await act('desktopSaveDefaultTheme', {
