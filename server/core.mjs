@@ -4169,16 +4169,42 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'eventRuleTick') {
       result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
-      const chatRow = p.chat ? one('SELECT id FROM chats WHERE id=?', p.chat) : null;
+      const chatRow = p.chat ? one('SELECT id, leaf FROM chats WHERE id=?', p.chat) : null;
       let branchMeta = null;
       if (chatRow) {
-        const ctx = getChat(chatRow.id);
-        const turnCount = ctx.leaf ? pathTo(ctx.id, ctx.leaf, ctx).length : 0;
+        let turnCount = 0;
+        if (chatRow.leaf) {
+          const cntRow = one(
+            `WITH RECURSIVE anc(id, parent) AS (
+              SELECT id, parent FROM turns WHERE id=? AND chat=?
+              UNION ALL
+              SELECT t.id, t.parent FROM turns t JOIN anc a ON t.id = a.parent WHERE t.chat=?
+            ) SELECT COUNT(*) AS n FROM anc`,
+            chatRow.leaf,
+            chatRow.id,
+            chatRow.id,
+          );
+          turnCount = Number(cntRow?.n || 0);
+        }
+        const ctxRow = chatRow.leaf
+          ? one(
+              'SELECT v.data FROM turn_context t JOIN context_versions v ON v.id=t.revision WHERE t.turn=? AND v.chat=?',
+              chatRow.leaf,
+              chatRow.id,
+            )
+          : null;
+        let summaryCount = 0;
+        if (ctxRow?.data) {
+          try {
+            const parsed = JSON.parse(ctxRow.data);
+            if (Array.isArray(parsed.summaries)) summaryCount = parsed.summaries.length;
+          } catch {}
+        }
         branchMeta = {
-          chatId: ctx.id,
-          leaf: ctx.leaf || null,
+          chatId: chatRow.id,
+          leaf: chatRow.leaf || null,
           turnCount,
-          summaryCount: Array.isArray(ctx.summaries) ? ctx.summaries.length : 0,
+          summaryCount,
         };
       }
       result = answerAssistantQuestion({
@@ -4217,7 +4243,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           applied: false,
           proposalKind: kind,
           action: 'open_summary',
-          jumpTarget: { app: 'limits', section: 'summary', label: 'Open Context & Summary' },
+          jumpTarget: { app: 'chat', section: 'summary', label: 'Open Branch Summary' },
         };
       } else {
         ensure(false, 'Unsupported assistant proposal.');

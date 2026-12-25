@@ -165,7 +165,7 @@ export function PopupAssistant({
       })) as { applied?: boolean; action?: string; jumpTarget?: JumpTarget };
       if (res?.action === 'open_summary') {
         setOpen(false);
-        onJumpToApp?.(res.jumpTarget?.app || 'limits', res.jumpTarget?.section || 'summary');
+        onJumpToApp?.(res.jumpTarget?.app || 'chat', res.jumpTarget?.section || 'summary');
       } else if (res?.applied) {
         setAppliedIds((prev) => ({ ...prev, [key]: true }));
       }

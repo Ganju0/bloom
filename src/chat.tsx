@@ -75,6 +75,7 @@ export type ChatProps = {
   mobile: boolean;
   askOpen?: boolean;
   onAsk?: () => void;
+  openSummarySeq?: number;
   sheet: Sheet;
   setSheet: (s: Sheet) => void;
   sheetHeight?: string | null;
@@ -1147,6 +1148,9 @@ export function ChatPane(p: ChatProps) {
   const branchLabel = thread.labels?.[thread.chat.leaf];
   const summaryLabel = preview ? 'Review summary' : 'Summarize first half';
   const startSummary = () => setMenu('Summarize first half');
+  useEffect(() => {
+    if (p.openSummarySeq) setMenu('Summarize first half');
+  }, [p.openSummarySeq]);
   const runById = new Map((thread.runs || []).map((r) => [r.id, r]));
   const turnById = new Map(thread.turns.map((turn) => [turn.id, turn]));
   const tests = new Map((thread.comparisons || []).map((g) => [g.parent, g]));

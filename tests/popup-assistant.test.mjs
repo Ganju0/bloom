@@ -144,7 +144,7 @@ test('scoped settings lookup and branch-specific context-change proposals requir
   });
   assert.equal(res.conversationLoaded, false);
   assert.equal(res.operatorPrivileges, false);
-  assert.equal(res.jumpTarget?.app, 'settings');
+  assert.equal(res.jumpTarget?.app, 'limits');
   assert.equal(res.jumpTarget?.section, 'context');
   assert.ok(Array.isArray(res.proposals) && res.proposals.length >= 2);
   assert.ok(res.proposals.every((p) => p.autoApplied === false));
@@ -180,6 +180,16 @@ test('scoped settings lookup and branch-specific context-change proposals requir
   });
   assert.equal(openRes.applied, false);
   assert.equal(openRes.action, 'open_summary');
+  assert.equal(openRes.jumpTarget?.app, 'chat');
+  assert.equal(openRes.jumpTarget?.section, 'summary');
+
+  // Connections question routes to Models & Connections rather than Settings
+  const connRes = await f.act('assistantAsk', {
+    question: 'How do connections work?',
+    activeApp: 'settings',
+  });
+  assert.equal(connRes.jumpTarget?.app, 'models');
+  assert.equal(connRes.jumpTarget?.section, 'connections');
 
   // Non-context topic mentioning "window" must not be shadowed by context warning help
   const shortcutRes = await f.act('assistantAsk', {

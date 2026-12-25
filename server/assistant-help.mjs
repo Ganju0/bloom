@@ -225,12 +225,15 @@ export function answerAssistantQuestion({
         },
       ];
     }
-    jumpTarget = { app: 'settings', section: 'context', label: 'Open Settings' };
+    jumpTarget = { app: 'limits', section: 'context', label: 'Open Context Limits' };
   } else if (matchedTopic) {
     answer = matchedTopic.answer;
     if (lower.includes('setting') || lower.includes('connection') || lower.includes('model')) {
       answer += ` Currently configured: ${connCount} ${connCount === 1 ? 'connection' : 'connections'} across ${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}.`;
-      jumpTarget = { app: 'settings', section: 'connections', label: 'Open Settings' };
+      jumpTarget =
+        lower.includes('connection') || lower.includes('model')
+          ? { app: 'models', section: 'connections', label: 'Open Models & Connections' }
+          : { app: 'settings', label: 'Open Settings' };
     }
   } else {
     answer =
