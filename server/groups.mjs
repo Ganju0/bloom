@@ -3,7 +3,8 @@ import { randomUUID as uid } from 'node:crypto';
 export const groupSchema = `
 CREATE TABLE IF NOT EXISTS group_rooms (
   room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  turn_order TEXT NOT NULL DEFAULT 'manual'
 );
 CREATE TABLE IF NOT EXISTS group_members (
   id TEXT PRIMARY KEY,
@@ -43,7 +44,57 @@ export function cardName(card) {
   return String(c.data?.name || c.name || 'Character').trim() || 'Character';
 }
 
+export const GROUP_TURN_ORDERS = ['manual', 'round_robin', 'least_recent'];
+
+export function normalizeTurnOrder(value) {
+  const v = String(value || 'manual').trim().toLowerCase();
+  return GROUP_TURN_ORDERS.includes(v) ? v : 'manual';
+}
+
+export function pickNextGroupSpeaker(mode, activeMembers, recentSpeakerIds = []) {
+  if (!Array.isArray(activeMembers) || !activeMembers.length) return null;
+  const order = normalizeTurnOrder(mode);
+  if (order === 'manual') return activeMembers[0];
+  const activeSet = new Set(activeMembers.map((m) => m.id));
+  if (order === 'round_robin') {
+    let lastId = null;
+    for (let i = recentSpeakerIds.length - 1; i >= 0; i--) {
+      if (activeSet.has(recentSpeakerIds[i])) {
+        lastId = recentSpeakerIds[i];
+        break;
+      }
+    }
+    if (!lastId) return activeMembers[0];
+    const idx = activeMembers.findIndex((m) => m.id === lastId);
+    return activeMembers[(idx + 1) % activeMembers.length];
+  }
+  if (order === 'least_recent') {
+    const lastIndex = new Map();
+    for (let i = 0; i < recentSpeakerIds.length; i++) {
+      if (activeSet.has(recentSpeakerIds[i])) lastIndex.set(recentSpeakerIds[i], i);
+    }
+    let best = activeMembers[0];
+    let bestIdx = lastIndex.has(best.id) ? lastIndex.get(best.id) : -1;
+    for (let i = 1; i < activeMembers.length; i++) {
+      const m = activeMembers[i];
+      const idx = lastIndex.has(m.id) ? lastIndex.get(m.id) : -1;
+      if (idx < bestIdx) {
+        best = m;
+        bestIdx = idx;
+      }
+    }
+    return best;
+  }
+  return activeMembers[0];
+}
+
 export function createGroupStore({ one, all, run }) {
+  try {
+    const cols = all('PRAGMA table_info(group_rooms)').map((c) => c.name);
+    if (cols.length && !cols.includes('turn_order')) {
+      run("ALTER TABLE group_rooms ADD COLUMN turn_order TEXT NOT NULL DEFAULT 'manual'");
+    }
+  } catch {}
   function isGroup(roomId) {
     return !!one('SELECT 1 FROM group_rooms WHERE room=?', roomId);
   }
@@ -104,8 +155,29 @@ export function createGroupStore({ one, all, run }) {
     return row?.image && row.image.length ? row.image : null;
   }
 
-  function createGroup(roomId) {
-    run('INSERT OR IGNORE INTO group_rooms (room, created_at) VALUES (?, ?)', roomId, Date.now());
+  function createGroup(roomId, turnOrder = 'manual') {
+    run(
+      'INSERT OR IGNORE INTO group_rooms (room, created_at, turn_order) VALUES (?, ?, ?)',
+      roomId,
+      Date.now(),
+      normalizeTurnOrder(turnOrder),
+    );
+  }
+
+  function getTurnOrder(roomId) {
+    const row = one('SELECT turn_order FROM group_rooms WHERE room=?', roomId);
+    return normalizeTurnOrder(row?.turn_order);
+  }
+
+  function setTurnOrder(roomId, mode) {
+    const normalized = normalizeTurnOrder(mode);
+    run('UPDATE group_rooms SET turn_order=? WHERE room=?', normalized, roomId);
+    return normalized;
+  }
+
+  function pickNextSpeaker(roomId, recentSpeakerIds = [], activeMembers = null) {
+    const members = activeMembers || listMembers(roomId, { includeInactive: false });
+    return pickNextGroupSpeaker(getTurnOrder(roomId), members, recentSpeakerIds);
   }
 
   function normalizeOverride(raw) {
@@ -227,6 +299,7 @@ export function createGroupStore({ one, all, run }) {
     const members = listMembers(roomId, { includeInactive: true });
     return {
       isGroup: true,
+      turnOrder: getTurnOrder(roomId),
       members: members.map(({ card, ...rest }) => ({
         ...rest,
         description: String(card?.data?.description || card?.description || ''),
@@ -243,6 +316,9 @@ export function createGroupStore({ one, all, run }) {
     getMember,
     getMemberImage,
     createGroup,
+    getTurnOrder,
+    setTurnOrder,
+    pickNextSpeaker,
     addMember,
     removeMember,
     updateMember,

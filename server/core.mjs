@@ -32,7 +32,7 @@ import { createMemoryStore, memorySchema } from './memory.mjs';
 import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
 import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
 import { consistencySchema, createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
-import { groupSchema, createGroupStore, cardName } from './groups.mjs';
+import { groupSchema, createGroupStore, cardName, GROUP_TURN_ORDERS } from './groups.mjs';
 import { planStorage } from './plan.mjs';
 import { metricsSchema, modelStats, migrate, saveMetrics, mergeUsage } from './metrics.mjs';
 import { DatabaseSync } from 'node:sqlite';
@@ -1227,7 +1227,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ? allMembers.find((m) => m.id === input.speakerId)
         : prevSp
           ? allMembers.find((m) => m.id === prevSp.speakerId)
-          : activeMembers[0];
+          : null;
+      if (!speaker && !input.speakerId && !prevSp) {
+        const recentSpeakerIds = path
+          .filter((t) => t.role === 'assistant')
+          .map((t) => groups.getTurnSpeaker(t.id)?.speakerId)
+          .filter(Boolean);
+        speaker = groups.pickNextSpeaker(chat.room, recentSpeakerIds, activeMembers) || activeMembers[0];
+      }
       ensure(speaker && speaker.active, 'That character is no longer active in this group.');
       groupContext = { speaker, members: allMembers };
     }
@@ -1361,9 +1368,20 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let groupContext = null;
       if (groups.isGroup(chat.room)) {
         const members = groups.listMembers(chat.room, { includeInactive: true });
+        const activeMembers = members.filter((m) => m.active);
         const speakerId = frozen?.report?.speaker?.id ||
           (promoting && groups.getTurnSpeaker(promoting.id)?.speakerId) || input.speakerId;
-        const speaker = members.find((m) => m.active && (!speakerId || m.id === speakerId));
+        let speaker = speakerId
+          ? activeMembers.find((m) => m.id === speakerId)
+          : null;
+        if (!speaker && !speakerId) {
+          const histPath = path || pathTo(chat.id, parent, scope);
+          const recentSpeakerIds = histPath
+            .filter((t) => t.role === 'assistant')
+            .map((t) => groups.getTurnSpeaker(t.id)?.speakerId)
+            .filter(Boolean);
+          speaker = groups.pickNextSpeaker(chat.room, recentSpeakerIds, activeMembers) || activeMembers[0];
+        }
         ensure(speaker, 'Choose an active character for this comparison.');
         groupContext = { speaker, members };
       }
@@ -1814,6 +1832,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           'Choose an assistant reply.',
         );
       }
+      const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
+      const scope = mode === 'send' || mode === 'speak' ? chat : scopeFor(chat, id);
+      const path = base ? pathTo(chat.id, mode === 'correct' ? id : base, scope) : [];
       let groupContext = null;
       if (isGroupRoom) {
         const allMembers = groups.listMembers(chat.room, { includeInactive: true });
@@ -1841,12 +1862,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (candidate?.active) speaker = candidate;
           }
         }
-        if (!speaker) speaker = activeMembers[0];
+        if (!speaker) {
+          const recentSpeakerIds = path
+            .filter((t) => t.role === 'assistant')
+            .map((t) => groups.getTurnSpeaker(t.id)?.speakerId)
+            .filter(Boolean);
+          speaker = groups.pickNextSpeaker(chat.room, recentSpeakerIds, activeMembers) || activeMembers[0];
+        }
         groupContext = { speaker, members: allMembers };
       }
-      const base = ['regen', 'correct', 'guided'].includes(mode) ? target.parent : id;
-      const scope = mode === 'send' || mode === 'speak' ? chat : scopeFor(chat, id);
-      const path = base ? pathTo(chat.id, mode === 'correct' ? id : base, scope) : [];
       const report = assemble(
         card,
         withBooks(scope),
@@ -3624,7 +3648,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           data: { name: groupName, description: 'Cloned group session', first_mes: '' },
         };
         run('INSERT INTO rooms VALUES(?,?,?)', groupId, JSON.stringify(groupCard), srcRoom.image || null);
-        groups.createGroup(groupId);
+        groups.createGroup(groupId, groups.isGroup(sourceRoomId) ? groups.getTurnOrder(sourceRoomId) : 'manual');
 
         const memberIdMap = new Map();
         const sourceMembers = groups.isGroup(sourceRoomId)
@@ -3898,6 +3922,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ensure(groups.isGroup(roomId), 'Choose a group room.');
       const member = groups.updateMember(roomId, memberId, p);
       result = { member };
+    } else if (type === 'groupSetTurnOrder') {
+      const roomId = clean(p.room, 120);
+      ensure(groups.isGroup(roomId), 'Choose a group room.');
+      const nextOrder = clean(p.turnOrder, 40).toLowerCase();
+      ensure(GROUP_TURN_ORDERS.includes(nextOrder), 'Choose manual, round_robin, or least_recent.');
+      const turnOrder = groups.setTurnOrder(roomId, nextOrder);
+      result = { turnOrder };
     } else if (type === 'room')
       result = transaction(() =>
         addRoom({

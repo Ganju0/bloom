@@ -5,7 +5,9 @@ import {
   type Action,
   type Chat,
   type GroupMember,
-  type ModelChoice, type Room,
+  type GroupTurnOrder,
+  type ModelChoice,
+  type Room,
 } from './api';
 import { Btn } from './ui';
 
@@ -220,6 +222,7 @@ export function GroupCastModal({
 }) {
   const members = room.group?.members || [];
   const active = members.filter((m) => m.active);
+  const turnOrder: GroupTurnOrder = room.group?.turnOrder || 'manual';
   const former = members.filter((m) => !m.active);
   const soloRooms = rooms.filter((r) => !r.group);
   const [addSource, setAddSource] = useState(soloRooms[0]?.id || '');
@@ -328,6 +331,19 @@ export function GroupCastModal({
     }
   }
 
+  async function changeTurnOrder(next: GroupTurnOrder) {
+    if (busy || next === turnOrder) return;
+    setBusy(true);
+    setError('');
+    try {
+      await act('groupSetTurnOrder', { room: room.id, turnOrder: next });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update turn order.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function addMember() {
     if (busy || !addSource) return;
     setBusy(true);
@@ -353,6 +369,25 @@ export function GroupCastModal({
         Changes here stay inside <strong>{room.card.name}</strong>. Original character rooms are never modified.
       </small>
       {error && <p role="alert">{error}</p>}
+
+      <div className="stack compact">
+        <strong>Turn order</strong>
+        <label>
+          Automatic speaker selection
+          <select
+            value={turnOrder}
+            disabled={busy}
+            onChange={(e) => void changeTurnOrder(e.target.value as GroupTurnOrder)}
+          >
+            <option value="manual">Manual (choose each turn)</option>
+            <option value="round_robin">Round-robin (rotate in cast order)</option>
+            <option value="least_recent">Least recent (whoever spoke longest ago)</option>
+          </select>
+        </label>
+        <small>
+          Automatic turn order pre-selects the next speaker in the composer. You can still override any turn.
+        </small>
+      </div>
 
       <div className="stack compact">
         <strong>Active cast ({active.length})</strong>

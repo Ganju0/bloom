@@ -629,6 +629,7 @@ test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejec
   }
 });
 
+<<<<<<< HEAD
 test('per-member model and custom preset overrides in group rooms, regen/inspect resolution, fallback on delete, clone and restart', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-group-models-'));
   const dbPath = join(dir, 'bloom.db');
@@ -798,6 +799,58 @@ test('per-member model and custom preset overrides in group rooms, regen/inspect
     app = createCore(dbPath, { fetcher });
     const bobAfterRestart = app.state().rooms.find((r) => r.id === created.room).group.members.find((m) => m.name === 'Bob');
     assert.equal(bobAfterRestart.modelOverride?.model, 'bob-model');
+  } finally {
+    app.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('group chat optional automatic turn order (round_robin, least_recent, override, restart)', async () => {
+  const { dir, app: initialApp, profile, rA, rB, rC } = await setupCoreWithTwoCharacters();
+  let app = initialApp;
+  try {
+    const created = await app.action('groupCreate', {
+      name: 'Council',
+      members: [rA, rB, rC],
+    });
+    const groupRoom = () => app.state().rooms.find((r) => r.id === created.room);
+    assert.equal(groupRoom().group.turnOrder, 'manual');
+    const [mA, mB, mC] = groupRoom().group.members;
+
+    const gen = async (extra) => {
+      const leaf = app.thread(created.chat).chat.leaf;
+      await app.action('generate', { chat: created.chat, leaf, profile, ...extra });
+      await waitForIdle(app, created.chat);
+      const th = app.thread(created.chat);
+      return th.turns.find((x) => x.id === th.chat.leaf);
+    };
+
+    // Switch to round_robin
+    const setRR = await app.action('groupSetTurnOrder', { room: created.room, turnOrder: 'round_robin' });
+    assert.equal(setRR.turnOrder, 'round_robin');
+    assert.equal(groupRoom().group.turnOrder, 'round_robin');
+
+    // Fresh group chat starts empty; round_robin without speakerId rotates mA -> mB -> mC -> mA
+    assert.equal((await gen({ mode: 'speak' })).speakerId, mA.id);
+    assert.equal((await gen({ mode: 'speak' })).speakerId, mB.id);
+    assert.equal((await gen({ mode: 'speak' })).speakerId, mC.id);
+    assert.equal((await gen({ mode: 'send', text: 'Continue around the table.' })).speakerId, mA.id);
+
+    // Explicit override still works
+    assert.equal((await gen({ mode: 'speak', speakerId: mC.id })).speakerId, mC.id);
+
+    // Switch to least_recent: recent order is ... mB, mC, mA, mC -> least recent is mB
+    await app.action('groupSetTurnOrder', { room: created.room, turnOrder: 'least_recent' });
+    assert.equal((await gen({ mode: 'speak' })).speakerId, mB.id);
+
+    // Remove mA and confirm next least_recent skips inactive member (picks mC over mB)
+    await app.action('groupRemoveMember', { room: created.room, memberId: mA.id });
+    assert.equal((await gen({ mode: 'speak' })).speakerId, mC.id);
+
+    // Persistence across restart
+    app.close();
+    app = createCore(join(dir, 'bloom.db'));
+    assert.equal(app.state().rooms.find((r) => r.id === created.room).group.turnOrder, 'least_recent');
   } finally {
     app.close();
     rmSync(dir, { recursive: true, force: true });

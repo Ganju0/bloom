@@ -306,8 +306,10 @@ export type GroupMember = {
     preset: string | null;
   } | null;
 };
+export type GroupTurnOrder = 'manual' | 'round_robin' | 'least_recent';
 export type GroupInfo = {
   isGroup: true;
+  turnOrder?: GroupTurnOrder;
   members: GroupMember[];
 };
 export interface Room {

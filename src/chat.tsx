@@ -874,18 +874,57 @@ export function ChatPane(p: ChatProps) {
   }, [compact, compactReplyText, thread.chat.id, thread.chat.leaf]);
   const [menu, setMenu] = useState('');
   useEffect(() => setMenu(''), [thread.chat.id]);
+  const isGroup = !!room.group;
   const groupMembers = room.group?.members || [];
   const activeMembers = useMemo(() => groupMembers.filter((m) => m.active), [room.group]);
-  const [speakerId, setSpeakerId] = useState<string>(() => activeMembers[0]?.id || '');
+  const activeMemberIdsKey = activeMembers.map((m) => m.id).join(',');
+  const turnOrder = room.group?.turnOrder || 'manual';
+  const suggestedSpeakerId = useMemo(() => {
+    if (!isGroup || !activeMembers.length) return '';
+    if (turnOrder === 'manual') return activeMembers[0]?.id || '';
+    const activeSet = new Set(activeMembers.map((m) => m.id));
+    const recentIds: string[] = [];
+    for (const t of path) {
+      if (t.role === 'assistant' && t.speakerId && activeSet.has(t.speakerId)) {
+        recentIds.push(t.speakerId);
+      }
+    }
+    if (turnOrder === 'round_robin') {
+      const lastId = recentIds[recentIds.length - 1];
+      if (!lastId) return activeMembers[0].id;
+      const idx = activeMembers.findIndex((m) => m.id === lastId);
+      return activeMembers[(idx + 1) % activeMembers.length].id;
+    }
+    if (turnOrder === 'least_recent') {
+      const lastIndex = new Map<string, number>();
+      recentIds.forEach((id, idx) => lastIndex.set(id, idx));
+      let best = activeMembers[0];
+      let bestIdx = lastIndex.has(best.id) ? lastIndex.get(best.id)! : -1;
+      for (let i = 1; i < activeMembers.length; i++) {
+        const m = activeMembers[i];
+        const idx = lastIndex.has(m.id) ? lastIndex.get(m.id)! : -1;
+        if (idx < bestIdx) {
+          best = m;
+          bestIdx = idx;
+        }
+      }
+      return best.id;
+    }
+    return activeMembers[0].id;
+  }, [isGroup, activeMemberIdsKey, turnOrder, path]);
+  const [speakerId, setSpeakerId] = useState<string>(() => suggestedSpeakerId || activeMembers[0]?.id || '');
   useEffect(() => {
-    if (!room.group) {
-      if (speakerId) setSpeakerId('');
+    if (!isGroup) {
+      setSpeakerId((prev) => (prev ? '' : prev));
       return;
     }
-    if (!activeMembers.some((m) => m.id === speakerId)) {
-      setSpeakerId(activeMembers[0]?.id || '');
+    if (turnOrder !== 'manual' && suggestedSpeakerId) {
+      setSpeakerId(suggestedSpeakerId);
+      return;
     }
-  }, [room.id, room.group, activeMembers, speakerId]);
+    const ids = activeMemberIdsKey ? activeMemberIdsKey.split(',') : [];
+    setSpeakerId((prev) => (ids.includes(prev) ? prev : ids[0] || ''));
+  }, [room.id, isGroup, turnOrder, suggestedSpeakerId, thread.chat.leaf, activeMemberIdsKey]);
   const activeSpeaker = activeMembers.find((m) => m.id === speakerId) || activeMembers[0];
   const closeMenu = () => setMenu('');
   const go = (app: string) => {
@@ -1845,9 +1884,9 @@ export function ChatPane(p: ChatProps) {
       {room.group && (
         <div className="groupSpeakerBar" aria-label="Group speaker controls">
           <label className="groupSpeakerPick">
-            <span>Next speaker</span>
+            <span>Speaking as</span>
             <select
-              aria-label="Next speaker"
+              aria-label="Speaking as"
               value={activeSpeaker?.id || ''}
               disabled={!activeMembers.length || running}
               onChange={(e) => setSpeakerId(e.target.value)}
@@ -1864,9 +1903,14 @@ export function ChatPane(p: ChatProps) {
             className="quiet"
             disabled={!activeSpeaker || running || sending || tooLarge}
             onClick={speakNext}
-            title="Have the selected character reply without sending a user message"
+            aria-label={activeSpeaker ? `Generate reply as ${activeSpeaker.name}` : 'Generate reply'}
+            title={
+              turnOrder === 'manual'
+                ? 'Have the selected character reply without sending a user message'
+                : `Generate reply as ${activeSpeaker?.name || 'selected speaker'} (${turnOrder === 'round_robin' ? 'round-robin' : 'least recent'})`
+            }
           >
-            Reply
+            {turnOrder === 'manual' ? 'Reply' : 'Generate reply'}
           </button>
           <button
             type="button"
