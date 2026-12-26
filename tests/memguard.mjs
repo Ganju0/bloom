@@ -30,7 +30,7 @@ export async function checkMemoryConflict(p, core, shot, waitForPage) {
   assert.equal(await p.getByLabel('New memory').inputValue(),'Unsaved draft');
   assert.equal(core.memories(room.id).length,0);
   await click('Save memory');
-  await p.getByText('Unsaved draft',{exact:true}).waitFor();
+  await p.locator('.memoryItem').getByText('Unsaved draft',{exact:true}).waitFor();
   const saved = core.memories(room.id)[0];
   assert.notEqual(saved.id,entry.id);
   await click('Delete memory');

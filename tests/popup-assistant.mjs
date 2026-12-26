@@ -60,7 +60,11 @@ export async function checkPopupAssistant(page, core, requests, shot) {
   await shot('ask-no-model-320');
 
   // Desktop 1280x800 check
+  // Switching to desktop starts a system read. Drain it before navigating
+  // so WebKit does not cancel an in-flight fetch from the previous page.
+  const system = page.waitForResponse(response => new URL(response.url()).pathname === '/api/system');
   await page.setViewportSize({ width: 1280, height: 800 });
+  await (await system).finished();
   await page.goto('/');
   await page.waitForSelector('.popupAssistantTrigger');
 

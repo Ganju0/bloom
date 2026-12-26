@@ -17,8 +17,8 @@ const usage = `Bloom Diagnostics · ./test-bloom.sh [options]
 
   --checks                       Build, types and unit tests (default)
   --matrix [COMPOSER SETTINGS]   Run selected scenarios or all public scenarios
-  --browsers firefox,chromium,webkit   Limit the matrix (default all three)
-  --reconnect                    Native Firefox EventSource and Stop on disposable HTTPS
+  --browsers firefox,chromium,webkit   Limit matrix and reconnect (default all three)
+  --reconnect                    Native browser EventSource and Stop on disposable HTTPS
   --all                          Checks, full matrix and reconnect
   --devices                      Start the normal LAN app with device reports enabled (alone)
 
@@ -105,7 +105,7 @@ export function parseArgs(args) {
       default: throw new Problem('Unknown option. Use ./test-bloom.sh --help.');
     }
   }
-  requireOption(!args.includes('--browsers') || options.matrix, '--browsers requires --matrix or --all.');
+  requireOption(!args.includes('--browsers') || options.matrix || options.reconnect, '--browsers requires --matrix, --reconnect or --all.');
   if (options.matrix) {
     const allowed = publicScenarios();
     requireOption(options.matrix.every(s => allowed.includes(s)), 'Unknown or private browser scenario.');

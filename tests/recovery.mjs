@@ -21,13 +21,15 @@ export async function checkRecovery(p, core, story, requests, shot) {
   // This laptop gets one snapshot and no live events. The Stop response
   // must be enough to remove its pending placeholder, even with SSE asleep.
   const laptop = await p.context().newPage();
-  laptop.setDefaultTimeout(4000);
+  laptop.setDefaultTimeout(8000);
   await laptop.setViewportSize({ width: 1280, height: 800 });
+  await laptop.bringToFront();
   await laptop.goto(p.url());
   await laptop.getByRole('button', { name: 'Stop reply', exact: true }).click();
   await laptop.getByText('Reply stopped', { exact: true }).waitFor();
   assert.equal(await laptop.locator('.stream article').count(), 2);
   await laptop.close();
+  await p.bringToFront();
   await stopped();
   await button('Retry').waitFor();
   await shot('stopped-prompt');

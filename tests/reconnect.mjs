@@ -5,12 +5,20 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { firefox } from 'playwright';
+import { chromium, firefox, webkit } from 'playwright';
+import { randomUUID } from 'node:crypto';
 import { app } from '../server/index.mjs';
 import { lanAddress, lanServer } from '../server/lan.mjs';
 
-// Exercise Firefox's native EventSource, including the browser-supplied Last-Event-ID.
-test('phone and laptop recover an interrupted event stream over HTTPS', { timeout: 45000 }, async (t) => {
+// Use native EventSource, including the browser-supplied Last-Event-ID.
+const engines = { chromium, firefox, webkit };
+for (const name of new Set((process.env.BLOOM_TEST_BROWSER || 'firefox').split(',').map(s => s.trim()))) {
+  if (!Object.hasOwn(engines, name)) throw Error('Unknown browser ' + name);
+  test(name + ' phone and laptop recover an interrupted event stream over HTTPS', { timeout: 45000 }, t => reconnect(t, engines[name]));
+}
+
+async function reconnect(t, engine) {
+  const key = randomUUID();
   const directory = mkdtempSync(join(tmpdir(), 'bloom-resume-'));
   let stream;
   const provider = async (url, { signal }) => {
@@ -35,7 +43,7 @@ test('phone and laptop recover an interrupted event stream over HTTPS', { timeou
   let failRead = false;
   const { server } = lanServer(directory, (req, res) => {
     const device = req.headers['x-test-device'];
-    if (!device) return res.writeHead(404).end();
+    if (req.headers['x-test-key'] !== key || !['phone', 'laptop'].includes(device)) return res.writeHead(404).end();
     if (device === 'laptop' && req.url.startsWith('/api/events')) laptopEvents = res;
     if (device === 'phone') {
       if (req.url.startsWith('/api/events')) {
@@ -71,7 +79,7 @@ test('phone and laptop recover an interrupted event stream over HTTPS', { timeou
   server.listen(0, '0.0.0.0');
   await once(server, 'listening');
   const origin = 'https://' + ip + ':' + server.address().port;
-  browser = await firefox.launch({ timeout: 15000 });
+  browser = await engine.launch({ timeout: 15000 });
   const { core } = service;
   const { id } = core.state().chats.find((c) => c.room === core.state().rooms[0].id);
   await core.action('connect', { name: 'Fixture', url: 'https://example.invalid' });
@@ -79,7 +87,7 @@ test('phone and laptop recover an interrupted event stream over HTTPS', { timeou
   async function open(device, width, height) {
     const page = await browser.newPage({
       viewport: { width, height },
-      extraHTTPHeaders: { 'X-Test-Device': device },
+      extraHTTPHeaders: { 'X-Test-Device': device, 'X-Test-Key': key },
       hasTouch: device === 'phone',
       ignoreHTTPSErrors: true,
     });
@@ -242,4 +250,4 @@ test('phone and laptop recover an interrupted event stream over HTTPS', { timeou
   await laptop.evaluate(() => window.dispatchEvent(new Event('focus')));
   await laptop.getByText('Changed on another device', { exact: true }).first().waitFor();
   assert.equal(await second.inputValue(), 'Separate draft');
-});
+}
