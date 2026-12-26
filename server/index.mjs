@@ -14,6 +14,7 @@ import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
+import { publicBundles, sendSnapshot } from './delivery.mjs';
 import { eventStream } from './events.mjs';
 import { createAgents } from './agents.mjs';
 import { createOvisBridge } from './ovis.mjs';
@@ -63,6 +64,7 @@ export function app({
   let probe;
   const systemSnapshot = () => probe ??= Promise.resolve().then(readSystem).finally(() => { probe = undefined; });
   const events = eventStream();
+  const bundle = publicBundles();
   const core = createCore(join(directory, 'bloom.db'), {
     starters,
     fetcher,
@@ -317,7 +319,7 @@ else ready();
       if (path === '/api/horde-models') return json(await core.hordeModels(Object.fromEntries(url.searchParams)));
       if (path === '/api/horde-styles') return json(await core.hordeStyles(Object.fromEntries(url.searchParams)));
       if (path === '/api/gallery') return json(core.gallery(Object.fromEntries(url.searchParams)));
-      if (path === '/api/state') return json({ ...core.state(), fonts: fonts.list() });
+      if (path === '/api/state') return await sendSnapshot(req,res,{ ...core.state(), fonts: fonts.list() });
       if (path === '/api/font') {
         const font = fonts.read(id);
         if (!font) return json({ error: 'Font unavailable.' }, 404);
@@ -327,7 +329,7 @@ else ready();
         });
         return res.end(font.bytes);
       }
-      if (path === '/api/thread') return json(core.thread(id, {
+      if (path === '/api/thread') return await sendSnapshot(req,res,core.thread(id, {
         leaf: url.searchParams.get('leaf') || undefined,
         compact: url.searchParams.get('compact') === '1',
         pageSize: url.searchParams.get('pageSize') || undefined,
@@ -345,7 +347,7 @@ else ready();
         });
         if (!out) return json({ error: 'Chat not found.' }, 404);
         if (out.error) return json({ error: out.error }, out.status || 400);
-        return json(out);
+        return await sendSnapshot(req,res,out);
       }
       if (path === '/api/system') return json(await systemSnapshot());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
@@ -559,6 +561,12 @@ else ready();
         '.txt': 'text/plain',
       }[extname(name)];
       if (!mime || !/^[\w.-]+$/.test(name)) return json({ error: 'Not found' }, 404);
+      const headers = {
+        'Content-Type': mime,
+        'Content-Security-Policy':
+          "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+      };
+      if (name === 'bloom.js' || name === 'bloom.css') return await bundle(name,req,res,headers);
       let bytes = readFileSync(new URL('../public/' + name, import.meta.url));
       if (ovisBridge && name === 'index.html') {
         bytes = Buffer.from(injectHead(bytes,'<meta name="bloom-legacy-ovis" content="enabled">'));
@@ -566,11 +574,7 @@ else ready();
       if (devices && name === 'index.html') {
         bytes = Buffer.from(bytes.toString('utf8').replace('<head>', '<head><meta name="bloom-diagnostics" content="enabled">'));
       }
-      res.writeHead(200, {
-        'Content-Type': mime,
-        'Content-Security-Policy':
-          "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
-      });
+      res.writeHead(200, headers);
       res.end(bytes);
     } catch (e) {
       json(

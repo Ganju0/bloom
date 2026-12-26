@@ -16,6 +16,8 @@
 
 **Agent typing · Verification in progress** · The owner's replacement for Ovis should preserve typing and reading position even as Codex updates a long reply. Keep matching clients current by sending only appended text and reusing the unchanged session list. Recover from SQLite when a cursor falls behind. Preserve full responses for older browsers. Measure the Agents window on the phone and laptop with an isolated protocol fixture. Count missing input, updates to historical messages and response sizes. Avoid speed guarantees based on headless browsers.
 
+**LAN performance · Owner goal** · Revalidate the two public bundles on every visit so a local rebuild is visible. Compress large workspace and chat reads when supported. Keep personal snapshots non-cacheable and preserve the responses seen by older clients. Compare byte counts and verify conditional requests, rebuilds and reconnects.
+
 **Streaming · Implemented** · Only a matching chat pane consumes text and reasoning checkpoints. The full snapshot remains authoritative after completion, Stop, reconnect or a job change. Test with Notes open, an independent draft and a second chat. The profiling fixture counts shell renders and window commits separately from updates inside chat.
 
 **Large libraries · Implemented** · Import a linear history in one transaction, remember the last leaf once and keep every message ID, branch edit and generation record available. Reuse the selected path for extension scope, fetch old bodies in bounded pages and batch per-room state. Use `npm run bench:library` for a synthetic 120-room, 2,000-message, 150-branch comparison. It measures local server work, excluding network, browser and model latency.
