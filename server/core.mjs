@@ -4910,6 +4910,33 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(note?.title === title && note.body === body,'Could not verify this note.');
         return note;
       });
+    } else if (type === 'deleteNote') {
+      const id = typeof p.id === 'string' ? p.id.trim() : '';
+      const room = typeof p.room === 'string' ? p.room.trim() : '';
+      ensure(id && id.length <= 120 && room && room.length <= 120, 'Choose a saved note to delete.');
+      getRoom(room);
+      result = transaction(() => {
+        const before = one('SELECT * FROM notes WHERE id=? AND room=?', id, room);
+        ensure(before, 'Note not found in this room.');
+        ensure(
+          before.title === p.base?.title && before.body === p.base?.body,
+          'This note changed. Reopen it before deleting.',
+        );
+        const removed = run('DELETE FROM notes WHERE id=? AND room=?', id, room);
+        ensure(
+          removed.changes === 1 && !one('SELECT 1 FROM notes WHERE id=? AND room=?', id, room),
+          'Could not delete this note.',
+        );
+        for (const grant of all("SELECT revision,selection FROM app_grants WHERE room=? AND app='notes'", room)) {
+          const list = JSON.parse(grant.selection);
+          if (Array.isArray(list) && list.includes(id)) {
+            const next = list.filter((item) => item !== id);
+            if (next.length) run('UPDATE app_grants SET selection=? WHERE revision=?', JSON.stringify(next), grant.revision);
+            else run('DELETE FROM app_grants WHERE revision=?', grant.revision);
+          }
+        }
+        return { deleted: true, id, room };
+      });
     } else if (type === 'eventRuleCreate') {
       result = eventRules.create(p);
     } else if (type === 'eventRuleUpdate') {

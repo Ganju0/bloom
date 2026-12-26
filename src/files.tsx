@@ -360,16 +360,17 @@ export function Notes({room,notes,refresh,drafts}:{
   const [draft,set]=useState(()=>drafts.items?.get(base.id)?.draft || base);
   const [preview,show]=useState(false);
   const [target,copy]=useState<string>();
-  const [busy,wait]=useState(false);
+  const [busy,wait]=useState('');
   const [issue,error]=useState('');
   const [status,tell]=useState('');
   const dirty=base.title!==draft.title || base.body!==draft.body;
   const kept = drafts.items?.get(base.id);
   const matches = kept && kept.draft.title===draft.title && kept.draft.body===draft.body;
   const unsaved = kept ? !matches : dirty;
-  useExitGuard('Notes',unsaved,busy);
+  useExitGuard('Notes',unsaved,!!busy);
   const current=notes.find(n=>n.id===base.id);
   const stale=current && (current.title!==base.title||current.body!==base.body);
+  const missing=Boolean(base.id && !current);
   function open(note:Note,discard=false){
     if (discard && kept) {
       if (!confirm('Discard the kept draft and any later changes?')) return;
@@ -383,7 +384,7 @@ export function Notes({room,notes,refresh,drafts}:{
     set({...draft,...fields});tell('');error('');
   }
   async function save(asCopy=false){
-    wait(true);tell('');error('');
+    wait('Saving…');tell('');error('');
     try {
       if(target!==undefined){
         const doc=await api<Document>('saveFile',{name:filename(target),body:draft.body});
@@ -396,50 +397,81 @@ export function Notes({room,notes,refresh,drafts}:{
       }
       await refresh().catch(()=>error('Saved. Reconnect to refresh the list.'));
     } catch(e){error(message(e));}
-    finally {wait(false);}
+    finally {wait('');}
+  }
+  async function remove(){
+    if(!base.id || busy || stale || missing) return;
+    const label=base.title || 'this note';
+    const prompt=dirty || kept
+      ? 'Delete "'+label+'" and discard its unsaved draft?'
+      : 'Delete "'+label+'" from this room?';
+    if(!confirm(prompt)) return;
+    wait('Deleting…');tell('');error('');
+    try {
+      await api('deleteNote',{id:base.id,room,base});
+      drafts.store(base.id);
+      const remaining=notes.filter(n=>n.id!==base.id);
+      const next=remaining[0] || blank;
+      const saved=drafts.items?.get(next.id);
+      select(saved?.base || next);
+      set(saved?.draft || next);
+      show(false);copy(undefined);
+      tell('Deleted note');
+      await refresh().catch(()=>error('Deleted. Reconnect to refresh the list.'));
+    } catch(e){
+      error(message(e));
+      void refresh().catch(()=>{});
+    } finally {wait('');}
   }
   return <div className="library fileApp">
     <div className="row">
-      <select aria-label="Notes" value={base.id} disabled={busy}
+      <select aria-label="Notes" value={missing?'':base.id} disabled={!!busy}
         onChange={e=>open(notes.find(n=>n.id===e.target.value)||blank)}>
         <option value="">New note{drafts.items?.has('')?' · Draft':''}</option>
         {notes.map(n=><option key={n.id} value={n.id}>{n.title}{drafts.items?.has(n.id)?' · Draft':''}</option>)}
       </select>
-      <Btn label="New note" icon="Plus" disabled={busy} run={()=>open(blank)}/>
-      <button className="primary" disabled={busy||!dirty||!draft.title.trim()||target!==undefined||!!stale}
+      <Btn label="New note" icon="Plus" disabled={!!busy} run={()=>open(blank)}/>
+      <button className="primary" disabled={!!busy||!dirty||!draft.title.trim()||target!==undefined||!!stale||missing}
         onClick={()=>void save()}>Save</button>
     </div>
     <input aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
-      disabled={busy} onChange={e=>update({title:e.target.value})}/>
+      disabled={!!busy} onChange={e=>update({title:e.target.value})}/>
     {target===undefined ? <div className="row">
       <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
-      <i/><Btn label="Copy to Files" icon="Folder" disabled={busy||!draft.body} run={()=>{
+      <i/><Btn label="Copy to Files" icon="Folder" disabled={!!busy||!draft.body} run={()=>{
         error('');tell('');copy(filename(draft.title.replace(/[\\/:]/g,'-').replace(/^\.+/,'') || 'Note'));
       }}>Copy to Files</Btn>
+      {base.id && <Btn label="Delete note" icon="Trash2" disabled={!!busy||!!stale||missing}
+        run={()=>void remove()}/>}
     </div> : <>
       <small>Copy the current text to a file shared across all rooms.</small>
       <div className="row">
-        <input aria-label="Copy filename" value={target} disabled={busy} onChange={e=>copy(e.target.value)}/>
-        <button disabled={busy||!target.trim()} onClick={()=>void save()}>Copy</button>
-        <Btn label="Cancel copy" icon="X" disabled={busy} run={()=>{copy(undefined);error('');}}/>
+        <input aria-label="Copy filename" value={target} disabled={!!busy} onChange={e=>copy(e.target.value)}/>
+        <button disabled={!!busy||!target.trim()} onClick={()=>void save()}>Copy</button>
+        <Btn label="Cancel copy" icon="X" disabled={!!busy} run={()=>{copy(undefined);error('');}}/>
       </div>
     </>}
     {stale && current && <div className="row">
       <small>Changed elsewhere</small>
-      <button disabled={busy} onClick={()=>open(current,true)}>Reopen</button>
-      {dirty && <button disabled={busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
+      <button disabled={!!busy} onClick={()=>open(current,true)}>Reopen</button>
+      {dirty && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
+    </div>}
+    {missing && <div className="row">
+      <small>Deleted elsewhere</small>
+      <button disabled={!!busy} onClick={()=>open(notes[0] || blank,true)}>Close</button>
+      {(dirty || base.body) && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
     </div>}
     {target===undefined && (dirty || kept) && <div className="row noteDraft">
-      {unsaved && dirty && <button disabled={busy} onClick={()=>{
+      {unsaved && dirty && <button disabled={!!busy} onClick={()=>{
         drafts.store(base.id,{base,draft});tell('');error('');
       }}>{kept?'Update draft':'Keep draft'}</button>}
       <small>{matches?'Kept in this tab':kept?'Earlier draft kept':'This tab only'} · Lost on reload</small>
-      {kept && <button disabled={busy} onClick={()=>open(current || blank,true)}>Discard</button>}
+      {kept && <button disabled={!!busy} onClick={()=>open(current || blank,true)}>Discard</button>}
     </div>}
     {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
-      <small role="status">{busy?'Saving…':status|| (unsaved?'Unsaved note · This room':'This room only')}</small>}
+      <small role="status">{busy||status|| (unsaved?'Unsaved note · This room':'This room only')}</small>}
     {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
-      <textarea className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={busy}
+      <textarea className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={!!busy}
         value={draft.body} onChange={e=>update({body:e.target.value})}/>}
   </div>;
 }
