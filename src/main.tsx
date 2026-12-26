@@ -10,6 +10,7 @@ import {
   type CompareDraftEntry,
   type CompareTarget,
 } from './compare';
+import { useBranchThinking, thinkingOf } from './branch-thinking';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
@@ -841,17 +842,31 @@ function Bloom() {
       : choice?.name || '';
   const engine = choice?.provider || 'compatible';
   const customTuning = useCustomTuning();
-  const tuningOf = (item: ModelChoice) => tuningFor(item.provider,
+  const branchThinking = useBranchThinking();
+  const sharedTuning = (item:ModelChoice) => tuningFor(item.provider,
     item.custom ? customTuning.value(item.custom) as Tuning : profiles[item.baseRef], item.capacity);
+  const tuningOf = (item:ModelChoice, target=thread) => ({
+    ...sharedTuning(item), ...branchThinking.value(target,item.id),
+  });
   const tune = choice ? tuningOf(choice) : tuningFor(engine, undefined);
-  const saveTuning = (t: Tuning, item = choice) => {
+  const writeThinking = (target:Thread,item:ModelChoice,value:ReturnType<typeof thinkingOf>|null) =>
+    branchThinking.save(target,item.id,value,target===splitThread,load,errorOf);
+  const saveTuning = (t:Tuning,item=choice,target=thread) => {
     if (!item) return;
-    const normalized = tuningFor(item.provider, t);
-    if (item.custom) {
-      void customTuning.save(act, item.custom, normalized);
-    } else {
-      setProfiles((prev) => ({ ...prev, [item.baseRef]: normalized }));
+    const normalized=tuningFor(item.provider,t);
+    const next=thinkingOf(normalized);
+    const shared=sharedTuning(item);
+    if (JSON.stringify(next)!==JSON.stringify(thinkingOf(tuningOf(item,target)))) {
+      // Resetting the last changed field restores inheritance.
+      const inherit=JSON.stringify(next)===JSON.stringify(thinkingOf(shared));
+      void writeThinking(target,item,inherit?null:next);
     }
+    // A chat adjustment must never leak into another branch through the
+    // shared sampler profile, even when changing presets or another slider.
+    const rest={...normalized,...thinkingOf(shared)};
+    if (JSON.stringify(rest)===JSON.stringify(shared)) return;
+    if (item.custom) void customTuning.save(act,item.custom,rest);
+    else setProfiles(prev=>({...prev,[item.baseRef]:rest}));
   };
   useEffect(() => {
     // Never silently route a draft to another API after refresh or disconnect.
@@ -1712,7 +1727,7 @@ function Bloom() {
       setShooting(false);
     }
   }
-  const compareThread = owner === 'second' && other && threads[other] ? threads[other] : thread;
+  const compareThread = !mobile && owner==='second' && otherThread ? otherThread : thread;
   const compareChat = compareThread.chat.id;
   const checked = lineups[compareChat] ?? (choice ? [choice.id] : []);
   function selectModels(ids: string[]) {
@@ -1735,13 +1750,13 @@ function Bloom() {
       : undefined;
   const catalog = new Map(choices.map((item) => [item.id, item]));
   const testTune = pop.startsWith('testTune:') ? catalog.get(pop.slice('testTune:'.length)) : undefined;
-  function candidateProfile(entry: string | CompareDraftEntry) {
+  function candidateProfile(entry: string | CompareDraftEntry,target=compareThread) {
     const ref = typeof entry === 'string' ? entry : entry.choiceId;
     const item = catalog.get(ref);
     if (!item) throw Error('A selected model is unavailable. Check your choices in Switch model.');
     const effectiveTuning =
       typeof entry === 'string' || !entry.tuning
-        ? tuningOf(item)
+        ? tuningOf(item,target)
         : tuningFor(item.provider, entry.tuning, item.capacity);
     return {
       ...profile(item.baseRef, effectiveTuning, item.capacity),
@@ -1766,7 +1781,7 @@ function Bloom() {
   ) {
     const { chat } = t;
     const draft = drafts.items[chat.id];
-    const selected = entries.map(candidateProfile);
+    const selected = entries.map(entry=>candidateProfile(entry,t));
     const add = target?.comparison;
     const turn = target?.turn;
 
@@ -1789,13 +1804,14 @@ function Bloom() {
     if (!add && !turn && draft) drafts.accepted(chat.id, draft);
     await Promise.all([load(chat.id), refresh()]);
   }
-  const requestProfile = {
-    ...profile(choice ? choice.baseRef : '', tune, choice?.capacity),
+  const profileFor = (target:Thread) => ({
+    ...profile(choice ? choice.baseRef : '', choice?tuningOf(choice,target):tune, choice?.capacity),
     provider: engine,
     preset: choice?.custom?.id,
     pre: prefs.instructions,
     post: prefs.post,
-  };
+  });
+  const requestProfile=profileFor(thread);
   const app = (key: AppId | 'appearance', sheetMode = '') => {
     const savedApp = key !== 'appearance' && vault.get(key);
     if (savedApp) {
@@ -1898,7 +1914,7 @@ function Bloom() {
             }}
             chats={chats}
             thread={managed}
-            profile={{ ...profile(choice ? choice.baseRef : '', tune, choice?.capacity), provider: engine }}
+            profile={{ ...profileFor(managed), provider: engine }}
             activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
             choose={(key) => (second ? choose(key, rid, true) : openChatIntent(key, rid))}
             openSplit={!mobile ? (chatId, turnId) => void openSplitBranch(chatId, turnId) : undefined}
@@ -1950,7 +1966,7 @@ function Bloom() {
         );
       case 'canvas':
         return <Canvas roomId={room.id} selected={canvas}
-          libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={requestProfile} model={modelName}
+          libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={profileFor(canvasThread)} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
           onPopOut={!mobile ? (turnId) => open('canvas:' + turnId, appOwners.canvas || '') : undefined}
@@ -2292,6 +2308,8 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
+    const tune=choice?tuningOf(choice,t):tuningFor(engine,undefined);
+    const paneProfile=profileFor(t);
     const regens = regenCounts[key] ?? 1;
     const draft = drafts.items[key];
     const paneJob = data!.jobs.find((j) => j.chat === key);
@@ -2384,7 +2402,7 @@ function Bloom() {
           const base = catalog.get(ref);
           setCompareSeed({
             choiceId: base?.id || ref,
-            tuning: item.tuning || (base ? tuningOf(base) : undefined),
+            tuning: item.tuning || (base ? tuningOf(base,t) : undefined),
             label: '',
             ...(item.extension ? { extension: item.extension } : {}),
           });
@@ -2395,7 +2413,7 @@ function Bloom() {
           const ref = modelRef(item) || (item.connection && item.model ? item.connection + ':' + item.model : '');
           const base = catalog.get(ref) || (item.connection && item.model ? catalog.get(item.connection + ':' + item.model) : undefined);
           const effectiveTuning = base
-            ? tuningFor(base.provider, { ...tuningOf(base), ...(item.tuning || {}) }, base.capacity)
+            ? tuningFor(base.provider, { ...tuningOf(base,t), ...(item.tuning || {}) }, base.capacity)
             : tuningFor('compatible', item.tuning as Tuning);
           if (mode === 'chat') {
             if (!base) {
@@ -2403,7 +2421,7 @@ function Bloom() {
               return false;
             }
             pickChatModel(base.id);
-            if (item.tuning && !base.custom) saveTuning(effectiveTuning, base);
+            if (item.tuning && !base.custom) saveTuning(effectiveTuning, base,t);
             return true;
           }
           if (item.connection && item.model && name) {
@@ -2436,6 +2454,7 @@ function Bloom() {
         media={data!.media || []}
         job={paneJob}
         swapStrip={swapStrip}
+        resetThinking={choice && branchThinking.value(t,choice.id)?()=>void writeThinking(t,choice,null):undefined}
         thinking={tune.thinking}
         thinkingLevels={choice?.thinkingSupport?.levels}
         reasoningEffort={tune.reasoning_effort}
@@ -2445,10 +2464,10 @@ function Bloom() {
             thinking: effort ? (tune.thinking === 'off' ? 'auto' : tune.thinking) : thinking,
             reasoning_effort: effort ?? (thinking === 'off' ? '' : tune.reasoning_effort),
             ...(effort ? { reasoning_budget: '' } : {}),
-          })
+          },choice,t)
         }
         model={modelName}
-        profile={requestProfile}
+        profile={paneProfile}
         supported={choice?.supported}
         choices={choices}
         canSwitch={choices.length > 0}
@@ -2518,7 +2537,7 @@ function Bloom() {
           }
           let specific;
           try {
-            specific = ref ? candidateProfile(ref) : requestProfile;
+            specific = ref ? candidateProfile(ref,t) : paneProfile;
           } catch (e) {
             errorOf(e);
             return false;
@@ -3031,7 +3050,7 @@ function Bloom() {
           thread={compareThread}
           choices={choices}
           currentModel={model}
-          tuningOf={tuningOf}
+          tuningOf={item=>tuningOf(item,compareThread)}
           ready={swapStates}
           stars={modelStars.ids}
           running={data.jobs.some((j) => j.chat === compareChat && j.status === 'running')}
@@ -3116,7 +3135,7 @@ function Bloom() {
             onProbeThinking={async () => {
               await act('probeThinkingLevels', { connection: testTune.connectionId, model: testTune.baseModel });
             }}
-            tune={tuningOf(testTune)} save={(next) => saveTuning(next, testTune)} />
+            tune={tuningOf(testTune,compareThread)} save={(next) => saveTuning(next,testTune,compareThread)} />
         </Pop>
       )}
       {(pop === 'appearance' || pop === 'quick' || pop === 'limits') && (
@@ -3130,7 +3149,7 @@ function Bloom() {
           {pop !== 'appearance' ? (
             choice ? (
               <Samplers
-                key={model}
+                key={JSON.stringify([model,compareThread.chat.id,compareThread.chat.leaf])}
                 model={choice.baseRef}
                 engine={engine}
                 automatic={choice.automatic}
@@ -3144,16 +3163,16 @@ function Bloom() {
                 sheetMode={pop}
                 preview={{
                   room,
-                  thread: !mobile && owner === 'second' && other && threads[other] ? threads[other] : thread,
+                  thread: compareThread,
                   installedApps: data.installedApps || [],
                   draft:
                     drafts.items[
-                      (!mobile && owner === 'second' && other && threads[other] ? threads[other] : thread).chat.id
+                      (compareThread).chat.id
                     ],
-                  requestProfile,
+                  requestProfile:profileFor(compareThread),
                 }}
-                tune={tune}
-                save={saveTuning}
+                tune={tuningOf(choice,compareThread)}
+                save={next=>saveTuning(next,choice,compareThread)}
               />
             ) : (
               <button onClick={() => open('models')}>Choose a model to adjust its settings</button>

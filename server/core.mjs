@@ -612,6 +612,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       model,
       Date.now(),
     );
+    tree.inheritThinking(chat,source,id);
     if (source) tree.inherit(id, source, parent, copyFrom);
     if (parent && source === parent && !copyFrom) tree.moveLabel(parent, id);
     select(chat, id);
@@ -1009,6 +1010,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return {
       ...(recovery && { recovery: recovery.job }),
       chat: withBooks(chat),
+      thinking: tree.thinking(chat),
       canvasVersion: canvas.version(chat),
       liveView: views.access(chat),
       displayValues: valuesAccess(chat, chat.leaf, views.access(chat).scene),
@@ -5048,6 +5050,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       result = next;
     } else {
       const chat = getChat(p.chat);
+      if (type === 'branchThinking') {
+        const selected=p.local && p.leaf && p.leaf!==chat.leaf
+          ? tree.context({...baseline(chat.id),leaf:getTurn(chat.id,p.leaf).id}) : chat;
+        checkBranchVersion(selected,p);
+        const saved=transaction(()=>tree.saveThinking(selected,p));
+        changed(chat.id);
+        return saved;
+      }
       if (type === 'summaryRows') {
         checkBranchVersion(chat, p);
         return summarySource(pathTo(chat.id, chat.leaf, chat), chat);

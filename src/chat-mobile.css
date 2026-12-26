@@ -651,3 +651,7 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
 }
 
 .chat .compactView .vb-meter small { margin-right: 6px; }
+.menuRows .settingRow .thinkingScope { display:block; float:none; margin-top:0; font-size:.88em; color:var(--muted); }
+.pop .interior .menuRows .thinkingRow:has(> .thinkingReset) { grid-template-columns:32px minmax(0,1fr) auto; }
+.pop .interior .menuRows .thinkingRow .thinkingReset { width:32px; height:32px; padding:0; }
+.menuRows .thinkingRow .thinkingSelect { min-width:70px; max-width:120px; }

@@ -1437,7 +1437,14 @@ async function checkPrompt() {
   await chat.fill(draft);
   await shot('draft');
   await hamburger.tap();
-  await dialog.getByLabel('Thinking level', { exact: true }).selectOption('level:high');
+  const chooseEffort=dialog.getByLabel('Thinking level', { exact: true });
+  const saved=p.waitForResponse(r=>r.url().endsWith('/api/branchThinking'));
+  await chooseEffort.selectOption('level:high');
+  assert.equal((await saved).ok(),true);
+  await shot('effort-branch');
+  const active=core.state().chats[0].id;
+  assert.equal(Object.values(core.thread(active).thinking)[0].value.reasoning_effort,'high');
+  assert.doesNotMatch(await p.evaluate(()=>localStorage.getItem('bloom-a.tuning')||''),/"reasoning_effort":"high"/);
   await inspect.tap();
   await dialog.getByText('Draft preview').waitFor();
   await dialog.getByText('Qwen-27B').waitFor();

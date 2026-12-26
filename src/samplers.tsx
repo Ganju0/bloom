@@ -109,7 +109,7 @@ export function Samplers({
   const dryFields = penalties.filter(([key]) => key.startsWith('dry_'));
   const basePenalties = penalties.filter(([key]) => !key.startsWith('dry_'));
   const hasDry = true;
-  const hasReasoning = tune.thinking !== 'off';
+  const hasReasoning = !!sheetMode || tune.thinking !== 'off';
   const setThinkingMode = (thinking: string) =>
     save({
       ...tune,
@@ -494,7 +494,7 @@ export function Samplers({
           <div className="samplerSectionBody">
             {!!sheetMode && (
               <label className="tuneSelect">
-                <span>Thinking</span>
+                <span>Thinking · This branch</span>
                 <select
                   aria-label="Thinking"
                   value={tune.thinking}

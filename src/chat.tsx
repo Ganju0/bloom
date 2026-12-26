@@ -68,6 +68,7 @@ export type ChatProps = {
   installedApps?: InstalledApp[];
   choices: ModelChoice[];
   canSwitch: boolean;
+  resetThinking?:()=>void;
   changeThinking: (v: string, effort?: string) => void;
   model: string;
   profile: PromptProfile;
@@ -2124,8 +2125,8 @@ export function ChatPane(p: ChatProps) {
               />
               {p.thinking && (
                 <div className="settingRow thinkingRow" role="group" aria-label="Thinking">
-                  <Icon name="Brain" size={18} />
-                  <span>Thinking</span>
+                  {p.resetThinking ? <Btn cls="thinkingReset" icon="RotateCcw" label="Use model thinking default" run={p.resetThinking}/> : <Icon name="Brain" size={18} />}
+                  <span>Thinking<small className="thinkingScope">{p.resetThinking?'This branch':'Model default'}</small></span>
                   {p.thinkingLevels?.length || effort ? (
                     <select
                       className="thinkingSelect"

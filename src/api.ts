@@ -535,7 +535,9 @@ export type ConsistencyTrial = {
   model: string;
   at: number;
 };
+export type BranchThinking = Pick<Tuning,'thinking'|'reasoning_effort'|'reasoning_budget'>;
 export type Thread = {
+  thinking?: Record<string,{revision:string;value:BranchThinking}>;
   pagedSettings?: boolean;
   pagedBodies?: boolean;
   pageSize?: number;

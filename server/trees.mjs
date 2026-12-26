@@ -1,3 +1,4 @@
+import { THINKING_LEVELS } from './providers.mjs';
 import { validSummaries } from './context.mjs';
 import { visibleReply } from './transcript.mjs';
 import { extractCanvasHtml, replaceCanvasHtml } from './canvas-html.mjs';
@@ -23,6 +24,15 @@ CREATE TABLE IF NOT EXISTS turn_context(turn TEXT PRIMARY KEY REFERENCES turns O
 CREATE INDEX IF NOT EXISTS context_by_chat ON context_versions(chat);
 CREATE INDEX IF NOT EXISTS context_by_revision ON turn_context(revision);
 CREATE TABLE IF NOT EXISTS generation_settings(job TEXT PRIMARY KEY REFERENCES jobs, data TEXT NOT NULL);
+-- An empty turn holds the first choice in a chat without a greeting.
+-- These preferences never invalidate context, prompt history or summary previews.
+CREATE TABLE IF NOT EXISTS branch_thinking(
+  chat TEXT NOT NULL REFERENCES chats ON DELETE CASCADE,
+  turn TEXT NOT NULL, model TEXT NOT NULL, data TEXT NOT NULL,
+  PRIMARY KEY(chat,turn,model)
+);
+CREATE TRIGGER IF NOT EXISTS remove_branch_thinking AFTER DELETE ON turns
+BEGIN DELETE FROM branch_thinking WHERE chat=OLD.chat AND turn=OLD.id; END;
 CREATE TABLE IF NOT EXISTS branch_labels(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, name TEXT NOT NULL, starred INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS summary_previews(leaf TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, contextId TEXT REFERENCES context_versions ON DELETE CASCADE, job TEXT REFERENCES jobs, text TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tree_backups(id TEXT PRIMARY KEY, chat TEXT REFERENCES chats, at INTEGER, size INTEGER, data TEXT NOT NULL);
@@ -38,6 +48,37 @@ CREATE TABLE IF NOT EXISTS branch_descendants(turn TEXT PRIMARY KEY REFERENCES t
 `;
 
 export function trees({ one, all, run, tests }) {
+  function thinking(chat) {
+    const rows=all('SELECT model,data FROM branch_thinking WHERE chat=? AND turn=?',chat.id,chat.leaf||'');
+    return rows.length?Object.fromEntries(rows.map(r=>[r.model,JSON.parse(r.data)])):undefined;
+  }
+
+  function inheritThinking(chat,source,child) {
+    run(`INSERT INTO branch_thinking SELECT chat,?,model,data FROM branch_thinking
+         WHERE chat=? AND turn=?`,child,chat,source||'');
+  }
+
+  function saveThinking(chat,{model,value,revision}) {
+    if (typeof model!=='string' || model.length>640 || !model.includes(':')) throw Error('Select a model.');
+    const turn=chat.leaf||'';
+    const current=one('SELECT data FROM branch_thinking WHERE chat=? AND turn=? AND model=?',chat.id,turn,model);
+    if ((current ? JSON.parse(current.data).revision : null)!==revision)
+      throw Error('Thinking changed on another device. Review this branch and try again.');
+    if (value===null) {
+      run('DELETE FROM branch_thinking WHERE chat=? AND turn=? AND model=?',chat.id,turn,model);
+      return {revision:null};
+    }
+    const {thinking,reasoning_effort,reasoning_budget}=value||{};
+    if (!['auto','on','off'].includes(thinking) ||
+        (reasoning_effort!=='' && !THINKING_LEVELS.includes(reasoning_effort)) ||
+        (reasoning_budget!=='' && !(Number.isInteger(reasoning_budget) && reasoning_budget>=-1 && reasoning_budget<=32768)) ||
+        (reasoning_effort && (thinking==='off'||reasoning_budget>0)))
+      throw Error('Choose a thinking mode and one effort level or token budget.');
+    const saved={revision:uid(),value:{thinking,reasoning_effort,reasoning_budget}};
+    run('INSERT OR REPLACE INTO branch_thinking VALUES(?,?,?,?)',chat.id,turn,model,JSON.stringify(saved));
+    return {revision:saved.revision};
+  }
+
   function labels(chat) {
     const rows = all(
       'SELECT turn,name,starred FROM branch_labels JOIN turns ON turns.id=turn WHERE chat=?',
@@ -510,6 +551,7 @@ export function trees({ one, all, run, tests }) {
         chat.id,
       ),
       revisions: all('SELECT * FROM message_revisions WHERE chat=?', chat.id),
+      thinking: all('SELECT turn,model,data FROM branch_thinking WHERE chat=?',chat.id),
       branchSaves: all('SELECT app_id AS appId, turn, state, updated_at AS updatedAt FROM vault_app_branch_saves WHERE chat=?', chat.id),
       runs: runs(chat.id),
     };
@@ -583,6 +625,7 @@ export function trees({ one, all, run, tests }) {
       lorebooks = [],
       revisions = [],
       branchSaves = [],
+      thinking: savedThinking = [],
     } = snapshot(source, backup);
     const chat = uid();
     const ids = new Map();
@@ -684,6 +727,8 @@ export function trees({ one, all, run, tests }) {
           uid(), chat, mapped(turn), v.state, v.summary, v.kind, v.created_at,
         );
     }
+    for (const {turn,model,data} of savedThinking)
+      run('INSERT INTO branch_thinking VALUES(?,?,?,?)',chat,turn?mapped(turn):'',model,data);
     for (const [turn, values] of Object.entries(savedLabels)) label(mapped(turn), values);
     for (const { turn, leaf } of savedDescendants) {
       if (ids.has(turn) && ids.has(leaf))
@@ -727,6 +772,7 @@ export function trees({ one, all, run, tests }) {
     moveLabel,
     context,
     setContext,
+    thinking, saveThinking, inheritThinking,
     prune,
     inherit,
     runs,
