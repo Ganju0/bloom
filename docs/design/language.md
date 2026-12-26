@@ -1,5 +1,9 @@
 # Bloom A design and current scope
 
+**26 December · Engineering pass in progress** · Keep the existing phone and desktop presentation. The owner wants measured improvements to streaming and large chat trees, transactional database upgrades with recovery checks, and smaller backend modules. Help models correct tool mistakes without leaking private data or increasing access. Verify with local inference, synthetic data, real browser engines and the existing recovery checks. Keep the UI review separate.
+
+**Storage · Implemented** · Number each change to the main database in `server/database.mjs`. Keep one-time data imports in the upgrade. Keep interrupted-job handling on every boot. Rehearse upgrades, rollback, process exit and incompatible versions against disposable files in `tests/database.test.mjs`. The Agents database has its own lifecycle.
+
 **26 December · Room workspace** · Changing conversations works like switching tabs. Preserve open app instances and their positions on this device. On first entry, migrate the selected chat’s old layout once. A named layout restore is explicit. Show the room default while browsing. Chat menu → Restore chat theme resumes a saved palette, wallpaper and decoration for this visit. Show room theme pauses them. Reload keeps the tab’s choice. A new edit by the owner or authorized character, or a group clone explicitly including appearance, applies immediately. A reply, a branch change and focusing the reference pane do not activate saved HTML.
 
 **Recovery · Implemented** · Chats → Stats → Move to Trash keeps the conversation, branches, attachments, generation details, desktop overrides and backups. Chats → Trash offers Restore and open, or a separate permanent deletion confirmation. No automatic expiry. Retain saved memories and lifetime model statistics. End chat-only grants and unbind connected apps on removal. Keep the existing 50 saved Canvas versions per turn.

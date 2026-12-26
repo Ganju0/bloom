@@ -262,12 +262,6 @@ export function buildDiagnosticReport(job, meta = null, workflowKind = 'image') 
 }
 
 export function createDiagnosticsSystem({ one, all, run, transaction }) {
-  try {
-    const cols = all('PRAGMA table_info(diagnostic_approvals)');
-    if (cols.length && !cols.some((c) => c.name === 'destination_url')) {
-      run("ALTER TABLE diagnostic_approvals ADD COLUMN destination_url TEXT NOT NULL DEFAULT ''");
-    }
-  } catch {}
   function endpointFingerprint(url) {
     const raw = String(url || '').trim();
     if (!raw) return '';

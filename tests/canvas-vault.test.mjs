@@ -1015,7 +1015,7 @@ test('vault_app_versions migration adds files_json column and preserves legacy r
     // Downgrade vault_app_versions schema to pre-files_json layout
     const pre = new DatabaseSync(dbPath);
     pre.exec(`
-      CREATE TABLE vault_app_versions_old (
+      PRAGMA user_version=0; CREATE TABLE vault_app_versions_old (
         id TEXT PRIMARY KEY,
         app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
         version INTEGER NOT NULL,

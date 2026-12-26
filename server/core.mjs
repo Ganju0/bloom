@@ -1,47 +1,42 @@
-import { chatTrashSchema, chatTrash } from './chat-trash.mjs';
+import { chatTrash } from './chat-trash.mjs';
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
-import { createPiAgent, piSchema } from './pi-agent.mjs';
+import { createPiAgent } from './pi-agent.mjs';
 import { applyTextPatch, defaultHostCwd, editHostFile, execHostBash, paginateTextLines, readHostFile, writeHostFile } from './pi-host-tools.mjs';
 import { desktopSurfaces, mergeSurfaces } from './desktop-surfaces.mjs';
-import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
+import { desktopAppearances, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
 import { appHistory } from './activity.mjs';
-import { liveViews, viewSchema } from './views.mjs';
-import { displayValues, displayValuesSchema, viewBindings, augmentViewRead } from './values.mjs';
-import { canvasResults, canvasSchema, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
-import { characterEdits, characterSchema } from './character-edits.mjs';
-import { appAccess, accessSchema } from './app-access.mjs';
-import { fileAccess, fileAccessSchema } from './file-access.mjs';
-import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
+import { liveViews } from './views.mjs';
+import { displayValues, viewBindings, augmentViewRead } from './values.mjs';
+import { canvasResults, extractCanvasHtml, extractCanvasTitle, sanitizeDownloadFilename } from './canvas.mjs';
+import { characterEdits } from './character-edits.mjs';
+import { appAccess } from './app-access.mjs';
+import { fileAccess } from './file-access.mjs';
+import { installedAppsStore } from './installed-apps.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
-import { createEventRules, eventRulesSchema } from './event-rules.mjs';
+import { createEventRules } from './event-rules.mjs';
 import { answerAssistantQuestion, normalizeAssistantConfig, welcomeAssistant } from './assistant-help.mjs';
 import { createAssistant } from './assistant-model.mjs';
-import { fileSchema, fileStore } from './files.mjs';
-import { bookSchema, bookStore, normalizeBook } from './books.mjs';
+import { fileStore } from './files.mjs';
+import { bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
-import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.mjs';
-import { personaSchema, personaStore } from './personas.mjs';
+import { comparisons, comparisonRounds } from './comparisons.mjs';
+import { personaStore } from './personas.mjs';
 import { validateEdits, validateContextRules, dialogue, summarySource, validSummaries } from './context.mjs';
-import { createStage, stageSchema } from './stage.mjs';
-import { createMediaSystem, mediaSchema } from './media.mjs';
-import {
-  createDiagnosticsSystem,
-  diagnosticsSchema,
-  DIAGNOSTIC_SYSTEM_PROMPT,
-  isRemoteEndpoint,
-} from './diagnostics.mjs';
-import { createMemoryStore, memorySchema } from './memory.mjs';
-import { trees, treeSchema, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
-import { chatExtensions, extensionsSchema, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
-import { consistencySchema, createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
-import { groupSchema, createGroupStore, cardName, GROUP_TURN_ORDERS } from './groups.mjs';
+import { createStage } from './stage.mjs';
+import { createMediaSystem } from './media.mjs';
+import { createDiagnosticsSystem, DIAGNOSTIC_SYSTEM_PROMPT, isRemoteEndpoint } from './diagnostics.mjs';
+import { createMemoryStore } from './memory.mjs';
+import { trees, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
+import { chatExtensions, prepareTurnRequest, normalizeExtensionConfig } from './extensions.mjs';
+import { createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat, normalizeRequestText } from './consistency.mjs';
+import { createGroupStore, cardName, GROUP_TURN_ORDERS } from './groups.mjs';
 import { planStorage } from './plan.mjs';
-import { metricsSchema, modelStats, migrate, saveMetrics, mergeUsage } from './metrics.mjs';
-import { DatabaseSync } from 'node:sqlite';
+import { modelStats, saveMetrics, mergeUsage } from './metrics.mjs';
+import { openDatabase } from './database.mjs';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { availableFields, modelProvider, parameters, provider } from './providers.mjs';
@@ -73,118 +68,10 @@ const ensure = (v, message) => {
 const clean = (s, max = 200000) =>
   ensure(typeof s === 'string' && s.trim().length && s.length <= max, 'Missing or oversized text.') &&
   s.trim();
-const schema = `
-PRAGMA journal_mode=WAL;
-PRAGMA foreign_keys=ON;
-CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
-CREATE TABLE IF NOT EXISTS room_trash(room TEXT PRIMARY KEY REFERENCES rooms,token TEXT NOT NULL,at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS openbloom(room TEXT PRIMARY KEY REFERENCES rooms,source TEXT UNIQUE NOT NULL,style TEXT NOT NULL,desktop BLOB,mobile BLOB,live TEXT);
-${personaSchema}
-${bookSchema}
-${fileSchema}
-${accessSchema}
-${fileAccessSchema}
-CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chats,description TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS card_assets(room TEXT REFERENCES rooms, path TEXT, bytes BLOB, PRIMARY KEY(room,path));
-CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
-CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
-${chatTrashSchema}
-CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,system TEXT,depth INTEGER);
-CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
-CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
-CREATE TABLE IF NOT EXISTS connections(id TEXT PRIMARY KEY,name TEXT,url TEXT,key TEXT,models TEXT);
-CREATE TABLE IF NOT EXISTS connection_capabilities(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,capabilities TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS connection_runtime(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,runtime TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS connection_limits(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,limits TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS connection_providers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,provider TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS connection_routers(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,router TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS connection_thinking(id TEXT PRIMARY KEY REFERENCES connections ON DELETE CASCADE,thinking TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,target TEXT REFERENCES turns,mode TEXT,model TEXT,status TEXT,error TEXT,at INTEGER);
-CREATE INDEX IF NOT EXISTS jobs_chat ON jobs(chat,at);
-CREATE TABLE IF NOT EXISTS pending_replies(job TEXT PRIMARY KEY REFERENCES jobs,restore TEXT REFERENCES turns);
-${metricsSchema}
-${treeSchema}
-${extensionsSchema}
-${eventRulesSchema}
-CREATE TABLE IF NOT EXISTS assistant_settings(key TEXT PRIMARY KEY, value TEXT);
-CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats,job TEXT REFERENCES jobs,turn TEXT REFERENCES turns ON DELETE CASCADE,contextId TEXT);
-CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
-CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
-CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
-CREATE TABLE IF NOT EXISTS note_trash(token TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,title TEXT NOT NULL,body TEXT NOT NULL,at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS note_trash_room ON note_trash(room,at DESC);
-CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
-CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
-CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
-CREATE TABLE IF NOT EXISTS model_favorites(ref TEXT PRIMARY KEY, starred INTEGER NOT NULL);
-${comparisonSchema}
-CREATE TABLE IF NOT EXISTS job_models(job TEXT PRIMARY KEY REFERENCES jobs ON DELETE CASCADE, connection TEXT, preset TEXT);
-CREATE TABLE IF NOT EXISTS custom_models(
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  connection TEXT NOT NULL,
-  model TEXT NOT NULL,
-  tuning TEXT NOT NULL DEFAULT '{}',
-  updated INTEGER NOT NULL
-);
-${memorySchema}
-${consistencySchema}
-${groupSchema}
-${mediaSchema}
-${stageSchema}
-${characterSchema}
-${canvasSchema}
-${piSchema}
-${viewSchema}
-${displayValuesSchema}
-${diagnosticsSchema}
-${installedAppsSchema}
-${desktopAppearanceSchema}
-`;
-
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null, hordeOptions = {} } = {}) {
-  const db = new DatabaseSync(file);
-  db.exec(schema);
+  const { db, one, all, run } = openDatabase(file);
   const plan = planStorage(db, changed);
   const prompts = recentPrompts();
-  const one = (s, ...v) => db.prepare(s).get(...v);
-  const all = (s, ...v) => db.prepare(s).all(...v);
-  const run = (s, ...v) => db.prepare(s).run(...v);
-  if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'chat_id')) {
-    run('ALTER TABLE vault_apps ADD COLUMN chat_id TEXT REFERENCES chats ON DELETE SET NULL');
-  }
-  if (!all('PRAGMA table_info(consistency_trials)').some((c) => c.name === 'target_id')) {
-    transaction(() => {
-      run('ALTER TABLE consistency_trials RENAME TO consistency_trials_old');
-      db.exec(consistencySchema);
-      run(
-        `INSERT INTO consistency_trials (chat, leaf, context_id, target_id, data, updated)
-         SELECT chat, leaf, context_id, '', data, updated FROM consistency_trials_old`,
-      );
-      run('DROP TABLE consistency_trials_old');
-    });
-  }
-  const gmCols = new Set(all('PRAGMA table_info(group_members)').map((c) => c.name));
-  if (!gmCols.has('model_connection')) run('ALTER TABLE group_members ADD COLUMN model_connection TEXT');
-  if (!gmCols.has('model_id')) run('ALTER TABLE group_members ADD COLUMN model_id TEXT');
-  if (!gmCols.has('model_preset')) run('ALTER TABLE group_members ADD COLUMN model_preset TEXT');
-  if (!all('PRAGMA table_info(vault_apps)').some((c) => c.name === 'branch_linked')) {
-    run('ALTER TABLE vault_apps ADD COLUMN branch_linked INTEGER NOT NULL DEFAULT 0');
-  }
-  // Backfill room availability & per-room save separation for existing Vault apps
-  run(`INSERT OR IGNORE INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
-       SELECT id,room,1,chat_id,created_at,updated_at FROM vault_apps WHERE deleted_at IS NULL`);
-  for (const row of all('SELECT id,room,state,updated_at FROM vault_apps WHERE state IS NOT NULL')) {
-    run(
-      `INSERT OR IGNORE INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
-       VALUES(?,?,?,NULL,'Default',?,?)`,
-      uid(),
-      row.id,
-      row.room,
-      row.state,
-      row.updated_at,
-    );
-  }
   const personas = personaStore({ one, all, run, parseImage });
   const installedApps = installedAppsStore({ one, all, run });
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
@@ -240,13 +127,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const extensions = chatExtensions({ one, all, run });
   const memory = createMemoryStore({ one, all, run });
   const diagnostics = createDiagnosticsSystem({ one, all, run, transaction });
-  db.exec(`CREATE TABLE IF NOT EXISTS room_tool_options(
-    room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
-    horde_base TEXT, unlimited INTEGER NOT NULL DEFAULT 0, pi_webapps INTEGER NOT NULL DEFAULT 0
-  )`);
-  if (!all('PRAGMA table_info(room_tool_options)').some((c) => c.name === 'pi_webapps')) {
-    run('ALTER TABLE room_tool_options ADD COLUMN pi_webapps INTEGER NOT NULL DEFAULT 0');
-  }
   const toolOptions = room => one('SELECT * FROM room_tool_options WHERE room=?', room);
   function studioGrant(room, grant=media.grant(room), options=toolOptions(room),
                        remote=media.getHordeConfig(), local=media.isComfyReady()) {
@@ -605,8 +485,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('UPDATE jobs SET status=?,error=? WHERE id=?', status, safeError, job);
   }
   transaction(() => {
-    migrate(all, run);
-    tests.migrate();
     run("UPDATE comparison_sets SET status='interrupted' WHERE status='running'");
     for (const { id } of all("SELECT id FROM jobs WHERE status='running'"))
       finishJob(id, 'interrupted', null, true);

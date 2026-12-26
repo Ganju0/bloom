@@ -24,25 +24,7 @@ function samplerValues(tuning) {
 
 export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, resolveModel, checkConnection,
   fetcher, probe, changed, shutdown, recordCanvasRun}) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS vault_tasks(
-      id TEXT PRIMARY KEY, app TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
-      room TEXT NOT NULL DEFAULT '',
-      version INTEGER NOT NULL, fingerprint TEXT NOT NULL, status TEXT NOT NULL,
-      connection TEXT NOT NULL, model TEXT NOT NULL, label TEXT NOT NULL, settings TEXT NOT NULL,
-      created INTEGER NOT NULL, finished INTEGER, input_tokens INTEGER, output_tokens INTEGER, result TEXT
-    );
-    CREATE INDEX IF NOT EXISTS vault_tasks_app ON vault_tasks(app,version);
-    UPDATE vault_tasks SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('queued','running');
-    CREATE TRIGGER IF NOT EXISTS clear_old_task_results AFTER UPDATE OF version ON vault_apps
-      BEGIN UPDATE vault_tasks SET result=NULL WHERE app=NEW.id; END;
-  `);
-  const vtCols = all('PRAGMA table_info(vault_tasks)').map(c => c.name);
-  if (!vtCols.includes('room')) {
-    db.exec("ALTER TABLE vault_tasks ADD COLUMN room TEXT NOT NULL DEFAULT ''");
-    db.exec("UPDATE vault_tasks SET room = COALESCE((SELECT room FROM vault_apps WHERE id = vault_tasks.app), '') WHERE room = ''");
-  }
-  db.exec('CREATE INDEX IF NOT EXISTS vault_tasks_app_room ON vault_tasks(app,room,version)');
+  run("UPDATE vault_tasks SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('queued','running')");
   const active = new Map();
 
   function themeColorOf(html) {

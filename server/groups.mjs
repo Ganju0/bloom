@@ -89,12 +89,6 @@ export function pickNextGroupSpeaker(mode, activeMembers, recentSpeakerIds = [])
 }
 
 export function createGroupStore({ one, all, run }) {
-  try {
-    const cols = all('PRAGMA table_info(group_rooms)').map((c) => c.name);
-    if (cols.length && !cols.includes('turn_order')) {
-      run("ALTER TABLE group_rooms ADD COLUMN turn_order TEXT NOT NULL DEFAULT 'manual'");
-    }
-  } catch {}
   function isGroup(roomId) {
     return !!one('SELECT 1 FROM group_rooms WHERE room=?', roomId);
   }

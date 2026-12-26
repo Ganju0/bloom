@@ -276,16 +276,6 @@ export function createMediaSystem({
   let cachedHordeModels = { url: '', at: 0, data: [] };
   let cachedHordeStyles = { key: '', at: 0, data: [] };
 
-  // Safe migration for existing databases adding dual-backend tracking
-  const jobCols = new Set(all('PRAGMA table_info(comfy_jobs)').map((c) => c.name));
-  if (!jobCols.has('backend')) {
-    run("ALTER TABLE comfy_jobs ADD COLUMN backend TEXT NOT NULL DEFAULT 'comfy'");
-  }
-  const draftCols = new Set(all('PRAGMA table_info(comfy_studio_drafts)').map((c) => c.name));
-  if (!draftCols.has('backend')) {
-    run("ALTER TABLE comfy_studio_drafts ADD COLUMN backend TEXT NOT NULL DEFAULT 'comfy'");
-  }
-
   // In-memory workers are gone. A submitted prompt can still be running remotely.
   run(`UPDATE comfy_jobs SET status='interrupted', stage='Interrupted', progress=NULL,
        error=CASE WHEN backend='horde'

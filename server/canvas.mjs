@@ -211,26 +211,6 @@ function summarizeState(stateJson) {
 }
 
 export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranchVersion }) {
-  try {
-    const cols = all('PRAGMA table_info(vault_apps)').map((col) => col.name);
-    if (cols.length) {
-      if (!cols.includes('world_save_id')) {
-        run('ALTER TABLE vault_apps ADD COLUMN world_save_id TEXT REFERENCES vault_world_saves(id) ON DELETE SET NULL');
-      }
-      if (!cols.includes('forked_from')) {
-        run('ALTER TABLE vault_apps ADD COLUMN forked_from TEXT REFERENCES vault_apps(id) ON DELETE SET NULL');
-      }
-    }
-  } catch {}
-  const vCols = all('PRAGMA table_info(vault_app_versions)').map((col) => col.name);
-  if (vCols.length && !vCols.includes('files_json')) {
-    run('ALTER TABLE vault_app_versions ADD COLUMN files_json TEXT');
-  }
-  if (vCols.length && !vCols.includes('file_count')) {
-    run('ALTER TABLE vault_app_versions ADD COLUMN file_count INTEGER NOT NULL DEFAULT 0');
-    run('UPDATE vault_app_versions SET file_count=json_array_length(files_json) WHERE json_valid(files_json)');
-  }
-
   function snapshotVaultAppFiles(appId) {
     const rows = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', appId);
     return {count:rows.length,json:JSON.stringify(

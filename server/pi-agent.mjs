@@ -332,16 +332,6 @@ export function createPiAgent({
 }) {
   const activeRuns = new Map(); // sessionId -> { jobId, controller, target, done }
 
-  // Schema migrations for existing installations
-  const propCols = new Set(all('PRAGMA table_info(pi_proposals)').map((c) => c.name));
-  if (propCols.size > 0) {
-    if (!propCols.has('kind')) run("ALTER TABLE pi_proposals ADD COLUMN kind TEXT NOT NULL DEFAULT 'edit'");
-    if (!propCols.has('description')) run("ALTER TABLE pi_proposals ADD COLUMN description TEXT NOT NULL DEFAULT ''");
-    if (!propCols.has('files_json')) run('ALTER TABLE pi_proposals ADD COLUMN files_json TEXT');
-    if (!propCols.has('source_chat')) run('ALTER TABLE pi_proposals ADD COLUMN source_chat TEXT');
-    if (!propCols.has('source_turn')) run('ALTER TABLE pi_proposals ADD COLUMN source_turn TEXT');
-  }
-
   // Honest startup recovery: never replay interrupted jobs silently, and revoke their pending proposals
   const bootNow = Date.now();
   run(

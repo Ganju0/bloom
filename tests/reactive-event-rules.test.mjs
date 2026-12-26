@@ -382,7 +382,7 @@ test('upgrade preserves old run receipts and makes event deduplication durable',
   await core.action('eventRuleFire',event);
   await core.close();
   const db = new DatabaseSync(dbPath);
-  db.exec('DROP INDEX event_rule_runs_dedupe; ALTER TABLE event_rule_runs DROP COLUMN event_id');
+  db.exec('PRAGMA user_version=0; DROP INDEX event_rule_runs_dedupe; ALTER TABLE event_rule_runs DROP COLUMN event_id');
   db.close();
   const upgraded = createCore(dbPath,{directory:dir});
   t.after(()=>upgraded.close());

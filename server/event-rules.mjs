@@ -174,13 +174,6 @@ function parseRunRow(row) {
 }
 
 export function createEventRules({ one, all, run, transaction, onAddNote }) {
-  // Existing databases predate event IDs. Add the column before indexing it.
-  transaction(() => {
-    if (!one("SELECT 1 FROM pragma_table_info('event_rule_runs') WHERE name='event_id'"))
-      run('ALTER TABLE event_rule_runs ADD COLUMN event_id TEXT');
-    run("CREATE UNIQUE INDEX IF NOT EXISTS event_rule_runs_dedupe ON event_rule_runs(rule_id,event_id) WHERE event_id IS NOT NULL AND status='executed'");
-  });
-
   function list(room = undefined) {
     const rows =
       room === undefined

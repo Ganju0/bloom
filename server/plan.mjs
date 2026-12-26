@@ -51,9 +51,6 @@ export const readPlan = () =>
   parsePlan(readFileSync(new URL('../docs/PROJECT-PLAN.md', import.meta.url), 'utf8'));
 
 export function planStorage(db, changed) {
-  db.exec(`CREATE TABLE IF NOT EXISTS plan_comments(
- id TEXT PRIMARY KEY, topic TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
- created INTEGER NOT NULL, revision INTEGER NOT NULL DEFAULT 1, resolved INTEGER NOT NULL DEFAULT 0)`);
   const list = () => db.prepare('SELECT * FROM plan_comments ORDER BY created DESC,rowid DESC').all();
   function write(p) {
     const id = p.id || randomUUID();

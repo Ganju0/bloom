@@ -221,13 +221,6 @@ function cleanSummary(text, fallback) {
 }
 
 export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) {
-  const cols = all('PRAGMA table_info(desktop_configs)');
-  if (cols.length && !cols.some((c) => c.name === 'scope')) {
-    run("ALTER TABLE desktop_configs ADD COLUMN scope TEXT NOT NULL DEFAULT 'chat'");
-  }
-  if (cols.length && !cols.some((c) => c.name === 'wallpapers_json')) {
-    run('ALTER TABLE desktop_configs ADD COLUMN wallpapers_json TEXT');
-  }
   function resolveTarget(p) {
     const scopeType = p.scope || 'room';
     ensure(['global', 'room', 'chat'].includes(scopeType), 'Unknown desktop scope.');

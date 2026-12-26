@@ -1,5 +1,7 @@
 # Bloom A development sequence
 
+**26 December · Engineering pass** · First establish scale and browser baselines. Centralize and version database upgrades, test failure recovery, split generation and command handling into focused modules and measure active and background render work. Check actual tool use on a disposable local model connection and repeat browser checks. The owner's visual review is separate.
+
 **26 December · Implemented** · One working desktop per device and room, explicit chat theme restore and recoverable chat deletion. Keep the 50-version Canvas limit. Repeat the [handoff](HANDOFF.md) checks on both physical devices. No broader deletion rollout is implied.
 
 **26 December · Device testing** · [Run Diagnostics on the actual phone and laptop](../README.md#test-on-a-phone-tablet-or-laptop). The owner reports the gap below the 34 px taskbar appears resolved. Verify automatic receipts after refresh, same-tab Ovis history on startup, active work and input requests, the phone keyboard, return to Codex from another Ovis pane and another browser tab, and active harness limits. Check delivery during generation and after reconnect. Run `./test-bloom.sh --checks --matrix DEVICE SAFE_AREA CODEX --reconnect` separately on a provisioned host. Live model requests are always opt-in. [Cleanup checks and remaining gaps](CLEANUP-SPRINT.md) distinguish simulations from physical tests.

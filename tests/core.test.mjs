@@ -773,7 +773,7 @@ test('Legacy usage is recovered only when one generation owns the saved stats', 
   await send({ mode: 'continue', turn: core.thread(chat).chat.leaf });
   await done();
   const old = new DatabaseSync(file);
-  old.exec('DROP VIEW runs; DROP TABLE metrics;');
+  old.exec('PRAGMA user_version=0; DROP VIEW runs; DROP TABLE metrics;');
   old.close();
   const migrated = createCore(file);
   const runs = migrated.thread(chat).runs;
@@ -2289,7 +2289,7 @@ test('upgrading the latest-only comparison table recovers earlier tests without 
   db.exec('CREATE TABLE comparisons(chat TEXT PRIMARY KEY, id TEXT, parent TEXT, candidates TEXT, status TEXT, kept TEXT)');
   db.prepare('INSERT INTO comparisons VALUES(?,?,?,?,?,NULL)').run(chat, last.id, last.parent,
     JSON.stringify(last.candidates.map(({ name, model, server, job }) => ({ name, model, server, job }))), 'done');
-  db.exec('DROP TABLE comparison_inputs; DROP TABLE comparison_sets');
+  db.exec('PRAGMA user_version=0; DROP TABLE comparison_inputs; DROP TABLE comparison_sets');
   db.close();
   const reopened = createCore(file);
   t.after(() => reopened.close());
