@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { fixture } from './app-fixture.mjs';
+
+test('stage reactions are scoped, versioned and reversible without updating the Gallery original',async t=>{
+  const f=await fixture(t);
+  const asset=f.core().uploadMedia(f.room,'clip.mp4',Buffer.from('0000ftypisom0000'),'video/mp4').id;
+  const input={room:f.room,asset,trigger:'reply',phrase:'Train',prompt:'Wave',enabled:true,expected:null};
+  const version=await f.act('stageSave',input);
+  await assert.rejects(f.act('stageSave',{...input,phrase:'TRAIN'}),/changed/);
+  await assert.rejects(f.act('stageSave',{...input,room:f.other}),/available/);
+  await assert.rejects(f.act('stageSave',{...input,phrase:' '}),/80 characters/);
+  const hidden=await f.act('stageSave',{...input,expected:version.id,prompt:'Hold still',enabled:false});
+  await f.restart();
+  const [current]=f.core().state().reactions;
+  assert.equal(current.enabled,false);
+  assert.equal(current.id,hidden.id);
+  assert.equal(current.prompt,undefined);
+  const versions=await f.act('stageHistory',input);
+  assert.deepEqual(versions.map(v=>v.prompt),['Hold still','Wave']);
+  await f.act('stageSave',{...versions[1],expected:hidden.id});
+  assert.equal(f.core().state().reactions[0].enabled,true);
+  assert.equal(f.core().state().media[0].prompt,'');
+  await f.act('mediaShare',{id:asset,shared:true});
+  await f.act('stageSave',{...input,room:f.other});
+  assert.equal(f.core().state().reactions.length,2);
+  await f.act('mediaShare',{id:asset,shared:false});
+  assert.equal(f.core().state().reactions.length,1);
+  assert.deepEqual(await f.act('stageHistory',{...input,room:f.other}),[]);
+  await f.act('mediaDelete',{id:asset});
+  assert.deepEqual(f.core().state().reactions,[]);
+});

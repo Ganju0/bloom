@@ -609,6 +609,8 @@ const service = app({
     if (process.env.CHECK_COMFY) return comfyFetch(url, options);
     const body = JSON.parse(options.body);
     requests.push(body);
+    if (process.env.CHECK_STAGE)
+      return Response.json({choices:[{message:{content:'The lantern sways in a loop.'},finish_reason:'stop'}]});
     if (process.env.CHECK_REGEN) {
       if (requests.length === 16) return story.response(options.signal);
       await new Promise(resolve => setTimeout(resolve, requests.length === 10 ? 700 : 95));
@@ -704,6 +706,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PERSONAS ||
     process.env.CHECK_FILES ||
     process.env.CHECK_LORE ||
+    process.env.CHECK_STAGE ||
     process.env.CHECK_COMFY ||
     process.env.CHECK_HORDE ||
     process.env.CHECK_DIAGNOSTICS ||
@@ -824,7 +827,7 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_AGENTS || process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
+  if (process.env.CHECK_STAGE || process.env.CHECK_AGENTS || process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
     const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer,.game,.canvasResult,.liveView) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
@@ -3082,6 +3085,7 @@ try {
   else if (process.env.CHECK_ACTIVITY) await checkActivity(p,service.core,shot,requests);
   else if (process.env.CHECK_ACCESS) await checkAccess(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_STAGE) await (await import('./stage.mjs')).checkStage(p,service.core,shot,waitForPage,requests);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_HORDE) await checkHorde(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_DIAGNOSTICS) await checkDiagnostics(p, service.core, shot, waitForPage);

@@ -243,6 +243,10 @@ export type ComfyCall = {
   error?: string;
   at: number;
 };
+export type StageReaction = {
+  id:string;room:string;asset:string;enabled:boolean;at:number;
+  trigger:'idle'|'writing'|'reply';phrase:string;
+};
 export type MediaAsset = {
   id: string;
   room: string;
@@ -897,6 +901,7 @@ export type Data = {
   diagnostics?: DiagnosticState;
   };
   media?: MediaAsset[];
+  reactions?:StageReaction[];
   diagnostics?: DiagnosticState;
   rooms: Room[];
   trashedRooms: { id: string; token: string; at: number; name: string; chats: number }[];

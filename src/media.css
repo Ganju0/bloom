@@ -549,3 +549,24 @@
 .phone .pop.mediaInspector button:has(> svg:only-child) {
   min-width: 44px;
 }
+
+.roomStage {
+  position:absolute; inset:0 0 var(--taskbar-h); z-index:-1;
+  display:grid; place-items:center; pointer-events:none; overflow:hidden;
+}
+.roomStage video { width:100%; height:100%; object-fit:contain; min-height:0; }
+.desktop .roomStage:has(~ .panes) { right:min(var(--width),55%); }
+main[data-game-fullscreen=true] .roomStage { display:none; }
+.stageEditor label { display:grid; gap:5px; }
+.stageEditor .mediaFull { max-height:min(31dvh,300px); }
+.stageEditor :is(textarea,select,input) { width:100%; min-width:0; }
+.stageEditor .mediaActions button { flex:1 1 auto; overflow-wrap:anywhere; white-space:normal; }
+.stageEditor .stageCue { display:flex; gap:8px; justify-content:space-between; text-align:left; }
+.stageCue span { overflow-wrap:anywhere; }
+.stageCue small { flex:none; }
+.stageEditor > * { flex:none; }
+.stageEditor .stageSave {
+  position:sticky; bottom:0; padding-block:6px; z-index:1;
+  background:var(--bg, #202631); border-radius:12px;
+}
+.stageEditor .stageSave .primary { flex-grow:3; }

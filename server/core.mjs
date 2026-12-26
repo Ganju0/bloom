@@ -24,6 +24,7 @@ import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
 import { comparisons, comparisonSchema, comparisonRounds } from './comparisons.mjs';
 import { personaSchema, personaStore } from './personas.mjs';
 import { validateEdits, validateContextRules, dialogue, summarySource, validSummaries } from './context.mjs';
+import { createStage, stageSchema } from './stage.mjs';
 import { createMediaSystem, mediaSchema } from './media.mjs';
 import {
   createDiagnosticsSystem,
@@ -127,6 +128,7 @@ ${memorySchema}
 ${consistencySchema}
 ${groupSchema}
 ${mediaSchema}
+${stageSchema}
 ${characterSchema}
 ${canvasSchema}
 ${piSchema}
@@ -249,6 +251,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     return { ...grant, active: local || grant.explicit || horde,
       horde, hordeReady: remote.enabled, comfyReady: local && grant.enabled };
   }
+  const stage = createStage({one,all,run});
   const media = createMediaSystem({
     one,
     all,
@@ -862,6 +865,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         },
       },
       media: media.listMedia(),
+      reactions: stage.list(),
       diagnostics: {
         ...diagnostics.getSettings(),
         disclosures: diagnostics.listDisclosures(30),
@@ -4878,6 +4882,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return out;
     } else if (type === 'piDiscardProposal') {
       return piAgent.discardProposal(p.proposalId);
+    } else if (type === 'stageHistory') {
+      getRoom(p.room);
+      return stage.history(p);
+    } else if (type === 'stageSave') {
+      getRoom(p.room);
+      result=transaction(()=>stage.save(p));
     } else if (type === 'mediaShare') {
       result = { asset: media.shareMedia(p.id, p.shared) };
     } else if (type === 'appInstall') {

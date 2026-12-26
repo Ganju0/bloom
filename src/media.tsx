@@ -18,6 +18,7 @@ import {
   type DiagnosticPreview,
   type DiagnosticState,
   type MediaAsset,
+  type StageReaction,
   type Room,
   type StabilityMatrixModel,
   type StabilityMatrixState,
@@ -32,6 +33,8 @@ import {
   HordeModelsTab,
   type HordeFormState,
 } from './horde-studio';
+import { Reactions } from './stage';
+import { modelProvider } from '../server/providers.mjs';
 import './media.css';
 
 type DetailedWorkflow = ComfyWorkflow & { nodes: ComfyNodeInput[]; nodeCount: number };
@@ -851,6 +854,7 @@ function JobFailureDiagnostic({
 }
 
 export function MediaStudio({
+  reactions=[],reduced=false,
   room,
   comfy,
   media,
@@ -861,6 +865,7 @@ export function MediaStudio({
   act,
   requestedDraft,
 }: {
+  reactions?:StageReaction[];reduced?:boolean;
   room: Room;
   comfy: {
     url: string;
@@ -909,6 +914,11 @@ export function MediaStudio({
   const [roomOnly, setRoomOnly] = useState(true);
   const [kindFilter, setKindFilter] = useState<'all' | 'image' | 'video'>('all');
   const [inspectAsset, setInspectAsset] = useState<MediaAsset>();
+  const [clipError,setClipError]=useState('');
+  const [reaction,editReaction]=useState<MediaAsset|'list'>();
+  const clipUpload=useRef<HTMLInputElement>(null);
+  const connection=connections.find(c=>c.id===defaultModel?.connectionId);
+  const promptField=workflow?.bindings.find(b=>b.slot==='prompt');
   const [confirmDeleteMedia, setConfirmDeleteMedia] = useState(false);
   const [galleryItems, setGalleryItems] = useState<MediaAsset[]>([]);
   const [galleryCursor, setGalleryCursor] = useState<string | null>(null);
@@ -1478,7 +1488,7 @@ export function MediaStudio({
                   }}
                 >
                   {a.kind === 'video' ? (
-                    <video src={mediaUrl(a.id)} muted playsInline loop autoPlay />
+                    <video src={mediaUrl(a.id)} muted playsInline loop autoPlay={!reduced && !matchMedia('(prefers-reduced-motion: reduce)').matches} />
                   ) : (
                     <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
                   )}
@@ -1516,6 +1526,23 @@ export function MediaStudio({
               </button>
             ))}
           </div>
+          <div className="row libraryActions">
+            <button onClick={()=>editReaction('list')}>Reactions</button>
+            <button disabled={busy} onClick={()=>clipUpload.current?.click()}>Import video</button>
+            <input hidden ref={clipUpload} aria-label="Import reaction video" type="file" accept="video/webm,video/mp4,video/quicktime"
+              onChange={async e=>{
+                const file=e.target.files?.[0];e.target.value='';
+                if (!file) return;
+                if (!file.type.startsWith('video/')) {setClipError('Choose a video file.');return;}
+                setBusy(true);setClipError('');
+                try {
+                  const saved=await api<MediaAsset>('media-upload?room='+encodeURIComponent(room.id)+'&name='+encodeURIComponent(file.name),file);
+                  setRetry(n=>n+1);setKindFilter('video');editReaction(saved);
+                } catch(err){setClipError((err as Error).message);}
+                finally{setBusy(false);}
+              }}/>
+          </div>
+          {clipError && <small role="alert">{clipError}</small>}
           {galleryError && <p role="alert">{galleryError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button></p>}
           {galleryError && !galleryItems.length ? null : galleryBusy && !galleryItems.length ? <p>Loading gallery…</p> : !galleryItems.length ? (
             <p>No saved media yet.</p>
@@ -1931,6 +1958,16 @@ export function MediaStudio({
         </div>
       </Pages>
 
+      {reaction && <Reactions room={room.id} clips={reactions} video={reaction==='list'?undefined:reaction}
+        model={connection && defaultModel ? {connection:connection.id,model:defaultModel.modelId,
+          url:connection.url,provider:modelProvider(connection,defaultModel.modelId)}:undefined}
+        reduced={reduced} close={()=>editReaction(undefined)}
+        refresh={refresh||(()=>Promise.resolve())}
+        pick={()=>{editReaction(undefined);setRoomOnly(true);setKindFilter('video');}}
+        create={workflow && promptField?prompt=>{
+          if (dirtyRef.current && currentValues[promptField.key] && !confirm('Replace the prompt in Create?')) return;
+          setField(promptField.key,prompt);setBackend('comfy');editReaction(undefined);showCreate(n=>n+1);
+        }:undefined}/>}
       {mapperPop && (
         <Pop title="Workflow UI" close={() => setMapperPop('')}>
           <WorkflowMapper workflowId={mapperPop} act={act} close={() => setMapperPop('')} />
@@ -1953,6 +1990,8 @@ export function MediaStudio({
                 alt={inspectAsset.prompt || 'Media asset'}
               />
             )}
+            {inspectAsset.kind==='video' && (inspectAsset.room===room.id || inspectAsset.sharedGlobal) &&
+              <button className="primary" onClick={()=>{editReaction(inspectAsset);setInspectAsset(undefined);}}>Use as reaction</button>}
             {inspectAsset.prompt && <div className="memoryText">{inspectAsset.prompt}</div>}
             <small>
               {inspectAsset.kind} · {Math.round(inspectAsset.sizeBytes / 1024).toLocaleString()} KB ·{' '}

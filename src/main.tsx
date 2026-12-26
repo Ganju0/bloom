@@ -49,6 +49,7 @@ import {
 } from './api';
 import { Appearance, Characters, History, Models, Monitor, ModelList } from './apps';
 import { MediaStudio } from './media';
+import { RoomStage } from './stage';
 import { LlamaSwapApp } from './llamaswap';
 import { Agents } from './agents';
 import { Ovis } from './ovis';
@@ -1924,6 +1925,9 @@ function Bloom() {
       case 'media':
         return (
           <MediaStudio
+            key={room.id}
+            reactions={data.reactions?.filter(r=>r.room===room.id)}
+            reduced={prefs.reduced}
             requestedDraft={requestedDraft}
             room={room}
             comfy={data.comfy || { url: '', workflows: [], jobs: [] }}
@@ -2713,6 +2717,9 @@ function Bloom() {
       {look.scene && (
         <div className="atmosphere" data-scene={look.scene} aria-hidden="true" />
       )}
+      {data.reactions?.some(r=>r.room===rid && r.enabled) && <RoomStage key={rid}
+        clips={data.reactions.filter(r=>r.room===rid)} thread={thread} reduced={prefs.reduced}
+        writing={data.jobs.some(j=>j.chat===thread.chat.id && j.status==='running')}/>}
       {resolved.decoration && !prefs.reduced && (
         <DecorationFrame
           key={resolved.decoration.revision + ':' + rid + ':' + (id || '')}
