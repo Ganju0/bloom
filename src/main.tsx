@@ -13,7 +13,7 @@ import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
-import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
+import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
@@ -275,6 +275,7 @@ function Bloom() {
   }
   if (room?.id) lastEffectiveRoomRef.current = room.id;
   const wasSplitRef = useRef(false);
+  const wasMobileRef = useRef(mobile);
   const splitBaselineRef = useRef<Map<string, string>>(new Map());
   const splitEditedWinsRef = useRef<Set<string>>(new Set());
 
@@ -392,7 +393,9 @@ function Bloom() {
 
   // Persist current chat's desktop window arrangement whenever windows, chat frames, or chatOpen change.
   useEffect(() => {
-    if (mobile || !id || arrangementChat !== id) return;
+    const wasMobile = wasMobileRef.current;
+    wasMobileRef.current = mobile;
+    if (!shouldPersistWindowArrangement({ mobile, wasMobile, chatId: id, arrangementChat })) return;
     if (pendingSplitExitRef.current) {
       pendingSplitExitRef.current = false;
       return;

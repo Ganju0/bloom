@@ -64,15 +64,17 @@ export async function checkFiles(p,core,shot) {
   await app.getByText(/bytes verified on the server/).waitFor();
   const doc=await core.action('readFile',{name:'Moon gate.md'});
   await text('File contents').fill('From phone');
+  // Transient desktop widths during phone capture() must not pollute saved desktop arrangements.
+  const savedArrangements=await p.evaluate(()=>JSON.parse(localStorage.getItem('bloom-a.windowArrangements')||'{}'));
+  assert.deepEqual(savedArrangements,{});
   // A second tab uses the same HTTP handlers while the phone holds an edit.
   const laptop=await p.context().newPage();
   laptop.setDefaultTimeout(4000);
   await laptop.setViewportSize({width:1366,height:820});
   await laptop.goto('https://127.0.0.1:3003/');
-  const files=laptop.getByRole('button',{name:'Files',exact:true}).first();
   await laptop.getByRole('button',{name:'Apps',exact:true}).waitFor();
-  if(!await files.isVisible()) await laptop.getByRole('button',{name:'Apps',exact:true}).click();
-  await files.click();
+  await laptop.getByRole('button',{name:'Apps',exact:true}).click();
+  await laptop.locator('.pop .appgrid').getByRole('button',{name:'Files',exact:true}).click();
   await laptop.locator('.fileApp .results button').filter({hasText:doc.name}).click();
   await laptop.getByLabel('File contents',{exact:true}).fill('From laptop');
   await laptop.locator('.fileApp').getByRole('button',{name:'Save',exact:true}).click();
