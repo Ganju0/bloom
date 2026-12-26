@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCore } from '../server/core.mjs';
-import { parameters, parseJsonSchema, parseLogitBias } from '../server/providers.mjs';
+import {
+  clampSamplerValue,
+  maximum,
+  minimum,
+  parameters,
+  parseJsonSchema,
+  parseLogitBias,
+} from '../server/providers.mjs';
+import { profile, tuningDefaults, tuningFor } from '../src/api.ts';
 
 test('json_schema translates to response_format for chat, omits invalid schemas and raw continuations', () => {
   const schemaText = JSON.stringify({
@@ -135,4 +143,101 @@ test('auxiliary title and summary jobs strip json_schema, logit_bias, and banned
     assert.equal(last.logit_bias, undefined, `${mode} must omit logit_bias`);
     assert.equal(last.banned_strings, undefined, `${mode} must omit banned_strings`);
   }
+});
+
+test('parameters rejects out-of-range numeric sampler values and non-integer integer-step fields', () => {
+  // High and low out-of-range values are omitted, never forwarded on the wire
+  assert.deepEqual(
+    parameters('compatible', {
+      temperature: 5,
+      top_p: 7,
+      max_tokens: 999999,
+      presence_penalty: 3,
+      frequency_penalty: -3,
+      top_k: 201,
+      min_p: -0.1,
+      seed: -5,
+    }),
+    {},
+  );
+  assert.deepEqual(
+    parameters('compatible', { temperature: -1, top_p: -0.5, max_tokens: 0, top_k: 40.5 }),
+    {},
+  );
+  assert.deepEqual(
+    parameters('llamacpp', {
+      mirostat: 2,
+      mirostat_tau: 99,
+      mirostat_eta: 5,
+      dry_base: 0.5,
+      reasoning_budget: 999999,
+    }),
+    { mirostat: 2 },
+  );
+  assert.deepEqual(parameters('openrouter', { reasoning_budget: 999999 }), {});
+
+  // Boundary in-range values still pass through cleanly
+  assert.deepEqual(
+    parameters('compatible', {
+      temperature: 2,
+      top_p: 1,
+      max_tokens: 65536,
+      presence_penalty: -2,
+      frequency_penalty: 2,
+      top_k: 200,
+      min_p: 0,
+      seed: 0,
+    }),
+    {
+      temperature: 2,
+      top_p: 1,
+      max_tokens: 65536,
+      presence_penalty: -2,
+      frequency_penalty: 2,
+      top_k: 200,
+      min_p: 0,
+      seed: 0,
+    },
+  );
+  assert.equal(minimum('compatible', 'temperature'), 0);
+  assert.equal(maximum('temperature'), 2);
+  assert.equal(clampSamplerValue('compatible', 'temperature', 5), 2);
+  assert.equal(clampSamplerValue('compatible', 'temperature', -1), 0);
+  assert.equal(clampSamplerValue('vllm', 'top_p', 0), 0.01);
+  assert.equal(clampSamplerValue('compatible', 'top_k', 40.7), 41);
+  assert.equal(clampSamplerValue('compatible', 'temperature', Number.NaN), undefined);
+});
+
+test('tuningFor and profile clamp persisted out-of-range numeric sampler values on load', () => {
+  const dirty = {
+    ...tuningDefaults,
+    temperature: 5,
+    top_p: 7,
+    top_k: 999,
+    max_tokens: 100000,
+    presence_penalty: -9,
+    context: 100,
+    autoContext: false,
+  };
+  const loaded = tuningFor('compatible', dirty);
+  assert.equal(loaded.temperature, 2);
+  assert.equal(loaded.top_p, 1);
+  assert.equal(loaded.top_k, 200);
+  assert.equal(loaded.max_tokens, 65536);
+  assert.equal(loaded.presence_penalty, -2);
+  assert.equal(loaded.context, 512);
+
+  // Provider-specific minimum is enforced on load (vllm top_p >= 0.01)
+  const vllmLoaded = tuningFor('vllm', { ...tuningDefaults, top_p: 0, temperature: -1 });
+  assert.equal(vllmLoaded.top_p, 0.01);
+  assert.equal(vllmLoaded.temperature, 0);
+
+  // profile() also clamps even if called directly with an un-normalized Tuning object
+  const prof = profile('conn1:mock-chat', dirty);
+  assert.equal(prof.params.temperature, 2);
+  assert.equal(prof.params.top_p, 1);
+  assert.equal(prof.params.top_k, 200);
+  assert.equal(prof.params.max_tokens, 65536);
+  assert.equal(prof.reserve, 65536);
+  assert.equal(prof.context, 512);
 });

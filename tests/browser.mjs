@@ -932,7 +932,7 @@ async function checkSummary() {
   const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
   const draft =
     'Private draft ' +
-    'scene '.repeat(1800) +
+    'scene '.repeat(1900) +
     'The conductor waves from the window. Keep the blue notebook sealed until Sakura meets the stationmaster.';
   await chat.fill(draft);
   const summarize = p.getByRole('button', { name: 'Summarize first half', exact: true });

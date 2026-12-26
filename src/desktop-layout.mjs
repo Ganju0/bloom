@@ -249,3 +249,16 @@ export function titleOfHtml(content, fallback = 'Canvas') {
   const cleaned = m?.[1]?.replace(/\s+/g, ' ').trim();
   return cleaned ? cleaned.slice(0, 48) : fallback;
 }
+
+/**
+ * Decide whether the desktop window-arrangement persist effect should write to storage.
+ * Skips writes in mobile mode, on the immediate mobile -> desktop viewport transition
+ * (so transient desktop widths of a mobile page do not pollute or wipe saved desktop layouts),
+ * or before the active chat's arrangement has finished initializing.
+ * @param {{ mobile: boolean; wasMobile: boolean; chatId: string; arrangementChat: string }} state
+ * @returns {boolean}
+ */
+export function shouldPersistWindowArrangement({ mobile, wasMobile, chatId, arrangementChat }) {
+  if (mobile || wasMobile) return false;
+  return !!chatId && arrangementChat === chatId;
+}

@@ -2361,3 +2361,51 @@ test('stopping a repeated regen at the second job keeps the first new reply', as
   assert.equal(thread.turns.find(t=>t.id===thread.chat.leaf).content,'Answer 2');
   assert.equal(thread.turns.length,4);
 });
+
+test('deleteNote removes a room note, enforces stale-edit protection, emits sync, and isolates rooms', async (t) => {
+  const changes = [];
+  const { core } = await setup(t, async () => reply('ok'), {
+    changed: (chat, event) => changes.push({ chat, event }),
+  });
+  const roomA = core.state().rooms[0].id;
+  const { room: roomB } = await core.action('room', { name: 'Room B', greeting: 'Hi from B' });
+  const noteA = await core.action('note', { room: roomA, title: 'A note', body: 'Initial A' });
+  const noteB = await core.action('note', { room: roomB, title: 'B note', body: 'Initial B' });
+
+  await assert.rejects(core.action('deleteNote', { room: roomA }), /saved note/i);
+  await assert.rejects(core.action('deleteNote', { id: noteA.id }), /saved note/i);
+  await assert.rejects(
+    core.action('deleteNote', { id: noteA.id, room: 'missing-room', base: noteA }),
+    /Room not found/i,
+  );
+  // Room isolation: deleting Room B's note using Room A's id must fail and leave Room B untouched
+  await assert.rejects(
+    core.action('deleteNote', { id: noteB.id, room: roomA, base: noteB }),
+    /not found/i,
+  );
+  assert.ok(core.state().notes.some((n) => n.id === noteB.id && n.room === roomB));
+
+  // Stale-edit protection: editing noteA invalidates deleting with the old base (or without base)
+  const updatedA = await core.action('note', { ...noteA, base: noteA, body: 'Updated A' });
+  await assert.rejects(
+    core.action('deleteNote', { id: noteA.id, room: roomA }),
+    /changed/i,
+  );
+  await assert.rejects(
+    core.action('deleteNote', { id: noteA.id, room: roomA, base: noteA }),
+    /changed/i,
+  );
+  assert.equal(core.state().notes.find((n) => n.id === noteA.id)?.body, 'Updated A');
+
+  // Valid delete succeeds, emits sync, removes noteA only, and rejects repeat delete
+  const beforeChanges = changes.length;
+  const receipt = await core.action('deleteNote', { id: noteA.id, room: roomA, base: updatedA });
+  assert.deepEqual(receipt, { deleted: true, id: noteA.id, room: roomA });
+  assert.ok(changes.length > beforeChanges, 'deleteNote should emit a sync change');
+  assert.ok(!core.state().notes.some((n) => n.id === noteA.id));
+  assert.ok(core.state().notes.some((n) => n.id === noteB.id && n.room === roomB && n.body === 'Initial B'));
+  await assert.rejects(
+    core.action('deleteNote', { id: noteA.id, room: roomA, base: updatedA }),
+    /not found/i,
+  );
+});

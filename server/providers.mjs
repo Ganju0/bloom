@@ -163,12 +163,75 @@ export function providerName(id, fallback = '') {
   return Object.hasOwn(providers, id) ? providers[id].name : id;
 }
 
-export function minimum(id, key, fallback = -Infinity) {
+/** @type {Record<string, readonly [number, number, number]>} */
+export const samplerBounds = {
+  temperature: [0, 2, 0.01],
+  min_p: [0, 1, 0.01],
+  top_p: [0, 1, 0.01],
+  top_k: [0, 200, 1],
+  nsigma: [0, 5, 0.05],
+  adaptive_target: [0, 1, 0.01],
+  adaptive_decay: [0, 1, 0.01],
+  dynatemp_range: [0, 2, 0.01],
+  dynatemp_exponent: [0, 5, 0.01],
+  xtc_probability: [0, 1, 0.01],
+  xtc_threshold: [0, 1, 0.01],
+  max_tokens: [1, 65536, 1],
+  seed: [0, maxSeed, 1],
+  repeat_penalty: [0, 2, 0.01],
+  repeat_last_n: [-1, 8192, 1],
+  presence_penalty: [-2, 2, 0.01],
+  frequency_penalty: [-2, 2, 0.01],
+  dry_multiplier: [0, 5, 0.01],
+  dry_base: [1, 4, 0.01],
+  dry_allowed_length: [0, 32, 1],
+  dry_penalty_last_n: [-1, 8192, 1],
+  reasoning_budget: [-1, 32768, 1],
+  mirostat_tau: [0.1, 10, 0.1],
+  mirostat_eta: [0.01, 1, 0.01],
+};
+
+/**
+ * @param {string} id
+ * @param {string} key
+ * @param {number} [fallback]
+ * @returns {number}
+ */
+export function minimum(id, key, fallback = undefined) {
   if (id === 'tabbyapi' && ['frequency_penalty', 'presence_penalty'].includes(key)) return 0;
   if (key === 'repeat_penalty' && ['tabbyapi', 'vllm', 'sglang', 'openrouter'].includes(id))
     return 0.01;
   if (key === 'top_p' && ['vllm', 'sglang'].includes(id)) return 0.01;
-  return fallback;
+  if (fallback !== undefined) return fallback;
+  return Object.hasOwn(samplerBounds, key) ? samplerBounds[key][0] : -Infinity;
+}
+
+/**
+ * @param {string} key
+ * @param {number} [fallback]
+ * @returns {number}
+ */
+export function maximum(key, fallback = undefined) {
+  if (fallback !== undefined) return fallback;
+  return Object.hasOwn(samplerBounds, key) ? samplerBounds[key][1] : Infinity;
+}
+
+/**
+ * Clamp a numeric sampler value into its canonical [min, max] bounds (and integer step if applicable).
+ * Returns undefined when the value is not a finite number.
+ * @param {string} id
+ * @param {string} key
+ * @param {unknown} value
+ * @returns {number | undefined}
+ */
+export function clampSamplerValue(id, key, value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return undefined;
+  if (!Object.hasOwn(samplerBounds, key)) return num;
+  const [baseMin, max, step] = samplerBounds[key];
+  const min = id ? minimum(id, key, baseMin) : baseMin;
+  const clamped = Math.min(max, Math.max(min, num));
+  return step === 1 ? Math.round(clamped) : clamped;
 }
 
 const allSamplers = {
@@ -251,7 +314,12 @@ export function parameters(id, values, continuing = false, supported = undefined
     ? (values.reasoning_effort.trim().toLowerCase() === 'xhigh' ? 'max' : values.reasoning_effort.trim().toLowerCase())
     : '';
   const effort = THINKING_LEVELS.includes(rawEffort) ? rawEffort : undefined;
-  const hasBudget = Number.isFinite(values.reasoning_budget) && values.reasoning_budget > 0;
+  const maxBudget = maximum('reasoning_budget');
+  const hasBudget =
+    Number.isFinite(values.reasoning_budget) &&
+    Number.isInteger(values.reasoning_budget) &&
+    values.reasoning_budget > 0 &&
+    values.reasoning_budget <= maxBudget;
   const result = {};
   const thinking = allowed.chat_template_kwargs
     ? values.chat_template_kwargs?.enable_thinking
@@ -269,7 +337,7 @@ export function parameters(id, values, continuing = false, supported = undefined
   if (id === 'openrouter' && !continuing && allowed.reasoning_budget) {
     const budget = values.reasoning_budget;
     if (thinking === false || budget === 0) result.reasoning = { enabled: false };
-    else if (Number.isFinite(budget) && budget > 0) result.reasoning = { max_tokens: budget };
+    else if (hasBudget) result.reasoning = { max_tokens: budget };
     else if (effort) result.reasoning = { effort };
     else if (thinking === true) result.reasoning = { enabled: true };
   }
@@ -327,11 +395,21 @@ export function parameters(id, values, continuing = false, supported = undefined
     } else if (key === 'mirostat') {
       if ([0, 1, 2].includes(value)) result[field] = value;
     } else if (key === 'mirostat_tau' || key === 'mirostat_eta') {
-      if ([1, 2].includes(result.mirostat) && Number.isFinite(value) && value > 0)
+      if (
+        [1, 2].includes(result.mirostat) &&
+        Number.isFinite(value) &&
+        value >= minimum(id, key) &&
+        value <= maximum(key)
+      )
         result[field] = value;
     } else if (key === 'reasoning_budget_message') {
       if (typeof value === 'string' && value.trim()) result[field] = value;
-    } else if (Number.isFinite(value) && value >= minimum(id, key)) {
+    } else if (
+      Number.isFinite(value) &&
+      value >= minimum(id, key) &&
+      value <= maximum(key) &&
+      (!Object.hasOwn(samplerBounds, key) || samplerBounds[key][2] !== 1 || Number.isInteger(value))
+    ) {
       if (key === 'max_tokens' && continuing) result.max_tokens = value;
       else if (key === 'top_k' && id === 'sglang' && value === 0) result.top_k = -1;
       else result[field] = value;

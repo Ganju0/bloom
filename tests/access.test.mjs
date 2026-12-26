@@ -213,3 +213,33 @@ test('a new grant cannot unlock a call from a model that was offered only memory
   assert.equal(f.expected().length,1);
   assert.ok(!f.requests.some(req=>req.tools?.some(t=>t.function.name==='notes_list')));
 });
+
+test('deleting a room note hides it from notes_list, invalidates receipts, and prunes explicit grants',async t=>{
+  const f=await fixture(t);
+  await f.grant('chat');
+  f.script(body=>{
+    const r=results(body);
+    if(!r.length) return tools(call('notes_list'));
+    if(r.length===1) {
+      const {id,revision}=r[0].notes[0];
+      return tools(call('notes_read',{id,revision}));
+    }
+    return reply;
+  });
+  await f.send();await f.done();
+  const [read,list]=f.thread().appActivity;
+  assert.deepEqual(await f.act('noteReceipt',{receipt:read.receipt,chat:f.chat}),[{title:'Map',content:'Moon gate'}]);
+  assert.deepEqual(await f.act('noteReceipt',{receipt:list.receipt,chat:f.chat}),[{title:'Map'}]);
+
+  await f.act('deleteNote',{id:f.selected.id,room:f.room,base:f.selected});
+  assert.deepEqual(await f.act('noteReceipt',{receipt:read.receipt,chat:f.chat}),[{changed:true}]);
+  assert.deepEqual(await f.act('noteReceipt',{receipt:list.receipt,chat:f.chat}),[{changed:true}]);
+  assert.deepEqual(f.expected(),[]);
+
+  await f.act('notesAccess',{room:f.room,chat:f.chat,scope:'room',allNotes:true});
+  f.script(body=>results(body).length ? reply : tools(call('notes_list')));
+  await f.send();await f.done();
+  const listed=results(f.requests.at(-1))[0].notes;
+  assert.ok(!listed.some(n=>n.id===f.selected.id));
+  assert.ok(listed.some(n=>n.id===f.secret.id));
+});

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
 
 test('Palette sampling is repeatable across 120 synthetic color gradients and neutral art', async () => {
   const { outputFiles } = await build({
@@ -54,4 +55,21 @@ test('Palette sampling is repeatable across 120 synthetic color gradients and ne
   const [r, g, b] = [1, 3, 5].map((off) => parseInt(rose.slice(off, off + 2), 16));
   assert.ok(r > b && r > g, 'Expected warm rose accent rather than sky blue, got ' + rose);
   assert.ok(r < 245, 'Expected calm glass accent rather than neon stretch, got ' + rose);
+});
+
+test('Room glass pressed-button color override excludes .primary buttons', () => {
+  const css = readFileSync('src/style.css', 'utf8');
+  const pressedIdx = css.indexOf("button[aria-pressed='true'],");
+  const primaryIdx = css.indexOf('button.primary,');
+  assert.ok(pressedIdx !== -1 && primaryIdx > pressedIdx, 'button.primary must follow button[aria-pressed=true]');
+  assert.match(
+    css,
+    /button\.primary,[\s\S]*?color:\s*var\(--ink-on-accent,\s*#151416\)/,
+    'button.primary should use --ink-on-accent for text contrast',
+  );
+  assert.match(
+    css,
+    /\[data-glass='room'\]\s*:is\([^)]*button\[aria-pressed='true'\]:not\([^)]*\.primary[^)]*\)/,
+    'Room glass pressed-button color-mix rule must exclude .primary',
+  );
 });

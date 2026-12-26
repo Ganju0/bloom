@@ -62,6 +62,7 @@ import {
   clampWindowRect,
   normalizeWindowArrangement,
   serializeWindowArrangement,
+  shouldPersistWindowArrangement,
 } from '../src/desktop-layout.mjs';
 
 test('clampWindowRect fits oversized or offscreen saved rects inside a smaller viewport', () => {
@@ -150,4 +151,31 @@ test('multiple coexisting temporary canvas window IDs parse, title, and tile cle
   const rects = gridRects(2, 1200, 800, 2);
   assert.equal(rects.length, 2);
   assert.ok(rects[0].x + rects[0].w <= rects[1].x);
+});
+
+test('shouldPersistWindowArrangement skips mobile mode and immediate mobile-to-desktop transitions', () => {
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: true, wasMobile: true, chatId: 'c1', arrangementChat: 'c1' }),
+    false,
+  );
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: true, chatId: 'c1', arrangementChat: 'c1' }),
+    false,
+  );
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: true, wasMobile: false, chatId: 'c1', arrangementChat: 'c1' }),
+    false,
+  );
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: 'c1', arrangementChat: '' }),
+    false,
+  );
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: '', arrangementChat: '' }),
+    false,
+  );
+  assert.equal(
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: 'c1', arrangementChat: 'c1' }),
+    true,
+  );
 });
