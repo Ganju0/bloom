@@ -124,7 +124,7 @@ export function truncateBashOutput(fullText, prefix = 'bloom-pi-bash') {
 
 export async function execHostBash({
   command,
-  cwd,
+  cwd = undefined,
   defaultCwd = defaultHostCwd(),
   timeoutSeconds = 120,
   background = false,
@@ -300,7 +300,7 @@ export async function readHostFile({
   path: rawPath,
   offset = 1,
   limit = 200,
-  cwd,
+  cwd = undefined,
   defaultCwd = defaultHostCwd(),
 }) {
   if (!String(rawPath ?? '').trim()) throw new Error('path is required.');
@@ -381,7 +381,7 @@ export async function readHostFile({
 export async function writeHostFile({
   path: rawPath,
   content,
-  cwd,
+  cwd = undefined,
   defaultCwd = defaultHostCwd(),
 }) {
   if (!String(rawPath ?? '').trim()) throw new Error('path is required.');
@@ -432,7 +432,7 @@ function buildCompactDiff(beforeText, afterText, maxBytes = 4096) {
   return Buffer.from(joined, 'utf8').subarray(0, maxBytes).toString('utf8') + '\n... [diff preview truncated]';
 }
 
-export function applyTextPatch(originalRaw, { oldText, newText, edits, label = 'document' } = {}) {
+export function applyTextPatch(originalRaw, { oldText = undefined, newText = undefined, edits = undefined, label = 'document' } = {}) {
   const rawList =
     Array.isArray(edits) && edits.length > 0
       ? edits
@@ -524,7 +524,7 @@ export async function editHostFile({
   oldText,
   newText,
   edits,
-  cwd,
+  cwd = undefined,
   defaultCwd = defaultHostCwd(),
 }) {
   if (!String(rawPath ?? '').trim()) throw new Error('path is required.');

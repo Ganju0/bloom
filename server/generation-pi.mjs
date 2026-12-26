@@ -1,0 +1,181 @@
+// @ts-check
+import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { execHostBash, defaultHostCwd, readHostFile, writeHostFile, editHostFile } from './pi-host-tools.mjs';
+
+export function createPiTool({ toolOptions, installedApps, getRoom, all, recordCanvasRun, piAgent }) {
+  return async function executePi({ fn, args, parseError, overBudget, offered }, { chat, answer, controller, conn, profile }) {
+    let payload, entryLog;
+    let stateChanged = false;
+    const isWebAppPiTool =
+      fn === 'pi_list_webapps' || fn === 'pi_read_webapp' || fn === 'pi_edit_webapp' || fn === 'pi_build_webapp';
+    if (parseError) {
+      payload = { error: parseError };
+      entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+    } else if (isWebAppPiTool && installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+      payload = { error: 'Web apps and Canvas are paused.' };
+      entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+    } else if (!toolOptions(chat.room)?.pi_webapps) {
+      payload = { error: 'Pi Agent & shell is turned off for this character.' };
+      entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+    } else if (overBudget) {
+      payload = { error: 'Tool call limit reached for this turn.' };
+      entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+    } else if (!offered) {
+      payload = { error: 'This action was not offered for this reply.' };
+      entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+    } else {
+      try {
+        if (fn === 'pi_bash') {
+          const res = await execHostBash({
+            command: args.command,
+            cwd: args.cwd || defaultHostCwd(),
+            defaultCwd: defaultHostCwd(),
+            timeoutSeconds: args.timeout,
+            background: Boolean(args.background),
+            signal: controller.signal,
+          });
+          payload = res;
+          entryLog = {
+            tool: fn,
+            status: 'ok',
+            background: Boolean(args.background),
+            exitCode: Number.isInteger(res.exit_code) ? res.exit_code : undefined,
+            at: Date.now(),
+          };
+        } else if (fn === 'pi_read') {
+          payload = await readHostFile({
+            path: args.path,
+            offset: args.offset,
+            limit: args.limit,
+            defaultCwd: defaultHostCwd(),
+          });
+          entryLog = { tool: fn, status: 'ok', at: Date.now() };
+        } else if (fn === 'pi_write') {
+          payload = await writeHostFile({
+            path: args.path,
+            content: args.content,
+            defaultCwd: defaultHostCwd(),
+          });
+          entryLog = { tool: fn, status: 'ok', at: Date.now() };
+        } else if (fn === 'pi_edit') {
+          payload = await editHostFile({
+            path: args.path,
+            oldText: args.oldText,
+            newText: args.newText,
+            edits: args.edits,
+            defaultCwd: defaultHostCwd(),
+          });
+          entryLog = { tool: fn, status: 'ok', at: Date.now() };
+        } else if (fn === 'pi_task') {
+          const roomCard = getRoom(chat.room).card;
+          payload = await piAgent.runTask({
+            room: chat.room,
+            roomName: roomCard.name || 'Room',
+            chatId: chat.id,
+            turnId: answer,
+            actorName: roomCard.name || 'Character',
+            goal: args.goal,
+            cwd: args.cwd || defaultHostCwd(),
+            conn,
+            baseProfile: profile,
+            signal: controller.signal,
+          });
+          entryLog = { tool: fn, status: 'ok', at: Date.now() };
+        } else if (fn === 'pi_list_webapps') {
+          const appsList = all(
+            `SELECT a.id, a.title, a.description, a.version, a.updated_at,
+                    (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count
+             FROM vault_apps a
+             WHERE a.room = ? AND a.deleted_at IS NULL
+             ORDER BY a.updated_at DESC`,
+            chat.room,
+          ).map((r) => ({
+            appId: r.id,
+            title: r.title,
+            description: r.description || '',
+            version: r.version,
+            bundleFiles: Number(r.file_count || 0),
+            updatedAt: r.updated_at,
+          }));
+          payload = { count: appsList.length, webApps: appsList };
+          entryLog = { tool: fn, status: 'ok', summary: `${appsList.length} web app${appsList.length === 1 ? '' : 's'}`, at: Date.now() };
+        } else if (fn === 'pi_read_webapp') {
+          payload = piAgent.readRoomWebApp({
+            room: chat.room,
+            appId: args.appId,
+            file: args.file,
+            map: Boolean(args.map),
+            offset: args.offset,
+            limit: args.limit,
+          });
+          entryLog = { tool: fn, status: 'ok', summary: `Read web app · ${payload.title} (${payload.file})`, at: Date.now() };
+        } else if (fn === 'pi_edit_webapp') {
+          const roomCard = getRoom(chat.room).card;
+          const updatedApp = piAgent.editRoomWebApp({
+            room: chat.room,
+            chatId: chat.id,
+            turnId: answer,
+            actorName: roomCard.name || 'Character',
+            appId: args.appId,
+            file: args.file,
+            oldText: args.oldText,
+            newText: args.newText,
+            edits: args.edits,
+            content: args.content,
+            deleteFile: Boolean(args.deleteFile),
+            title: args.title,
+            summary: args.summary,
+          });
+          payload = updatedApp;
+          recordCanvasRun();
+          stateChanged = true;
+          entryLog = {
+            tool: fn,
+            status: 'saved',
+            summary: `Edited web app · ${updatedApp.title} (v${updatedApp.version})`,
+            at: Date.now(),
+          };
+        } else if (fn === 'pi_build_webapp') {
+          const roomCard = getRoom(chat.room).card;
+          const delegated = await piAgent.runDelegated({
+            room: chat.room,
+            roomName: roomCard.name || 'Room',
+            chatId: chat.id,
+            turnId: answer,
+            actorName: roomCard.name || 'Character',
+            action: args.action,
+            appId: args.appId,
+            title: args.title,
+            goal: args.goal,
+            conn,
+            baseProfile: profile,
+            signal: controller.signal,
+          });
+          payload = delegated;
+          recordCanvasRun();
+          if (delegated.status === 'installed') stateChanged = true;
+          entryLog = {
+            tool: fn,
+            status: delegated.status === 'installed' ? 'saved' : delegated.status === 'proposed' ? 'proposed' : 'ok',
+            summary:
+              delegated.status === 'installed'
+                ? `${delegated.kind === 'create' ? 'Installed web app' : 'Updated web app'} · ${delegated.title}`
+                : delegated.status === 'proposed'
+                  ? `${delegated.kind === 'create' ? 'Proposed web app' : 'Proposed update'} · ${delegated.title}`
+                  : 'Pi finished without saving a web app',
+            at: Date.now(),
+          };
+        } else {
+          payload = { error: 'Unknown Pi tool: ' + fn };
+          entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
+        }
+      } catch (toolError) {
+        if (controller.signal.aborted) controller.signal.throwIfAborted();
+        const msg = toolError instanceof Error ? toolError.message : String(toolError);
+        payload = { error: msg };
+        entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
+      }
+    }
+    return {payload, entryLog, stateChanged};
+  };
+}

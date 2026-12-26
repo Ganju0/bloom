@@ -2119,6 +2119,7 @@ async function checkDefault() {
   await p.locator('.ovisPages').waitFor({ state: 'hidden' });
   await click('Chat');
   await p.setViewportSize({ width: 1280, height: 720 });
+  await p.locator('main.desktop').waitFor();
   await chat.fill('A coffee, please.');
   await chat.press('Enter');
   await p.getByPlaceholder('http://127.0.0.1:8888/v1').fill('http://example.invalid/v1');
