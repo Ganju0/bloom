@@ -74,7 +74,7 @@ export async function checkViews(p,core,shot,requests) {
   await p.goto('https://127.0.0.1:3003/');
   await tap('Chat menu');
   assert.equal(await p.getByRole('button',{name:'Live view',exact:true}).count(),0,'Live view button must stay hidden in Chat menu when no view is hidden');
-  await tap('Dismiss');
+  await tap('Restore chat theme');
   await composer.fill('Create a live view of our journey.');
   await tap('Send');
   await pane.waitFor();

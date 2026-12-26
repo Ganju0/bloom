@@ -31,7 +31,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
       return {
         menuBg: main?.style.getPropertyValue('--menu-bg')?.trim() || '',
         popBg: main?.style.getPropertyValue('--pop-bg')?.trim() || '',
-        wallpaper: main?.style.getPropertyValue('--wallpaper')?.trim() || '',
+        wallpaper: main?.style.getPropertyValue('--wallpaper')?.replaceAll('\\', '').trim() || '',
         glass: main?.getAttribute('data-glass') || '',
       };
     });
@@ -46,6 +46,9 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
     await page.getByRole('button', { name: 'Chats & branches', exact: true }).click();
     await page.locator('.pop button.settingRow', { hasText: title }).first().click();
     await page.locator('.pop').waitFor({ state: 'detached' });
+    // The popover closes before an uncached thread finishes loading.
+    const target = core.state().chats.find(c => c.title === title && c.room === room.id);
+    await page.waitForFunction(({room,id}) => JSON.parse(localStorage.getItem('bloom-a.active'))[room] === id, target);
   };
 
   // 1. Phone 320px: save Room default palette (Catppuccin) and Room default wallpaper
@@ -139,7 +142,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.locator('.pop').waitFor({ state: 'detached' });
 
   await page.waitForFunction(
-    () => (document.querySelector('main')?.style.getPropertyValue('--wallpaper') || '').includes('scope=chat'),
+    () => (document.querySelector('main')?.style.getPropertyValue('--wallpaper') || '').replaceAll('\\', '').includes('scope=chat'),
   );
   const chat3Style = await readStyle();
   assert.equal(chat3Style.menuBg, '#2e3440');
@@ -174,9 +177,20 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   assert.equal((await readStyle()).menuBg, '#282828');
   assert.doesNotMatch((await readStyle()).wallpaper, /scope=chat/);
 
+  const restoreTheme = async () => {
+    assert.equal((await readStyle()).menuBg, '#282828');
+    assert.doesNotMatch((await readStyle()).wallpaper, /scope=chat/);
+    await page.locator('.chat [aria-label="Chat menu"]').first().click();
+    const button = page.getByRole('button', {name:'Restore chat theme', exact:true});
+    await button.waitFor();
+    await shot('restore-chat-theme-320');
+    await button.click();
+    await page.locator('.pop').waitFor({state:'detached'});
+    assert.equal((await readStyle()).menuBg, '#2e3440');
+  };
   // 4. Create Chat 4 from customized Chat 3 -> inherits Room default (Gruvbox), not Chat 3's Nord
   await switchChatMobile('Chat Three');
-  assert.equal((await readStyle()).menuBg, '#2e3440');
+  await restoreTheme();
   assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');
 
   await page.locator('.chat [aria-label="Chat menu"]').first().click();
@@ -190,7 +204,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
 
   // 5. Reload persists Chat 3 override and Chat 1 room default
   await switchChatMobile('Chat Three');
-  assert.equal((await readStyle()).menuBg, '#2e3440');
+  await restoreTheme();
   await page.reload();
   await page.waitForSelector('.composer textarea');
   assert.equal((await readStyle()).menuBg, '#2e3440');
@@ -208,7 +222,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.getByRole('button', { name: 'Reset wallpaper', exact: true }).click();
   await page.locator('.pop').waitFor({ state: 'detached' });
   await page.waitForFunction(
-    () => !(document.querySelector('main')?.style.getPropertyValue('--wallpaper') || '').includes('scope=chat'),
+    () => !(document.querySelector('main')?.style.getPropertyValue('--wallpaper') || '').replaceAll('\\', '').includes('scope=chat'),
   );
   assert.equal((await readStyle()).menuBg, '#2e3440', 'Reset wallpaper must keep Chat 3 palette');
 
@@ -277,13 +291,20 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#073642',
   );
-  await page.locator('.window header button[aria-label^="Close"]').first().click();
+  const settings = page.locator('.window').filter({has:page.locator('.scopeBar')}).first();
+  const original = await settings.elementHandle();
+  const rect = await settings.boundingBox();
 
   // Switch primary pane to Chat One (inherits Gruvbox)
   await page.locator('.chat .tab', { hasText: 'Chat One' }).first().click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#282828',
   );
+
+  assert.ok(await original.evaluate(el=>el.isConnected),'Switching chats must keep Settings mounted');
+  assert.deepEqual(await settings.boundingBox(),rect,'Window geometry survives a tab change');
+  await shot('continuous-desktop-1280');
+  await page.locator('.window header button[aria-label^="Close"]').first().click();
 
   // Open side-by-side split view and open Chat Three in the secondary pane
   await page.getByRole('button', { name: 'Side by side', exact: true }).click();

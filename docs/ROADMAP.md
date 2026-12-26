@@ -1,12 +1,12 @@
 # Bloom A development sequence
 
-**26 December · Owner correction** · Prioritize smooth same-room chat switching and recoverable chat deletion. Preserve the 50-version Canvas limit. Verify a themed conversation, a plain conversation, a new chat and an explicit restore with multiple windows open. Verify Trash across clients, including a stale restore and an active job.
+**26 December · Implemented** · One working desktop per device and room, explicit chat theme restore and recoverable chat deletion. Keep the 50-version Canvas limit. Repeat the [handoff](HANDOFF.md) checks on both physical devices. No broader deletion rollout is implied.
 
 **26 December · Device testing** · [Run Diagnostics on the actual phone and laptop](../README.md#test-on-a-phone-tablet-or-laptop). The owner reports the gap below the 34 px taskbar appears resolved. Verify automatic receipts after refresh, same-tab Ovis history on startup, active work and input requests, the phone keyboard, return to Codex from another Ovis pane and another browser tab, and active harness limits. Check delivery during generation and after reconnect. Run `./test-bloom.sh --checks --matrix DEVICE SAFE_AREA CODEX --reconnect` separately on a provisioned host. Live model requests are always opt-in. [Cleanup checks and remaining gaps](CLEANUP-SPRINT.md) distinguish simulations from physical tests.
 
 ### Next verification on a trusted installation
 
-1. Use the host runner in [the handoff](HANDOFF.md) with an already loaded model. Check the comparison receipts and the disposable Notes and Canvas tool calls. A ComfyUI status read only confirms reachability. Check a real image, a short video, cancellation and recovery in Studio separately.
+1. Host checks passed on local Qwen4. Repeat the host runner in [the handoff](HANDOFF.md) when changing providers. Check the comparison receipts and the disposable Notes and Canvas tool calls. A ComfyUI status read only confirms reachability. Check a real image, a short video, cancellation and recovery in Studio separately.
 2. Try the [combined cleanup](GOAL-LEDGER.md) on the phone and laptop. Start with branch effort, room overrides, reversible changes, selection in two Pi canvases and a video cue that must stay silent when typed by the user.
 3. Review physical typing, keyboard, cross-device Stop and reconnect, including a signed-in Agents session. Keep the broad recovery audit and any change to LAN authentication separate from these checks.
 
@@ -77,7 +77,7 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 2. Check the offered schema in `server/app-tools.mjs`, instructions in `server/prompt.mjs`, actual call and result in `server/core.mjs`, and the saved snapshot in `server/desktop-appearance.mjs`. Compare that snapshot with `src/desktop-appearance.mjs` and `src/main.tsx`. Separate an absent or rejected tool call from a successful write that the client failed to display. Check reduced motion, display-specific wallpaper, switching chats, reload and Undo. Keep private prompts and tokens out of reports.
 3. Fix a reproduced failure with a regression test. Run the [handoff checks](HANDOFF.md). Say which checks used a live provider and physical devices. A mock tool call only verifies the application path.
 
-**Later window work** · Save and restore a window arrangement per conversation. Start with `src/desktop.ts` and the open windows in `src/main.tsx`. Test two chats, a reference pane, restart and phone rotation. Restore windows within the available screen without rerunning actions, changing grants, duplicating messages or losing drafts. Later separate the native composer from transcript visibility. Decorative HTML stays noninteractive. Use Canvas or app windows for controls.
+**Window continuity** · The active device layout follows the room. Only an explicit named restore should change it when moving between conversations. Keep the two panes’ drafts and origins separate.
 
 ### Completed PR · Desktop appearance inheritance
 
@@ -88,7 +88,7 @@ This list supersedes the dated milestones below. The [integration findings](INTE
 3. **Done (Stage 1 · AI desktop styling + Desktop history & Undo)** — Per owner decision (23 December), cosmetic AI desktop styling (`desktop_read`, `desktop_update`) is **enabled by default** on ordinary solo chats with **no per-character permission gate** (globally pausable via **Settings → Apps → Desktop styling**). Models can atomically update palette/theme, font, cards/bubbles, room/shared Gallery or live HTML wallpaper, and a transparent non-interactive ambient HTML decoration overlay (`/api/decoration`, `inert`, `sandbox="allow-scripts"`, `pointer-events: none`, `z-index: -1`, automatically hidden under Reduce motion). Every manual and AI change records lossless versioned snapshots (including binary wallpaper/decoration blobs in `desktop_blobs`) in **Theme & desktop history** (in the main **Wallpaper** popup and **Settings → Theme → Desktop history**) with 1-tap **Undo** and **Restore**. Per owner decision, **Chat menu → Appearance** remains focused on user-controlled chat theming (without a History tab).
 4. **Verified (automated)** — `tests/desktop-appearance.test.mjs` covers 3+1 chat inheritance, restart persistence, cross-room chat/media rejection, stale revision conflicts, separate wallpaper vs desktop reset, default-on AI `desktop_read`/`desktop_update` atomic styling, lossless Undo & Restore across restart, and Pause enforcement. Firefox `CHECK_DESKTOP_APPEARANCE=1 npm run test:browser` verifies 320 px phone zero-overflow, 3+1 chat inheritance, reload persistence, separate `Reset wallpaper` vs `Use room default`, draft preservation, 1280 px desktop split-view isolation, ambient decoration iframe safety attributes, and 320 px Desktop history Undo. Physical phone, laptop, and real-model LAN verification remains due.
 
-Leave window arrangements, taskbar/chrome/composer placement, shared cross-room apps and multiple canvases for subsequent PRs. See [the sequence](#named-desktop-configurations). A radio booth is a future acceptance test. Never build a special radio theme or restore the chat View selector.
+Test room continuity alongside shared apps and independent Canvas windows. See the [desktop plan](PROJECT-PLAN.md).
 
 ### December integration review
 
@@ -175,7 +175,7 @@ Owner exploration · Could a user describe a different approach to character mem
 
 ## Named desktop configurations
 
-23 December · Owner chose C. People and authorized characters can transform any room during normal use, save named arrangements and restore them. On every chat switch, use that chat’s saved environment if present. Otherwise use the room default. A new chat inherits the room default even when created from a conversation with its own desktop. The early Scene renderer was removed at the owner’s request.
+23 December · Owner chose C. People and authorized characters can transform any room during normal use, save named arrangements and restore them. Updated 26 December. Keep the room workspace on chat switches and offer the saved chat look on demand. A new chat inherits the room default even when created from a conversation with its own desktop. The early Scene renderer was removed at the owner’s request.
 
 Owner decision · An authorized character can target Bloom, a room or a conversation within its granted scope. On the first chat-only change, give that chat its own environment. A change to the room default leaves existing chat-specific desktops alone. Restore **Reset desktop** alongside **Reset wallpaper**.
 
@@ -192,7 +192,7 @@ Implementation order after the first appearance PR
 
 | Area | What the implementation does today | Consequence for the next change |
 | --- | --- | --- |
-| Chat and app windows | `src/main.tsx` keeps one open-window list and a shared room surface. `src/desktop.ts` holds geometry for two chat panes. Entering a room resets windows. | Preserve one arrangement per desktop. Keep pane focus separate from changing desktops. Reopen a reference chat without moving the game. |
+| Chat and app windows | One device-local room layout survives ordinary chat changes. Manual named layouts can be restored explicitly. | Verify real-device rotation, split exit and retained app drafts. |
 | Theme and wallpaper | `server/desktop-appearance.mjs` and `src/desktop-appearance.mjs` now persist and resolve 3-tier scoped appearance (`global`, `room`, `chat`) and scoped wallpapers alongside existing room `wallpapers` in SQLite, preserving per-display framing and local accessibility prefs (`uiScale`, `reduced`). | Next: capture window arrangements, taskbar styling, icons, composer styling and HTML decorations alongside appearance, plus Desktop history with Undo. |
 | Installed apps | `server/canvas.mjs` stores one room, current state and optional chat binding per Vault app. `vaultBindChat` in `server/core.mjs` checks the destination room. | Reusing the same app record for several campaigns could mix saves and send to the wrong chat. Separate code and availability from the save, chat destination and permissions. Preserve existing room apps and their saves. |
 | Story state | Inline Canvas saves follow turns. Vault apps have their own version history. Group cloning copies turn-linked game and Live view data. | Reuse turn history where appropriate. Test desktop restore separately from story rewind or app rollback. |
@@ -205,15 +205,15 @@ Implementation order after the first appearance PR
 
 ### Recovery audit
 
-**Deferred by owner.** Keep the goal below. Resume only when this work is explicitly scheduled.
+**Chat recovery implemented.** The wider audit is deferred.
 
-23 December · Owner goal. Record user and AI changes in Desktop history with time, actor, affected scope and Undo. Keep searchable versions. Ordinary deletion moves items to Trash. Permanent removal requires an explicit user action to empty Trash. Retention is unlimited by default. Never expire saved work, backups, revisions, Desktop history or Trash by age or count. Revisit limits only if the owner requests them after using Bloom.
+23 December · Owner goal. Record user and AI changes in Desktop history with time, actor, affected scope and Undo. Keep searchable versions. Ordinary deletion moves items to Trash. Permanent removal requires an explicit user action to empty Trash. Retention is unlimited by default. Preserve saved work, backups, revisions, Desktop history and Trash. The owner approved a 50-version limit per Canvas turn. Revisit limits only if the owner requests them after using Bloom.
 
 | Current evidence | Follow-up |
 | --- | --- |
 | `server/core.mjs` supports `trashRoom` and `recoverRoom`. Card History supports revision comparison and restore. | Keep the whole room recoverable. Verify the impact of emptying Trash on linked chats and assets before shipping a permanent removal action. |
-| `deleteChat` in `server/core.mjs` deletes the chat and its tree backups. | Address this gap first. Restore a branched chat with its revisions, attachments, context, run records and backups after a restart. |
-| `server/canvas.mjs` keeps up to 50 Canvas saves per turn. Vault apps have Trash and code versions. | Remove the cap on stored and accessible versions. Update the cap test in `tests/canvas-vault.test.mjs` to save 51 distinct states on one turn, restart and restore the first. Audit other destructive actions and automatic pruning. Preserve referenced artwork and app versions needed for recovery. |
+| `server/chat-trash.mjs` archives conversations in place. Restore keeps the original ID. Stale tokens cannot purge a newer archive. | Repeat on two devices. Preserve branch, attachment, context and tree backup coverage. |
+| `server/canvas.mjs` keeps up to 50 Canvas saves per turn. Vault apps have Trash and code versions. | Keep the cap and its test. Audit other destructive actions separately. Preserve artwork and app versions needed for recovery. |
 
 Test a Bloom-wide palette change, a room override and a chat override. Undo the room change. Verify that the custom chat stays put and that other inheriting chats return to Bloom’s palette. Desktop history should identify each change without copying private chat contents into the log.
 

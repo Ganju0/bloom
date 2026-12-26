@@ -68,6 +68,7 @@ export type ChatProps = {
   installedApps?: InstalledApp[];
   choices: ModelChoice[];
   canSwitch: boolean;
+  chatTheme?: { active: boolean; toggle: () => void };
   resetThinking?:()=>void;
   changeThinking: (v: string, effort?: string) => void;
   model: string;
@@ -2123,6 +2124,10 @@ export function ChatPane(p: ChatProps) {
                 detail={modelLabel}
                 run={() => go(modelAction)}
               />
+              {p.chatTheme && (
+                <LinkRow icon="Palette" label={p.chatTheme.active ? 'Show room theme' : 'Restore chat theme'}
+                  run={() => { p.chatTheme?.toggle(); closeMenu(); }} />
+              )}
               {p.thinking && (
                 <div className="settingRow thinkingRow" role="group" aria-label="Thinking">
                   {p.resetThinking ? <Btn cls="thinkingReset" icon="RotateCcw" label="Use model thinking default" run={p.resetThinking}/> : <Icon name="Brain" size={18} />}

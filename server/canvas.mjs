@@ -923,7 +923,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     if (!app || app.deleted_at) return null;
     const baseState = readRoomState(app.id, app.room);
     if (!app.branch_linked || !chatId || !leafId) return baseState;
-    const chatRow = one('SELECT id, room FROM chats WHERE id=?', chatId);
+    const chatRow = one('SELECT id, room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', chatId);
     if (!chatRow || chatRow.room !== app.room) return baseState;
     const hit = one(
       `WITH RECURSIVE path(id, depth, trail) AS (
@@ -950,7 +950,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     check(app.branch_linked === 1, 'App is not linked to story branches.');
     check(version === undefined || version === app.version, 'App changed. Reopen it before saving.');
-    const chatRow = one('SELECT id, room FROM chats WHERE id=?', chatId);
+    const chatRow = one('SELECT id, room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', chatId);
     check(chatRow && chatRow.room === roomId, 'Chat does not belong to this room.');
     getTurn(chatId, leafId);
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
@@ -974,7 +974,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const nextFlag = enabled ? 1 : 0;
     const now = Date.now();
     if (seedChatId && seedLeafId) {
-      const chatRow = one('SELECT id, room FROM chats WHERE id=?', seedChatId);
+      const chatRow = one('SELECT id, room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', seedChatId);
       check(chatRow && chatRow.room === roomId, 'Chat does not belong to this room.');
       getTurn(seedChatId, seedLeafId);
     }
@@ -1384,7 +1384,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
        FROM turns t
        JOIN chats c ON c.id = t.chat
        LEFT JOIN games g ON g.turn = t.id
-       WHERE c.room = ? AND t.role = 'assistant' AND t.content LIKE '%html%'
+       WHERE c.room = ? AND c.id NOT IN (SELECT chat FROM chat_trash) AND t.role = 'assistant' AND t.content LIKE '%html%'
        ORDER BY t.at DESC, t.rowid DESC`,
       roomId,
     );

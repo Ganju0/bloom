@@ -126,3 +126,15 @@ test('removing an app ends sharing and preserves a playable chat branch across r
   ]);
   assert.equal(f.requests.length,2);
 });
+
+test('moving a chat to Trash ends one-reply sharing even after immediate restore', async t => {
+  const f = await setup(t);
+  const grant = await f.sendApp();
+  await f.done();
+  assert.equal((await f.read(grant)).status, 'done');
+  await f.act('deleteChat', {chat:f.chat});
+  await f.act('restoreChat', f.core().state().trashedChats[0]);
+  await assert.rejects(f.read(grant), /sharing ended/i);
+  const fresh = await f.follow();
+  assert.equal((await f.read(fresh)).status, 'done');
+});

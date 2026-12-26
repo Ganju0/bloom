@@ -1259,11 +1259,55 @@ function PathExport({ chat, path }: { chat: string; path: Thread['turns'] }) {
   );
 }
 
+type TrashedChat = NonNullable<Data['trashedChats']>[number];
+
+function ChatTrash({ items, back, act, close }: {
+  items: TrashedChat[]; back: () => void; act: Action; close: () => void;
+}) {
+  const [confirm, setConfirm] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function decide(row: TrashedChat, purge: boolean) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      const {room,id,token}=row;
+      const result=await act(purge?'purgeChat':'restoreChat',{room,id,token});
+      if (result && !purge) close();
+      setConfirm('');
+    } finally {setBusy(false);}
+  }
+  return <div className="stack chatTrash">
+    <div className="row">
+      <Btn icon="ArrowLeft" label="Back to chats" run={back}/>
+      <strong>Chat Trash · {items.length}</strong>
+    </div>
+    {!items.length ? <p>Trash is empty.</p> :
+      <FindList items={items} search="Search deleted chats" extract={item=>item.title} row={item=>(
+        <div className="stack compact trashConversation" key={item.token}>
+          <strong>{item.title}</strong>
+          <small>Removed {new Date(item.at).toLocaleString()}</small>
+          {confirm===item.token ? <>
+            <span>This will permanently erase every version of this chat, including its branches, attachments and backups.</span>
+            <div className="row">
+              <button disabled={busy} onClick={()=>setConfirm('')}>Cancel</button>
+              <button disabled={busy} className="danger" onClick={()=>void decide(item,true)}>Delete forever</button>
+            </div>
+          </> : <div className="row">
+            <button disabled={busy} onClick={()=>void decide(item,false)}>Restore and open</button>
+            <i/>
+            <button disabled={busy} onClick={()=>setConfirm(item.token)}>Delete permanently</button>
+          </div>}
+        </div>
+      )}/>}
+  </div>;
+}
+
 export function History({
   character,
   profile: selection,
   activeJob,
   chats,
+  trash,
   thread,
   choose,
   openSplit,
@@ -1272,6 +1316,7 @@ export function History({
 }: {
   character: string;
   chats: Chat[];
+  trash?: TrashedChat[];
   activeJob?: Job;
   profile: ReturnType<typeof profile> & { provider: string };
   thread: Thread;
@@ -1287,6 +1332,7 @@ export function History({
   const stale = !!draftTitle && draftTitle.previous !== c.title && title !== c.title;
   const [waiting, wait] = useState(false);
   const [importing, startImport] = useState(false);
+  const [showTrash, setShowTrash] = useState(false);
   const [confirmDeleteChat, setConfirmDeleteChat] = useState(false);
   const naming = activeJob?.mode === 'title' && activeJob.status === 'running';
   const suggest = async () => {
@@ -1321,6 +1367,7 @@ export function History({
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
+  if (showTrash && trash) return <ChatTrash items={trash} back={()=>setShowTrash(false)} act={act} close={close}/>;
   if (importing) return (
     <TranscriptImport character={character} room={c.room} cancel={() => startImport(false)}
       complete={() => { startImport(false); close(); }} act={act} />
@@ -1341,9 +1388,13 @@ export function History({
             New chat
           </Btn>
         </div>
-        <button className="importChat" onClick={() => startImport(true)}>
-          <Icon name="Upload" /> Import chat
-        </button>
+        <div className="row chatLibraryActions">
+          <button className="importChat" onClick={() => startImport(true)}>
+            <Icon name="Upload" /> Import chat
+          </button>
+          {trash ? <button onClick={()=>setShowTrash(true)}><Icon name="Trash2"/> Trash · {trash.length}</button>
+            : <small>Restart the Bloom server to enable Chat Trash.</small>}
+        </div>
         <FindList
           items={chats}
           search="Search chats"
@@ -1446,13 +1497,13 @@ export function History({
           <Btn
             icon="Trash2"
             label="Delete chat"
-            disabled={activeJob?.status === 'running'}
+            disabled={!trash || activeJob?.status === 'running'}
             run={() => setConfirmDeleteChat((v) => !v)}
           />
         </div>
-        {confirmDeleteChat && (
+        {confirmDeleteChat && trash && (
           <div className="stack compact memoryForm">
-            <small>Delete this conversation permanently? Saved memories will stay intact.</small>
+            <small>Move this conversation and its branches to Trash? Saved memories will stay intact. Chat-only permissions and app links will be disconnected.</small>
             <div className="row">
               <button type="button" onClick={() => setConfirmDeleteChat(false)}>
                 Keep chat
@@ -1461,14 +1512,14 @@ export function History({
                 type="button"
                 className="danger"
                 onClick={async () => {
-                  const res = await act('deleteChat', { chat: c.id });
+                  const res = await act('archiveChat', { chat: c.id, expectedUpdated: c.updated, expectedLeaf: c.leaf });
                   if (res) {
                     setConfirmDeleteChat(false);
                     close();
                   }
                 }}
               >
-                Delete chat
+                Move to Trash
               </button>
             </div>
           </div>

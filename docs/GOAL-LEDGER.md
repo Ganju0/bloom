@@ -32,7 +32,7 @@ The [plan](PROJECT-PLAN.md) supplies each row’s original goal, blueprint secti
 | `planning` | Shipped | Search a topic, view a report, return to the draft, resolve and reopen feedback. `plan.tsx`, `plan.mjs`, `plan.test.mjs`. Check private comments stay out of print. |
 | `boundaries` | Shipped | Fresh database seeds Sakura and Pi. LAN HTTPS binds without login. `starters.json`, `lan.mjs`, `lan.test.mjs`. Check private imports stay local. See the host decision below. |
 | `phone` | Shipped | Drag Peek, Half and Full, scroll Home, minimize and close separately, reach Hard Stop. `chat.tsx`, `main.tsx`, `composer.mjs`. Check keyboard, safe areas and reversed gestures on a phone. |
-| `windows` | Shipped | Tile four windows, cycle focus, open a hidden reply from its notification. `desktop-layout.mjs`, `main.tsx`, `desktop-grid.mjs`. Test left-edge menus in split view. |
+| `windows` | Shipped | Keep one working layout per device and room. Tile four windows, cycle focus, open a hidden reply from its notification. `desktop-layout.mjs`, `main.tsx`, `desktop-grid.mjs`. Test left-edge menus in split view. |
 | `ergonomics` | Unverified | Cards use full-width prose and quick controls keep Auto and limits accessible. `chat.tsx`, `menus.tsx`, `samplers.mjs`. Measure visible prose, swipe/slider conflicts and iOS input zoom. |
 | `atmosphere` | Shipped | Crop phone and laptop separately, save a visual default without wallpaper, then reset. `theme.tsx`, `desktop-appearance.mjs`, `glass.test.mjs`. Measure contrast on varied art. |
 | `isolation` | Shipped | Switch rooms while generating and recover only the original notes, drafts and apps. `drafts.ts`, `main.tsx`, `notedrafts.mjs`. Verify explicit sharing separately. |
@@ -53,7 +53,7 @@ The [plan](PROJECT-PLAN.md) supplies each row’s original goal, blueprint secti
 | `router` | Shipped | Watch a cold load, view VRAM/logs and cancel or unload. `chat.tsx`, `llamaswap.mjs`, `llamaswap.test.mjs`. Verify a failed load preserves the message. Config editing is later work. |
 | `chat-presentation` | Shipped | Switch Compact, Full and Hide mid-stream with one native draft and Stop. `chat.tsx`, `live-view.tsx`, `shared-values.mjs`. Check a panel-only meter and a choice that fills the draft. |
 | `canvas` | Shipped | Open two turn windows, close to inline on phone, restore state and promote to Apps. `main.tsx`, `canvas.tsx`, `canvas-vault.test.mjs`. Bundle exchange has server actions, verify user-facing import/export separately. |
-| `living-desktop` | Shipped | Save and restore a named desktop, undo and reopen another chat. `theme.tsx`, `main.tsx`, `desktop-appearance.test.mjs`. Distinguish saved configurations from automatic device-local arrangements. |
+| `living-desktop` | Shipped | Save and restore a named desktop, undo and reopen another chat. `theme.tsx`, `main.tsx`, `desktop-appearance.test.mjs`. Revisit with room defaults, restore a saved theme explicitly, then pause it again. See chat-theme.ts and desktop-appearance.mjs. |
 | `world-saves` | Shipped | Fork an inventory, share code with independent room state, link a live world separately and reject a stale save. `vault-chat.tsx`, `canvas.mjs`, `canvas-vault.test.mjs`. Check conflict recovery on two clients. |
 | `app-models` | Shipped | Continue a bound app chat after removing the app. Run a reviewed independent model task. `vault-chat.tsx`, `vault-tasks.mjs`, `vault-bound-chat.test.mjs`. Verify lock, Stop and usage. |
 | `transform` | Shipped | Update one value in a native block and HTML decoration without replacing the frame. `values_read` can report unknown, verified or issues from branch-specific layout and binding checks. `values.mjs`, `decoration-frame.tsx`, `shared-values.test.mjs`. Verify stale reports expire on a fork. |
@@ -67,7 +67,7 @@ The [plan](PROJECT-PLAN.md) supplies each row’s original goal, blueprint secti
 | `media` | Shipped | Queue a workflow, approve a Horde request, retain partial outputs and reuse a Gallery image. `media.tsx`, `comfy.mjs`, `outputs.test.mjs`. Check scoped failure diagnostics and live cancellation. |
 | `jobs` | Unverified | Checkpoint, replay and polling paths exist. `events.ts`, `core.mjs`, `recovery.mjs`. Lock a phone mid-reply, stop from laptop, reconnect and verify text, reasoning and no resend. |
 | `operator` | Shipped | Reopen independent Pi sessions across rooms. Search, fork and steer sessions. Check independent canvases. `pi-agent.tsx`, `ovis.tsx`, `pi-agent.test.mjs`. Check foreground Stop separately from detached jobs. |
-| `storage` | Planned · owner update | Keep 50 Canvas saves per turn. Chat deletion still removes backups. Make chats recoverable with branches, attachments and backups. Check restart, restore, stale clients and deliberate permanent removal. |
+| `storage` | Implemented · device check due | Keep 50 Canvas saves per turn. `chat-trash.test.mjs` verifies restart, intact tree recovery, revoked grants, stale clients, job guards and permanent deletion. `chat-trash.mjs` covers the mobile and desktop controls and a remote removal. |
 | `release` | Unverified | `build.mjs` and `plan.test.mjs` check generated plan coverage. Rehearse a clean package and data restore separately. Phone PWA and real-device checks remain open. Electron is optional. |
 
 ## Superseded decisions and deliberate holds
@@ -79,7 +79,8 @@ The [plan](PROJECT-PLAN.md) supplies each row’s original goal, blueprint secti
 
 ## Repairs and verification
 
-- **Integrated follow-up.** All 86 Node test files passed. The final integrated Firefox run passed all 64 public scenarios in one pass. See [the sprint record](CLEANUP-SPRINT.md) for the two updated scope assertions and [the handoff](HANDOFF.md) for real host, device and CLI checks still due. The live comparison task checks matching wire and stored seeds across two temperatures on one loaded model. It cannot prove a provider honored a parameter.
+- **Room continuity follow-up.** The [latest evidence](CLEANUP-SPRINT.md) covers recovery, a live local model, real ComfyUI transport and three browser engines. Repeat on the physical phone and laptop.
+- **Earlier integrated follow-up.** All 86 Node test files passed. The final integrated Firefox run passed all 64 public scenarios in one pass. See [the sprint record](CLEANUP-SPRINT.md) for the two updated scope assertions and [the handoff](HANDOFF.md) for real host, device and CLI checks still due. The live comparison task checks matching wire and stored seeds across two temperatures on one loaded model. It cannot prove a provider honored a parameter.
 
 - **Ask.** With `tests/app-fixture.mjs`, approving an old proposal replaced a newer depth of 7 with 2 at the same leaf. Blank chats also lost edits. The server now checks the branch revision, or the expected depth before the first turn. Help distinguishes Models → APIs, AI Access, global Pause and device defaults. The three new regressions failed before the fix. All six `popup-assistant.test.mjs` cases and Firefox `CHECK_POPUP=1` passed after it, including stale rejection and fresh approval at 390 px.
 - **Group clone.** Disabling conversation copy left a disabled box submitting the previous app choice. The form and server now keep that copy off. The label now explains that installed app code is shared and state is copied. Check both choices with `group-chat.test.mjs`.

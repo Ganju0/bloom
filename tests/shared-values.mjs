@@ -152,6 +152,10 @@ export async function checkValues(p, core, shot) {
   await screen(320);
   await p.goto('https://127.0.0.1:3003/');
   await p.waitForSelector('.composer textarea');
+  // A fresh tab offers previously saved chat HTML without auto-launching it.
+  assert.equal(await p.locator('iframe.decoration').count(),0);
+  await tap('Chat menu');
+  await tap('Restore chat theme');
   const deco = await frame();
 
   // First reply creates a bound panel and sets two values plus one unbound name.
@@ -228,9 +232,19 @@ export async function checkValues(p, core, shot) {
 
   // --- Compact desktop chat fixture 1 (Broadcast desk: decoration text + panel-only meter & choices) ---
   await screen(1280);
+  // The room frame survives a chat switch. Its values must not.
+  await core.action('desktopDecoration',{room:room.id,scope:'room',html:decorationHtml});
+  await core.action('desktopDecoration',{room:room.id,chat:chat.id,scope:'chat',html:null});
+  await p.locator('iframe.decoration[src*="scope=room"]').waitFor();
+  await waitFor(() => decoText('level'), '12');
+  const roomFrame = await frame();
+  const roomToken = await roomFrame.evaluate(() => window.__token);
   const beforeBcIds = new Set(core.state().chats.map((c) => c.id));
   await tap('New chat');
   await waitFor(() => core.state().chats.length, beforeBcIds.size + 1);
+  await waitFor(() => decoText('label'), 'Waiting');
+  await waitFor(() => decoText('level'), '0');
+  assert.equal(await roomFrame.evaluate(() => window.__token),roomToken);
   const bcChat = { chat: core.state().chats.find((c) => !beforeBcIds.has(c.id)).id };
   await core.action('desktopDecoration', {
     room: room.id,

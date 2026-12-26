@@ -2363,3 +2363,10 @@ label.groupCheckRow > span {
     border-right: 1px solid var(--line);
   }
 }
+
+.chatLibraryActions { flex-wrap:wrap; }
+.chatLibraryActions button { flex:1 1 auto; white-space:nowrap; }
+.trashConversation { padding:10px 0; border-bottom:1px solid var(--line); }
+.trashConversation > strong { overflow-wrap:anywhere; }
+.trashConversation .row { flex-wrap:wrap; }
+.phone :is(.chatLibraryActions,.chatTrash) button { min-height:44px; min-width:44px; }

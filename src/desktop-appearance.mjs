@@ -123,6 +123,7 @@ export function resolveDesktopAppearance({
   localLook,
   localSurface,
   fromBloom = false,
+  includeChat = true,
   optimistic = {},
 }) {
   const rid = room?.id || '';
@@ -189,7 +190,7 @@ export function resolveDesktopAppearance({
     custom: false,
   };
 
-  if (chatWall) {
+  if (includeChat && chatWall) {
     wallpaper = {
       source: 'chat',
       url: chatWall.live
@@ -248,7 +249,7 @@ export function resolveDesktopAppearance({
   const roomDeco = rid
     ? decorations.find((d) => d.scopeType === 'room' && d.scopeId === rid)
     : undefined;
-  const decoration = chatDeco
+  const decoration = includeChat && chatDeco
     ? {
         source: 'chat',
         url: '/api/decoration?id=' + encodeURIComponent(rid) + '&scope=chat&chat=' + encodeURIComponent(chatId) + '&v=' + chatDeco.revision,
@@ -265,8 +266,8 @@ export function resolveDesktopAppearance({
       : null;
 
   return {
-    look: effectiveLookFor('chat'),
-    theme: effectiveThemeFor('chat'),
+    look: effectiveLookFor(includeChat ? 'chat' : 'room'),
+    theme: effectiveThemeFor(includeChat ? 'chat' : 'room'),
     wallpaper,
     decoration,
     scopeLook: effectiveLookFor,

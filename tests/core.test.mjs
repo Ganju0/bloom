@@ -2057,6 +2057,8 @@ test('persona copies preserve branch settings, survive deletion and restore with
   assert.equal(current().persona, 'You');
   await core.action('deleteChat', { chat: copy.chat });
   await core.action('removeBackup', { chat, id: backup.id });
+  assert.ok(core.portrait(settings.portrait), 'Trash must retain the portrait until permanent removal');
+  await core.action('purgeChat', core.state().trashedChats.find(row=>row.id===copy.chat));
   assert.equal(core.portrait(settings.portrait), undefined);
 });
 

@@ -155,27 +155,27 @@ test('multiple coexisting temporary canvas window IDs parse, title, and tile cle
 
 test('shouldPersistWindowArrangement skips mobile mode and immediate mobile-to-desktop transitions', () => {
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: true, wasMobile: true, chatId: 'c1', arrangementChat: 'c1' }),
+    shouldPersistWindowArrangement({ mobile: true, wasMobile: true, roomKey: 'c1', loadedRoom: 'c1' }),
     false,
   );
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: false, wasMobile: true, chatId: 'c1', arrangementChat: 'c1' }),
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: true, roomKey: 'c1', loadedRoom: 'c1' }),
     false,
   );
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: true, wasMobile: false, chatId: 'c1', arrangementChat: 'c1' }),
+    shouldPersistWindowArrangement({ mobile: true, wasMobile: false, roomKey: 'c1', loadedRoom: 'c1' }),
     false,
   );
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: 'c1', arrangementChat: '' }),
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, roomKey: 'c1', loadedRoom: '' }),
     false,
   );
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: '', arrangementChat: '' }),
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, roomKey: '', loadedRoom: '' }),
     false,
   );
   assert.equal(
-    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, chatId: 'c1', arrangementChat: 'c1' }),
+    shouldPersistWindowArrangement({ mobile: false, wasMobile: false, roomKey: 'c1', loadedRoom: 'c1' }),
     true,
   );
 });

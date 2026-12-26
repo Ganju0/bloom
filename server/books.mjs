@@ -107,7 +107,7 @@ export function normalizeBook(value, fallback = '') {
 export function bookStore({ one, all, run }) {
   const summary = `SELECT id,revision,name,size,global,
     (SELECT json_group_array(room) FROM lore_rooms WHERE book=b.id) AS rooms,
-    (SELECT json_group_array(chat) FROM lore_chats WHERE book=b.id) AS chats FROM lorebooks b`;
+    (SELECT json_group_array(chat) FROM lore_chats WHERE book=b.id AND chat NOT IN (SELECT chat FROM chat_trash)) AS chats FROM lorebooks b`;
   const decode = row => ({ ...row, global: !!row.global, rooms: JSON.parse(row.rooms), chats: JSON.parse(row.chats) });
   function get(id, revision) {
     const row = one(summary+' WHERE b.id=?',id);
@@ -130,13 +130,13 @@ export function bookStore({ one, all, run }) {
       revision=excluded.revision,name=excluded.name,data=excluded.data,global=excluded.global,size=excluded.size`,
       id,randomUUID(),data.name,JSON.stringify(data),Number(global),data.entries.length);
     run('DELETE FROM lore_rooms WHERE book=?',id);
-    run('DELETE FROM lore_chats WHERE book=?',id);
+    run('DELETE FROM lore_chats WHERE book=? AND chat NOT IN (SELECT chat FROM chat_trash)',id);
     for (const room of new Set(rooms)) {
       check(one('SELECT 1 FROM rooms WHERE id=?',room), 'Choose an existing character.');
       run('INSERT INTO lore_rooms VALUES(?,?)',id,room);
     }
     for (const chat of new Set(chats)) {
-      check(one('SELECT 1 FROM chats WHERE id=?',chat), 'Choose an existing chat.');
+      check(one('SELECT 1 FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)',chat), 'Choose an existing chat.');
       run('INSERT INTO lore_chats VALUES(?,?)',id,chat);
     }
     return read(id);

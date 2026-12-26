@@ -428,7 +428,7 @@ const service = app({
         {
           ...fixture,
           ...(process.env.CHECK_CHARACTER ? {portrait:null}:{}),
-          style: { configured: false },
+          style: process.env.CHECK_BUBBLES ? fixture.style : { configured: false },
           live: null,
           card: { name: 'Sakura', first_mes: 'Welcome to Bloom.' },
         },
@@ -708,6 +708,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_BRANCHES ||
     (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_LINKS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
     process.env.CHECK_ACTIVITY ||
+    process.env.CHECK_CHAT_TRASH ||
     process.env.CHECK_MEMORY ||
     process.env.CHECK_PERSONAS ||
     process.env.CHECK_FILES ||
@@ -834,7 +835,7 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_STAGE || process.env.CHECK_AGENTS || process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
+  if (process.env.CHECK_CHAT_TRASH || process.env.CHECK_DESKTOP_APPEARANCE || process.env.CHECK_STAGE || process.env.CHECK_AGENTS || process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
     const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer,.game,.canvasResult,.liveView) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
@@ -849,12 +850,12 @@ async function shot(name) {
 }
 // Measure rendered backgrounds under visible lines of white conversation text.
 // Keep layout unchanged and ignore the extra contrast from the text shadow.
-async function proseContrast() {
-  await p.evaluate(() => {
+async function proseContrast(selector = '.body > .prose') {
+  await p.evaluate((selector) => {
     const stream = document.querySelector('.stream');
     if (!stream) return;
     const sr = stream.getBoundingClientRect();
-    const nodes = [...document.querySelectorAll('.body > .prose')];
+    const nodes = [...document.querySelectorAll(selector)];
     const hasVisible = nodes.some((n) => {
       const r = n.getBoundingClientRect();
       return r.height > 0 && r.bottom > sr.top + 4 && r.top < sr.bottom - 4;
@@ -862,11 +863,11 @@ async function proseContrast() {
     if (!hasVisible && nodes.length) {
       nodes.at(-1).scrollIntoView({ block: 'center' });
     }
-  });
+  }, selector);
   const hide = await p.addStyleTag({ content: '.prose { visibility: hidden }' });
   const png = (await p.screenshot()).toString('base64');
   await hide.evaluate((el) => el.remove());
-  const ratio = await p.evaluate(async (data) => {
+  const ratio = await p.evaluate(async ({data,selector}) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + data;
     await image.decode();
@@ -881,7 +882,7 @@ async function proseContrast() {
       i <= 10 ? i / 3294.6 : ((i / 255 + 0.055) / 1.055) ** 2.4,
     );
     let max = -1;
-    for (const node of document.querySelectorAll('.body > .prose')) {
+    for (const node of document.querySelectorAll(selector)) {
       const range = document.createRange();
       range.selectNodeContents(node);
       for (const line of range.getClientRects()) {
@@ -902,11 +903,11 @@ async function proseContrast() {
         }
       }
     }
-    const [r, g, b] = getComputedStyle(document.querySelector('.body > .prose'))
+    const [r, g, b] = getComputedStyle(document.querySelector(selector))
       .color.match(/\d+/g)
       .map(Number);
     return (0.2126 * linear[r] + 0.7152 * linear[g] + 0.0722 * linear[b] + 0.05) / (max + 0.05);
-  }, png);
+  }, {data:png,selector});
   console.log('Prose contrast', ratio.toFixed(2));
   assert.ok(ratio >= 4.5, 'Insufficient contrast behind chat text');
 }
@@ -3086,6 +3087,23 @@ try {
   else if (process.env.CHECK_CHARACTER) await checkCharacter(p,service.core,shot,fixture);
   else if (process.env.CHECK_ACTIVITY) await checkActivity(p,service.core,shot,requests);
   else if (process.env.CHECK_ACCESS) await checkAccess(p,service.core,shot,waitForPage);
+  else if (process.env.CHECK_BUBBLES) {
+    // Use the shipped palette and wallpaper. Sampling just the assistant's
+    // foreground misses dark text on a translucent accent in a user bubble.
+    await service.core.action('connect',{name:'Contrast',url:'https://contrast.invalid/v1'});
+    await p.setViewportSize({width:390,height:844});
+    await p.goto('https://127.0.0.1:3003/');
+    await p.locator('main[data-glass="openbloom"]').waitFor();
+    await chat.fill('Keep the station clock and change the time to 11:49 PM.');
+    await click('Send');
+    await p.locator('.stream article').nth(2).locator('.body > .prose').waitFor();
+    for (const width of [390,1366]) {
+      await p.setViewportSize({width,height:844});
+      await shot('bubble-contrast-'+width);
+      await proseContrast('.bubble.user .body > .prose');
+    }
+  }
+  else if (process.env.CHECK_CHAT_TRASH) await (await import('./chat-trash.mjs')).checkChatTrash(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_STAGE) await (await import('./stage.mjs')).checkStage(p,service.core,shot,waitForPage,requests);
   else if (process.env.CHECK_COMFY) await checkComfy(p, service.core, shot, waitForPage);

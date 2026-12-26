@@ -254,11 +254,11 @@ export function titleOfHtml(content, fallback = 'Canvas') {
  * Decide whether the desktop window-arrangement persist effect should write to storage.
  * Skips writes in mobile mode, on the immediate mobile -> desktop viewport transition
  * (so transient desktop widths of a mobile page do not pollute or wipe saved desktop layouts),
- * or before the active chat's arrangement has finished initializing.
- * @param {{ mobile: boolean; wasMobile: boolean; chatId: string; arrangementChat: string }} state
+ * or before the room's arrangement has finished initializing.
+ * @param {{ mobile: boolean; wasMobile: boolean; roomKey: string; loadedRoom: string }} state
  * @returns {boolean}
  */
-export function shouldPersistWindowArrangement({ mobile, wasMobile, chatId, arrangementChat }) {
+export function shouldPersistWindowArrangement({ mobile, wasMobile, roomKey, loadedRoom }) {
   if (mobile || wasMobile) return false;
-  return !!chatId && arrangementChat === chatId;
+  return !!roomKey && loadedRoom === roomKey;
 }

@@ -108,6 +108,7 @@ export function app({
         const boot = JSON.stringify({ room, scope, chat: scope === 'chat' ? chatId : '', session: randomUUID() }).replace(/</g, '\\u003c');
         return `<script data-bloom-values>(function(){
 var boot=${boot};
+var fallback=new WeakMap();
 var NAME=/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/;
 function collect(){
   var nodes=document.querySelectorAll('[data-bloom]');
@@ -125,13 +126,16 @@ function apply(data){
   var values=data.values;
   if(!values||typeof values!=='object'||Array.isArray(values))return;
   var bound=collect();
-  for(var name in values){
-    if(!Object.prototype.hasOwnProperty.call(values,name)||!bound.names[name])continue;
-    var value=values[name];
-    if(typeof value!=='string'&&typeof value!=='number')continue;
-    var text=String(value);
-    for(var j=0;j<bound.nodes.length;j++){
-      if(bound.nodes[j].getAttribute('data-bloom')===name)bound.nodes[j].textContent=text;
+  for(var j=0;j<bound.nodes.length;j++){
+    var node=bound.nodes[j],name=node.getAttribute('data-bloom');
+    var value=bound.names[name]&&Object.prototype.hasOwnProperty.call(values,name)?values[name]:null;
+    if(typeof value==='string'||typeof value==='number'){
+      if(!fallback.has(node))fallback.set(node,node.textContent);
+      node.textContent=String(value);
+    }else if(fallback.has(node)){
+      // A persistent room frame must not carry a previous branch's value.
+      node.textContent=fallback.get(node);
+      fallback.delete(node);
     }
   }
 }

@@ -906,6 +906,7 @@ export type Data = {
   reactions?:StageReaction[];
   diagnostics?: DiagnosticState;
   rooms: Room[];
+  trashedChats?: { id: string; room: string; title: string; token: string; at: number }[];
   trashedRooms: { id: string; token: string; at: number; name: string; chats: number }[];
   chats: Chat[];
   connections: Connection[];

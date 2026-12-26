@@ -1,5 +1,9 @@
 # How characters should operate Bloom
 
+**26 December · Chat visits and recovery** · Changing the primary conversation preserves the room workspace. Saved chat styling stays paused until the owner restores it or makes a new change, including via a character. This choice is local to the tab. A stored desktop or shared value is not proof that a particular device can see it. Full chat can cover decorations on a phone. Compact chat reveals more of the desktop.
+
+Moving a conversation to Trash disconnects its bound apps, ends its chat-only Notes, Files and character grants and hides its tree, pictures, Canvas entries and visual overrides from ordinary use. Restoring recovers the same conversation and reconnects the source of retained memories. Regrant access and reconnect apps intentionally. Restore and permanent deletion require the current room and removal token. No new model tools can empty Trash.
+
 **26 December · Combined behavior** · Ask stays local until Model or Share once. Model gets relevant guidance and saved instructions. Only a reviewed range of eligible messages is shared. No character tools. Apply and Undo check the branch. Studio prompt drafting sends the cue and prompt, without media. Room reactions are presentation rules and cannot send a message.
 
 Character desktop styling includes desktop_config save and apply by name, revision and room. Global Pause still applies. Saving a new name can be undone. Applying a look leaves the window layout alone. Visible apps is independent of all grants. Deleting a note revokes its individual grant. Restoring it creates a new identity. Existing all-notes grants cover new notes.

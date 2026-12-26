@@ -1,3 +1,4 @@
+import { chatTrashSchema, chatTrash } from './chat-trash.mjs';
 import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
@@ -87,6 +88,7 @@ CREATE TABLE IF NOT EXISTS persona_details(chat TEXT PRIMARY KEY REFERENCES chat
 CREATE TABLE IF NOT EXISTS card_assets(room TEXT REFERENCES rooms, path TEXT, bytes BLOB, PRIMARY KEY(room,path));
 CREATE TABLE IF NOT EXISTS versions(room TEXT REFERENCES rooms,at INTEGER,card TEXT);
 CREATE TABLE IF NOT EXISTS chats(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,leaf TEXT,note TEXT DEFAULT '',persona TEXT DEFAULT 'You',updated INTEGER);
+${chatTrashSchema}
 CREATE TABLE IF NOT EXISTS instructions(chat TEXT PRIMARY KEY REFERENCES chats,system TEXT,depth INTEGER);
 CREATE TABLE IF NOT EXISTS turns(id TEXT PRIMARY KEY,chat TEXT REFERENCES chats,parent TEXT REFERENCES turns,role TEXT,content TEXT,thought TEXT DEFAULT '',model TEXT DEFAULT '',stats TEXT,at INTEGER);
 CREATE INDEX IF NOT EXISTS turns_chat ON turns(chat);
@@ -426,7 +428,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const baseline = (id) =>
     ensure(
       one(
-        'SELECT c.*,i.system,i.depth,d.description AS personaBio FROM chats c LEFT JOIN instructions i ON i.chat=c.id LEFT JOIN persona_details d ON d.chat=c.id WHERE c.id=?',
+        'SELECT c.*,i.system,i.depth,d.description AS personaBio FROM chats c LEFT JOIN instructions i ON i.chat=c.id LEFT JOIN persona_details d ON d.chat=c.id WHERE c.id=? AND c.id NOT IN (SELECT chat FROM chat_trash)',
         id,
       ),
       'Chat not found.',
@@ -642,7 +644,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
-  const picture = (id) => one('SELECT mime,bytes FROM pictures WHERE turn=?', id);
+  const picture = (id) => one('SELECT p.mime,p.bytes FROM pictures p JOIN turns t ON t.id=p.turn WHERE p.turn=? AND t.chat NOT IN (SELECT chat FROM chat_trash)', id);
   function parseImage(data) {
     const match = /^data:(image\/(?:jpeg|png|webp));base64,([a-zA-Z0-9+/=]+)$/.exec(data);
     ensure(match, 'Choose a JPEG, PNG or WebP image.');
@@ -797,6 +799,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return added;
     });
   }
+  const trash=chatTrash({one,all,run,transaction,ensure,live,newChat,personas,desktopAppearance,memory,media,prompts});
   function state() {
     const wallpapers=all("SELECT room,view,revision,mime='text/html' AS live FROM wallpapers");
     const launchers = new Map();
@@ -828,6 +831,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       scopedWallpapers: desktopState.scopedWallpapers,
       desktopDecorations: desktopState.desktopDecorations,
       desktopHistoryVersion: desktopState.desktopHistoryVersion,
+      trashedChats: trash.list(),
       trashedRooms: all(`SELECT t.room AS id,t.token,t.at,
         coalesce(json_extract(r.card,'$.data.name'),json_extract(r.card,'$.name')) AS name,
         (SELECT count(*) FROM chats WHERE room=t.room) AS chats
@@ -876,7 +880,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
         coalesce(json_extract(v.data,'$.note'),c.note) AS note
         FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
-        WHERE c.room NOT IN (SELECT room FROM room_trash)
+        WHERE c.room NOT IN (SELECT room FROM room_trash) AND c.id NOT IN (SELECT chat FROM chat_trash)
         ORDER BY c.updated DESC,c.rowid DESC`),
       connections: all("SELECT id,name,url,models,provider,limits,capabilities,router,runtime,thinking,(key != '') AS hasKey " + connections).map(
         ({ limits, capabilities, router, runtime, thinking, ...c }) => ({
@@ -902,7 +906,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         updated: m.updated,
       })),
       jobs: waiting.concat(all(
-        "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat)",
+        "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR (j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat) AND (j.chat IS NULL OR j.chat NOT IN (SELECT chat FROM chat_trash)))",
       ).filter(job => !live.get(job.chat)?.waiting).map((job) => {
         const task = live.get(job.chat);
         if (task?.waitingForSlot) job.queue = { waiting: true, position: 1, total: 1 };
@@ -3621,6 +3625,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type==='restoreChat' || type==='purgeChat') {
+      const result=trash.decide(p,type==='purgeChat');
+      changed('', 'sync');
+      return result;
+    }
+    if (typeof p.chat==='string' && type!=='stop')
+      ensure(!one('SELECT 1 FROM chat_trash WHERE chat=?',p.chat),'Restore this conversation from Trash first.');
     if (type === 'assistantReview') return assistant.review(p);
     if (type === 'assistantAsk' && p.mode === 'model') return assistant.ask(p);
     if (type === 'vaultLinkRead') return links.read(p);
@@ -4042,7 +4053,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         : [];
       result = transaction(() => {
         const srcRoom = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown source room.');
-        const srcChat = ensure(one('SELECT * FROM chats WHERE id=? AND room=?', sourceChatId, sourceRoomId), 'Unknown source chat.');
+        const srcChat = ensure(one('SELECT * FROM chats WHERE id=? AND room=? AND id NOT IN (SELECT chat FROM chat_trash)', sourceChatId, sourceRoomId), 'Unknown source chat.');
         const extraRows = extraIds.map((rid) => {
           const row = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', rid), 'Unknown character.');
           ensure(!groups.isGroup(rid), 'Choose individual characters, not another group.');
@@ -4183,7 +4194,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             );
             const tc = one('SELECT revision FROM turn_context WHERE turn=?', t.id);
             if (tc) run('INSERT INTO turn_context VALUES(?,?)', newTid, mapId(ctxMap, tc.revision));
-            const pic = one('SELECT mime,bytes FROM pictures WHERE turn=?', t.id);
+            const pic = one('SELECT p.mime,p.bytes FROM pictures p JOIN turns t ON t.id=p.turn WHERE p.turn=? AND t.chat NOT IN (SELECT chat FROM chat_trash)', t.id);
             if (pic) run('INSERT INTO pictures VALUES(?,?,?)', newTid, pic.mime, pic.bytes);
             const lbl = one('SELECT name,starred FROM branch_labels WHERE turn=?', t.id);
             if (lbl) run('INSERT INTO branch_labels VALUES(?,?,?)', newTid, lbl.name, lbl.starred);
@@ -4285,8 +4296,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const src = ensure(one('SELECT id,card,image FROM rooms WHERE id=?', sourceRoomId), 'Unknown character.');
       const destination = p.chat || p.chatId;
       const activeChat = destination
-        ? ensure(one('SELECT id,leaf FROM chats WHERE id=? AND room=?', destination, roomId), 'Stale chat. Choose a chat in this group.')
-        : one('SELECT id,leaf FROM chats WHERE room=? ORDER BY updated DESC LIMIT 1', roomId);
+        ? ensure(one('SELECT id,leaf FROM chats WHERE id=? AND room=? AND id NOT IN (SELECT chat FROM chat_trash)', destination, roomId), 'Stale chat. Choose a chat in this group.')
+        : one('SELECT id,leaf FROM chats WHERE room=? AND id NOT IN (SELECT chat FROM chat_trash) ORDER BY updated DESC LIMIT 1', roomId);
       const member = groups.addMember(roomId, {
         sourceRoomId: src.id,
         card: src.card,
@@ -5599,44 +5610,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         ensure(p.mode === 'regen', 'Only regenerate can repeat a reply.');
         return regenerate(chat, p, repeats);
       }
-      if (type === 'deleteChat') {
-        const turnIds = all('SELECT id FROM turns WHERE chat=?', chat.id).map((t) => t.id);
-        const deleted = transaction(() => {
-          memory.onChatDeleted(chat.id);
-          media.onChatDeleted(chat.id);
-          desktopAppearance.onChatDeleted(chat.id);
-          run('DELETE FROM reply_recovery WHERE chat=?', chat.id);
-          run('DELETE FROM pending_replies WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
-          run('DELETE FROM continuation_forks WHERE job IN (SELECT id FROM jobs WHERE chat=?)', chat.id);
-          run('DELETE FROM summary_previews WHERE leaf IN (SELECT id FROM turns WHERE chat=?)', chat.id);
-          run('DELETE FROM restored_runs WHERE chat=?', chat.id);
-          run('DELETE FROM tree_backups WHERE chat=?', chat.id);
-          run('DELETE FROM turn_context WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
-          run('DELETE FROM context_versions WHERE chat=?', chat.id);
-          run('DELETE FROM message_revisions WHERE chat=?', chat.id);
-          run('DELETE FROM branch_labels WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
-          run('DELETE FROM games WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
-          run('DELETE FROM pictures WHERE turn IN (SELECT id FROM turns WHERE chat=?)', chat.id);
-          run('UPDATE jobs SET chat=NULL, target=NULL WHERE chat=?', chat.id);
-          run('UPDATE vault_apps SET chat_id=NULL WHERE chat_id=?', chat.id);
-          run('UPDATE vault_app_availability SET chat_id=NULL WHERE chat_id=?', chat.id);
-          run('UPDATE chats SET leaf=NULL WHERE id=?', chat.id);
-          run('UPDATE turns SET parent=NULL WHERE chat=?', chat.id);
-          run('DELETE FROM turns WHERE chat=?', chat.id);
-          run('DELETE FROM instructions WHERE chat=?', chat.id);
-          run('DELETE FROM persona_details WHERE chat=?', chat.id);
-          run('DELETE FROM chats WHERE id=?', chat.id);
-          personas.prune();
-          const next = one(
-            'SELECT id FROM chats WHERE room=? ORDER BY updated DESC, rowid DESC LIMIT 1',
-            chat.room,
-          );
-          return next
-            ? { room: chat.room, chat: next.id, deleted: chat.id }
-            : { ...newChat(chat.room), deleted: chat.id };
-        });
-        for (const tid of turnIds) prompts.forget(tid);
-        changed(deleted.chat || '');
+      // New clients must never send the former hard-delete command to an
+      // older server. Accept legacy clients here, always as a soft archive.
+      if (type === 'archiveChat' || type === 'deleteChat') {
+        const deleted=trash.archive(chat,p);
+        changed(deleted.chat || '', 'sync');
         return deleted;
       }
       if (['applySummary', 'discardSummary', 'undoSummary'].includes(type)) {
@@ -5872,7 +5850,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     state,
     thread,
     turnBodies: (chatId, opts = {}) => {
-      const row = one('SELECT * FROM chats WHERE id=?', chatId);
+      const row = one('SELECT * FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', chatId);
       if (!row) return null;
       const base = baseline(chatId);
       let leaf = base.leaf;
@@ -5912,7 +5890,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       let allowHomeFallback = false;
       if (roomId && chatId && !leafId) {
         // Legacy 3-arg call: vaultApp(appId, chatId, leafId)
-        const chatRow = one('SELECT room FROM chats WHERE id=?', roomId);
+        const chatRow = one('SELECT room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', roomId);
         targetRoom = chatRow?.room || '';
         targetChat = roomId;
         targetLeaf = chatId;

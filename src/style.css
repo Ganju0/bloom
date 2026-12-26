@@ -2415,8 +2415,10 @@ main[data-glass='openbloom'] .chat :is(header, .tabs, .composer, .status) {
   --message: var(--bg2);
 }
 [data-glass='openbloom'] .bubble.user .body {
-  --message: var(--accent);
-  color: var(--bg2);
+  /* The accent is translucent over the wallpaper. Use the palette's
+     foreground on a tinted surface, as for the other message styles. */
+  --message: color-mix(in srgb, var(--accent) var(--message-accent), var(--bg2));
+  color: var(--text);
 }
 main[data-glass='openbloom'] .chat :is(.prose, .prose em, .actions button:has(svg)) {
   color: inherit;

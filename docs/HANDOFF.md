@@ -1,13 +1,17 @@
 # Continuing Bloom
 
-## 26 December · Resume here after the CLI restart
+## 26 December · Room continuity and Chat Trash
 
-**Planning checkpoint.** The previous cleanup is on local main at `44670ae`. The owner restarted Bloom. The following changes are planned. No chat deletion, desktop or permission behavior changed in this checkpoint. Preserve the owner's untracked audit ZIP and bug report. Keep Canvas at 50 saves per turn. Do not push or restart the live server during testing.
+**Start here.** The owner’s UI comparison research is separate. Leave its files, the private audit ZIP and bug report alone. The current plan has 41 stable topics. Read the [design](design/language.md), [plan](PROJECT-PLAN.md) and latest [checks](CLEANUP-SPRINT.md). The host has a private **Room continuity and recovery** screenshot report in Project Plan. No release or server restart was requested.
 
-1. **Keep the workspace steady.** In `src/main.tsx` the arrangement restore effect reads the primary chat ID on every switch. For an unsaved chat it executes `windows(initialWins)` and `desktop.reset()`. Save one active window arrangement per room per device. Migrate the previous active layout once. Preserve mounted windows, unsaved forms, focus, split and geometry on ordinary chat changes. Inspect split exit, duplicate wallpaper iframe keys, room changes, resize, primary deletion and missing-thread loading as well. Keep chat-specific Canvas origins, drafts and grants isolated. Named restores remain explicit.
-2. **Offer a saved look.** The owner wants customization to require an actual user or character decision. Proposed behavior for a revisit is a small Restore chat theme action when a real override exists. Keep the room default while browsing. Apply intentional new styling during the active visit. Never replay saved HTML just because history was opened. Preserve the stored overrides when declining. Keep appearance separate from window arrangement and launcher visibility. Update the old automatic-reapply assumptions in `tests/desktop-appearance.mjs` with checks for preserving drafts, no flicker, an explicit restore and unchanged app window contents.
-3. **Chat Trash.** In `server/core.mjs` the current deleteChat transaction permanently removes branches, attachments, context, revisions and tree backups. Keep these records until intentional purge. Hide trashed chats from active reads, listings, Canvas history, links and stale client actions. Guard archive, restore and purge against active jobs and old tokens. Retain memory and model statistics. Check the existing individual grant, persona asset, group, lorebook, app binding, desktop and media tests. Separate archive from final disposal. In `src/apps.tsx` replace the permanent prompt with a recoverable action and offer room-scoped recovery. In `src/main.tsx` ensure restored chats clear deleted-ID guards on both clients. Test on disposable data only, including last chat, stale client, restart and restore. Do not modify the Canvas cap.
-4. **Live verification.** Check network reachability after relaunch. The last managed session denied socket creation with EPERM. The previous installation used HTTPS port 3003 for Bloom, llama-swap at 127.0.0.1:8888/v1 and ComfyUI at 127.0.0.1:8189. Confirm the loaded model before the synthetic host checks below. Verify the UI in Firefox and on available other engines. Log what still needs the physical phone and laptop.
+- **Workspace** · `src/main.tsx` reads a device-local room layout, adopting the active chat’s previous layout once. Keep open windows mounted, including when a different device archives the selected conversation. Preload the replacement before removing that conversation from the view. Phone rotation must preserve the current editor. Ordinary chat changes never restore a named window layout.
+- **Custom looks** · `src/chat-theme.ts` remembers a choice in the browser tab. A fresh visit uses the room look. Chat menu → Restore chat theme resumes a saved theme, wallpaper and decoration for this visit. Show room theme pauses it. An intentional new change or an explicit group appearance copy takes effect immediately. Shared decoration frames restore their original text for names missing from the current branch. Launcher visibility and permissions have independent scopes.
+- **Recovery** · Chats → Stats → trash icon → Move to Trash. Recover from Chats → Trash, or confirm permanent removal separately. `server/chat-trash.mjs` retains the original tree until purge. The room and current removal token guard both actions. Chat-only grants, one-reply tickets and app connections end on removal. Memories, shared media and lifetime statistics survive. Keep Canvas at 50 saves per turn. The broader retention review remains separate. New clients use archiveChat and disable the command until the server advertises trashedChats. Never send the former deleteChat action from a new client to a pre-upgrade server.
+- **Physical acceptance next** · When sessions are idle, the owner can restart with `./test-bloom.sh --devices` and refresh both devices. Keep an unsaved editor open. Switch tabs, create a chat, revisit a themed chat and use the explicit restore. Test split exit, keyboard and rotation. Archive a disposable chat from the second device, then restore it on the first. Use disposable data for purge checks. No need to erase an actual conversation. Keep password-free development HTTPS on the LAN.
+
+The full public Firefox run passed 65 of 66 in one pass. DEFAULT timed out once switching workspaces in the legacy Ovis fixture and passed in isolation. Keep an eye on that page transition if it recurs. All 485 Node tests passed. See the [test record](CLEANUP-SPRINT.md) for real endpoint coverage.
+
+For focused browser checks run `BLOOM_TEST_BROWSER=firefox,chromium,webkit npm run test:matrix -- CHAT_TRASH MEMORY DESKTOP_APPEARANCE ATMOSPHERE VALUES BUBBLES` with the engines and their runtime libraries installed. Use `FILES LORE CANVAS_VAULT VIEWS` for related work. These scenarios run on disposable databases. The host checks below use a selected endpoint only on request.
 
 ## 26 December · PR #88 and the remaining audit work
 
@@ -27,7 +31,7 @@ bash tests/publish.sh
 ./publish-github.sh --dry-run
 ```
 
-**Host checks still due** · Use the exact loaded model ID and the local OpenAI-compatible endpoint. Add `--llama-swap` only when using that router. Replace the example values below. The script uses synthetic data in memory. The comparison task uses two sampler variants, checks the same seed in both wire requests and both stored runs, then inspects the saved replies. The ComfyUI check reads system status only. The report in `data/diagnostic-runs/latest.json` omits prompts and credentials.
+**Repeat the host checks** · Use the exact loaded model ID and the local OpenAI-compatible endpoint. Add `--llama-swap` only when using that router. Replace the example values below. The script uses synthetic data in memory. The comparison task uses two sampler variants, checks the same seed in both wire requests and both stored runs, then inspects the saved replies. The ComfyUI check reads system status only. The report in `data/diagnostic-runs/latest.json` omits prompts and credentials.
 
 ```sh
 ./test-bloom.sh --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID --llama-swap --tasks compare,reply,read,write,canvas --comfy http://127.0.0.1:8189 --reconnect
@@ -67,12 +71,12 @@ PR #77 landed in the #68–87 integration at `98c6090`. [Pi Agent](PI-AGENT.md) 
 
 Checked `node --test tests/pi-agent.test.mjs` and `CHECK_PI=1 npm run test:browser` with simulated provider responses at 320, 390, 844 × 390 and 1280 px. A live model, phone and laptop were not exercised in this check.
 
-## Start here · 24 December 2026 · Compact desktop chat
+## Historical · 24 December 2026 · Compact desktop chat
 
 - **Implemented (`docs/REMOTE-AGENT.md`)**: Compact desktop chat (`CompactLiveView` in `src/live-view.tsx`, compact mode in `src/chat.tsx` & `src/main.tsx`, responsive styles in `src/chat-mobile.css`) keeps the illustrated desktop visible alongside the latest assistant reply, native `LiveView` meters/choices (append-to-draft, respects `Hide on this device`), and the single native composer with 1-action switching to **Full chat** and **Hide chat**.
 - **Verified (simulated)**: `npm run build`, `npm run check`, `npm test`, `git diff --check`, and separate Firefox browser runs for `CHECK_VALUES` (two unrelated fixtures at 320/390/landscape/1280 + stream/Stop + reference pane), `CHECK_COMPOSER`, `CHECK_RECOVERY`, `CHECK_DESKTOP_APPEARANCE`, `CHECK_VIEWS`, and `CHECK_PLAN`. Physical phone/laptop LAN and live-model checks remain due.
 
-## Start here · 23 December 2026, evening
+## Historical · 23 December 2026, evening
 
 **Pi Agent** · The original assignment shipped in PR #77. See the 25 December checkpoint above.
 

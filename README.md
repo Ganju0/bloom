@@ -6,6 +6,9 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Find the December cleanup
 
+- **Switch chats** within a room to keep your open windows. **Chat menu → Restore chat theme** resumes a saved look. **Show room theme** pauses it for this visit. On a phone, **Compact chat** exposes the desktop while keeping the composer.
+- **Chats → Stats → trash icon → Move to Trash** keeps the conversation and all its branches. Use **Chats → Trash → Restore and open** to recover it. Chat-only grants end and bound apps disconnect when you remove a chat. Permanent deletion requires a second confirmation.
+
 - In **Agents**, tap the back arrow to return to Sessions. Tapping the conversation title opens a switcher. Selecting a row opens it in the main pane. Usage depends on the connected CLI.
 - **Chat menu → Thinking** and **Samplers → Reasoning tokens** adjust the current branch for the selected model. Reset returns to the shared setting in Models.
 - **Ask** starts with local help. The Sakura introduction is optional. Model uses saved guidance. **Review messages** previews exactly which eligible dialogue will be shared. Request a correction to one item, review, apply or undo.

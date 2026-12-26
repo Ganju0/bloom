@@ -151,8 +151,10 @@ export async function checkCanvasVault(p, core, shot) {
   // Standalone HTML app opens cleanly with left hamburger menu (Versions, Download HTML, Delete)
   const launched = p.frameLocator('.standaloneHtml iframe[title="Saved Lantern"]');
   await launched.getByText('Count: 1').waitFor();
+  // Both standalone apps can remain mounted in the same desktop workspace.
+  let title = 'Saved Lantern';
   const openMenu = (clickMode = false) => {
-    const btn = p.locator('.window:visible header button[aria-label="App menu"]');
+    const btn = p.getByRole('region',{name:title,exact:true}).locator('header button[aria-label="App menu"]');
     return clickMode ? btn.click() : btn.tap();
   };
   await openMenu();
@@ -221,6 +223,7 @@ export async function checkCanvasVault(p, core, shot) {
   await reply.locator('.game .line').tap();
   await button('Install app').tap();
   await button('Open app').nth(1).tap();
+  title = 'Lantern Counter';
   const standalone = p.locator('.standaloneHtml iframe[title="Lantern Counter"]');
   await standalone.waitFor();
   assert.equal(await standalone.getAttribute('sandbox'), 'allow-scripts');
@@ -323,7 +326,7 @@ export async function checkCanvasVault(p, core, shot) {
   await host.getByText('Cancel').click();
   assert.equal(requests,1);
   await core.action('appPause',{id:'builtin-canvas',paused:true});
-  await p.getByText('Chat sharing paused in Settings → Apps').waitFor();
+  await p.getByRole('region',{name:'Lantern Counter',exact:true}).getByText('Chat sharing paused in Settings → Apps').waitFor();
   await viewer.locator('#ask').click();
   assert.equal(await draft.count(),0);
   assert.equal(requests,1);

@@ -188,6 +188,11 @@ export function useGlass(
     : 0;
   const neutralize = (color: string, amount: number) =>
     'color-mix(in srgb, ' + color + ' ' + Math.round(100 - amount * balance) + '%, #161620)';
+  // Imported palettes often pair a transparent chat with a lightly tinted
+  // bubble. Over a bright still, deepen just the text surface. Keep both
+  // slider endpoints and leave HTML wallpapers and dark artwork alone.
+  const glare = surface && url ? Math.min(1, Math.max(0, (light - 0.48) / 0.3)) : 0;
+  const baseBubble = look.adaptive ? adapt(bubble, (light - 0.51) * 1.85) : bubble;
   const ctrlAccent = controlColor(accent);
   return {
     balance,
@@ -199,7 +204,8 @@ export function useGlass(
       '--accent': ctrlAccent,
       '--ink-on-accent': inkOnAccent(ctrlAccent),
       '--panel': look.adaptive ? panel ** 1.45 : panel,
-      '--bubble': look.adaptive ? adapt(bubble, (light - 0.51) * 1.85) : bubble,
+      '--bubble': glare ? 1 - (1 - baseBubble) ** (1 + 3.2 * glare) : baseBubble,
+      '--message-accent': 48 - 33 * glare + '%',
       '--density': 0.63 + 0.18 * light,
       '--wallpaper': url ? 'url(' + url + ')' : undefined,
     },

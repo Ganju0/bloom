@@ -149,7 +149,7 @@ function formatRow(row) {
     id: row.id,
     room: row.room,
     content: row.content,
-    sourceChat: row.source_chat || null,
+    sourceChat: row.source_available ? row.source_chat || null : null,
     sourceTitle: row.source_available ? row.source_title || null : null,
     sourceAvailable: !!row.source_available,
     createdAt: row.created_at,

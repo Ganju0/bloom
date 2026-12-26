@@ -657,7 +657,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     if (!['desktop', 'mobile'].includes(view)) return null;
     if (scopeType === 'chat') {
       if (!scopeId || !roomId) return null;
-      const chat = one('SELECT room FROM chats WHERE id=?', scopeId);
+      const chat = one('SELECT room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', scopeId);
       if (!chat || chat.room !== roomId) return null;
       return one(
         "SELECT mime,bytes FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=? AND room=? AND view=?",
@@ -719,7 +719,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     if (!roomId) return null;
     if (scopeType === 'chat') {
       if (!scopeId) return null;
-      const chat = one('SELECT room FROM chats WHERE id=?', scopeId);
+      const chat = one('SELECT room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', scopeId);
       if (!chat || chat.room !== roomId) return null;
       return one(
         "SELECT html,revision FROM desktop_decorations WHERE scope_type='chat' AND scope_id=? AND room=?",
@@ -812,7 +812,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ? all(
           `SELECT id,scope_type AS scopeType,scope_id AS scopeId,room,actor,actor_kind AS actorKind,action,summary,chat_turn AS chatTurn,created
            FROM desktop_history
-           WHERE room=? AND (scope_type='room' OR (scope_type='chat' AND scope_id=?))
+           WHERE room=? AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash)) AND (scope_type='room' OR (scope_type='chat' AND scope_id=?))
            ORDER BY created DESC, rowid DESC LIMIT ?`,
           room.id,
           chatId,
@@ -821,7 +821,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       : all(
           `SELECT id,scope_type AS scopeType,scope_id AS scopeId,room,actor,actor_kind AS actorKind,action,summary,chat_turn AS chatTurn,created
            FROM desktop_history
-           WHERE room=?
+           WHERE room=? AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash))
            ORDER BY created DESC, rowid DESC LIMIT ?`,
           room.id,
           max,
@@ -907,7 +907,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   function state() {
     const rows = all(
       `SELECT scope_type,scope_id,data,revision,updated FROM desktop_appearances
-       WHERE room IS NULL OR room NOT IN (SELECT room FROM room_trash)`,
+       WHERE (room IS NULL OR room NOT IN (SELECT room FROM room_trash)) AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash))`,
     );
     let global = null;
     const rooms = {};
@@ -919,19 +919,19 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       else if (row.scope_type === 'chat') chats[row.scope_id] = entry;
     }
     const appVisibility = { rooms: {}, chats: {} };
-    for (const row of all(`SELECT * FROM desktop_visibility WHERE room NOT IN (SELECT room FROM room_trash)`)) {
+    for (const row of all(`SELECT * FROM desktop_visibility WHERE room NOT IN (SELECT room FROM room_trash) AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash))`)) {
       const entries = row.scope_type === 'room' ? appVisibility.rooms : appVisibility.chats;
       entries[row.scope_id] = { hidden: JSON.parse(row.hidden), revision: row.revision };
     }
     const scopedWallpapers = all(
       `SELECT scope_type AS scopeType,scope_id AS scopeId,room,view,revision,mime='text/html' AS live
        FROM scoped_wallpapers
-       WHERE room IS NULL OR room NOT IN (SELECT room FROM room_trash)`,
+       WHERE (room IS NULL OR room NOT IN (SELECT room FROM room_trash)) AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash))`,
     );
     const desktopDecorations = all(
       `SELECT scope_type AS scopeType,scope_id AS scopeId,room,revision,updated,html
        FROM desktop_decorations
-       WHERE room NOT IN (SELECT room FROM room_trash)`,
+       WHERE room NOT IN (SELECT room FROM room_trash) AND (scope_type!='chat' OR scope_id NOT IN (SELECT chat FROM chat_trash))`,
     ).map(({ html, ...meta }) => ({ ...meta, bindings: decorationBindings(html) }));
     const histMeta = one(
       `SELECT count(*) AS count, coalesce(max(rowid), 0) AS latest

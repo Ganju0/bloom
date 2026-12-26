@@ -149,7 +149,7 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await waitForPage('Stats');
   await p.getByRole('button', { name: 'Delete chat', exact: true }).tap();
   await p.getByText(/Saved memories will stay intact/).waitFor();
-  await p.getByRole('button', { name: 'Delete chat', exact: true }).last().tap();
+  await p.getByRole('button', { name: 'Move to Trash', exact: true }).last().tap();
   await p.waitForFunction(() => document.querySelectorAll('.stream article').length === 1);
 
   // Ask in the fresh chat -> model calls memory_search and recalls the saved preference.
@@ -171,6 +171,6 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Chat menu', exact: true }).tap();
   await p.getByRole('button', { name: 'Prompt inspector' }).tap();
   await p.getByRole('button', { name: 'Memory · On' }).tap();
-  await p.locator('.memoryPanel').getByText('Prefers iced matcha with oat milk').waitFor();
-  await p.locator('.memoryPanel').getByText(/Original chat deleted/).waitFor();
+  await p.locator('.pop .memoryPanel').getByText('Prefers iced matcha with oat milk').waitFor();
+  await p.locator('.pop .memoryPanel').getByText(/Original chat deleted/).waitFor();
 }
