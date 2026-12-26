@@ -370,7 +370,21 @@ export function createGenerator({
               if (!auxiliary) prompts.remember(job, answer, { ...info.report, memoryCalls, comfyCalls, appCalls:apps.log });
             }
             const calls = roundTools && outcome?.toolCalls?.length ? outcome.toolCalls : [];
-            if (!calls.length) break;
+            // A provider can return well-formed arguments for the first action
+            // even when it ran out of room halfway through a multi-action turn.
+            if (outcome?.finishReason === 'length') {
+              ensure(!calls.length, 'The provider reached its output limit during a tool request. No actions from that round ran. Increase the output limit or ask for a smaller change.');
+              ensure(text.trim(), 'No visible answer returned. The provider reached its output limit. Allow more output tokens or reduce reasoning.');
+            }
+            if (!calls.length) {
+              if (!text.trim() && outcome?.finishReason === 'tool_calls') {
+                throw Error('No visible answer returned. The provider reported a tool request without a usable call. Check tool support for this model.');
+              }
+              if (!text.trim() && thought.trim()) {
+                throw Error('No visible answer returned. The model sent only reasoning. Check reasoning and output limits.');
+              }
+              break;
+            }
             rounds++;
             const callsAfterRound = totalCalls + calls.length;
             const roundsRemaining = Math.max(0, MAX_ROUNDS - rounds);

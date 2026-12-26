@@ -186,3 +186,16 @@ test('a model can correct a wallpaper binding in the same reply without a partia
   assert.equal(f.core().state().scopedWallpapers.filter(w=>w.scopeId===f.chat).length,2);
   assert.equal(results(f.requests.at(-1)).length,3);
 });
+
+test('creation recovery never mistakes a missing decoration for a stale revision',async t=>{
+  const f=await setup(t);
+  const madeUp={decorationRevision:'initial'};
+  for (const request of [{decoration:original},{decorationEdits:edits}]) {
+    const result=await f.invoke('desktop_update',{...madeUp,...request});
+    assert.match(result.error,/No decoration.*Create one.*omit/);
+  }
+  assert.ok((await f.invoke('desktop_update',{decoration:original})).ok);
+  const stale=await f.invoke('desktop_update',{...madeUp,decoration:'<p>Stale</p>'});
+  assert.match(stale.error,/Decoration changed/);
+  assert.equal(f.current().html,original);
+});

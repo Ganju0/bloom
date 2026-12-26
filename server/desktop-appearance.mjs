@@ -777,7 +777,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   }
 
   function patchDecoration(current, revision, edits) {
-    ensure(current && revision === current.revision, 'Decoration changed or revision missing. Read it again with desktop_read.');
+    ensure(current, 'No decoration to edit. Create one with desktop_update using decoration and omit decorationEdits and decorationRevision.');
+    ensure(revision === current.revision, 'Decoration changed or revision missing. Read it again with desktop_read.');
     ensure(Array.isArray(edits) && edits.length > 0 && edits.length <= 32, 'Supply 1–32 decoration edits.');
     const { html } = current;
     const spans = edits.map(edit => {
@@ -1012,7 +1013,9 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ensure(decoration === undefined, 'Choose a full decoration or targeted edits, not both.');
       decoration = patchDecoration(effectiveDecoration(scope, roomId, chat), decorationRevision, decorationEdits);
     } else if (decorationRevision !== undefined) {
-      ensure(decoration !== undefined && effectiveDecoration(scope, roomId, chat)?.revision === decorationRevision,
+      const current = effectiveDecoration(scope, roomId, chat);
+      ensure(current, 'No decoration to replace. Create one with desktop_update using decoration and omit decorationRevision.');
+      ensure(decoration !== undefined && current.revision === decorationRevision,
         'Decoration changed. Read the decoration before replacing it.');
     }
     if (decoration !== undefined) {

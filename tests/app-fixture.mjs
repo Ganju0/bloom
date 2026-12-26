@@ -18,8 +18,8 @@ async function fixture(t) {
     if(!url.endsWith('/chat/completions')) return new Response(null,{status:404});
     const body=JSON.parse(options.body);
     requests.push(body);
-    const message=await respond(body,options.signal);
-    return Response.json({choices:[{message,finish_reason:message.tool_calls?'tool_calls':'stop'}]});
+    const {finish_reason,...message}=await respond(body,options.signal);
+    return Response.json({choices:[{message,finish_reason:finish_reason ?? (message.tool_calls?'tool_calls':'stop')}]});
   };
   const start=()=>createCore(join(directory,'test.db'),{directory,fetcher});
   let core=start();

@@ -71,3 +71,33 @@ for (const install of [false, true]) {
     assert.deepEqual(f.profileRoom().vaultApps.map(a => [a.id, a.version]), install ? [[saved.id, 1]] : []);
   });
 }
+
+test('a truncated tool round cannot apply even a valid first change', async t=>{
+  const f=await fixture(t);
+  f.script(()=>({
+    ...tools(call('desktop_update',{decoration:'<b>Partial</b>'},'early')),
+    finish_reason:'length',
+  }));
+  await f.send();
+  await assert.rejects(f.done(),/output limit during a tool request/);
+  assert.equal(f.requests.length,1);
+  assert.equal(f.core().state().desktopDecorations.length,0);
+});
+
+test('failed replies distinguish a hard limit, empty tools and reasoning without leaking output',async t=>{
+  const f=await fixture(t);
+  for (const [finish_reason,reason] of [
+    ['length',/reached its output limit/],
+    ['tool_calls',/without a usable call/],
+    ['stop',/only reasoning/],
+  ]) {
+    f.script(()=>({content:'',reasoning_content:'private text',finish_reason}));
+    await f.send();
+    await assert.rejects(f.done(),reason);
+    assert.doesNotMatch(f.core().state().jobs.find(j=>j.chat===f.chat).error,/private text/);
+  }
+  f.script(()=>({content:'Intentionally short.',finish_reason:'length'}));
+  await f.send();
+  await f.done();
+  assert.equal(f.thread().turns.at(-1).content,'Intentionally short.');
+});
