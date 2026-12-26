@@ -104,6 +104,8 @@ test('One named value updates a Live view block and a decoration binding without
   assert.match(prompt, /data-bloom="name"/);
   assert.match(prompt, /Current revision 0\./);
   assert.match(prompt, /decoration label, count/);
+  assert.match(prompt, /call values_set BEFORE replying/);
+  assert.ok(prompt.includes(JSON.stringify({revision:0,set:{label:'new text'}})));
   assert.match(prompt, /panel label, count, level/);
   assert.match(prompt, /Last display action on this branch: view_create saved/);
   assert.ok(!JSON.stringify(read).includes('Never share'), 'values tool results never include room notes');

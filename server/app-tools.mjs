@@ -229,7 +229,7 @@ export const desktopTools = [
         additionalProperties: false,
       },
       decoration: { ...text, description: 'Transparent HTML over wallpaper. Use data-bloom="name" for changing values. Empty string clears.' },
-      decorationRevision: { ...text, description: 'Required for edits.' },
+      decorationRevision: { ...text, description: 'Omit on creation. For edits use the revision from desktop_read.' },
       decorationEdits: {
         type: 'array', minItems: 1, maxItems: 32,
         description: 'Literal edits. Unique matches, no overlaps.',

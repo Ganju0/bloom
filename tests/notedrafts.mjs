@@ -11,13 +11,14 @@ export async function checkNoteDrafts(p,core,shot) {
   const title = app.getByLabel('Note title');
   const open = async () => {
     await click('Home');
-    await click('Notes');
+    await p.locator('main.phone[data-sheet="peek"] .homegrid').getByRole('button',{name:'Notes',exact:true}).click();
     await body.waitFor();
   };
   const enter = async room => {
     await click('Home');
     await click('Characters');
     await click('Open '+room.card.name);
+    await p.locator('.grip').getByText(room.card.name,{exact:true}).waitFor();
     await open();
   };
   let sent = false;
@@ -73,12 +74,15 @@ export async function checkNoteDrafts(p,core,shot) {
   await body.fill('Tab only update');
   for (const width of [320,390,1280,320]) {
     await p.setViewportSize({width,height:width===320?568:844});
+    await p.waitForFunction(width => {
+      const el = document.querySelector('.fileApp');
+      if (!el || innerWidth !== width || !!el.closest('main.phone') !== (width<=390)) return false;
+      return [el,...el.querySelectorAll('.row,button,input,select,textarea')]
+        .every(child=>child.getBoundingClientRect().right<=innerWidth+1 &&
+          (!child.matches('.row') || child.scrollWidth<=child.clientWidth+1) &&
+          (innerWidth>390 || !child.matches('button') || child.offsetHeight>=44));
+    }, width);
     await shot('note-draft-'+width);
-    const bounds = await app.evaluate(el => [el,...el.querySelectorAll('.row,button,input,select,textarea')]
-      .every(child=>child.getBoundingClientRect().right<=innerWidth+1 &&
-        (!child.matches('.row') || child.scrollWidth<=child.clientWidth+1) &&
-        (innerWidth>390 || !child.matches('button') || child.offsetHeight>=44)));
-    assert.ok(bounds);
   }
   p.once('dialog',dialog=>dialog.dismiss());
   await click('Close Notes');

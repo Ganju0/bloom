@@ -560,16 +560,19 @@ export function assemble(
     else if (valuesAvailable) {
       const decoration = Array.isArray(values.bindings?.decoration) ? values.bindings.decoration : [];
       const panel = Array.isArray(values.bindings?.view) ? values.bindings.view : [];
+      const revision = Number.isInteger(values.revision) ? values.revision : 0;
+      const name = decoration[0] || panel[0];
       add(
         'Shared display values',
-        'values_read returns current values, resolved displays and targets for each bound decoration or panel block, staged state, unbound names and the last result. Targets are display-only; device visibility is unknown. ' +
-        'values_set sets values at the revision; they appear after a successful reply wherever bound, without changing HTML or layout. ' +
-        'For changing desktop text use desktop_update.decoration with data-bloom="name". Wallpaper HTML is isolated. Live view text, stat and meter use bind. Keep authored fallbacks. Only host choices and fields accept input. ' +
-        'Update bound text or numbers with values_set. Use view_patch or desktop_update for structure. ' +
-        'A rejected call returns a code, invalid fields, current revision and changed:false. A name bound nowhere is stored but not shown. Current revision ' + (Number.isInteger(values.revision) ? values.revision : 0) + '. ' +
-        (decoration.length || panel.length
-          ? 'Bound names: ' + [decoration.length ? 'decoration ' + decoration.join(', ') : '', panel.length ? 'panel ' + panel.join(', ') : ''].filter(Boolean).join('; ') + '.'
-          : 'No bound names yet.') +
+        'values_read returns current values, resolved displays, bound and unbound names and the last result. Device visibility is unknown. ' +
+        'For dynamic desktop text use desktop_update.decoration with data-bloom="name" on the text element only. Include units inside it. Wallpaper HTML is isolated. Live view text, stat and meter use bind. ' +
+        'values_set updates bound text or numbers after a successful reply. Unbound values stay invisible. Current revision ' + revision + '. ' +
+        (name
+          ? 'Bound names: ' + [decoration.length ? 'decoration ' + decoration.join(', ') : '', panel.length ? 'panel ' + panel.join(', ') : ''].filter(Boolean).join('; ') + '. ' +
+            'When asked to change a reading or label, call values_set BEFORE replying. Example arguments ' +
+            JSON.stringify({revision,set:{[name]:'new text'}}) +
+            '. Use the requested value and matching name. Only report a change if a tool succeeded this turn. Text alone has no effect.'
+          : 'No bound names yet. Keep the initial label inside the element.') +
         (values.last
           ? ' Last display action on this branch: ' + values.last.tool + ' ' + values.last.status +
             (values.last.summary ? ' · ' + values.last.summary : '') + '.'
