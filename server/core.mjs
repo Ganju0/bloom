@@ -2,6 +2,7 @@ import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
 import { createPiAgent, piSchema } from './pi-agent.mjs';
+import { defaultHostCwd, editHostFile, execHostBash, readHostFile, writeHostFile } from './pi-host-tools.mjs';
 import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
@@ -2616,14 +2617,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               }
               if (entryLog) apps.log.push(entryLog);
             } else if (isPiTool) {
+              const isWebAppPiTool = fn === 'pi_list_webapps' || fn === 'pi_build_webapp';
               if (parseError) {
                 payload = { error: parseError };
                 entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
-              } else if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+              } else if (isWebAppPiTool && installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
                 payload = { error: 'Web apps and Canvas are paused.' };
                 entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
               } else if (!toolOptions(chat.room)?.pi_webapps) {
-                payload = { error: 'Pi web app builder is turned off for this character.' };
+                payload = { error: 'Pi Agent & shell is turned off for this character.' };
                 entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
               } else if (overBudget) {
                 payload = { error: 'Tool call limit reached for this turn.' };
@@ -2633,7 +2635,63 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
               } else {
                 try {
-                  if (fn === 'pi_list_webapps') {
+                  if (fn === 'pi_bash') {
+                    const res = await execHostBash({
+                      command: args.command,
+                      cwd: args.cwd || defaultHostCwd(),
+                      defaultCwd: defaultHostCwd(),
+                      timeoutSeconds: args.timeout,
+                      background: Boolean(args.background),
+                      signal: controller.signal,
+                    });
+                    payload = res;
+                    entryLog = {
+                      tool: fn,
+                      status: 'ok',
+                      background: Boolean(args.background),
+                      exitCode: Number.isInteger(res.exit_code) ? res.exit_code : undefined,
+                      at: Date.now(),
+                    };
+                  } else if (fn === 'pi_read') {
+                    payload = await readHostFile({
+                      path: args.path,
+                      offset: args.offset,
+                      limit: args.limit,
+                      defaultCwd: defaultHostCwd(),
+                    });
+                    entryLog = { tool: fn, status: 'ok', at: Date.now() };
+                  } else if (fn === 'pi_write') {
+                    payload = await writeHostFile({
+                      path: args.path,
+                      content: args.content,
+                      defaultCwd: defaultHostCwd(),
+                    });
+                    entryLog = { tool: fn, status: 'ok', at: Date.now() };
+                  } else if (fn === 'pi_edit') {
+                    payload = await editHostFile({
+                      path: args.path,
+                      oldText: args.oldText,
+                      newText: args.newText,
+                      edits: args.edits,
+                      defaultCwd: defaultHostCwd(),
+                    });
+                    entryLog = { tool: fn, status: 'ok', at: Date.now() };
+                  } else if (fn === 'pi_task') {
+                    const roomCard = getRoom(chat.room).card;
+                    payload = await piAgent.runTask({
+                      room: chat.room,
+                      roomName: roomCard.name || 'Room',
+                      chatId: chat.id,
+                      turnId: answer,
+                      actorName: roomCard.name || 'Character',
+                      goal: args.goal,
+                      cwd: args.cwd || defaultHostCwd(),
+                      conn,
+                      baseProfile: profile,
+                      signal: controller.signal,
+                    });
+                    entryLog = { tool: fn, status: 'ok', at: Date.now() };
+                  } else if (fn === 'pi_list_webapps') {
                     const appsList = all(
                       `SELECT a.id, a.title, a.description, a.version, a.updated_at,
                               (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count

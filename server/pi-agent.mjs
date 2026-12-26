@@ -2,6 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { awaitBase } from './swap-queue.mjs';
 import { extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
+import {
+  defaultHostCwd,
+  editHostFile,
+  execHostBash,
+  readHostFile,
+  resolveHostPath,
+  writeHostFile,
+} from './pi-host-tools.mjs';
 
 const MAX_VAULT_HTML_BYTES = 512 * 1024;
 const MAX_BUNDLE_FILE_BYTES = 256 * 1024;
@@ -13,10 +21,11 @@ export const PI_DEFAULT_PERSONA =
 
 const PI_SYSTEM_PROMPT = [
   PI_DEFAULT_PERSONA,
-  'You operate inside Bloom as an independent workspace assistant.',
-  'You do not have access to room chat transcripts, character card secrets, character memories, or a host shell.',
-  'You can list character rooms, create and update single-file or multi-file Web Apps across rooms, and read or write Shared Files (.md/.txt) and Room Notes using your offered tools.',
-  'When creating or editing a Web App, keep all code self-contained (inline or relative bundle files like app.js and styles.css; no external CDNs).',
+  'You operate inside Bloom as an independent workspace and coding assistant.',
+  'You have standard general-purpose host shell and filesystem tools (bash, read, write, edit) on this machine, alongside Bloom workspace tools (rooms_list, multi-file Web App tools, Shared Files, and Room Notes).',
+  'You do not have access to private room chat transcripts, character card secrets, or character memories.',
+  'Use read, write, and edit for inspecting and modifying files on disk, and bash for running commands, scripts, builds, git, system checks, or background jobs (pass background: true for long-running processes so the turn returns immediately with a pid and log_path).',
+  'When creating or editing a Bloom Web App, keep all code self-contained (inline or relative bundle files like app.js and styles.css; no external CDNs).',
   'For multi-file Web Apps, call webapp_map first to inspect files and symbols, and prefer webapp_patch_file for targeted edits instead of rewriting large files.',
 ].join(' ');
 
@@ -306,6 +315,7 @@ export function createPiAgent({
   builtinCanvasId,
   builtinFilesId = 'builtin-files-tools',
   builtinNotesId = 'builtin-notes-tools',
+  defaultCwd = defaultHostCwd(),
   modelQueue,
   resolveModel,
   checkConnection,
@@ -597,12 +607,15 @@ export function createPiAgent({
     preferredRoom = '',
     directSave = false,
     strictTargetOnly = false,
+    includeHostTools = !strictTargetOnly,
+    cwd = defaultCwd,
     signal,
     sourceChat = null,
     sourceTurn = null,
   }) {
     const draftsByKey = new Map();
     const proposalIds = [];
+    const activeCwd = resolveHostPath(cwd || '', defaultCwd);
 
     function makeDraftForExisting(appRow) {
       const key = `edit:${appRow.id}`;
@@ -875,6 +888,148 @@ export function createPiAgent({
       : { room: { type: 'string', description: 'Target character room ID (from rooms_list; defaults to the active room).' } };
 
     const tools = [];
+
+    if (includeHostTools) {
+      tools.push(
+        {
+          name: 'bash',
+          label: 'Run bash command',
+          description:
+            'Execute a bash command on the host machine. Captures stdout/stderr and exit_code (tail-truncating huge output to a /tmp spill file). Pass background: true to launch long-running jobs without blocking.',
+          parameters: {
+            type: 'object',
+            properties: {
+              command: { type: 'string', description: 'Bash command string to execute.' },
+              cwd: { type: 'string', description: `Optional working directory (defaults to ${activeCwd}). Supports ~.` },
+              timeout: { type: 'number', description: 'Optional timeout in seconds (1-3600, default 120).' },
+              background: {
+                type: 'boolean',
+                description: 'Set true for long-running background commands so bash detaches and returns pid + log_path immediately.',
+              },
+            },
+            required: ['command'],
+            additionalProperties: false,
+          },
+          execute: async (_id, params = {}) => {
+            signal.throwIfAborted();
+            const res = await execHostBash({
+              command: params.command,
+              cwd: params.cwd || activeCwd,
+              defaultCwd: activeCwd,
+              timeoutSeconds: params.timeout,
+              background: Boolean(params.background),
+              signal,
+            });
+            return {
+              content: [{ type: 'text', text: JSON.stringify(res) }],
+              details: { exitCode: res.exit_code ?? 0, background: Boolean(params.background) },
+            };
+          },
+        },
+        {
+          name: 'read',
+          label: 'Read host file',
+          description:
+            'Read a file (with 1-indexed line numbers and offset/limit paging) or list a directory on the host filesystem. Supports ~ and paths relative to the working directory.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'File or directory path on disk.' },
+              offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
+              limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum lines to read (default 200).' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          execute: async (_id, params = {}) => {
+            signal.throwIfAborted();
+            const res = await readHostFile({
+              path: params.path,
+              offset: params.offset,
+              limit: params.limit,
+              cwd: activeCwd,
+              defaultCwd: activeCwd,
+            });
+            return {
+              content: [{ type: 'text', text: JSON.stringify(res) }],
+              details: { path: res.path, kind: res.kind },
+            };
+          },
+        },
+        {
+          name: 'write',
+          label: 'Write host file',
+          description:
+            'Create or overwrite a file on the host filesystem (creating parent directories automatically). Prefer edit for targeted changes to existing files.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Destination file path on disk.' },
+              content: { type: 'string', description: 'Full UTF-8 file contents to write.' },
+            },
+            required: ['path', 'content'],
+            additionalProperties: false,
+          },
+          execute: async (_id, params = {}) => {
+            signal.throwIfAborted();
+            const res = await writeHostFile({
+              path: params.path,
+              content: params.content,
+              cwd: activeCwd,
+              defaultCwd: activeCwd,
+            });
+            return {
+              content: [{ type: 'text', text: JSON.stringify(res) }],
+              details: { path: res.path, bytes: res.bytes },
+            };
+          },
+        },
+        {
+          name: 'edit',
+          label: 'Edit host file',
+          description:
+            'Make exact text replacements in an existing host file. Supply oldText and newText (or an edits array of { oldText, newText } pairs). Each oldText must match uniquely.',
+          parameters: {
+            type: 'object',
+            properties: {
+              path: { type: 'string', description: 'Target file path on disk.' },
+              oldText: { type: 'string', description: 'Exact text to find (when making a single edit).' },
+              newText: { type: 'string', description: 'Replacement text (when making a single edit).' },
+              edits: {
+                type: 'array',
+                description: 'Multiple disjoint exact-text replacements in the same file.',
+                items: {
+                  type: 'object',
+                  properties: {
+                    oldText: { type: 'string' },
+                    newText: { type: 'string' },
+                  },
+                  required: ['oldText', 'newText'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          execute: async (_id, params = {}) => {
+            signal.throwIfAborted();
+            const res = await editHostFile({
+              path: params.path,
+              oldText: params.oldText,
+              newText: params.newText,
+              edits: params.edits,
+              cwd: activeCwd,
+              defaultCwd: activeCwd,
+            });
+            return {
+              content: [{ type: 'text', text: JSON.stringify(res) }],
+              details: { path: res.path, editsApplied: res.edits_applied },
+            };
+          },
+        },
+      );
+    }
 
     if (!isCanvasPaused()) {
       if (!strictTargetOnly) {
@@ -1596,6 +1751,7 @@ export function createPiAgent({
             preferredRoom,
             directSave,
             strictTargetOnly: Boolean(targetSpec),
+            cwd: p.cwd || defaultCwd,
             signal,
           });
 
@@ -1895,6 +2051,144 @@ export function createPiAgent({
     }
   }
 
+  async function runTask({
+    room,
+    roomName,
+    chatId,
+    turnId,
+    actorName,
+    goal = '',
+    cwd = defaultCwd,
+    conn,
+    baseProfile,
+    signal,
+  }) {
+    check(isPiSdkAvailable(), 'Pi SDK runtime is unavailable.');
+    const cleanGoal = String(goal || '').trim();
+    check(cleanGoal.length > 0 && cleanGoal.length <= 8000, 'Supply a clear goal (up to 8,000 characters) for Pi.');
+    const session = findOrCreateRoomSession(roomName);
+    const now = Date.now();
+    const jobId = randomUUID();
+    const label = `${baseProfile.model} · ${conn.name}`;
+    const userEntryText = `[Delegated task by ${actorName || 'Character'}] ${cleanGoal}`;
+
+    transaction(() => {
+      run(
+        'INSERT INTO pi_messages(id,session_id,role,content,tool_events,created_at) VALUES(?,?,?,?,NULL,?)',
+        randomUUID(),
+        session.id,
+        'user',
+        userEntryText,
+        now,
+      );
+      run('UPDATE pi_sessions SET updated_at=? WHERE id=?', now, session.id);
+      run(
+        `INSERT INTO pi_jobs(id,session_id,status,model_label,target_room,target_app_id,target_version,error,chars,created_at)
+         VALUES(?,?,'running',?,NULL,NULL,NULL,'',0,?)`,
+        jobId,
+        session.id,
+        label,
+        room || null,
+        now,
+      );
+    });
+    changed(chatId || '');
+
+    const controller = new AbortController();
+    const forwardAbort = () => controller.abort(signal?.reason);
+    signal?.addEventListener('abort', forwardAbort, { once: true });
+    if (signal?.aborted) controller.abort(signal.reason);
+
+    const { tools } = buildWorkspaceTools({
+      sessionId: session.id,
+      jobId,
+      preferredRoom: room || '',
+      directSave: true,
+      strictTargetOnly: false,
+      includeHostTools: true,
+      cwd: cwd || defaultCwd,
+      signal: controller.signal,
+      sourceChat: chatId || null,
+      sourceTurn: turnId || null,
+    });
+
+    const codingParams = { ...(baseProfile.params || {}) };
+    if (Object.hasOwn(codingParams, 'temperature') || !Object.keys(codingParams).length) {
+      codingParams.temperature = 0.2;
+    }
+    const codingProfile = {
+      ...baseProfile,
+      params: codingParams,
+    };
+
+    const runEntry = { jobId, controller, target: null, done: Promise.resolve() };
+    activeRuns.set(session.id, runEntry);
+
+    try {
+      const result = await runPiAgentTurn({
+        systemPrompt: PI_SYSTEM_PROMPT,
+        history: [],
+        prompt: cleanGoal,
+        tools,
+        fetcher,
+        conn,
+        profile: codingProfile,
+        signal: controller.signal,
+        maxToolRounds: 10,
+        onText: (_chunk, full) => {
+          run('UPDATE pi_jobs SET chars=? WHERE id=?', full.length, jobId);
+        },
+      });
+      controller.signal.throwIfAborted();
+
+      const doneAt = Date.now();
+      transaction(() => {
+        run(
+          'INSERT INTO pi_messages(id,session_id,role,content,tool_events,created_at) VALUES(?,?,?,?,?,?)',
+          randomUUID(),
+          session.id,
+          'assistant',
+          result.text || 'Completed task.',
+          result.toolLog.length ? JSON.stringify(result.toolLog) : null,
+          doneAt,
+        );
+        run(
+          `UPDATE pi_jobs SET status='done', chars=?, input_tokens=?, output_tokens=?, finished_at=? WHERE id=?`,
+          (result.text || '').length,
+          result.inputTokens,
+          result.outputTokens,
+          doneAt,
+          jobId,
+        );
+        run('UPDATE pi_sessions SET updated_at=? WHERE id=?', doneAt, session.id);
+      });
+      changed(chatId || '');
+
+      return {
+        status: 'done',
+        sessionId: session.id,
+        toolsUsed: result.toolLog.map((t) => t.tool),
+        summary: (result.text || 'Completed task.').slice(0, 4000),
+      };
+    } catch (err) {
+      const finishedAt = Date.now();
+      run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE job_id=? AND status='pending'", finishedAt, jobId);
+      run(
+        'UPDATE pi_jobs SET status=?, error=?, finished_at=? WHERE id=?',
+        controller.signal.aborted ? 'cancelled' : 'failed',
+        controller.signal.aborted ? 'Cancelled.' : cleanError(err),
+        finishedAt,
+        jobId,
+      );
+      changed(chatId || '');
+      if (signal?.aborted) signal.throwIfAborted();
+      throw err;
+    } finally {
+      signal?.removeEventListener('abort', forwardAbort);
+      activeRuns.delete(session.id);
+    }
+  }
+
   function stop(sessionId) {
     const live = activeRuns.get(sessionId);
     if (live) {
@@ -2049,6 +2343,7 @@ export function createPiAgent({
     deleteSession,
     send,
     runDelegated,
+    runTask,
     stop,
     applyProposal,
     discardProposal,

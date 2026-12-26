@@ -44,7 +44,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   const memoryOn = Boolean(room.memory?.enabled) && !paused.memory;
   const comfy = room.comfy || { enabled: true, confirm: false, active: false };
   const comfyOn = Boolean(comfy.enabled) && !paused.comfy;
-  const piWebAppsOn = Boolean(room.piWebApps) && !paused.canvas;
+  const piWebAppsOn = Boolean(room.piWebApps);
   const liveViewsOn = !paused.view;
   const desktopOn = !paused.desktop;
   const cardMode = paused.character
@@ -216,9 +216,9 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
       <div className="group toolGrants">
         <Switch
-          label="Pi web app builder"
-          icon="CodeXml"
-          detail="Create and update web apps in this room via Pi Agent"
+          label="Pi Agent & shell"
+          icon="Terminal"
+          detail="Run bash commands, read and edit host files, and build web apps"
           checked={piWebAppsOn}
           change={(next) => void togglePiWebApps(next)}
         />

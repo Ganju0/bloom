@@ -5,6 +5,10 @@ import { Icon } from './ui';
 type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
 
 const TOOL_LABELS: Record<string, string> = {
+  bash: 'Ran bash',
+  read: 'Read host file',
+  write: 'Wrote host file',
+  edit: 'Edited host file',
   rooms_list: 'Listed rooms & apps',
   vault_inspect_app: 'Inspected app',
   vault_propose_edit: 'Saved app update',
@@ -343,7 +347,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           onChange={(e) => setAttachedKey(e.target.value)}
           style={{ flex: '1 1 90px', minWidth: 0 }}
         >
-          <option value="">All rooms, apps, files &amp; notes</option>
+          <option value="">Host shell + all rooms, apps, files &amp; notes</option>
           <optgroup label="Focus: create new web app">
             {orderedRooms.map((r) => (
               <option key={`create:${r.id}`} value={`create:${r.id}`}>
@@ -405,7 +409,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             >
               <strong>Pi Agent</strong>
               <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
-              <small>Can build and update web apps across rooms and read or write Shared Files and Room Notes.</small>
+              <small>Runs bash commands, reads and edits host files, builds multi-file web apps, and manages Shared Files &amp; Room Notes.</small>
             </div>
           )}
 
@@ -542,7 +546,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                 ? `Describe the web app to create in ${createRoom.card.name}…`
                 : attached
                   ? `Describe what to change in ${attached.title}…`
-                  : 'Ask Pi to build or edit a web app, write a note or file, or answer a question…'
+                  : 'Ask Pi to run a bash command, edit files, build a web app, or answer a question…'
               : 'Configure a model connection in Models to talk with Pi.'
           }
           value={draft}

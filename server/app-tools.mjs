@@ -217,6 +217,76 @@ export const desktopTools = [
   ),
 ];
 
+export const piHostCharacterTools = [
+  definition(
+    'pi_bash',
+    'Execute a bash command on the host machine. Captures stdout/stderr and exit_code (tail-truncating huge output to a /tmp spill file). Set background: true to launch long-running jobs without blocking the reply.',
+    {
+      command: { ...text, maxLength: 16000, description: 'Bash command string to execute.' },
+      cwd: { ...text, maxLength: 1024, description: 'Optional working directory on the host (supports ~).' },
+      timeout: { type: 'integer', minimum: 1, maximum: 3600, description: 'Optional timeout in seconds (default 120).' },
+      background: {
+        type: 'boolean',
+        description: 'Set true for long-running background jobs so bash detaches and returns pid + log_path immediately.',
+      },
+    },
+    ['command'],
+  ),
+  definition(
+    'pi_read',
+    'Read a file (with 1-indexed line numbers and offset/limit paging) or list a directory on the host filesystem. Supports ~ and absolute or relative paths.',
+    {
+      path: { ...text, maxLength: 1024, description: 'File or directory path on the host.' },
+      offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum lines to read (default 200).' },
+    },
+    ['path'],
+  ),
+  definition(
+    'pi_write',
+    'Create or overwrite a file on the host filesystem (creating parent directories automatically). Prefer pi_edit for targeted changes to existing files.',
+    {
+      path: { ...text, maxLength: 1024, description: 'Destination file path on disk.' },
+      content: { ...text, maxLength: 262144, description: 'Full UTF-8 file contents to write.' },
+    },
+    ['path', 'content'],
+  ),
+  definition(
+    'pi_edit',
+    'Make exact text replacements in an existing host file. Supply oldText and newText (or an edits array of { oldText, newText } pairs). Each oldText must match uniquely.',
+    {
+      path: { ...text, maxLength: 1024, description: 'Target file path on disk.' },
+      oldText: { ...text, maxLength: 65536, description: 'Exact text to find (for a single edit).' },
+      newText: { ...text, maxLength: 65536, description: 'Replacement text (for a single edit).' },
+      edits: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 32,
+        description: 'Multiple disjoint exact-text replacements in the same file.',
+        items: {
+          type: 'object',
+          properties: {
+            oldText: { ...text, maxLength: 65536 },
+            newText: { ...text, maxLength: 65536 },
+          },
+          required: ['oldText', 'newText'],
+          additionalProperties: false,
+        },
+      },
+    },
+    ['path'],
+  ),
+  definition(
+    'pi_task',
+    'Delegate a multi-step shell, coding, or workspace task to an isolated Pi subagent turn (which runs up to 10 rounds of bash/read/write/edit + Bloom tools and returns a concise summary without flooding chat context).',
+    {
+      goal: { ...text, maxLength: 8000, description: 'Complete instructions and verification criteria for Pi.' },
+      cwd: { ...text, maxLength: 1024, description: 'Optional working directory for Pi.' },
+    },
+    ['goal'],
+  ),
+];
+
 export const piWebAppTools = [
   definition(
     'pi_list_webapps',
@@ -225,7 +295,7 @@ export const piWebAppTools = [
   ),
   definition(
     'pi_build_webapp',
-    'Delegate creating or updating a single-file or multi-file HTML/JS/CSS web app to the Pi subagent. Keeps raw code out of chat context and stages a reviewed proposal for the owner to preview and apply. Use desktop_update or values_set for simple theme, wallpaper or value updates instead.',
+    'Delegate creating or updating a single-file or multi-file HTML/JS/CSS web app to the Pi subagent. Installs directly (with rollback history) and keeps raw code out of chat context. Use desktop_update or values_set for simple theme, wallpaper or value updates instead.',
     {
       action: { ...text, enum: ['create', 'edit'], description: '"create" for a new web app or "edit" for an existing room web app.' },
       appId: { ...text, maxLength: 120, description: 'Existing web app ID from pi_list_webapps (required when action is "edit").' },
@@ -235,3 +305,6 @@ export const piWebAppTools = [
     ['action', 'goal'],
   ),
 ];
+
+export const piCharacterTools = (includeWebApps = true) =>
+  includeWebApps ? [...piHostCharacterTools, ...piWebAppTools] : piHostCharacterTools;

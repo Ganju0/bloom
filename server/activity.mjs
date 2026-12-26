@@ -35,9 +35,18 @@ const actions = {
   canvas_share: 'Share Canvas result',
   files_list: 'List permitted files',
   files_read: 'Read file',
+  files_write: 'Write file',
   files_edit: 'Edit file',
+  notes_write: 'Write room note',
   desktop_read: 'Read desktop settings',
   desktop_update: 'Style desktop',
+  pi_bash: 'Run bash command',
+  pi_read: 'Read host file',
+  pi_write: 'Write host file',
+  pi_edit: 'Edit host file',
+  pi_task: 'Delegate Pi task',
+  pi_list_webapps: 'List room web apps',
+  pi_build_webapp: 'Build web app via Pi',
 };
 
 const valueReasons = {
@@ -64,6 +73,8 @@ export function appHistory({all,run}) {
         'Clear room decoration','Decoration unchanged','Update desktop settings'].includes(detail.summary)) summary=detail.summary;
       if(tool==='memory_search') summary+=' · '+detail.results.length+' found';
       if(tool==='memory_save' && detail.duplicate) summary+=' · already saved';
+      if(tool==='pi_bash' && detail.background) summary+=' · background';
+      else if(tool==='pi_bash' && Number.isInteger(detail.exitCode)) summary+=' · exit '+detail.exitCode;
       if(tool==='view_create' || tool==='view_patch' || tool==='values_set' || tool==='character_propose') status='staged';
     } else if (tool === 'values_set') {
       const reason = valueReasons[detail.code];

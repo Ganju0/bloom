@@ -1,5 +1,5 @@
 import { replaceCanvasHtml } from './canvas-html.mjs';
-import { noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, piWebAppTools } from './app-tools.mjs';
+import { noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, piCharacterTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
@@ -40,7 +40,7 @@ function mediaDeclarations(comfy, editing) {
   return list;
 }
 
-function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false,piWebApps=false,notesWrite=false,filesAll=false) {
+function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false,piMode=false,notesWrite=false,filesAll=false) {
   return [
     ...(memory ? memoryTools : []),
     ...mediaDeclarations(comfy, restrictWallpaper),
@@ -50,7 +50,7 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
     ...(filesMode ? fileTools(filesMode, filesAll) : []),
     ...(desktop ? desktopTools : []),
     ...(values ? valueTools : []),
-    ...(piWebApps ? piWebAppTools : []),
+    ...(piMode ? piCharacterTools(piMode !== 'hostOnly') : []),
   ];
 }
 /**
@@ -73,16 +73,19 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const viewGrant = enabled(view, paused?.view);
   const fileGrant = enabled(files, paused?.files);
   const desktopGrant = enabled(desktop, paused?.desktop);
-  const piWebAppsGrant = enabled(piWebApps, paused?.canvas);
+  const piWebAppsGrant = piWebApps?.enabled
+    ? { ...piWebApps, webApps: !paused?.canvas, toolsUnsupported }
+    : null;
   // Shared display values bind both surfaces, so either one pausing blocks them.
   const valueGrant = viewGrant && desktopGrant && values && values.enabled !== false
     ? { ...values, enabled: true, toolsUnsupported }
     : null;
   const notesWrite = Boolean(noteGrant?.write || noteGrant?.notes?.includes?.('*'));
   const filesAll = Boolean(fileGrant?.all || fileGrant?.files?.includes?.('*'));
+  const piMode = piWebAppsGrant?.enabled ? (piWebAppsGrant.webApps ? 'all' : 'hostOnly') : false;
   const tools = toolsUnsupported
     ? []
-    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled, piWebAppsGrant?.enabled, notesWrite, filesAll);
+    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled, piMode, notesWrite, filesAll);
   return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, desktop: desktopGrant, values: valueGrant, piWebApps: piWebAppsGrant, tools: tools.length ? tools : null };
 }
 
@@ -490,13 +493,15 @@ export function assemble(
   const hasFilesTools = !!files?.enabled && !files.toolsUnsupported;
   const hasPiWebAppsTools = !!piWebApps?.enabled && !piWebApps.toolsUnsupported;
   if (piWebApps?.enabled && mode !== 'continue') {
-    if (piWebApps.toolsUnsupported) omissions.push('Pi web app builder omitted · this model does not report tool support.');
+    if (piWebApps.toolsUnsupported) omissions.push('Pi Agent & shell omitted · this model does not report tool support.');
     else {
       add(
-        'Pi web app builder',
-        'When the user wants a standalone or multi-file interactive web app built or updated, call pi_list_webapps to see existing room apps and pi_build_webapp to delegate coding to the Pi subagent. ' +
-          'Give Pi a complete, clear goal (layout, interactions, mobile and desktop behavior, and any window.bloom state/propose integration) instead of writing long raw HTML blocks in chat. ' +
-          'Pi stages a reviewed proposal for the owner to preview and apply; do not claim the app is already installed until applied. Keep quick color, preset, wallpaper, and bound display value changes on desktop_update and values_set.',
+        'Pi Agent & host shell',
+        'You have full general-purpose bash/terminal and host filesystem access on this machine through pi_bash (run bash commands, foreground or background: true), pi_read (read host files or list directories), pi_write (create/overwrite host files), and pi_edit (exact-text surgical file edits), plus pi_task (delegate multi-step terminal or coding jobs to the Pi subagent).' +
+          (piWebApps.webApps !== false
+            ? ' When the user wants an interactive single-file or multi-file HTML Web App built or updated in this room, call pi_list_webapps and pi_build_webapp (which installs directly with rollback history; keep quick theme/wallpaper/value tweaks on desktop_update and values_set).'
+            : '') +
+          ' Never claim you lack shell, terminal, or filesystem access while these tools are offered — even if earlier messages in this chat occurred before access was enabled, execute the appropriate tool directly and report real outputs and exit codes.',
       );
     }
   }
@@ -657,6 +662,7 @@ export function assemble(
   }));
   const hasNotesWrite = !!notes?.enabled && !notes.toolsUnsupported && Boolean(notes?.write || notes?.notes?.includes?.('*'));
   const hasFilesAll = hasFilesTools && Boolean(files?.all || files?.files?.includes?.('*'));
+  const piDeclMode = hasPiWebAppsTools ? (piWebApps.webApps === false ? 'hostOnly' : 'all') : false;
   const toolTokens = mode === 'continue' ? 0 : ((comfy?.enabled && !comfy.toolsUnsupported && comfy.horde) || hasDesktopTools || hasFilesTools || hasValuesTools || hasPiWebAppsTools || hasNotesWrite
     ? schemaCost(declarations(
         !!memory?.enabled && !memory.toolsUnsupported,
@@ -669,7 +675,7 @@ export function assemble(
         hasFilesTools ? files.mode : null,
         hasDesktopTools,
         hasValuesTools,
-        hasPiWebAppsTools,
+        piDeclMode,
         hasNotesWrite,
         hasFilesAll,
       ))

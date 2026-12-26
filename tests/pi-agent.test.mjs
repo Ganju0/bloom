@@ -957,7 +957,7 @@ test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and char
       }
 
       if (mode === 'chat_delegate') {
-        const isPiSubagent = String(msgs[0]?.content || '').includes('independent workspace assistant');
+        const isPiSubagent = String(msgs[0]?.content || '').includes(PI_DEFAULT_PERSONA);
         if (isPiSubagent) {
           // Verify delegated Pi subagent uses coding temperature 0.2
           assert.equal(body.temperature, 0.2);
@@ -1308,6 +1308,257 @@ test('Pi workspace-wide default tools (rooms, apps, files, notes without pre-att
     const history = await core.action('fileHistory', { name: 'roadmap.md' });
     assert.equal(history.total, 1, 'previous version v1 archived in File History');
     assert.ok(core.state().notes.some((n) => n.room === roomA && n.title === 'Character Log'));
+  } finally {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('General-purpose Pi host harness (bash, read, write, edit, background jobs, truncation, Stop) in standalone Pi and character AI Access', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-host-'));
+  const workDir = join(dir, 'workspace');
+  let phase = 'standalone_host';
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'qwen-local' }] });
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body || '{}');
+      const toolMsgs = body.messages.filter((m) => m.role === 'tool');
+
+      if (phase === 'standalone_host') {
+        const offered = (body.tools || []).map((t) => t.function?.name);
+        assert.ok(offered.includes('bash'));
+        assert.ok(offered.includes('read'));
+        assert.ok(offered.includes('write'));
+        assert.ok(offered.includes('edit'));
+
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'h1',
+                    type: 'function',
+                    function: {
+                      name: 'write',
+                      arguments: JSON.stringify({
+                        path: join(workDir, 'config.yaml'),
+                        content: 'model: qwen-27b\nctx_size: 16384\ngpu_layers: 99\n',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'h2',
+                    type: 'function',
+                    function: {
+                      name: 'edit',
+                      arguments: JSON.stringify({
+                        path: join(workDir, 'config.yaml'),
+                        oldText: 'ctx_size: 16384',
+                        newText: 'ctx_size: 32768',
+                      }),
+                    },
+                  },
+                  {
+                    id: 'h3',
+                    type: 'function',
+                    function: {
+                      name: 'bash',
+                      arguments: JSON.stringify({
+                        cwd: workDir,
+                        command: 'grep ctx_size config.yaml && seq 1 500',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        const bashOut = JSON.parse(toolMsgs.at(-1).content);
+        assert.equal(bashOut.exit_code, 0);
+        assert.equal(bashOut.truncated, true);
+        assert.ok(bashOut.full_output_path);
+        assert.match(bashOut.output, /ctx_size: 32768/);
+        return Response.json({
+          choices: [{ message: { content: 'Updated config.yaml to 32768 and verified via bash.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'char_host') {
+        const sys = body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+        assert.match(sys, /Never claim you lack shell, terminal, or filesystem access/);
+        const offered = (body.tools || []).map((t) => t.function?.name);
+        assert.ok(offered.includes('pi_bash'));
+        assert.ok(offered.includes('pi_read'));
+        assert.ok(offered.includes('pi_write'));
+        assert.ok(offered.includes('pi_edit'));
+        assert.ok(offered.includes('pi_task'));
+
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'cb1',
+                    type: 'function',
+                    function: {
+                      name: 'pi_read',
+                      arguments: JSON.stringify({ path: join(workDir, 'config.yaml') }),
+                    },
+                  },
+                  {
+                    id: 'cb2',
+                    type: 'function',
+                    function: {
+                      name: 'pi_bash',
+                      arguments: JSON.stringify({
+                        cwd: workDir,
+                        command: 'echo "sakura-shell-ok"',
+                      }),
+                    },
+                  },
+                  {
+                    id: 'cb3',
+                    type: 'function',
+                    function: {
+                      name: 'pi_bash',
+                      arguments: JSON.stringify({
+                        cwd: workDir,
+                        background: true,
+                        command: 'echo "bg-job-done"',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        const readRes = JSON.parse(toolMsgs[0].content);
+        assert.match(readRes.content, /2: ctx_size: 32768/);
+        const fgRes = JSON.parse(toolMsgs[1].content);
+        assert.equal(fgRes.exit_code, 0);
+        assert.match(fgRes.output, /sakura-shell-ok/);
+        const bgRes = JSON.parse(toolMsgs[2].content);
+        assert.ok(bgRes.pid > 0);
+        assert.ok(bgRes.log_path);
+
+        return Response.json({
+          choices: [{ message: { content: 'Shell verified: sakura-shell-ok (ctx_size is 32768).' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'stop_bash') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'sb1',
+                    type: 'function',
+                    function: {
+                      name: 'bash',
+                      arguments: JSON.stringify({ cwd: dir, command: 'sleep 30' }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+      }
+
+      return Response.json({ choices: [{ message: { content: 'Done' }, finish_reason: 'stop' }] });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  const core = createCore(join(dir, 'bloom.db'), { fetcher, directory: dir });
+  try {
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['qwen-local'] });
+    const roomA = core.state().chats[0].room;
+    const chatId = core.state().chats[0].id;
+    const sess = (await core.action('piState', {})).sessions[0].id;
+
+    // 1. Standalone Pi executes write + edit + bash (with head/tail spill truncation)
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Create and update config.yaml',
+      connection: conn.connection,
+      model: 'qwen-local',
+      cwd: dir,
+    });
+    const r1 = await waitForPiJob(core, sess);
+    assert.equal(r1.job.status, 'done');
+
+    // 2. Character (Sakura) with Pi Agent & shell enabled executes pi_read + foreground & background pi_bash
+    await core.action('roomToolOptions', { room: roomA, piWebApps: true });
+    phase = 'char_host';
+    const tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Check config.yaml and run a shell test',
+      profile: {
+        connection: conn.connection,
+        provider: 'compatible',
+        model: 'qwen-local',
+        context: 16384,
+        reserve: 512,
+        params: {},
+      },
+    });
+    const deadline = Date.now() + 5000;
+    while (Date.now() < deadline) {
+      if (!core.state().jobs.some((j) => j.chat === chatId && j.status === 'running')) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    const afterThread = core.thread(chatId);
+    const leafTurn = afterThread.turns.find((t) => t.id === afterThread.chat.leaf);
+    assert.match(leafTurn.content, /sakura-shell-ok/);
+    const actSummaries = afterThread.recentActions.map((a) => a.summary);
+    assert.ok(actSummaries.some((s) => s === 'Run bash command · exit 0'));
+    assert.ok(actSummaries.some((s) => s === 'Run bash command · background'));
+    assert.ok(actSummaries.some((s) => s === 'Read host file'));
+
+    // 3. Stop immediately kills an in-flight foreground bash command
+    phase = 'stop_bash';
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Run a long sleep',
+      connection: conn.connection,
+      model: 'qwen-local',
+      cwd: dir,
+    });
+    await new Promise((r) => setTimeout(r, 250));
+    await core.action('piStop', { sessionId: sess });
+    const stopped = await waitForPiJob(core, sess);
+    assert.equal(stopped.job.status, 'cancelled');
   } finally {
     await core.close();
     rmSync(dir, { recursive: true, force: true });

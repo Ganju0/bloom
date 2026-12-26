@@ -27,7 +27,7 @@ const names: Record<string, string> = {
   horde: 'AI Horde',
   canvas: 'Canvas',
   desktop: 'Desktop styling',
-  pi: 'Pi web app builder',
+  pi: 'Pi Agent & shell',
   job: 'Job diagnostics',
   unknown: 'Other',
 };

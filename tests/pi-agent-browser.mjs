@@ -223,14 +223,14 @@ export async function checkPiAgent(p, core, shot) {
   // Confirm background chat draft stayed completely intact
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
 
-  // Toggle "Pi web app builder" On in Settings -> AI Access, and delegate a multi-file web app from chat (installs directly!)
+  // Toggle "Pi Agent & shell" On in Settings -> AI Access, and delegate a multi-file web app from chat (installs directly!)
   await p.getByRole('button', { name: /^Settings$/i }).first().click();
-  const piBuilderSwitch = p.getByRole('switch', { name: /Pi web app builder/i });
+  const piBuilderSwitch = p.getByRole('switch', { name: /Pi Agent & shell/i });
   await piBuilderSwitch.waitFor();
   assert.equal(await piBuilderSwitch.getAttribute('aria-checked'), 'false');
   await piBuilderSwitch.click();
   await p.waitForFunction(
-    () => document.querySelector('[role="switch"][aria-label="Pi web app builder"]')?.getAttribute('aria-checked') === 'true',
+    () => document.querySelector('[role="switch"][aria-label="Pi Agent & shell"]')?.getAttribute('aria-checked') === 'true',
   );
   await p.locator('.composer textarea').fill('Build us a Radio Deck web app');
   await p.locator('.composer').getByRole('button', { name: /^Send$/i }).click();
