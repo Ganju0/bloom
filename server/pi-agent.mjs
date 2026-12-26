@@ -759,6 +759,10 @@ export function createPiAgent({
           } else {
             const cur = one('SELECT id, version, description, deleted_at FROM vault_apps WHERE id=? AND room=?', draft.appId, draft.room);
             check(cur && !cur.deleted_at, 'Target web app was removed.');
+            check(
+              cur.version === draft.expectedVersion,
+              'Selected web app changed to a newer version. Re-select it before running.',
+            );
             app = canvas.saveVaultApp({
               roomId: draft.room,
               appId: draft.appId,
@@ -766,11 +770,14 @@ export function createPiAgent({
               description: draft.description || cur.description || '',
               html,
               note: `Pi Agent: ${summary}`.slice(0, 160),
-              expectedVersion: cur.version,
+              expectedVersion: draft.expectedVersion,
             });
           }
           if (filesList) syncBundleFiles(draft.room, app.id, filesList);
           draft.expectedVersion = app.version;
+          if (targetSpec && targetSpec.kind === 'edit' && targetSpec.appId === app.id) {
+            targetSpec.version = app.version;
+          }
 
           if (!draft.proposalId) {
             draft.proposalId = randomUUID();
