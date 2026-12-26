@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 
 type Draft = { text: string; image?: Blob; savingImage?: boolean; revision?: string; warning?: string };
 const memoryOnly = 'Draft recovery is unavailable. Keep this tab open until you send.';
@@ -87,7 +87,7 @@ async function write(chat: string, previous: Draft, draft: Draft) {
 }
 
 export function useDrafts(first?: string, second?: string) {
-  const [items, setItems] = useState<Record<string, Draft>>({});
+  const listeners = useRef(new Map<string, Set<() => void>>());
   const latest = useRef<Record<string, Draft>>({});
   const loading = useRef(new Set<string>());
   const pending = useRef(new Map<string, {base:Draft; writing:Draft}>());
@@ -113,7 +113,7 @@ export function useDrafts(first?: string, second?: string) {
   }, []);
   function publish(chat: string, draft: Draft) {
     latest.current[chat] = draft;
-    setItems((prev) => ({ ...prev, [chat]: draft }));
+    for (const notify of listeners.current.get(chat) || []) notify();
   }
   useEffect(() => {
     for (const chat of [first, second]) {
@@ -177,7 +177,28 @@ export function useDrafts(first?: string, second?: string) {
       image: current.image === sent.image ? undefined : current.image,
     });
   }
-  return { items, update, accepted };
+  // Only the two panes that can display this draft and an open request
+  // preview subscribe. Send actions read the snapshot at the instant of send.
+  const source = useMemo(() => ({
+    get: (chat: string): Draft | undefined => latest.current[chat],
+    subscribe(chat: string, notify: () => void) {
+      const set = listeners.current.get(chat) ?? new Set<() => void>();
+      listeners.current.set(chat, set);
+      set.add(notify);
+      return () => {
+        set.delete(notify);
+        if (!set.size) listeners.current.delete(chat);
+      };
+    },
+  }), []);
+  return { source, update, accepted };
+}
+
+export type DraftSource = ReturnType<typeof useDrafts>['source'];
+
+export function useChatDraft(source: DraftSource, chat: string) {
+  const subscribe = useMemo(() => (notify: () => void) => source.subscribe(chat, notify), [source, chat]);
+  return useSyncExternalStore(subscribe, () => source.get(chat));
 }
 
 export function imageData(image: Blob) {

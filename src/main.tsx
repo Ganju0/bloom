@@ -1741,7 +1741,7 @@ function Bloom() {
     speakerId?: string,
   ) {
     const { chat } = t;
-    const draft = drafts.items[chat.id];
+    const draft = drafts.source.get(chat.id);
     const selected = entries.map(entry=>candidateProfile(entry,t));
     const add = target?.comparison;
     const turn = target?.turn;
@@ -1836,7 +1836,7 @@ function Bloom() {
       case 'models':
         return (
           <Models
-            preview={{ room, thread, installedApps: data.installedApps || [], draft: drafts.items[thread.chat.id], requestProfile }}
+            preview={{ room, thread, installedApps: data.installedApps || [], drafts: drafts.source, requestProfile }}
             stars={modelStars}
             stats={data.modelStats || []}
             connections={data.connections}
@@ -2270,7 +2270,6 @@ function Bloom() {
     const tune=choice?tuningOf(choice,t):tuningFor(engine,undefined);
     const paneProfile=profileFor(t);
     const regens = regenCounts[key] ?? 1;
-    const draft = drafts.items[key];
     const paneJob = data!.jobs.find((j) => j.chat === key);
     const running = paneJob?.status === 'running';
     const swapId = paneJob?.queue?.waiting ? undefined : running ? paneJob.connection : selectedApi?.id;
@@ -2482,11 +2481,7 @@ function Bloom() {
         toggleSplit={toggleSplit}
         open={(value) => open(value, secondary ? 'second' : 'first')}
         closePopup={() => popup('')}
-        draft={draft?.text ?? ''}
-        restoring={!draft}
-        draftWarning={draft?.warning}
-        savingImage={draft?.savingImage}
-        image={draft?.image}
+        drafts={drafts.source}
         attach={(image) => drafts.update(key, { image })}
         setDraft={(text) => drafts.update(key, { text })}
         send={async (mode, turn, text, ref, keepComparison, speakerId) => {
@@ -2501,6 +2496,7 @@ function Bloom() {
             errorOf(e);
             return false;
           }
+          const draft = drafts.source.get(key);
           let image;
           if (mode === 'send' && draft?.image) {
             try {
@@ -3126,7 +3122,7 @@ function Bloom() {
                   room,
                   thread: compareThread,
                   installedApps: data.installedApps || [],
-                  draft: drafts.items[compareThread.chat.id],
+                  drafts: drafts.source,
                   requestProfile:profileFor(compareThread),
                 }}
                 tune={tuningOf(choice,compareThread)}

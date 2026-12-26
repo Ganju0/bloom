@@ -53,6 +53,48 @@ try {
   console.log('Resume from first message', ms(start), 'ms');
   assert.equal(resumed.leaf, leaf);
   if (process.env.BENCH_PROFILE) for(let i=0; i<50; i++) compact();
+  else await transfers(core.state(),thread);
 } finally {
   await core.close();
+}
+
+// Compare actual server encoders for the same data. Exclude HTTPS framing,
+// response headers, and local browser caches from all of these counts.
+async function transfers(state, thread) {
+  const { publicBundles, sendSnapshot } = await import('../server/delivery.mjs');
+  const { eventStream } = await import('../server/events.mjs');
+  const { EventEmitter } = await import('node:events');
+  const { gunzipSync } = await import('node:zlib');
+  const bundle = publicBundles();
+  const measure = async (label, send) => {
+    const get = encoding => send({headers:{'accept-encoding':encoding}},{
+      writeHead(status) { assert.equal(status,200); },
+      end(bytes) { return Buffer.from(bytes); },
+    });
+    const plain = await get('identity');
+    const compressed = await get('gzip');
+    assert.deepEqual(gunzipSync(compressed),plain);
+    console.log(label, plain.length, 'bytes / gzip', compressed.length, 'bytes');
+  };
+  for (const file of ['bloom.js','bloom.css']) {
+    await measure(file, (req,res) => bundle(file, req, res, {}));
+  }
+  await measure('Workspace',(req,res)=>sendSnapshot(req,res,state));
+  await measure('Compact thread',(req,res)=>sendSnapshot(req,res,thread));
+  const stream = eventStream();
+  const count = append => {
+    const tally={bytes:0};
+    const res=Object.assign(new EventEmitter(),{
+      writeHead(){}, end(){}, write(text){tally.bytes+=Buffer.byteLength(text);},
+    });
+    stream.subscribe('',res,append);
+    return tally;
+  };
+  try {
+    const full=count(false), compact=count(true);
+    for(let n=1;n<=200;n++) {
+      stream.changed('chat','delta',{id:'reply',job:'active',content:'reply fragment. '.repeat(n),thought:'reason '.repeat(n)});
+    }
+    console.log('200 SSE checkpoints',full.bytes,'bytes / append',compact.bytes,'bytes');
+  } finally {stream.close();}
 }

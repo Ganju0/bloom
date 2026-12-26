@@ -79,6 +79,31 @@ export async function checkStreamPerf(p, core, story, shots) {
       await click('Notes');
       await note.fill('Independent note');
     }
+    if (mode !== 'background') {
+      await input.fill('');
+      await input.focus();
+      await sleep(350);
+      const keys='Retain this draft';
+      await p.evaluate(() => {
+        if (!window.historyParses) throw Error('History parser probe did not see the fixture');
+        window.samples = {root:[],windows:[],shell:0};
+        window.historyParses = 0;
+      });
+      await p.keyboard.type(keys,{delay:22});
+      const typing=await p.evaluate(async()=>{
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+        const {shell,root,windows}=window.samples;
+        window.samples=null;
+        return {shell,commits:root.length,windows:windows.length,parses:window.historyParses,
+          renderMs:Math.round(root.reduce((a,b)=>a+b,0)*10)/10};
+      });
+      assert.equal(await input.inputValue(),keys);
+      console.log('Draft profile', mode, JSON.stringify(typing));
+      assert.ok(typing.commits > 0);
+      assert.equal(typing.shell,0,'Typing refreshed the entire desktop');
+      assert.equal(typing.windows,0,'Typing rendered an unrelated app');
+      assert.equal(typing.parses,0,'Typing reparsed previous messages');
+    }
     const start = core.thread(active).chat;
     await core.action('generate', { chat: active, leaf: start.leaf, contextId: start.contextId, mode: 'send',
       text: 'Continue ' + mode, profile: { ...choice, context: 16384, reserve: 1024, params: {} } });
@@ -88,7 +113,6 @@ export async function checkStreamPerf(p, core, story, shots) {
     if (mode !== 'background') await p.getByText(prefix, { exact: true }).waitFor();
     await sleep(300);
     await p.evaluate(({ active, mode }) => {
-      if (!window.historyParses) throw Error('History parser probe did not see the fixture');
       if (mode !== 'phone' && !window.measuredWindow) throw Error('Missing Notes profiler');
       window.historyParses = 0;
       const receive = window.bloomEvent;

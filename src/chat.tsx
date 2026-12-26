@@ -1,3 +1,4 @@
+import { useChatDraft, type DraftSource } from './drafts';
 import { GpuLabel } from './system-readings';
 import { useStreamingThread, type ChatStreams } from './chat-stream';
 import { AppActivity } from './activity';
@@ -98,11 +99,7 @@ export type ChatProps = {
   split: boolean;
   secondary?: boolean;
   toggleSplit: () => void;
-  draft: string;
-  restoring: boolean;
-  draftWarning?: string;
-  savingImage?: boolean;
-  image?: Blob;
+  drafts: DraftSource;
   attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
   swapStrip?: {
@@ -887,7 +884,10 @@ export function ChatPane(props: ChatProps) {
   const base = props.thread;
   const streamed = useStreamingThread(props.streams, base);
   const p = streamed === base ? props : {...props, thread: streamed};
-  const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
+  const { room, thread, model, job, act, open, secondary, mobile, setDraft } = p;
+  const localDraft = useChatDraft(p.drafts, base.chat.id);
+  const draft = localDraft?.text ?? '';
+  const image = localDraft?.image;
   const viewLayout=useViewLayout(thread.chat.id,mobile);
   const scene=thread.liveView?.scene;
   const modelAction = p.canSwitch ? 'switch' : 'models';
@@ -1057,14 +1057,14 @@ export function ChatPane(props: ChatProps) {
   const [imageError, reportImage] = useState('');
   const [imageURL, previewImage] = useState('');
   useLayoutEffect(() => {
-    if (!p.image) {
+    if (!image) {
       previewImage('');
       return;
     }
-    const url = URL.createObjectURL(p.image);
+    const url = URL.createObjectURL(image);
     previewImage(url);
     return () => URL.revokeObjectURL(url);
-  }, [p.image]);
+  }, [image]);
   const attach = (image: File) => {
     if (
       !['image/png', 'image/webp', 'image/jpeg'].includes(image.type) ||
@@ -1271,7 +1271,7 @@ export function ChatPane(props: ChatProps) {
   }, [mobile, compact]);
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
-  const imagePending = !!p.image;
+  const imagePending = !!image;
   const budget = useMemo(() => {
     if (
       !model ||
@@ -1365,7 +1365,7 @@ export function ChatPane(props: ChatProps) {
         : 'Stop reply';
   const focusedComp = useRef<FocusedComparison | null>(null);
   const submit = async () => {
-    if ((!draft.trim() && !p.image) || sending || running || tooLarge) return;
+    if ((!draft.trim() && !image) || sending || running || tooLarge) return;
     wait(true);
     try {
       const latestGroup =
@@ -1713,7 +1713,7 @@ export function ChatPane(props: ChatProps) {
               room={room}
               values={thread.displayValues?.values}
               open={() => setMenu('Live view')}
-              disabled={p.restoring}
+              disabled={!localDraft}
               append={(value) => setDraft(draft + (draft && !draft.endsWith('\n') ? '\n' : '') + value)}
             />
           )}
@@ -1887,7 +1887,7 @@ export function ChatPane(props: ChatProps) {
           void api('displayVisualCheck', { chat: thread.chat.id, leaf: thread.chat.leaf || '', ...snap }).catch(() => {});
         }}
         frame={p.frame} reply={recent?.role==='assistant'?visibleReply(recent.content):''}
-        open={()=>setMenu('Live view')} disabled={p.restoring}
+        open={()=>setMenu('Live view')} disabled={!localDraft}
         append={value=>setDraft(draft+(draft && !draft.endsWith('\n')?'\n':'')+value)}
       />}
         </>
@@ -1973,9 +1973,9 @@ export function ChatPane(props: ChatProps) {
           e.target.value = '';
         }}
       />
-      {p.draftWarning && (draft || p.image) && (
+      {localDraft?.warning && (draft || image) && (
         <div role="status" className="status error">
-          {p.draftWarning}
+          {localDraft?.warning}
         </div>
       )}
       {imageError && (
@@ -1984,9 +1984,9 @@ export function ChatPane(props: ChatProps) {
           <Btn icon="X" label="Dismiss image error" run={() => reportImage('')} />
         </div>
       )}
-      {p.image && imageURL && (
+      {image && imageURL && (
         <div className="status">
-          {p.savingImage ? <span>Saving image…</span> : <>
+          {localDraft?.savingImage ? <span>Saving image…</span> : <>
             <img width={50} height={44} src={imageURL} alt="Image preview" />
             <span>Image attached</span>
           </>}
@@ -2074,7 +2074,7 @@ export function ChatPane(props: ChatProps) {
           }}
         />
         <Btn
-          disabled={p.restoring}
+          disabled={!localDraft}
           label="Attach image"
           icon="Plus"
           size={18}
@@ -2082,7 +2082,7 @@ export function ChatPane(props: ChatProps) {
         />
         <textarea
           ref={input}
-          disabled={p.restoring}
+          disabled={!localDraft}
           onPaste={(e) => {
             const image = e.clipboardData.files[0];
             if (image?.type.startsWith('image/')) {
@@ -2119,7 +2119,7 @@ export function ChatPane(props: ChatProps) {
         ) : (
           <button
             className="primary"
-            disabled={sending || tooLarge || (!draft.trim() && !p.image)}
+            disabled={sending || tooLarge || (!draft.trim() && !image)}
             onClick={submit}
           >
             {p.models ? 'Send to ' + p.models.length : 'Send'}
@@ -2303,7 +2303,7 @@ export function ChatPane(props: ChatProps) {
               card={room.card}
               profile={p.profile}
               text={draft}
-              image={!!p.image}
+              image={!!image}
               speakerId={room.group ? activeSpeaker?.id : undefined}
             />
           ) : menu === 'Group cast' && room.group ? (

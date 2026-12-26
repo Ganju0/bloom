@@ -1,3 +1,4 @@
+import { useChatDraft, type DraftSource } from './drafts';
 import { useState } from 'react';
 import { branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
 import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
@@ -12,11 +13,12 @@ export type Preview = {
   room: Room;
   thread: Thread;
   installedApps?: InstalledApp[];
-  draft?: { text: string; image?: Blob };
+  drafts: DraftSource;
   requestProfile: ReturnType<typeof profile> & { pre: string; post: string };
 };
 export function RequestPreview({ preview, params }: { preview: Preview; params: object }) {
-  const { thread, room, draft, requestProfile } = preview;
+  const { thread, room, requestProfile } = preview;
+  const draft = useChatDraft(preview.drafts, thread.chat.id);
   const [include, show] = useState(false);
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);

@@ -1,7 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { api, type ActiveJob, type Chat, type Data } from './api';
 import { pushEscapeLayer } from './ui';
 import { isPhoneViewport } from './viewport';
+
+// On phones the keyboard can resize the visual viewport without changing
+// innerHeight. Only the popup depends on crossing this height breakpoint.
+function observeHeight(notify: () => void) {
+  const viewport = window.visualViewport ?? window;
+  viewport.addEventListener('resize', notify);
+  return () => viewport.removeEventListener('resize', notify);
+}
+const shortViewport = () => (window.visualViewport?.height ?? window.innerHeight) < 420;
 
 type Config = NonNullable<Data['assistantConfig']>;
 type Model = { connection: string; url: string; model: string; provider: string; server: string };
@@ -275,9 +284,9 @@ export function PopupAssistant({
     })));
   }
 
+  const short = useSyncExternalStore(observeHeight, shortViewport);
   if (!open) return null;
   const ready = !useModel || !!model || !!job;
-  const short = (window.visualViewport?.height ?? window.innerHeight) < 420;
   return (
     <section role="dialog" aria-label="Popup Assistant" data-short={short} className="glass popupAssistantDialog">
       <div className="popupAssistantHead">
