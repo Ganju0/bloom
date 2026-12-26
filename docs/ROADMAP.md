@@ -1,5 +1,7 @@
 # Bloom A development sequence
 
+**26 December · Owner correction** · Prioritize smooth same-room chat switching and recoverable chat deletion. Preserve the 50-version Canvas limit. Verify a themed conversation, a plain conversation, a new chat and an explicit restore with multiple windows open. Verify Trash across clients, including a stale restore and an active job.
+
 **26 December · Device testing** · [Run Diagnostics on the actual phone and laptop](../README.md#test-on-a-phone-tablet-or-laptop). The owner reports the gap below the 34 px taskbar appears resolved. Verify automatic receipts after refresh, same-tab Ovis history on startup, active work and input requests, the phone keyboard, return to Codex from another Ovis pane and another browser tab, and active harness limits. Check delivery during generation and after reconnect. Run `./test-bloom.sh --checks --matrix DEVICE SAFE_AREA CODEX --reconnect` separately on a provisioned host. Live model requests are always opt-in. [Cleanup checks and remaining gaps](CLEANUP-SPRINT.md) distinguish simulations from physical tests.
 
 ### Next verification on a trusted installation

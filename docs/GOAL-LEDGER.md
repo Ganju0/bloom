@@ -67,7 +67,7 @@ The [plan](PROJECT-PLAN.md) supplies each row’s original goal, blueprint secti
 | `media` | Shipped | Queue a workflow, approve a Horde request, retain partial outputs and reuse a Gallery image. `media.tsx`, `comfy.mjs`, `outputs.test.mjs`. Check scoped failure diagnostics and live cancellation. |
 | `jobs` | Unverified | Checkpoint, replay and polling paths exist. `events.ts`, `core.mjs`, `recovery.mjs`. Lock a phone mid-reply, stop from laptop, reconnect and verify text, reasoning and no resend. |
 | `operator` | Shipped | Reopen independent Pi sessions across rooms. Search, fork and steer sessions. Check independent canvases. `pi-agent.tsx`, `ovis.tsx`, `pi-agent.test.mjs`. Check foreground Stop separately from detached jobs. |
-| `storage` | Intentionally deferred | Whole-tree backups work, but `core.mjs` → `deleteChat` removes them and `canvas.mjs` prunes after 50 saves. When recovery resumes, test Trash and a 51st save, then migration and rollback. |
+| `storage` | Planned · owner update | Keep 50 Canvas saves per turn. Chat deletion still removes backups. Make chats recoverable with branches, attachments and backups. Check restart, restore, stale clients and deliberate permanent removal. |
 | `release` | Unverified | `build.mjs` and `plan.test.mjs` check generated plan coverage. Rehearse a clean package and data restore separately. Phone PWA and real-device checks remain open. Electron is optional. |
 
 ## Superseded decisions and deliberate holds
