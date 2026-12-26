@@ -68,17 +68,9 @@ export function AppActivity(props: Props) {
 
   return (
     <section className="appActivity stack" aria-label="Chat activity">
-      <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+      <div className="row activityHeader">
         <Btn label={props.fromChat ? 'Back to chat menu' : 'Back to AI Access'} icon="ArrowLeft" run={props.back} />
-        <strong
-          style={{
-            flex: '1 1 120px',
-            minWidth: 0,
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
+        <strong>
           {props.room.card.name} · {props.thread.chat.title}
         </strong>
         {props.onManage && (

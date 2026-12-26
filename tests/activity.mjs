@@ -92,6 +92,20 @@ export async function checkActivity(p, core, shot, requests) {
   assert.doesNotMatch(await panel.innerText(), /Private note|private query|Unsent draft/);
   await capture('activity');
 
+  await p.setViewportSize({ width: 320, height: 568 });
+  const headerStyle = await panel.locator('.activityHeader strong').first().evaluate((el) => {
+    const cs = getComputedStyle(el);
+    return {
+      whiteSpace: cs.whiteSpace,
+      textOverflow: cs.textOverflow,
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+    };
+  });
+  assert.notEqual(headerStyle.whiteSpace, 'nowrap');
+  assert.notEqual(headerStyle.textOverflow, 'ellipsis');
+  assert.ok(headerStyle.scrollWidth <= headerStyle.clientWidth + 1);
+
   await panel.getByLabel('Filter by app').selectOption('memory');
   assert.equal(await panel.locator('li').count(), 1);
   await panel.getByLabel('Filter by app').selectOption('');
