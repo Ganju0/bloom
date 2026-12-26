@@ -39,7 +39,7 @@ async function reconnect(t, engine) {
   const ip = lanAddress(process.env.BLOOM_LAN_IP);
   const cursors = [];
   let phoneEvents, laptopEvents, holdThread;
-  let reads = 0;
+  let reads = 0, appends = 0;
   let failRead = false;
   const { server } = lanServer(directory, (req, res) => {
     const device = req.headers['x-test-device'];
@@ -49,6 +49,11 @@ async function reconnect(t, engine) {
       if (req.url.startsWith('/api/events')) {
         phoneEvents = res;
         cursors.push(req.headers['last-event-id']);
+        const sendFrame=res.write.bind(res);
+        res.write=(record,...rest)=>{
+          if (String(record).includes('"event":"append"')) appends++;
+          return sendFrame(record,...rest);
+        };
       }
       if (req.url.startsWith('/api/thread')) {
         reads++;
@@ -110,15 +115,19 @@ async function reconnect(t, engine) {
   await send('Keep writing');
   output('First part');
   await phone.getByText('First part', { exact: true }).waitFor();
+  await sleep(120);
+  output(' also streamed');
+  await phone.getByText('First part also streamed', { exact: true }).waitFor();
+  assert.ok(appends > 0, 'The phone received a compact live checkpoint');
   phoneEvents.end();
   await disconnected.waitFor();
   const before = reads;
   await sleep(120); // Cross the provider checkpoint interval.
   output(' and second part');
-  const partial = 'First part and second part';
+  const partial = 'First part also streamed and second part';
   await laptop.getByText(partial, { exact: true }).waitFor();
   await phone.getByText(partial, { exact: true }).waitFor();
-  assert.ok(cursors.at(-1), 'Firefox should resume at its last received event');
+  assert.ok(cursors.at(-1), 'The browser should resume at its last received event');
   assert.equal(reads, before, 'a missed checkpoint should not download the entire tree');
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
   await button(phone, 'Stop reply').tap();

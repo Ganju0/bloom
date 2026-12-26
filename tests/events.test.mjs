@@ -140,3 +140,48 @@ test('an oversized checkpoint goes live but forces a snapshot across the gap', a
   assert.deepEqual(gap.read().map((e) => e.event), ['sync']);
   assert.deepEqual((await listen(service, live.at(-2).id)).read(), live.slice(-1));
 });
+
+test('only consecutive checkpoints use suffixes and a sleeping reader can replay complete events',async t=>{
+  const {eventStream}=await import('../server/events.mjs');
+  const stream=eventStream();
+  t.after(()=>stream.close());
+  const connect=(append,last)=>{
+    const events=[];
+    const res=Object.assign(new EventEmitter(),{
+      writeHead(){},end(){},destroy(){this.closed=true;},
+      write(s){
+        const data=s.split('data: ')[1];
+        if(data) events.push({id:s.split('\n')[0].slice(4),...JSON.parse(data)});
+      },
+    });
+    stream.subscribe(last,res,append);
+    return {events,res};
+  };
+  const laptop=connect(false), phone=connect(true);
+  const patch={id:'turn',job:'job',content:'花'.repeat(12000),thought:'Reason'};
+  stream.changed('chat','delta',patch);
+  const first=phone.events.at(-1);
+  assert.deepEqual(first,laptop.events.at(-1));
+  const newReader=connect(true,first.id);
+  const next={...patch,content:patch.content+' 🌺',thought:'Reason more'};
+  stream.changed('chat','delta',next);
+  const delta=phone.events.at(-1);
+  assert.equal(delta.event,'append');
+  assert.equal(delta.id,laptop.events.at(-1).id);
+  assert.deepEqual(delta.patch,{base:first.id,content:' 🌺',thought:' more'});
+  assert.ok(JSON.stringify(delta).length<250);
+  assert.deepEqual(newReader.events.at(-1),laptop.events.at(-1));
+  assert.deepEqual(connect(true,first.id).events.at(-1),laptop.events.at(-1));
+  assert.deepEqual(laptop.events.at(-1).patch,next);
+  for(const [chat,replacement] of [['chat',patch],['other',next],['other',{...next,job:'new'}]]) {
+    stream.changed(chat,'delta',replacement);
+    assert.equal(phone.events.at(-1).event,'delta');
+    assert.deepEqual(phone.events.at(-1).patch,replacement);
+  }
+  const last=phone.events.at(-1).id;
+  phone.res.writableLength=3*1024*1024;
+  stream.changed('chat','done');
+  assert.ok(phone.res.closed);
+  assert.equal(phone.events.at(-1).id,last);
+  assert.deepEqual(connect(true,last).events.at(-1),laptop.events.at(-1));
+});

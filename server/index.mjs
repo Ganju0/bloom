@@ -354,7 +354,8 @@ else ready();
       if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, null)))
         return;
       if (path === '/api/events')
-        return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res);
+        return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res,
+          url.searchParams.get('append') === '1');
       if (path === '/canvas') {
         const t = core.canvas(id);
         const html = extractCanvasHtml(t?.content);

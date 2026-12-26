@@ -80,26 +80,44 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     clearTimeout(retry);
     retry = undefined;
     stream?.close();
-    stream = new EventSource('/api/events' + (lastId ? '?since=' + encodeURIComponent(lastId) : ''));
-    stream.onerror = () => {
+    let preceding: {chat:string; id:string; patch:Checkpoint} | undefined;
+    const source = new EventSource('/api/events?append=1' + (lastId ? '&since=' + encodeURIComponent(lastId) : ''));
+    stream = source;
+    source.onerror = () => {
+      if (stream !== source || disposed) return;
       signalDevice('disconnected',0,'shell');
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
     };
     seenMessage = false;
-    stream.onopen = () => {
+    source.onopen = () => {
+      if (stream !== source || disposed) return;
+      preceding = undefined;
       signalDevice('connected',0,'shell');
       lastEventAt = Date.now();
       connected(true);
     };
-    stream.onmessage = (e) => {
+    source.onmessage = (e) => {
+      if (stream !== source || disposed || retry !== undefined) return;
       seenMessage = true;
       idleDelay = 4000;
       lastEventAt = Date.now();
       if (e.lastEventId) lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
       if (event === 'ping') return;
-      if (event === 'delta') return checkpoint(chat, patch);
+      if (event === 'append') {
+        // Never invent missing text after waking or replacing a connection.
+        if (!preceding || preceding.id !== patch.base || preceding.chat !== chat) return recover();
+        const prior = preceding.patch;
+        const next = { ...prior, content: prior.content + patch.content, thought: prior.thought + patch.thought };
+        preceding = {chat, id:lastId, patch:next};
+        return checkpoint(chat, next);
+      }
+      if (event === 'delta') {
+        preceding = {chat, id:lastId, patch};
+        return checkpoint(chat, patch);
+      }
+      preceding = undefined;
       if (event === 'llamaswap') {
         window.dispatchEvent(new Event('bloom-llamaswap-change'));
         return;

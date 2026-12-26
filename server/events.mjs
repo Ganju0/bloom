@@ -7,24 +7,58 @@ export function eventStream() {
   const history = [];
   let seq = 0;
   let bytes = 0;
+  const limit = 2 * 1024 * 1024;
+  let previous;
+
+  // A suspended device can keep its TCP connection while no longer reading.
+  // Bound its queue and let EventSource resume at its own last delivered ID.
+  function write(res, record) {
+    if (res.writableLength > limit) {
+      disconnect(res);
+      res.destroy();
+      return;
+    }
+    res.write(record);
+  }
+
+  function frame(id, chat, event, patch) {
+    return 'id: ' + id + '\ndata: ' + JSON.stringify({ chat, event, patch }) + '\n\n';
+  }
 
   function changed(chat, event = 'change', patch) {
     const id = prefix + ++seq;
-    const record = 'id: ' + id + '\ndata: ' + JSON.stringify({ chat, event, patch }) + '\n\n';
+    const record = frame(id, chat, event, patch);
     // Checkpoints include all text so far. Bound both event count and UTF-8 payload.
     const size = Buffer.byteLength(record);
     history.push({ record, size });
     bytes += size;
-    while (history.length > 256 || bytes > 2 * 1024 * 1024) bytes -= history.shift().size;
-    for (const res of clients.keys()) res.write(record);
+    while (history.length > 256 || bytes > limit) bytes -= history.shift().size;
+
+    // Only adjacent appends use the short wire format. Every replay remains
+    // independent, including the first live event on a new connection.
+    const checkpoint = event === 'delta' && typeof patch?.content === 'string' &&
+      typeof patch.thought === 'string' && patch.id && patch.job;
+    const prior = previous?.patch;
+    let append;
+    if (checkpoint && prior && previous.chat === chat && prior.id === patch.id && prior.job === patch.job &&
+        patch.content.startsWith(prior.content) && patch.thought.startsWith(prior.thought)) {
+      append = frame(id, chat, 'append', {
+        base: previous.id, content: patch.content.slice(prior.content.length),
+        thought: patch.thought.slice(prior.thought.length),
+      });
+    }
+    previous = checkpoint && size <= limit ? {id, chat, patch} : undefined;
+    for (const [res,client] of clients) {
+      write(res, append && client.append && client.joined < seq - 1 ? append : record);
+    }
   }
 
   function disconnect(res) {
-    clearInterval(clients.get(res));
+    clearInterval(clients.get(res)?.pulse);
     clients.delete(res);
   }
 
-  function subscribe(lastId, res) {
+  function subscribe(lastId, res, append = false) {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
@@ -41,7 +75,8 @@ export function eventStream() {
     } else {
       res.write('id: ' + prefix + seq + '\ndata: {"event":"sync"}\n\n');
     }
-    clients.set(res, setInterval(() => res.write('data: {"event":"ping"}\n\n'), 10000));
+    const pulse = setInterval(() => write(res, 'data: {"event":"ping"}\n\n'), 10000);
+    clients.set(res, { pulse, append, joined: seq });
     res.once('close', () => disconnect(res));
   }
 
