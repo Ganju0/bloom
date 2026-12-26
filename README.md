@@ -4,6 +4,15 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 **Continuing development?** Start with the [handoff](docs/HANDOFF.md) for the next proposed change, shipped features, remaining work, code map and real-device test list. The reconciled [project plan](docs/PROJECT-PLAN.md) and [application controls](docs/APPLICATION-CONTROLS.md) travel with this repository.
 
+## Find the December cleanup
+
+- In **Agents**, tap the back arrow to return to Sessions. Tapping the conversation title opens a switcher. Selecting a row opens it in the main pane. Usage depends on the connected CLI.
+- **Chat menu → Thinking** and **Samplers → Reasoning tokens** adjust the current branch for the selected model. Reset returns to the shared setting in Models.
+- **Ask** starts with local help. The Sakura introduction is optional. Model uses saved guidance. **Review messages** previews exactly which eligible dialogue will be shared. Request a correction to one item, review, apply or undo.
+- **Settings → Theme** separates the composer, taskbar, popups and individual apps. **Apps & Jobs → Visible apps** separates the chat and room lists. **Notes → Trash** recovers deleted text in its room.
+- **Media Studio → Gallery → Reactions** previews and saves video loops. Start with an existing clip or import a video. A prompt can go to Create for a new generation. Save to stage uses the current clip.
+- **Pi Agent** can work on multiple canvases in an unpinned session. Use **Context & skills** to fork a transcript, manage instructions and write a recap. [Scope and host access](docs/PI-AGENT.md) and [verification ledger](docs/GOAL-LEDGER.md).
+
 ## Project Plan
 
 On a phone, tap **Home** and swipe vertically through the app icons above the chat grip and bottom bar. Raising chat covers them. **Recents** lists open and minimized apps and offers Wallpaper. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
@@ -222,10 +231,10 @@ The trace is opt-in and holds the last minute, capped at 1,024 events. It record
 
 The first command builds, type-checks and runs unit tests in a temporary copy. The last adds the public Firefox, Chromium and WebKit scenarios and a disposable native HTTPS reconnect test. Install the desired browsers and their system dependencies on that host. Exit 0 means passed, 1 means failed and 2 means blocked or invalid options. Diagnostics → Host tests shows the latest summary. Read `data/diagnostic-runs/latest.json` for individual reasons. Use `npm run test:matrix` directly when you want to keep screenshots and logs.
 
-Live checks require separate flags even with `--all`. Replace both example values with the private endpoint and exact loaded model ID. The model receives synthetic requests for a reply, Notes read and write, and a Canvas edit in disposable rooms. The runner verifies saved results. It does not run generated HTML. `--llama-swap` checks residency before each request. Use `--confirm-loaded` only for a direct server whose load status you already checked. `--comfy` only reads system status. See `./test-bloom.sh --help` for filtering, timeouts and optional credentials.
+Live checks require separate flags even with `--all`. Replace both example values with the private endpoint and exact loaded model ID. The model receives synthetic requests for a reply, Notes read and write, and a Canvas edit in disposable rooms. The runner verifies saved results. Include `compare` in `--tasks` for an extra paired test. It queues two sampler variants (temperatures 0.2 and 0.8) on the same loaded model. The runner checks that both saved responses answer the synthetic challenge and that the sent and stored seeds and settings agree. A server without seed support is reported separately. This verifies what Bloom sends and records. The test cannot establish whether the engine honors the seed. It does not run generated HTML. `--llama-swap` checks residency before each request. Use `--confirm-loaded` only for a direct server whose load status you already checked. `--comfy` only reads system status. See `./test-bloom.sh --help` for filtering, timeouts and optional credentials.
 
 ```sh
-./test-bloom.sh --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID --llama-swap --repeat 3
+./test-bloom.sh --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID --llama-swap --tasks compare,reply,read,write,canvas --repeat 3
 ./test-bloom.sh --comfy http://127.0.0.1:8189
 ```
 

@@ -24,11 +24,11 @@ Trace `src/pi-agent.tsx` (picker), `server/pi-agent.mjs` (prompt, target validat
 
 **Owner decision** · Deliver a full Pi coding agent inside Bloom with Bloom’s own application tools available in the same session. The Vault edit was a first demonstration. The original assignment below is historical.
 
-### Paste into a coding agent
+### Historical brief for the initial implementation
 
 > Implement the full assignment in docs/PI-AGENT.md starting from PR #77. Read AGENTS.md and the current design. Work through all stages, test each and continue through independent work if blocked. Keep a capability checklist in the handoff with implemented, tested, blocked and remaining items. Return reviewable changes and evidence. A single demo, a shell window or a longer attachment menu does not complete this assignment.
 
-### Implementation order
+### Original implementation order
 
 1. **Establish Pi parity.** Check the official Pi coding agent and SDK documentation for the version you select. Record a feature-by-feature comparison with Bloom. Evaluate the coding agent SDK above the existing agent-core adapter. Use real Pi sessions and tools. Document any differences or unsupported features. Preserve existing Pi sessions, proposals, Bloom endpoints, custom model settings, queue and Stop. No dependency on Ovis or a separate interactive terminal.
 2. **Build the agent workspace.** Support new, resume, rename, search, fork and navigate sessions, context usage and compaction, model and thinking selection, streaming, steering, queued follow-ups, cancel and retry. Include project instructions, skills, prompt templates, commands and extension management. Treat executable extensions as privileged code. Provide readable tool calls, collapsible output, file diffs, task progress and a separate Run Log. Retain the default persona and independent drafts across desktop changes. On phones keep the composer and Stop reachable while inspecting results.

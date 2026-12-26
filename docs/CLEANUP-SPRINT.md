@@ -1,10 +1,14 @@
 # Bloom cleanup · 26 December
 
+**Follow-up verification** · TypeScript, build, 86 Node test files, both first-use paths in Ask and the isolated Herdr and publisher tests passed. All 64 public Firefox scenarios passed across the first run and focused reruns. PROVIDERS now checks that a branch can send On while the Models default still reads Off. ACCESS waits for host persistence and checks the exact chat visibility override, the unchanged room list and effective tool grants. STAGE checks a playing synthetic WebM through hide, restore, reduced motion and reload. In the combined streaming profile there were 17 phone commits, 17 split commits and zero background commits for 17 checkpoints. Historical prose was never reparsed.
+
+The owner installation has a local screenshot review under Project Plan. The test database, report and screenshots stay out of Git. Live comparison, ComfyUI, native reconnect and the Chromium and WebKit launches were blocked in this environment. Simulated provider tests exercise Bloom’s handlers. The earlier physical-device reports predate these changes.
+
 ## Integrated checkpoint
 
-The [app review](APP-USABILITY.md) covers all 14 built-ins. The [goal ledger](GOAL-LEDGER.md) reconciles 41 plan topics and 56 numbered pin references. It found 13 distinct gaps and closed two in the thinking-level workflow. The eleven remaining items include partly implemented workflows. Separate holds and unverified behavior are recorded there. Private screenshots and the interactive before/after report stay local to Project Plan.
+The [app review](APP-USABILITY.md) covers all 14 built-ins. The [goal ledger](GOAL-LEDGER.md) reconciles 41 plan topics and 56 numbered pin references. The first pass closed two of 13 distinct gaps. The combined follow-up addresses the other eleven. Separate holds and unverified behavior are recorded there. Private screenshots and the interactive before/after report stay local to Project Plan.
 
-Work from A–E is integrated. The performance results did not justify a broad shell rewrite. F would extend Pi's native Canvas functions and remains pending under the owner's cleanup-first direction. The next useful checks are expanded-editor typing on the laptop, keyboard and safe areas on the phone, actual two-device Stop and reconnect, then a local Qwen4 EXL3 prompt with effort and tool receipts. Keep host permissions unchanged during testing.
+Work from A–F is integrated. Standalone Pi supports independent canvases and session controls. The measurements favored targeted rendering changes. Prioritize physical typing, safe areas and keyboard, cross-device Stop and reconnect, local Qwen comparisons, Studio output and model tool receipts. Keep host permissions unchanged during testing.
 
 ### Device and Ovis follow-up
 
