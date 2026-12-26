@@ -2261,7 +2261,7 @@ main[data-glass='room'] {
   background: var(--glint), color-mix(in srgb, var(--ink) 95%, transparent);
 }
 [data-glass='room']
-  :is(.tab[data-active='true'], button[aria-pressed='true']:not(.stop), .game .line, a) {
+  :is(.tab[data-active='true'], button[aria-pressed='true']:not(.stop, .primary), .game .line, a) {
   color: color-mix(in srgb, var(--accent) 54%, white);
 }
 [data-glass='room'] nav {
