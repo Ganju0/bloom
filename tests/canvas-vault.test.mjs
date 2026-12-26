@@ -876,14 +876,11 @@ test('vault_links old-schema migration drops triggers, preserves rows, and suppo
   }
 });
 
-test('multi-file HTML Vault version rollback restores bundle files, handles bundle-only edits, single-to-multi rollback, and fork snapshots', async () => {
+test('multi-file HTML Vault version rollback restores bundle files, handles bundle-only edits, single-to-multi rollback, and fork snapshots', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-rollback-bundle-'));
   const service = createServer({ directory: dir });
   const { core } = service;
-  const httpServer = createHttpServer(service.handle);
-  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-  const { port } = httpServer.address();
-  const srv = { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => httpServer.close(r)) };
+  const {get}=await httpGet(t,service);
   try {
     const r1 = await core.action('room', { name: 'Deck Room' });
 
@@ -924,28 +921,28 @@ test('multi-file HTML Vault version rollback restores bundle files, handles bund
     assert.equal(rolledToV1.app.version, 3);
     assert.equal(rolledToV1.app.fileCount, 2);
 
-    const htmlAfterV1 = await (await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`)).text();
+    const htmlAfterV1 = await (await get(`/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`)).text();
     assert.ok(htmlAfterV1.includes('<h1>V1</h1>'));
     assert.ok(!htmlAfterV1.includes('<h1>V2</h1>'));
 
-    const deckAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`);
+    const deckAfterV1 = await get(`/vault-app-asset/${encodeURIComponent(appId)}/deck.js`);
     assert.equal(deckAfterV1.status, 200);
     assert.equal(await deckAfterV1.text(), 'var v="V1";');
 
-    const cssAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles.css`);
+    const cssAfterV1 = await get(`/vault-app-asset/${encodeURIComponent(appId)}/styles.css`);
     assert.equal(cssAfterV1.status, 200);
     assert.equal(await cssAfterV1.text(), 'body{color:black}');
 
-    const extraAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/extra.json`);
+    const extraAfterV1 = await get(`/vault-app-asset/${encodeURIComponent(appId)}/extra.json`);
     assert.equal(extraAfterV1.status, 404);
 
     // Rollback forward to v2 -> creates v4 and restores v2's HTML + deck.js + extra.json, removing styles.css
     const rolledToV2 = await core.action('vaultRollbackApp', { room: r1.room, appId, versionId: v2Row.id });
     assert.equal(rolledToV2.app.version, 4);
     assert.equal(rolledToV2.app.fileCount, 2);
-    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
-    assert.equal((await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles.css`)).status, 404);
-    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/extra.json`)).text(), '{"v":2}');
+    assert.equal(await (await get(`/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
+    assert.equal((await get(`/vault-app-asset/${encodeURIComponent(appId)}/styles.css`)).status, 404);
+    assert.equal(await (await get(`/vault-app-asset/${encodeURIComponent(appId)}/extra.json`)).text(), '{"v":2}');
 
     // Bundle-only change (v5 keeps identical HTML, changes only deck.js) -> rollback to v4 restores deck.js
     const v5 = await core.action('vaultSaveApp', {
@@ -960,12 +957,12 @@ test('multi-file HTML Vault version rollback restores bundle files, handles bund
     await core.action('vaultFilePut', { room: r1.room, appId, path: 'deck.js', content: 'var v="V5_ONLY";' });
     const v4Row = (await core.action('vaultAppVersions', { room: r1.room, appId })).versions.find((v) => v.version === 4);
     await core.action('vaultRollbackApp', { room: r1.room, appId, versionId: v4Row.id });
-    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
+    assert.equal(await (await get(`/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
 
     // Forking a multi-file app copies bundle files and snapshots v1
     const forked = await core.action('vaultForkApp', { room: r1.room, appId, title: 'Forked Deck' });
     assert.equal(forked.app.fileCount, 2);
-    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(forked.app.id)}/deck.js`)).text(), 'var v="V2";');
+    assert.equal(await (await get(`/vault-app-asset/${encodeURIComponent(forked.app.id)}/deck.js`)).text(), 'var v="V2";');
     const forkVersions = await core.action('vaultAppVersions', { room: r1.room, appId: forked.app.id });
     assert.equal(forkVersions.versions[0].fileCount, 2);
 
@@ -987,10 +984,9 @@ test('multi-file HTML Vault version rollback restores bundle files, handles bund
     assert.equal(singleV1Row.fileCount, 0);
     const backToSingle = await core.action('vaultRollbackApp', { room: r1.room, appId: singleV1.app.id, versionId: singleV1Row.id });
     assert.equal(backToSingle.app.fileCount, 0);
-    assert.equal((await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(singleV1.app.id)}/app.js`)).status, 404);
+    assert.equal((await get(`/vault-app-asset/${encodeURIComponent(singleV1.app.id)}/app.js`)).status, 404);
   } finally {
-    await srv.close();
-    core.close();
+    await service.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

@@ -2408,4 +2408,15 @@ test('deleteNote removes a room note, enforces stale-edit protection, emits sync
     core.action('deleteNote', { id: noteA.id, room: roomA, base: updatedA }),
     /not found/i,
   );
+  const [trashed]=core.state().trashedNotes;
+  assert.ok(trashed.token && !('body' in trashed));
+  const token=trashed.token;
+  await assert.rejects(core.action('restoreNote',{room:roomB,token}),/Trash/);
+  const replacement=await core.action('note',{room:roomA,title:updatedA.title,body:'New copy'});
+  const restored=await core.action('restoreNote',{room:roomA,token});
+  assert.notEqual(restored.id,noteA.id);
+  assert.equal(restored.body,updatedA.body);
+  assert.equal(core.state().notes.find(n=>n.id===replacement.id).body,'New copy');
+  await assert.rejects(core.action('restoreNote',{room:roomA,token}),/Trash/);
+  await assert.rejects(core.action('note',{...updatedA,base:updatedA}),/changed/);
 });

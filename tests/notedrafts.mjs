@@ -163,9 +163,16 @@ export async function checkNoteDrafts(p,core,shot) {
 
   p.once('dialog',dialog=>dialog.accept());
   await deleteBtn.click();
-  await app.getByText('Deleted note').waitFor();
+  await app.getByText('Moved to Trash').waitFor();
   assert.ok(!core.state().notes.some(n=>n.id===doomed.id));
   assert.doesNotMatch(await select.innerText(),/Delete me/);
   assert.doesNotMatch(await select.innerText(),/Draft/);
+  await select.selectOption('trash');
+  await app.getByLabel('Notes in Trash').waitFor();
+  await shot('note-trash');
+  await click('Restore');
+  await app.getByText('Restored Delete me').waitFor();
+  assert.equal(await body.inputValue(),'Changed elsewhere body');
+  assert.equal(await app.getByLabel('Notes in Trash').count(),0);
   assert.ok(core.state().notes.some(n=>n.id===keepInSecond.id && n.room===second.id && n.body==='Stay intact'));
 }

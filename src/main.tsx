@@ -1966,6 +1966,7 @@ function Bloom() {
             key={room.id}
             drafts={noteDrafts.forRoom(room.id)}
             notes={data.notes.filter((n) => n.room === room.id)}
+            trash={data.trashedNotes?.filter(n=>n.room===room.id)}
             room={room.id}
             refresh={refresh}
           />

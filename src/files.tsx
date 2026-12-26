@@ -357,9 +357,11 @@ export function useNoteDrafts() {
   return { forRoom };
 }
 
-export function Notes({room,notes,refresh,drafts}:{
+export function Notes({room,notes,refresh,drafts,trash=[]}:{
+  trash?:{token:string;title:string;at:number}[];
   room:string;notes:Note[];refresh:()=>Promise<void>;drafts:RoomDrafts;
 }) {
+  const [restoring,chooseTrash]=useState('');
   const blank={room,id:'',title:'',body:''};
   const latest = () => drafts.items && Array.from(drafts.items.values()).at(-1);
   const [base,select]=useState(()=>latest()?.base || notes[0] || blank);
@@ -428,8 +430,8 @@ export function Notes({room,notes,refresh,drafts}:{
     if(!base.id || busy || stale || missing) return;
     const label=base.title || 'this note';
     const prompt=dirty || kept
-      ? 'Delete "'+label+'" and discard its unsaved draft?'
-      : 'Delete "'+label+'" from this room?';
+      ? 'Move "'+label+'" to Trash and discard its unsaved draft?'
+      : 'Move "'+label+'" to this room’s Trash?';
     if(!confirm(prompt)) return;
     wait('Deleting…');tell('');error('');
     try {
@@ -441,9 +443,23 @@ export function Notes({room,notes,refresh,drafts}:{
       select(saved?.base || next);
       set(saved?.draft || next);
       show(false);copy(undefined);
-      tell('Deleted note');
-      await refresh().catch(()=>error('Deleted. Reconnect to refresh the list.'));
+      tell('Moved to Trash');
+      await refresh().catch(()=>error('Moved to Trash. Reconnect to refresh the list.'));
     } catch(e){
+      error(message(e));
+      void refresh().catch(()=>{});
+    } finally {wait('');}
+  }
+  async function restore(){
+    if (!restoring || busy) return;
+    wait('Restoring…');tell('');error('');
+    try {
+      const saved=await api<Note>('restoreNote',{room,token:restoring});
+      chooseTrash('');
+      if (!dirty && !kept) {select(saved);set(saved);show(false);}
+      tell('Restored '+saved.title);
+      await refresh().catch(()=>error('Restored. Reconnect to refresh the list.'));
+    } catch(e) {
       error(message(e));
       void refresh().catch(()=>{});
     } finally {wait('');}
@@ -451,14 +467,24 @@ export function Notes({room,notes,refresh,drafts}:{
   return <div className="library fileApp">
     <div className="row">
       <select aria-label="Notes" value={missing?'':base.id} disabled={!!busy}
-        onChange={e=>open(notes.find(n=>n.id===e.target.value)||blank)}>
+        onChange={e=>e.target.value==='trash'?chooseTrash(trash[0].token):open(notes.find(n=>n.id===e.target.value)||blank)}>
         <option value="">New note{drafts.items?.has('')?' · Draft':''}</option>
+        {trash.length>0 && <option value="trash">Trash ({trash.length})</option>}
         {notes.map(n=><option key={n.id} value={n.id}>{n.title}{drafts.items?.has(n.id)?' · Draft':''}</option>)}
       </select>
       <Btn label="New note" icon="Plus" disabled={!!busy} run={()=>open(blank)}/>
       <button className="primary" disabled={!!busy||!dirty||!draft.title.trim()||target!==undefined||!!stale||missing}
         onClick={()=>void save()}>Save</button>
     </div>
+    {restoring && <div className="row">
+      {trash.length?<select aria-label="Notes in Trash" disabled={!!busy} value={restoring}
+        onChange={e=>chooseTrash(e.target.value)}>
+        {!trash.some(n=>n.token===restoring) && <option disabled value={restoring}>Already restored</option>}
+        {trash.map(n=><option key={n.token} value={n.token}>{n.title} · {stamp(n.at)}</option>)}
+      </select>:<small>Trash is empty</small>}
+      <button disabled={!!busy||!trash.some(n=>n.token===restoring)} onClick={()=>void restore()}>Restore</button>
+      <Btn label="Close Trash" icon="X" disabled={!!busy} run={()=>chooseTrash('')}/>
+    </div>}
     <input aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
       disabled={!!busy} onChange={e=>update({title:e.target.value})}/>
     {target===undefined ? <div className="row">

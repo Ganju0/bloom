@@ -106,6 +106,8 @@ CREATE TABLE IF NOT EXISTS reply_recovery(chat TEXT PRIMARY KEY REFERENCES chats
 CREATE INDEX IF NOT EXISTS turns_parent ON turns(parent);
 CREATE TABLE IF NOT EXISTS continuation_forks(job TEXT PRIMARY KEY REFERENCES jobs, source TEXT REFERENCES turns, restore TEXT REFERENCES turns);
 CREATE TABLE IF NOT EXISTS wallpapers(room TEXT REFERENCES rooms,view TEXT,revision TEXT,mime TEXT,bytes BLOB,PRIMARY KEY(room,view));
+CREATE TABLE IF NOT EXISTS note_trash(token TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,title TEXT NOT NULL,body TEXT NOT NULL,at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS note_trash_room ON note_trash(room,at DESC);
 CREATE TABLE IF NOT EXISTS notes(id TEXT PRIMARY KEY,room TEXT REFERENCES rooms,title TEXT,body TEXT);
 CREATE TABLE IF NOT EXISTS pictures(turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE, mime TEXT, bytes BLOB);
 CREATE TABLE IF NOT EXISTS games(turn TEXT PRIMARY KEY REFERENCES turns,state TEXT);
@@ -963,6 +965,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       })(),
       installedApps: installedApps.list(),
       lorebooks: books.list(),
+      trashedNotes: all('SELECT token,room,title,at FROM note_trash WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY at DESC,rowid DESC'),
       notes: all('SELECT * FROM notes WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY title'),
       eventRules: eventRules.list(),
       eventRuleRuns: eventRules.listRuns(),
@@ -4923,6 +4926,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           before.title === p.base?.title && before.body === p.base?.body,
           'This note changed. Reopen it before deleting.',
         );
+        run('INSERT INTO note_trash VALUES(?,?,?,?,?)', uid(), room, before.title, before.body, Date.now());
         const removed = run('DELETE FROM notes WHERE id=? AND room=?', id, room);
         ensure(
           removed.changes === 1 && !one('SELECT 1 FROM notes WHERE id=? AND room=?', id, room),
@@ -4937,6 +4941,18 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
         }
         return { deleted: true, id, room };
+      });
+    } else if (type === 'restoreNote') {
+      getRoom(p.room);
+      result = transaction(() => {
+        ensure(typeof p.token === 'string', 'Choose a note in Trash.');
+        const saved = one('SELECT * FROM note_trash WHERE room=? AND token=?', p.room, p.token);
+        ensure(saved, 'Note no longer in this room’s Trash.');
+        // Fresh identity prevents restoring a stale grant, edit or receipt.
+        const id = uid();
+        run('INSERT INTO notes VALUES(?,?,?,?)', id, saved.room, saved.title, saved.body);
+        run('DELETE FROM note_trash WHERE token=?', saved.token);
+        return one('SELECT * FROM notes WHERE id=?', id);
       });
     } else if (type === 'eventRuleCreate') {
       result = eventRules.create(p);

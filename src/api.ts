@@ -909,6 +909,7 @@ export type Data = {
   eventRules?: EventRule[];
   eventRuleRuns?: EventRuleRun[];
   notes: Note[];
+  trashedNotes?: { token:string; room:string; title:string; at:number }[];
   lorebooks?: BookInfo[];
 };
 export type DiagnosticReport = {
