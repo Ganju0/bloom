@@ -94,6 +94,9 @@ export async function checkAccess(p, core, shot, waitForPage) {
   await waitForPage('Apps & Jobs');
   const visible = p.getByRole('switch', { name: 'Notes', exact: true });
   await visible.tap();
+  await visible.and(p.locator('[aria-checked=false]')).waitFor();
+  assert.ok(core.state().appVisibility.chats[core.state().chats.find(c=>c.room===room).id].hidden.includes('notes'));
+  assert.equal(core.state().appVisibility.rooms[room],undefined);
   assert.equal(await visible.getAttribute('aria-checked'), 'false');
   await capture('settings-apps-jobs', 'Apps & Jobs');
 

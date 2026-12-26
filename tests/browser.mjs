@@ -2998,7 +2998,7 @@ async function checkProviders() {
   assert.equal(await chat.inputValue(), 'Review the new destination');
   assert.equal(requests.length, 3);
 
-  // The same setting must drive the phone switch, parameter preview and wire request.
+  // An unmodified branch inherits the model setting. A chat override only changes this branch.
   await menu('Samplers');
   await openModelSamplers();
   await tap('Thinking');
@@ -3019,17 +3019,18 @@ async function checkProviders() {
   assert.equal(await thinkingGroup.getByRole('button', { name: 'On' }).getAttribute('aria-pressed'), 'false');
   await thinkingGroup.getByRole('button', { name: 'On' }).tap();
   await tap('Samplers');
+  const quick = p.locator('.samplerQuick');
+  await quick.locator('summary', { hasText: 'Reasoning tokens' }).tap();
+  assert.equal(await quick.getByLabel('Thinking', {exact: true}).inputValue(), 'on');
+  assert.equal(await quick.getByLabel('Reasoning budget value', {exact:true}).inputValue(), '');
   await openModelSamplers();
   await tap('Thinking');
   await waitForPage('Thinking');
-  assert.equal(await thinking.inputValue(), 'on');
-  assert.equal(
-    await p.getByRole('region', { name: 'Thinking' }).getByLabel('Reasoning budget value').inputValue(),
-    '',
-  );
+  assert.equal(await thinking.inputValue(), 'off', 'The shared preset must stay unchanged');
+  assert.equal(await p.getByRole('region', { name: 'Thinking' }).getByLabel('Reasoning budget value').count(), 0);
   await tap('JSON');
   await waitForPage('JSON');
-  assert.deepEqual(await reasoning(), { enabled: true });
+  assert.deepEqual(await reasoning(), { enabled: false });
   await tap('Chat');
   await tap('Send');
   await p.waitForFunction(() => document.querySelector('.composer textarea')?.value === '');

@@ -22,7 +22,9 @@ test('branch effort follows descendants, stays separate per model, survives rest
   const second=f.prompt().leaf;
   assert.notEqual(first,second);
   const low=await set('low',high.revision);
-  const id='custom:other';
+  await assert.rejects(f.act('branchThinking',{...f.prompt(),model:'custom:other',revision:null,value:effort('high')}),/no longer available/);
+  const {customModel}=await f.act('saveCustomModel',{name:'Other',connection:f.profile.connection,model:'one'});
+  const id='custom:'+customModel.id;
   await f.act('branchThinking',{...f.prompt(),model:id,revision:null,value:{thinking:'off',reasoning_effort:'',reasoning_budget:''}});
   assert.equal(read().value.reasoning_effort,'low');
   assert.equal(f.thread().thinking[id].value.thinking,'off');

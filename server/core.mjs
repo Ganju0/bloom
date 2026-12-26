@@ -5110,6 +5110,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected=p.local && p.leaf && p.leaf!==chat.leaf
           ? tree.context({...baseline(chat.id),leaf:getTurn(chat.id,p.leaf).id}) : chat;
         checkBranchVersion(selected,p);
+        if (p.value!==null) {
+          const [connection,...rest]=typeof p.model==='string'?p.model.split(':'):[];
+          const ref=rest.join(':');
+          const exists=connection==='custom'
+            ? one('SELECT id FROM custom_models WHERE id=?',ref)
+            : connection && JSON.parse(one('SELECT models FROM connections WHERE id=?',connection)?.models || '[]').includes(ref);
+          ensure(exists,'This model is no longer available.');
+        }
         const saved=transaction(()=>tree.saveThinking(selected,p));
         changed(chat.id);
         return saved;

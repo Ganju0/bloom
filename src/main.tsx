@@ -3159,10 +3159,7 @@ function Bloom() {
                   room,
                   thread: compareThread,
                   installedApps: data.installedApps || [],
-                  draft:
-                    drafts.items[
-                      (compareThread).chat.id
-                    ],
+                  draft: drafts.items[compareThread.chat.id],
                   requestProfile:profileFor(compareThread),
                 }}
                 tune={tuningOf(choice,compareThread)}
