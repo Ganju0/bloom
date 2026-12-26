@@ -1,0 +1,256 @@
+// @ts-check
+import { ensure } from './validation.mjs';
+import { validateHtmlCandidate } from './vault-edit.mjs';
+import { BUILTIN_APP_IDS } from './app-tools.mjs';
+
+export function vaultCommands({
+  getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
+  getChat, run, values, installedApps, cancel, live, publish,
+}) {
+  return {
+    vaultSaveApp(p) {
+      getRoom(p.room);
+      if (p.install) ensure(p.chat && p.turn && typeof p.reviewedHtml === 'string', 'Review the app first.');
+      let html = typeof p.html === 'string' ? p.html : '';
+      let initialState = null;
+      let sourceChat = null;
+      let sourceTurn = null;
+      if (p.chat && p.turn) {
+        html = reviewedCanvas(p);
+        sourceChat = p.chat;
+        sourceTurn = p.turn;
+        if (p.install && !p.appId)
+          ensure(!one('SELECT 1 FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL',
+            p.room, p.turn), 'Already installed. Manage versions in Canvas.');
+        if (p.includeState !== false) {
+          initialState = one('SELECT state FROM games WHERE turn=?', sourceTurn)?.state ?? null;
+        }
+      }
+      if (p.requireValid) {
+        const v = validateHtmlCandidate(html);
+        ensure(v.valid, v.errors[0] || 'Candidate HTML failed static validation.');
+      }
+      const app = transaction(() =>
+        canvas.saveVaultApp({
+          roomId: p.room,
+          title: p.title,
+          description: p.description || '',
+          note: p.note || '',
+          appId: p.appId,
+          expectedVersion: p.expectedVersion,
+          html,
+          sourceChat,
+          sourceTurn,
+          initialState,
+        }),
+      );
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      changed(sourceChat || '');
+      return { app };
+    },
+    vaultBindChat(p) {
+      const room = getRoom(p.room).id;
+      ensure(canvas.isAvailableInRoom(p.appId, room), 'App not found in this room.');
+      const appRow = ensure(
+        one('SELECT id,room,title,chat_id FROM vault_apps WHERE id=? AND deleted_at IS NULL', p.appId),
+        'App not found in this room.',
+      );
+      let chatId = null;
+      if (p.create) {
+        chatId = transaction(() => newChat(room, { title: p.title || appRow.title, blank: true }).chat);
+      } else if (p.chat) {
+        const target = getChat(p.chat);
+        ensure(target.room === room, 'Choose a chat from this room.');
+        chatId = target.id;
+      }
+      run(
+        `INSERT INTO vault_app_availability(app_id,room,enabled,chat_id,created_at,updated_at)
+         VALUES(?,?,1,?,?,?)
+         ON CONFLICT(app_id,room) DO UPDATE SET chat_id=excluded.chat_id, updated_at=excluded.updated_at`,
+        appRow.id,
+        room,
+        chatId,
+        Date.now(),
+        Date.now(),
+      );
+      if (appRow.room === room) run('UPDATE vault_apps SET chat_id=? WHERE id=?', chatId, appRow.id);
+      changed(chatId || '');
+      return { chatId };
+    },
+    vaultAppVersions(p) {
+      getRoom(p.room);
+      return canvas.listVaultAppVersions(p.room, p.appId);
+    },
+    vaultRollbackApp(p) {
+      getRoom(p.room);
+      const app = transaction(() => canvas.rollbackVaultApp(p.room, p.appId, p.versionId));
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      changed();
+      return { app };
+    },
+    vaultSaveState(p) {
+      getRoom(p.room);
+      const res = transaction(() => {
+        const appRow = canvas.getVaultApp(p.appId, p.room);
+        if (appRow && appRow.branch_linked) {
+          ensure(p.chat && p.leaf, 'Branch-linked app saves require an active chat branch.');
+          return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
+        }
+        return canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision);
+      });
+      if (res?.worldSaveId) changed();
+      return res;
+    },
+    vaultSetBranchLinked(p) {
+      getRoom(p.room);
+      const app = transaction(() =>
+        canvas.setVaultBranchLinked(p.room, p.appId, p.branchLinked, p.chat || null, p.leaf || null),
+      );
+      changed();
+      return { app };
+    },
+    vaultListWorldSaves(p) {
+      getRoom(p.room);
+      return { worldSaves: canvas.listWorldSaves(p.room) };
+    },
+    vaultCreateWorldSave(p) {
+      getRoom(p.room);
+      const participantRooms = Array.isArray(p.participantRooms)
+        ? p.participantRooms.map((r) => getRoom(r).id)
+        : [];
+      const worldSave = transaction(() =>
+        canvas.createWorldSave({
+          roomId: p.room,
+          name: p.name,
+          initialState: p.initialState ?? null,
+          participantRooms,
+        }),
+      );
+      changed();
+      return { worldSave };
+    },
+    vaultShareWorldSave(p) {
+      getRoom(p.room);
+      getRoom(p.targetRoom);
+      const worldSave = transaction(() => canvas.shareWorldSave(p.room, p.worldSaveId, p.targetRoom));
+      changed();
+      return { worldSave };
+    },
+    vaultLinkWorldSave(p) {
+      getRoom(p.room);
+      const app = transaction(() => canvas.linkWorldSave(p.room, p.appId, p.worldSaveId || null));
+      changed();
+      return { app };
+    },
+    vaultForkApp(p) {
+      getRoom(p.room);
+      const targetRoomId = p.targetRoom ? getRoom(p.targetRoom).id : p.room;
+      const app = transaction(() =>
+        canvas.forkVaultApp(p.room, p.appId, {
+          targetRoomId,
+          title: p.title,
+          copyState: p.copyState === true,
+        }),
+      );
+      changed();
+      return { app };
+    },
+    vaultDeleteApp(p) {
+      getRoom(p.room);
+      const res = transaction(() => canvas.deleteVaultApp(p.room, p.appId, !!p.permanent));
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      changed();
+      return res;
+    },
+    displayVisualCheck(p) {
+      const chat = getChat(p.chat);
+      if (p.leaf !== undefined && String(p.leaf || '') !== String(chat.leaf || '')) {
+        return { visualCheck: null, stale: true };
+      }
+      const visualCheck = values.recordVisualCheck(chat.id, chat.leaf || '', p);
+      return { visualCheck };
+    },
+    displayVisualCheckClear(p) {
+      const chat = getChat(p.chat);
+      values.clearVisualCheck(chat.id, chat.leaf || '');
+      return { cleared: true };
+    },
+    vaultRestoreApp(p) {
+      getRoom(p.room);
+      const app = transaction(() => canvas.restoreVaultApp(p.room, p.appId));
+      changed();
+      return { app };
+    },
+    vaultShareApp(p) {
+      getRoom(p.targetRoom);
+      if (p.fromRoom) getRoom(p.fromRoom);
+      const app = transaction(() =>
+        canvas.shareVaultApp(p.appId, p.targetRoom, { copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null, overwriteState: Boolean(p.overwriteState) }),
+      );
+      changed();
+      return { app };
+    },
+    vaultUnshareApp(p) {
+      getRoom(p.room);
+      const res = transaction(() => canvas.unshareVaultApp(p.appId, p.room));
+      tasks.revokeInvalid();
+      changed();
+      return res;
+    },
+    vaultFileList(p) {
+      getRoom(p.room);
+      return { files: canvas.listVaultAppFiles(p.room, p.appId) };
+    },
+    vaultFilePut(p) {
+      getRoom(p.room);
+      const file = transaction(() =>
+        canvas.putVaultAppFile(p.room, p.appId, {
+          path: p.path,
+          mime: p.mime,
+          content: p.content,
+          encoding: p.encoding,
+        }),
+      );
+      changed();
+      return { file };
+    },
+    vaultFileDelete(p) {
+      getRoom(p.room);
+      const res = transaction(() => canvas.deleteVaultAppFile(p.room, p.appId, p.path));
+      changed();
+      return res;
+    },
+    vaultBundleExport(p) {
+      getRoom(p.room);
+      return { bundle: canvas.exportVaultBundle(p.room, p.appId) };
+    },
+    vaultBundleImport(p) {
+      getRoom(p.room);
+      const imported = transaction(() => canvas.importVaultBundle(p.room, p.bundle));
+      changed();
+      return imported;
+    },
+    appInstall: p => publish(p, installedApps.install(p)),
+    async appPause(p) {
+      let result = {};
+      result = installedApps.setPaused(p.id, Boolean(p.paused));
+      tasks.revokeInvalid();
+      appEdits.revokeInvalid();
+      piAgent.revokeInvalid();
+      if (p.id === BUILTIN_APP_IDS.canvas && p.paused)
+        await cancel([...live.values()].filter((task) => task.vaultWaiting));
+      if (p.id === BUILTIN_APP_IDS.view && p.paused) {
+        const helpers = [...live.values()].filter((task) => task.view);
+        if (helpers.length) await cancel(helpers);
+      }
+      return publish(p, result);
+    },
+    appRemove: p => publish(p, installedApps.remove(p.id)),
+  };
+}

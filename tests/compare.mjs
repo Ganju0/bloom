@@ -38,6 +38,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   await compose.fill(prompt);
   await shot('compose');
   await tap('Send');
+  await p.getByRole('button', {name:'Stop reply', exact:true}).first().waitFor();
   story.write('A tiny lantern still burning beneath the water.');
   await p.getByText(/tiny lantern/).waitFor();
   await shot('stream');

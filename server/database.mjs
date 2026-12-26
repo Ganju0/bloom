@@ -1,3 +1,4 @@
+// @ts-check
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID as uid } from 'node:crypto';
 import { chatTrashSchema } from './chat-trash.mjs';
