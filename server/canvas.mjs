@@ -152,7 +152,7 @@ export function normalizeBundlePath(raw) {
   return parts.join('/');
 }
 
-function resolveBundleMime(path, explicitMime) {
+export function resolveBundleMime(path, explicitMime) {
   const lower = path.toLowerCase();
   const dot = lower.lastIndexOf('.');
   const ext = dot >= 0 ? lower.slice(dot) : '';

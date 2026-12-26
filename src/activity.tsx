@@ -19,7 +19,7 @@ type Props = {
 
 const names: Record<string,string> = {
   notes:'Notes', files:'Scoped Files', character:'Character', view:'Live view', memory:'Memory',
-  comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', desktop:'Desktop styling', job:'Job diagnostics', unknown:'Other',
+  comfy:'Media Studio', horde:'AI Horde', canvas:'Canvas', desktop:'Desktop styling', pi:'Pi web app builder', job:'Job diagnostics', unknown:'Other',
 };
 
 function Permissions({room,thread,installedApps,model,supported,comparing}:Props) {
@@ -30,7 +30,7 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
   const paused=pausedBuiltins(installedApps);
   const duration={once:'Next reply',chat:'This chat',room:'All chats'};
   const tools=model && !comparing && !room.group ? promptTools(room.memory,studio?.active ? studio : null,
-    supported,note,card,thread.liveView,paused,fileAccess,{enabled:true},thread.displayValues).tools : null;
+    supported,note,card,thread.liveView,paused,fileAccess,{enabled:true},thread.displayValues,room.piWebApps ? {enabled:true} : null).tools : null;
   const availability=comparing ? 'Comparisons run without tools.' :
     !model ? 'Choose a model to use tools.' :
     supported && !supported.includes('tools') ? 'This model reports no tool support.' :
@@ -72,6 +72,9 @@ function Permissions({room,thread,installedApps,model,supported,comparing}:Props
     ['Canvas',paused.canvas ? 'Paused' : 'Review each time',
       'Only Send to chat shares the displayed result and requests one reply without tools. The widget can include saved data in its offer. Private saves stay out of prompts.',
       'Review below the widget'],
+    ['Pi web app builder',paused.canvas ? (room.piWebApps ? 'Paused · grant kept' : 'Paused') : room.piWebApps ? 'Delegates to Pi · review each app' : 'Off',
+      'When enabled, this character can list room web apps and ask Pi to build or update single- or multi-file web apps. Raw code stays in Pi’s session and nothing installs until you apply the proposal.',
+      'Settings → Apps → Pi web app builder'],
     ['Desktop styling',paused.desktop ? 'Paused' : 'On by default',
       'Cosmetic only. Models can style this chat or room (palette, glass, font, Gallery or live HTML wallpaper, ambient transparent decoration and bound shared display values). Every change is versioned with Undo.',
       'Wallpaper → Theme & desktop history'],

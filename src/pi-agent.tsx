@@ -1,9 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePref } from './api';
-import { api, type Connection, Tuning, type ModelChoice, type Room } from './api';
+import { api, usePref, type Connection, type ModelChoice, type PiProposal, type Room, type Tuning } from './api';
 import { Icon } from './ui';
 
 type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
+
+const TOOL_LABELS: Record<string, string> = {
+  vault_inspect_app: 'Inspected app',
+  vault_propose_edit: 'Drafted update',
+  webapp_propose_create: 'Drafted new app',
+  webapp_map: 'Mapped files',
+  webapp_read_file: 'Read file',
+  webapp_write_file: 'Wrote file',
+  webapp_patch_file: 'Patched file',
+  webapp_delete_file: 'Removed file',
+};
+
+const PROPOSAL_STATUS_LABELS: Record<string, string> = {
+  pending: 'Ready to apply',
+  applied: 'Installed',
+  discarded: 'Discarded',
+  stale: 'Outdated',
+  revoked: 'Cancelled',
+};
 type PiMessage = { id: string; role: string; content: string; toolEvents?: ToolEvent[]; createdAt: number };
 type PiJob = {
   id: string;
@@ -19,20 +37,6 @@ type PiJob = {
   outputTokens?: number | null;
   createdAt: number;
   finishedAt?: number | null;
-};
-type PiProposal = {
-  id: string;
-  sessionId: string;
-  jobId?: string | null;
-  room: string;
-  appId: string;
-  expectedVersion: number;
-  title: string;
-  summary: string;
-  status: 'pending' | 'applied' | 'discarded' | 'stale' | 'revoked';
-  chars: number;
-  stale?: boolean;
-  createdAt: number;
 };
 type PiSession = {
   id: string;
@@ -52,15 +56,17 @@ type PiState = {
 
 type Props = {
   rooms: Room[];
+  activeRoomId?: string;
   choices: ModelChoice[];
   preferred?: string;
   connections: Connection[];
   profiles?: Record<string, Tuning>;
   openModels: () => void;
+  onOpenApp?: (appId: string) => void;
   refresh: () => Promise<unknown>;
 };
 
-export function PiAgent({ rooms, choices, preferred, connections, profiles, openModels, refresh }: Props) {
+export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, profiles, openModels, onOpenApp, refresh }: Props) {
   const [piState, setPiState] = useState<PiState | null>(null);
   const [sessionId, setSessionId] = useState('');
   const [selectedModelId, setSelectedModelId] = useState(() => preferred || choices[0]?.id || '');
@@ -73,7 +79,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
-  const vaultChoices = useMemo(() => {
+  const webAppChoices = useMemo(() => {
     const list: { key: string; room: string; roomName: string; appId: string; title: string; version: number }[] = [];
     for (const r of rooms) {
       for (const app of r.vaultApps || []) {
@@ -90,7 +96,14 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
     return list;
   }, [rooms]);
 
-  const attached = useMemo(() => vaultChoices.find((v) => v.key === attachedKey) || null, [vaultChoices, attachedKey]);
+  const createRoom = useMemo(() => {
+    if (!attachedKey.startsWith('create:')) return null;
+    const rid = attachedKey.slice('create:'.length);
+    return rooms.find((r) => r.id === rid) || null;
+  }, [rooms, attachedKey]);
+
+  const attached = useMemo(() => webAppChoices.find((v) => v.key === attachedKey) || null, [webAppChoices, attachedKey]);
+
   const choice = useMemo(
     () => choices.find((c) => c.id === selectedModelId) || choices.find((c) => c.id === preferred) || choices[0],
     [choices, selectedModelId, preferred],
@@ -138,7 +151,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
 
   useEffect(() => {
     if (!running) return;
-    const t = window.setInterval(() => void loadState(), 450);
+    const t = window.setInterval(() => void loadState(), 350);
     return () => window.clearInterval(t);
   }, [running, loadState]);
 
@@ -182,6 +195,11 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
     setBusyAction(true);
     setError('');
     try {
+      const targetPayload = createRoom
+        ? { room: createRoom.id, mode: 'create' }
+        : attached
+          ? { room: attached.room, appId: attached.appId, version: attached.version }
+          : undefined;
       await api('piSend', {
         sessionId: activeSession.id,
         text: draft.trim(),
@@ -192,9 +210,7 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
         updated: choice.custom?.updated,
         url: connUrl,
         ...(!choice.custom && profiles?.[choice.baseRef] ? { tuning: profiles[choice.baseRef] } : {}),
-        ...(attached
-          ? { target: { room: attached.room, appId: attached.appId, version: attached.version } }
-          : {}),
+        ...(targetPayload ? { target: targetPayload } : {}),
       });
       if (alive.current) setDraft('');
       await loadState();
@@ -224,9 +240,12 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
     setBusyAction(true);
     setError('');
     try {
-      await api('piApplyProposal', { proposalId });
+      const res = await api<{ app?: { id: string; room: string; version: number } }>('piApplyProposal', { proposalId });
       setPreviewId('');
       await Promise.all([loadState(), refresh()]);
+      if (alive.current && res?.app?.id && res.app.room) {
+        setAttachedKey(`${res.app.room}:${res.app.id}`);
+      }
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not apply proposal.');
       await loadState();
@@ -251,12 +270,14 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
   }
 
   const roomNameOf = (rid: string) => rooms.find((r) => r.id === rid)?.card.name || 'Room';
+  const orderedRooms = useMemo(() => {
+    if (!activeRoomId) return rooms;
+    const cur = rooms.find((r) => r.id === activeRoomId);
+    return cur ? [cur, ...rooms.filter((r) => r.id !== activeRoomId)] : rooms;
+  }, [rooms, activeRoomId]);
 
   return (
-    <section
-      className="stack piAgentRoot"
-      aria-label="Pi Agent"
-    >
+    <section className="stack piAgentRoot" aria-label="Pi Agent">
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <select
           aria-label="Pi session"
@@ -299,32 +320,36 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
 
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <select
-          aria-label="Attach saved Vault app"
+          aria-label="Target web app or room"
           value={attachedKey}
           onChange={(e) => setAttachedKey(e.target.value)}
           style={{ flex: '1 1 200px', minWidth: 140 }}
         >
-          <option value="">No attached Vault app (general question)</option>
-          {vaultChoices.map((v) => (
-            <option key={v.key} value={v.key}>
-              {v.roomName} · {v.title} (v{v.version})
-            </option>
-          ))}
+          <option value="">General question (no web app)</option>
+          <optgroup label="Create new web app">
+            {orderedRooms.map((r) => (
+              <option key={`create:${r.id}`} value={`create:${r.id}`}>
+                New web app in {r.card.name}
+              </option>
+            ))}
+          </optgroup>
+          {webAppChoices.length > 0 && (
+            <optgroup label="Edit installed web app">
+              {webAppChoices.map((v) => (
+                <option key={v.key} value={v.key}>
+                  {v.roomName} · {v.title} (v{v.version})
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
-        {attached && (
-          <button type="button" onClick={() => setAttachedKey('')} aria-label="Remove attached Vault app">
+        {(attached || createRoom) && (
+          <button type="button" onClick={() => setAttachedKey('')} aria-label="Clear target">
             <Icon name="X" size={14} />
-            Remove
+            Clear
           </button>
         )}
       </div>
-
-      {attached && (
-        <small role="status">
-          Attached source: <strong>{attached.title}</strong> (v{attached.version}) from <strong>{attached.roomName}</strong>.
-          Pi can inspect and propose updates; nothing applies until you approve.
-        </small>
-      )}
 
       {error && (
         <small role="alert" style={{ color: 'var(--danger, #ff8b8b)' }}>
@@ -333,56 +358,53 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
       )}
 
       <div ref={scrollAreaRef} className="stack compact piScrollArea">
-      <div
-        className="stack compact piConversation"
-        aria-label="Pi conversation"
-      >
-        <div
-          className="stack compact"
-          style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.05)' }}
-        >
-          <strong>Pi Agent</strong>
-          <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
-          <small>
-            SDK v{piState?.sdkVersion || '0.73.1'} · Independent workspace session (room chats &amp; cards stay private)
-          </small>
-        </div>
+        <div className="stack compact piConversation" aria-label="Pi conversation">
+          {msgCount === 0 && (
+            <div
+              className="stack compact"
+              style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.05)' }}
+            >
+              <strong>Pi Agent</strong>
+              <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
+              <small>Choose a room above to build a new web app, or select an installed web app to inspect and patch its files.</small>
+            </div>
+          )}
 
-        {(activeSession?.messages || []).map((m) => (
-          <div
-            key={m.id}
-            className="stack compact"
-            style={{
-              padding: 10,
-              borderRadius: 10,
-              background: m.role === 'user' ? 'rgba(156, 230, 255, 0.12)' : 'rgba(255,255,255,0.06)',
-            }}
-          >
-            <small>
-              <strong>{m.role === 'user' ? 'You' : 'Pi'}</strong>
-            </small>
-            <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.content}</div>
-            {m.toolEvents && m.toolEvents.length > 0 && (
-              <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                {m.toolEvents
-                  .filter((ev) => ev.status !== 'running')
-                  .map((ev, idx) => (
-                    <small key={idx} style={{ opacity: 0.85 }}>
-                      [{ev.tool}: {ev.status}]
-                    </small>
-                  ))}
-              </div>
-            )}
-          </div>
-        ))}
+          {(activeSession?.messages || []).map((m) => (
+            <div
+              key={m.id}
+              className="stack compact"
+              style={{
+                padding: 10,
+                borderRadius: 10,
+                background: m.role === 'user' ? 'rgba(156, 230, 255, 0.12)' : 'rgba(255,255,255,0.06)',
+              }}
+            >
+              <small>
+                <strong>{m.role === 'user' ? 'You' : 'Pi'}</strong>
+              </small>
+              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{m.content}</div>
+              {m.toolEvents && m.toolEvents.length > 0 && (
+                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {m.toolEvents
+                    .filter((ev) => ev.status !== 'running')
+                    .map((ev, idx) => (
+                      <small key={idx} style={{ opacity: 0.85 }}>
+                        {TOOL_LABELS[ev.tool] || ev.tool}
+                        {ev.status === 'error' ? ' (failed)' : ''}
+                      </small>
+                    ))}
+                </div>
+              )}
+            </div>
+          ))}
 
-        {latestJob && ['queued', 'running', 'interrupted', 'failed', 'cancelled'].includes(latestJob.status) && (
-          <div
-            className="stack compact"
-            role="status"
-            style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.16)' }}
-          >
-            <div className="row">
+          {latestJob && ['queued', 'running', 'interrupted', 'failed', 'cancelled'].includes(latestJob.status) && (
+            <div
+              className="stack compact"
+              role="status"
+              style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.16)' }}
+            >
               <strong>
                 {latestJob.status === 'queued'
                   ? 'Waiting for model…'
@@ -394,77 +416,77 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
                         ? 'Stopped'
                         : 'Run failed'}
               </strong>
-              <i />
-              {running && (
-                <button type="button" className="primary" disabled={busyAction} onClick={() => void stopRun()}>
-                  Stop
-                </button>
-              )}
+              {latestJob.label && <small>{latestJob.label}</small>}
+              {latestJob.error && latestJob.status === 'failed' && <small role="alert">{latestJob.error}</small>}
             </div>
-            {latestJob.label && <small>{latestJob.label}</small>}
-            {latestJob.error && <small role="alert">{latestJob.error}</small>}
+          )}
+        </div>
+
+        {sessionProposals.length > 0 && (
+          <div className="stack compact piProposalTray" aria-label="Pending proposals">
+            {sessionProposals.map((prop) => {
+              const isCreate = prop.kind === 'create';
+              const totalFiles = 1 + (prop.fileCount || 0);
+              return (
+                <div key={prop.id} className="stack compact piProposalCard" aria-label={`Proposal for ${prop.title}`}>
+                  <div className="stack compact piProposalBody">
+                    <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+                      <strong>
+                        {isCreate
+                          ? `New web app: ${prop.title}`
+                          : `Proposed update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
+                      </strong>
+                      <i />
+                      <small>
+                        {roomNameOf(prop.room)} · {PROPOSAL_STATUS_LABELS[prop.stale ? 'stale' : prop.status] || prop.status}
+                      </small>
+                    </div>
+                    {prop.summary && <small>{prop.summary}</small>}
+                    {prop.files && prop.files.length > 0 && (
+                      <small>index.html, {prop.files.map((f) => f.path).join(', ')}</small>
+                    )}
+                    {previewId === prop.id && (
+                      <iframe
+                        title={`Preview ${prop.title}`}
+                        sandbox="allow-scripts"
+                        src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
+                        className="piProposalPreview"
+                      />
+                    )}
+                  </div>
+                  {prop.status === 'pending' && !prop.stale && (
+                    <div className="row piProposalActions" style={{ gap: 8 }}>
+                      <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
+                        {previewId === prop.id ? 'Hide preview' : 'Preview'}
+                      </button>
+                      <button type="button" disabled={busyAction} onClick={() => void discardProposal(prop.id)}>
+                        Discard
+                      </button>
+                      <button
+                        type="button"
+                        className="primary"
+                        style={{ marginLeft: 'auto' }}
+                        disabled={busyAction || running}
+                        title={running ? 'Wait for the current Pi run to finish before applying' : undefined}
+                        onClick={() => void applyProposal(prop.id)}
+                      >
+                        {isCreate ? 'Install app' : `Apply v${prop.expectedVersion + 1}`}
+                      </button>
+                    </div>
+                  )}
+                  {prop.status === 'applied' && onOpenApp && prop.room === activeRoomId && (
+                    <div className="row piProposalActions">
+                      <i />
+                      <button type="button" onClick={() => onOpenApp(prop.appId)}>
+                        Open app
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         )}
-
-      </div>
-
-      {sessionProposals.length > 0 && (
-        <div
-          className="stack compact piProposalTray"
-          aria-label="Pending proposals"
-        >
-          {sessionProposals.map((prop) => (
-            <div
-              key={prop.id}
-              className="stack compact piProposalCard"
-              aria-label={`Proposal for ${prop.title}`}
-            >
-              <div className="stack compact piProposalBody">
-                <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-                  <strong>
-                    Proposed update: {prop.title} (v{prop.expectedVersion} → v{prop.expectedVersion + 1})
-                  </strong>
-                  <i />
-                  <small>
-                    {roomNameOf(prop.room)} · {prop.stale ? 'stale' : prop.status} ·{' '}
-                    {prop.chars < 1024 ? `${prop.chars} B` : `${Math.round(prop.chars / 1024)} KB`}
-                  </small>
-                </div>
-                {prop.summary && <small>{prop.summary}</small>}
-                {previewId === prop.id && (
-                  <iframe
-                    title={`Preview ${prop.title}`}
-                    sandbox="allow-scripts"
-                    src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
-                    className="piProposalPreview"
-                  />
-                )}
-              </div>
-              {prop.status === 'pending' && !prop.stale && (
-                <div className="row piProposalActions">
-                  <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
-                    {previewId === prop.id ? 'Hide preview' : 'Preview'}
-                  </button>
-                  <button type="button" disabled={busyAction} onClick={() => void discardProposal(prop.id)}>
-                    Discard
-                  </button>
-                  <i />
-                  <button
-                    type="button"
-                    className="primary"
-                    disabled={busyAction || running}
-                    title={running ? 'Wait for the current Pi run to finish before applying' : undefined}
-                    onClick={() => void applyProposal(prop.id)}
-                  >
-                    Apply v{prop.expectedVersion + 1}
-                  </button>
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
       </div>
 
       <div className="row piComposer" style={{ gap: 6, alignItems: 'flex-end' }}>
@@ -474,9 +496,11 @@ export function PiAgent({ rooms, choices, preferred, connections, profiles, open
           aria-label="Message Pi Agent"
           placeholder={
             choices.length
-              ? attached
-                ? `Ask Pi what to inspect or fix in ${attached.title}…`
-                : 'Ask Pi a question or attach a saved Vault app above…'
+              ? createRoom
+                ? `Describe the web app to create in ${createRoom.card.name}…`
+                : attached
+                  ? `Describe what to change in ${attached.title}…`
+                  : 'Ask Pi a question, or choose a room above to build a web app…'
               : 'Configure a model connection in Models to talk with Pi.'
           }
           value={draft}

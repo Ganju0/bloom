@@ -46,11 +46,11 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
   const diagDetail=diag?.enabled
     ? (diagDisclosures.length ? `On · ${diagDisclosures.length} ${diagDisclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
     : 'Off';
-  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean;horde?:boolean;unlimited?:boolean}) {
+  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean;horde?:boolean;unlimited?:boolean;piWebApps?:boolean}) {
     setComfyBusy(true);
     try {
       tell('');
-      if ('horde' in patch || 'unlimited' in patch)
+      if ('horde' in patch || 'unlimited' in patch || 'piWebApps' in patch)
         await api('roomToolOptions',{room:access.character.id,baseUrl:access.hordeBase,...patch});
       else await api('comfyGrant',{room:access.character.id,...patch});
       await access.refresh();
@@ -93,6 +93,13 @@ export function AppPermissions({access,children}:{access:Props;children:ReactNod
         checked={!!comfy.horde}
         change={(horde)=>{ if(!comfyBusy) void updateComfy({horde}); }}
       />}
+      <Switch
+        label="Pi web app builder"
+        icon="CodeXml"
+        detail="Let this character ask Pi Agent to build or update web apps"
+        checked={!!access.character.piWebApps}
+        change={(piWebApps)=>{ if(!comfyBusy) void updateComfy({piWebApps}); }}
+      />
       <Switch
         label="Unlimited tool calls"
         detail={access.character.unlimitedTools ? 'Long runs can cost more. Use Stop to interrupt.' : 'Limit of 4 rounds and 8 calls per reply'}

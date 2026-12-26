@@ -232,8 +232,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const diagnostics = createDiagnosticsSystem({ one, all, run, transaction });
   db.exec(`CREATE TABLE IF NOT EXISTS room_tool_options(
     room TEXT PRIMARY KEY REFERENCES rooms ON DELETE CASCADE,
-    horde_base TEXT, unlimited INTEGER NOT NULL DEFAULT 0
+    horde_base TEXT, unlimited INTEGER NOT NULL DEFAULT 0, pi_webapps INTEGER NOT NULL DEFAULT 0
   )`);
+  if (!all('PRAGMA table_info(room_tool_options)').some((c) => c.name === 'pi_webapps')) {
+    run('ALTER TABLE room_tool_options ADD COLUMN pi_webapps INTEGER NOT NULL DEFAULT 0');
+  }
   const toolOptions = room => one('SELECT * FROM room_tool_options WHERE room=?', room);
   function studioGrant(room, grant=media.grant(room), options=toolOptions(room),
                        remote=media.getHordeConfig(), local=media.isComfyReady()) {
@@ -824,6 +827,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         fileGrants: fileToolsAccess.grants(r.id),
         memory: memProfiles.get(r.id) || memory.profile(r.id),
         unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
+        piWebApps: !!optionsByRoom.get(r.id)?.pi_webapps,
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
         diagnosticDisclosures: diagnostics.listDisclosures(30, r.id),
         original: r.style ? JSON.parse(r.style) : undefined,
@@ -998,6 +1002,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       displayValues: valuesAccess(chat, chat.leaf, views.access(chat).scene),
       characterEdits: edits.list(chat),
       fileProposals: fileToolsAccess.pendingProposals(id),
+      piProposals: piAgent.proposalsForChat(id),
       appActivity: access.activity(id),
       recentActions: history.recent(id),
       ...(labels && { labels }),
@@ -1731,9 +1736,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     let viewGrant=appTools ? views.access(chat,viewBase) : null;
     let valuesGrant=appTools ? valuesAccess(chat,viewBase,viewGrant?.scene) : null;
     const desktopGrant = appTools ? desktopAppearance.promptAccess(chat) : null;
+    const piWebAppsGrant = appTools && toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null;
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant);
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, piWebApps: piWebAppsForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     function prepare() {
       if (batch) {
@@ -1831,6 +1837,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 files: filesForPrompt,
                 desktop: desktopForPrompt,
                 values: valuesForPrompt,
+                piWebApps: piWebAppsForPrompt,
                 tools: activeTools,
               } = promptTools(
                 memProfile,
@@ -1838,7 +1845,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 supported,
                 notePermission,
                 characterPermission,
-                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant,
+                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant,
               ));
             }
           }
@@ -1925,6 +1932,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         groupContext,
         desktopForPrompt,
         valuesForPrompt,
+        piWebAppsForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -2265,6 +2273,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('values_'));
             if (!roundTools?.length) roundTools=null;
           }
+          if (info.report.piWebAppsEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.canvas) || !toolOptions(chat.room)?.pi_webapps)) {
+            roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('pi_'));
+            if (!roundTools?.length) roundTools=null;
+          }
           if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
           if (!unlimited && (rounds>=MAX_ROUNDS || totalCalls>=MAX_CALLS)) roundTools=null;
           if (info.report.comfyEnabled && roundTools) {
@@ -2397,6 +2409,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             const isViewTool=fn.startsWith('view_');
             const isDesktopTool=fn.startsWith('desktop_');
             const isValuesTool=fn.startsWith('values_');
+            const isPiTool=fn.startsWith('pi_');
             if (isValuesTool) {
               payload=valuesSession.execute(call,parseError ? null : args,offered);
             } else if (isViewTool) {
@@ -2577,6 +2590,81 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
                   }
                 } catch (toolError) {
+                  const msg = toolError instanceof Error ? toolError.message : String(toolError);
+                  payload = { error: msg };
+                  entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
+                }
+              }
+              if (entryLog) apps.log.push(entryLog);
+            } else if (isPiTool) {
+              if (parseError) {
+                payload = { error: parseError };
+                entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+              } else if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+                payload = { error: 'Web apps and Canvas are paused.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (!toolOptions(chat.room)?.pi_webapps) {
+                payload = { error: 'Pi web app builder is turned off for this character.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (overBudget) {
+                payload = { error: 'Tool call limit reached for this turn.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (!offered) {
+                payload = { error: 'This action was not offered for this reply.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else {
+                try {
+                  if (fn === 'pi_list_webapps') {
+                    const appsList = all(
+                      `SELECT a.id, a.title, a.description, a.version, a.updated_at,
+                              (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count
+                       FROM vault_apps a
+                       WHERE a.room = ? AND a.deleted_at IS NULL
+                       ORDER BY a.updated_at DESC`,
+                      chat.room,
+                    ).map((r) => ({
+                      appId: r.id,
+                      title: r.title,
+                      description: r.description || '',
+                      version: r.version,
+                      bundleFiles: Number(r.file_count || 0),
+                      updatedAt: r.updated_at,
+                    }));
+                    payload = { count: appsList.length, webApps: appsList };
+                    entryLog = { tool: fn, status: 'ok', summary: `${appsList.length} web app${appsList.length === 1 ? '' : 's'}`, at: Date.now() };
+                  } else if (fn === 'pi_build_webapp') {
+                    const roomCard = getRoom(chat.room).card;
+                    const delegated = await piAgent.runDelegated({
+                      room: chat.room,
+                      roomName: roomCard.name || 'Room',
+                      chatId: chat.id,
+                      turnId: answer,
+                      actorName: roomCard.name || 'Character',
+                      action: args.action,
+                      appId: args.appId,
+                      title: args.title,
+                      goal: args.goal,
+                      conn,
+                      baseProfile: profile,
+                      signal: controller.signal,
+                    });
+                    payload = delegated;
+                    recordCanvasRun();
+                    entryLog = {
+                      tool: fn,
+                      status: delegated.status === 'proposed' ? 'proposed' : 'ok',
+                      summary:
+                        delegated.status === 'proposed'
+                          ? `${delegated.kind === 'create' ? 'Proposed web app' : 'Proposed update'} · ${delegated.title}`
+                          : 'Pi finished without staging a proposal',
+                      at: Date.now(),
+                    };
+                  } else {
+                    payload = { error: 'Unknown Pi tool: ' + fn };
+                    entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
+                  }
+                } catch (toolError) {
+                  if (controller.signal.aborted) controller.signal.throwIfAborted();
                   const msg = toolError instanceof Error ? toolError.message : String(toolError);
                   payload = { error: msg };
                   entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
@@ -3050,7 +3138,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
               history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
             if (isComfyTool) comfyCalls.push(entryLog);
-            else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool) memoryCalls.push(entryLog);
+            else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool) memoryCalls.push(entryLog);
             if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
               payload = { ...payload, budget };
             }
@@ -3131,6 +3219,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           const viewSaved = status==='done' && viewSession.commit();
           const valuesSaved = status==='done' && valuesSession.commit();
+          if (status !== 'done' && answer) {
+            run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE source_turn=? AND status='pending'", Date.now(), answer);
+          }
           finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved, valuesSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
@@ -4162,8 +4253,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         'AI Horde connection changed. Review the endpoint again.');
       const base = typeof p.horde === 'boolean' ? (p.horde ? remote.baseUrl : null) : current?.horde_base;
       const unlimited = typeof p.unlimited === 'boolean' ? p.unlimited : !!current?.unlimited;
-      run('INSERT OR REPLACE INTO room_tool_options(room,horde_base,unlimited) VALUES(?,?,?)',
-        p.room, base ?? null, Number(unlimited));
+      const piWebApps = typeof p.piWebApps === 'boolean' ? p.piWebApps : !!current?.pi_webapps;
+      run('INSERT OR REPLACE INTO room_tool_options(room,horde_base,unlimited,pi_webapps) VALUES(?,?,?,?)',
+        p.room, base ?? null, Number(unlimited), Number(piWebApps));
       result = {ok:true};
     } else if (type === 'comfyGrant') {
       result = { comfy: transaction(() => media.setGrant(p.room, p)) };
@@ -4737,9 +4829,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const caps = selected && modelCatalog(selected).capabilities || {};
         const inspectView = views.access(chat);
         const preview = isGroupRoom
-          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
+          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null }
           : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene));
+              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null);
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -4756,6 +4848,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           groupContext,
           preview.desktop,
           preview.values,
+          preview.piWebApps,
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
@@ -5552,6 +5645,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { room: appRow.room, html: st.html, state: appRow.state };
     },
     piProposalPreview: (proposalId) => piAgent.previewProposal(proposalId),
+    piProposalAsset: (proposalId, filePath) => piAgent.previewProposalAsset(proposalId, filePath),
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       clearInterval(timerTick);

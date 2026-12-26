@@ -532,9 +532,17 @@ test('Pi Agent extended coverage: allowlist, credential sentinel, tuning forward
     const res1 = await waitForPiJob(core, sess);
     assert.equal(res1.job.status, 'done');
 
-    // Exact tool allowlist check: only vault_inspect_app & vault_propose_edit
+    // Exact tool allowlist check for attached web app: inspect/propose + multi-file code-map/patch tools (zero host/room tools)
     const toolNames = (sentBodies[0].tools || []).map((t) => t.function?.name).sort();
-    assert.deepEqual(toolNames, ['vault_inspect_app', 'vault_propose_edit']);
+    assert.deepEqual(toolNames, [
+      'vault_inspect_app',
+      'vault_propose_edit',
+      'webapp_delete_file',
+      'webapp_map',
+      'webapp_patch_file',
+      'webapp_read_file',
+      'webapp_write_file',
+    ]);
 
     // Non-custom tuning forwarded
     assert.equal(sentBodies[0].temperature, 0.35);
@@ -778,6 +786,377 @@ test('piSend cleans up user message and marks job failed when modelQueue.acquire
     assert.match(failedJob.error || '', /Queue saturated/);
   } finally {
     db.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and character pi_build_webapp delegation without llama-swap deadlock', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-webapps-'));
+  const sentBodies = [];
+  let mode = 'pi_create_multifile';
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/running')) {
+      return Response.json({ running: [{ model: 'qwen-local', state: 'ready' }] });
+    }
+    if (u.endsWith('/models')) {
+      return Response.json({ data: [{ id: 'qwen-local' }] });
+    }
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body || '{}');
+      sentBodies.push(body);
+      const msgs = body.messages || [];
+      const last = msgs[msgs.length - 1];
+      const toolMsgs = msgs.filter((m) => m.role === 'tool');
+
+      if (mode === 'pi_create_multifile') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'w1',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_write_file',
+                      arguments: JSON.stringify({
+                        path: 'styles.css',
+                        content: ':root { --neon: #00ffcc; }\n.synthDeck { color: var(--neon); }',
+                      }),
+                    },
+                  },
+                  {
+                    id: 'w2',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_write_file',
+                      arguments: JSON.stringify({
+                        path: 'app.js',
+                        content: 'export function playTone(freq) { return freq * 2; }\nconst stopDeck = () => false;\n',
+                      }),
+                    },
+                  },
+                  {
+                    id: 'w3',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_write_file',
+                      arguments: JSON.stringify({
+                        path: 'unused.txt',
+                        content: 'temporary scratch',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 3) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'w4',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_propose_create',
+                    arguments: JSON.stringify({
+                      title: 'Neon Synth',
+                      description: 'Modular synth web app',
+                      summary: 'Created 3-file synth bundle',
+                      html: '<!doctype html><html><head><title>Neon Synth</title><link rel="stylesheet" href="styles.css"></head><body><div id="deckRoot" class="synthDeck" data-bloom="bpm">120</div><script type="module" src="app.js"></script></body></html>',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Created Neon Synth proposal.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (mode === 'pi_map_and_patch') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{ id: 'm1', type: 'function', function: { name: 'webapp_map', arguments: '{}' } }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          const mapResult = JSON.parse(last.content);
+          assert.deepEqual(mapResult.entry.scriptRefs, ['app.js']);
+          assert.deepEqual(mapResult.entry.styleRefs, ['styles.css']);
+          assert.ok(mapResult.entry.domIds.includes('deckRoot'));
+          assert.ok(mapResult.entry.bloomBindings.includes('bpm'));
+          const jsEntry = mapResult.bundleFiles.find((f) => f.path === 'app.js');
+          assert.ok(jsEntry.symbols.includes('playTone'));
+          assert.ok(jsEntry.symbols.includes('stopDeck'));
+          const cssEntry = mapResult.bundleFiles.find((f) => f.path === 'styles.css');
+          assert.ok(cssEntry.variables.includes('--neon'));
+          assert.ok(cssEntry.classes.includes('.synthDeck'));
+
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'p_bad',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_patch_file',
+                      arguments: JSON.stringify({
+                        path: 'app.js',
+                        edits: [{ find: 'NON_EXISTENT_SNIPPET', replace: 'noop' }],
+                      }),
+                    },
+                  },
+                  {
+                    id: 'p_good',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_patch_file',
+                      arguments: JSON.stringify({
+                        path: 'app.js',
+                        edits: [{ find: 'return freq * 2;', replace: 'return freq * 4;' }],
+                        summary: 'Quadrupled harmonic multiplier',
+                      }),
+                    },
+                  },
+                  {
+                    id: 'p_del',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_delete_file',
+                      arguments: JSON.stringify({ path: 'unused.txt', summary: 'Removed unused scratch file' }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Mapped and patched app.js.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (mode === 'chat_delegate') {
+        const isPiSubagent = String(msgs[0]?.content || '').includes('independent workspace assistant');
+        if (isPiSubagent) {
+          // Verify delegated Pi subagent uses coding temperature 0.2
+          assert.equal(body.temperature, 0.2);
+          if (toolMsgs.length === 0) {
+            return Response.json({
+              choices: [{
+                message: {
+                  content: null,
+                  tool_calls: [{
+                    id: 'sub_create',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_propose_create',
+                      arguments: JSON.stringify({
+                        title: 'Cassette Booth',
+                        summary: 'Built cassette booth deck with separate JS logic',
+                        html: '<!doctype html><html><head><title>Cassette Booth</title></head><body><div id="booth">Ready</div><script src="booth.js"></script></body></html>',
+                        files: [{ path: 'booth.js', content: 'document.getElementById("booth").textContent = "Playing";' }],
+                      }),
+                    },
+                  }],
+                },
+                finish_reason: 'tool_calls',
+              }],
+            });
+          }
+          return Response.json({
+            choices: [{ message: { content: 'Staged Cassette Booth.' }, finish_reason: 'stop' }],
+          });
+        }
+
+        // Main character turn
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  { id: 'c_list', type: 'function', function: { name: 'pi_list_webapps', arguments: '{}' } },
+                  {
+                    id: 'c_build',
+                    type: 'function',
+                    function: {
+                      name: 'pi_build_webapp',
+                      arguments: JSON.stringify({
+                        action: 'create',
+                        title: 'Cassette Booth',
+                        goal: 'Build a cassette tape player for our late-night radio booth.',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        // Verify character tool result contains compact metadata receipt and ZERO raw HTML!
+        const buildReceipt = toolMsgs.find((m) => m.name === 'pi_build_webapp');
+        assert.ok(buildReceipt);
+        assert.ok(!buildReceipt.content.includes('<!doctype html>'));
+        const parsedReceipt = JSON.parse(buildReceipt.content);
+        assert.equal(parsedReceipt.status, 'proposed');
+        assert.equal(parsedReceipt.title, 'Cassette Booth');
+        assert.deepEqual(parsedReceipt.files, ['booth.js']);
+
+        return Response.json({
+          choices: [{ message: { content: 'I had Pi put together the Cassette Booth app—preview and install it right below!' }, finish_reason: 'stop' }],
+        });
+      }
+
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  const { app } = await import('../server/index.mjs');
+  const service = app({ directory: dir, fetcher });
+  const core = service.core;
+  try {
+    const stInit = core.state();
+    const chatId = stInit.chats[0].id;
+    const roomA = stInit.chats[0].room;
+    // Register connection as llama-swap router to prove delegation inside generate() never deadlocks swap-queue!
+    const conn = await core.action('connect', { name: 'SwapLocal', url: 'http://127.0.0.1:8080/v1', models: ['qwen-local'] });
+
+    // 1. Standalone Pi: create a multi-file Web App in roomA
+    const piSess = (await core.action('piState', {})).sessions[0].id;
+    await core.action('piSend', {
+      sessionId: piSess,
+      text: 'Create Neon Synth',
+      connection: conn.connection,
+      model: 'qwen-local',
+      target: { room: roomA, mode: 'create' },
+    });
+    const createdRun = await waitForPiJob(core, piSess);
+    assert.equal(createdRun.job.status, 'done');
+    const createProp = createdRun.state.proposals.find((p) => p.sessionId === piSess && p.status === 'pending');
+    assert.ok(createProp);
+    assert.equal(createProp.kind, 'create');
+    assert.equal(createProp.fileCount, 3);
+
+    // Verify HTTP preview rewrites multi-file bundle URLs and serves /pi-proposal-asset/
+    const mockRes = () => ({
+      status: 0,
+      headers: {},
+      body: '',
+      setHeader(k, v) { this.headers[k] = v; },
+      writeHead(st, h) { this.status = st; Object.assign(this.headers, h || {}); },
+      end(b) { this.body = Buffer.isBuffer(b) ? b.toString('utf8') : String(b || ''); },
+    });
+    const prevRes = mockRes();
+    await service.handle({ method: 'GET', url: '/pi-proposal-preview?id=' + encodeURIComponent(createProp.id), headers: { host: '127.0.0.1:3003' } }, prevRes);
+    assert.equal(prevRes.status, 200);
+    assert.match(prevRes.body, new RegExp(`/pi-proposal-asset/${createProp.id}/app\\.js`));
+
+    const assetRes = mockRes();
+    await service.handle({ method: 'GET', url: `/pi-proposal-asset/${encodeURIComponent(createProp.id)}/app.js` }, assetRes);
+    assert.equal(assetRes.status, 200);
+    assert.match(assetRes.body, /playTone/);
+
+    // Apply 'create' proposal -> installs Web App + 3 bundle files
+    const appliedCreate = await core.action('piApplyProposal', { proposalId: createProp.id });
+    assert.equal(appliedCreate.applied, true);
+    assert.equal(appliedCreate.created, true);
+    const synthAppId = appliedCreate.app.id;
+    const filesV1 = (await core.action('vaultFileList', { room: roomA, appId: synthAppId })).files;
+    assert.deepEqual(filesV1.map((f) => f.path), ['app.js', 'styles.css', 'unused.txt']);
+
+    // 2. Standalone Pi: attach multi-file Web App, run webapp_map + webapp_patch_file + webapp_delete_file
+    mode = 'pi_map_and_patch';
+    await core.action('piSend', {
+      sessionId: piSess,
+      text: 'Map and patch Neon Synth',
+      connection: conn.connection,
+      model: 'qwen-local',
+      target: { room: roomA, appId: synthAppId, version: 1 },
+    });
+    const patchRun = await waitForPiJob(core, piSess);
+    assert.equal(patchRun.job.status, 'done');
+    const lastMsg = patchRun.session.messages.at(-1);
+    // First bad patch recorded error, second good patch succeeded
+    assert.ok(lastMsg.toolEvents.some((e) => e.tool === 'webapp_patch_file' && e.status === 'error'));
+    assert.ok(lastMsg.toolEvents.some((e) => e.tool === 'webapp_patch_file' && e.status === 'ok'));
+    const patchProp = patchRun.state.proposals.find((p) => p.status === 'pending' && p.appId === synthAppId);
+    assert.ok(patchProp);
+    await core.action('piApplyProposal', { proposalId: patchProp.id });
+    const filesV2 = (await core.action('vaultFileList', { room: roomA, appId: synthAppId })).files;
+    assert.deepEqual(filesV2.map((f) => f.path), ['app.js', 'styles.css']);
+    assert.match(core.vaultAppFile(synthAppId, 'app.js').content.toString('utf8'), /return freq \* 4;/);
+
+    // 3. Character delegation in main chat: off by default, enabled via roomToolOptions
+    assert.equal(core.state().rooms.find((r) => r.id === roomA).piWebApps, false);
+    await core.action('roomToolOptions', { room: roomA, piWebApps: true });
+    assert.equal(core.state().rooms.find((r) => r.id === roomA).piWebApps, true);
+
+    mode = 'chat_delegate';
+    const threadBefore = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: threadBefore.chat.leaf,
+      contextId: threadBefore.chat.contextId,
+      mode: 'send',
+      text: 'Build us a Cassette Booth web app!',
+      profile: {
+        connection: conn.connection,
+        provider: 'compatible',
+        model: 'qwen-local',
+        context: 16384,
+        reserve: 1024,
+        params: { temperature: 0.9 },
+      },
+    });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      const runningJob = core.state().jobs.find((j) => j.chat === chatId && j.status === 'running');
+      if (!runningJob) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    const threadAfter = core.thread(chatId);
+    const assistantReply = threadAfter.turns.at(-1);
+    assert.equal(assistantReply.role, 'assistant');
+    assert.match(assistantReply.content, /Cassette Booth/);
+    assert.ok(!assistantReply.content.includes('<!doctype html>'));
+
+    // Proposal is linked directly to the character's reply turn for inline review in chat
+    const inlineProp = (threadAfter.piProposals || []).find((p) => p.sourceTurn === assistantReply.id);
+    assert.ok(inlineProp, 'expected delegated Pi proposal attached to assistant turn');
+    assert.equal(inlineProp.kind, 'create');
+    assert.equal(inlineProp.title, 'Cassette Booth');
+    assert.equal(inlineProp.fileCount, 1);
+
+    // Apply from chat -> installs Cassette Booth + booth.js
+    const installedFromChat = await core.action('piApplyProposal', { proposalId: inlineProp.id });
+    assert.equal(installedFromChat.applied, true);
+    assert.match(core.vaultAppFile(installedFromChat.app.id, 'booth.js').content.toString('utf8'), /Playing/);
+  } finally {
+    await service.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

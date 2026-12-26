@@ -2,9 +2,11 @@
 
 **25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
 
-## Pi Agent · first milestone implemented in PR #77
+## Pi Agent · Web App builder & character delegation (25 December)
 
-Pi has its own sessions. Opening it grants no access to the foreground room. A general message offers no tools. Attaching a saved Vault app selects a room, app ID and version for inspection and a proposed HTML replacement. The owner can preview, apply or discard the proposal. Existing Files, Notes and desktop controls in ordinary chat are unavailable to Pi. No Ovis, Herdr or host execution is exposed to the model. See the [Pi scope and tests](PI-AGENT.md).
+Pi has its own sessions. Opening it grants no access to the foreground room. A general message with no target selected offers no tools. Selecting a target room lets Pi build and propose a new single- or multi-file **Web App** (`index.html` plus bundle `.js`, `.mjs`, `.css`, `.json`, `.svg` and image assets in `vault_app_files`); attaching an existing Web App lets Pi inspect its structural code map (`webapp_map`), read/write/patch files (`webapp_patch_file`), and stage a reviewed update. The owner can preview (including multi-file bundle assets), apply or discard the proposal.
+
+In **Settings → Apps → Pi web app builder** (off by default per character, blocked when Canvas is paused), an enabled character in ordinary chat receives `pi_list_webapps` and `pi_build_webapp`. Calls delegate to an isolated `0.2`-temperature Pi subagent turn sharing the active turn's held endpoint slot (avoiding `llama-swap` deadlocks and honoring chat Stop), record the full coding session in Pi Agent, stage a reviewed proposal for owner approval in chat or Pi Agent, and return a compact metadata receipt to the character. Cosmetic theming (`desktop_update`, `values_set`) stays direct on the character. Existing Files, Notes, Ovis, Herdr and host execution remain unavailable to Pi unless separately authorized in a future authenticated stage. See [Pi scope and tests](PI-AGENT.md).
 
 ## Files and active jobs · 23 December
 

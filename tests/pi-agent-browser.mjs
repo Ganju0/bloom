@@ -127,18 +127,19 @@ export async function checkPiAgent(p, core, shot) {
   await piRoot.getByRole('button', { name: /^Send$/i }).click();
   await piRoot.getByText('Answer: 42.').waitFor();
 
-  // Visible Stop cancels a slow run cleanly
+  // Visible Stop cancels a slow run cleanly (and only ONE Stop button appears inside Pi Agent)
   await piInput.fill('SLOW_PI_TASK');
   await piRoot.getByRole('button', { name: /^Send$/i }).click();
-  const stopBtn = piRoot.getByRole('button', { name: /^Stop$/i }).first();
+  const stopBtn = piRoot.getByRole('button', { name: /^Stop$/i });
   await stopBtn.waitFor();
+  assert.equal(await stopBtn.count(), 1, 'expected exactly one Stop button inside Pi Agent');
   await stopBtn.click();
   await piRoot.getByText('Stopped').waitFor();
 
-  // Attach saved Vault app and run inspect + propose
-  const attachSelect = piRoot.getByLabel('Attach saved Vault app');
+  // Select installed web app and run inspect + propose (no internal Vault/SDK jargon on screen)
+  assert.equal(await piRoot.getByText(/SDK v/i).count(), 0, 'internal SDK version jargon should not appear');
+  const attachSelect = piRoot.getByLabel('Target web app or room');
   await attachSelect.selectOption(`${roomA}:${appId}`);
-  await piRoot.getByText(/Attached source:/i).waitFor();
   await piInput.fill('Fix Dice Broken');
   await piRoot.getByRole('button', { name: /^Send$/i }).click();
   await piRoot.getByText(/Proposed update: Dice Fixed/i).waitFor();
@@ -205,11 +206,11 @@ export async function checkPiAgent(p, core, shot) {
   await checkNoProposalOverlap(p, 'phone-landscape-844x390');
   await shot('pi-landscape-844x390');
 
-  // Apply proposal explicitly and confirm Vault app upgraded to v2 while preserving description
+  // Apply proposal explicitly and confirm Web App upgraded to v2 while preserving description and offering 1-tap Open app
   await p.setViewportSize({ width: 1280, height: 820 });
   await p.waitForTimeout(100);
   await piRoot.getByRole('button', { name: /Apply v2/i }).click();
-  await p.waitForFunction(() => !document.querySelector('.piProposalActions'));
+  await piRoot.getByRole('button', { name: /^Open app$/i }).waitFor();
   const updated = core.vaultApp(appId);
   assert.equal(updated.version, 2);
   assert.equal(updated.description, 'Keep this description');
@@ -217,4 +218,22 @@ export async function checkPiAgent(p, core, shot) {
 
   // Confirm background chat draft stayed completely intact
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
+
+  // Close Pi Agent window, toggle "Pi web app builder" On in Settings -> Apps, and delegate a multi-file web app from chat
+  await p.getByRole('button', { name: /^Settings$/i }).first().click();
+  const piBuilderSwitch = p.getByRole('switch', { name: /Pi web app builder/i });
+  await piBuilderSwitch.waitFor();
+  assert.equal(await piBuilderSwitch.getAttribute('aria-checked'), 'false');
+  await piBuilderSwitch.click();
+  await p.waitForFunction(
+    () => document.querySelector('[role="switch"][aria-label="Pi web app builder"]')?.getAttribute('aria-checked') === 'true',
+  );
+  await p.locator('.composer textarea').fill('Build us a Radio Deck web app');
+  await p.locator('.composer').getByRole('button', { name: /^Send$/i }).click();
+  const inlineCard = p.getByLabel('Web app proposal: Radio Deck');
+  await inlineCard.waitFor();
+  await inlineCard.getByText(/index\.html, deck\.js/i).waitFor();
+  await shot('pi-chat-delegated-1280');
+  await inlineCard.getByRole('button', { name: /^Install app$/i }).click();
+  await inlineCard.getByRole('button', { name: /^Open app$/i }).waitFor();
 }

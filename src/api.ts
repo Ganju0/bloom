@@ -277,6 +277,26 @@ export type ActiveJob = {
 };
 export type AppCall = {tool:string; status:string; summary:string; at:number};
 export type CharacterEdit = {id:string;turn:string;status:'pending'|'applied'|'undone';stale:boolean};
+export type PiProposal = {
+  id: string;
+  sessionId: string;
+  jobId?: string | null;
+  kind?: 'create' | 'edit';
+  room: string;
+  appId: string;
+  expectedVersion: number;
+  title: string;
+  description?: string;
+  summary: string;
+  status: 'pending' | 'applied' | 'discarded' | 'stale' | 'revoked';
+  chars: number;
+  fileCount?: number;
+  files?: { path: string; bytes: number }[];
+  sourceChat?: string | null;
+  sourceTurn?: string | null;
+  stale?: boolean;
+  createdAt: number;
+};
 export type VaultLauncher = Pick<
   VaultApp,
   'id' | 'room' | 'homeRoom' | 'shared' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked' | 'worldSaveId' | 'worldSaveName' | 'worldSaveRevision' | 'forkedFrom'
@@ -317,6 +337,7 @@ export type GroupInfo = {
 };
 export interface Room {
   unlimitedTools?: boolean;
+  piWebApps?: boolean;
   vaultApps?: VaultLauncher[];
   editRevision?:string;
   backgrounds?:Partial<Record<string,string | null>>;
@@ -522,6 +543,7 @@ export type Thread = {
   canvasVersion?:string;
   characterEdits?:CharacterEdit[];
   fileProposals?: FileProposal[];
+  piProposals?: PiProposal[];
   recentActions?: (AppCall & {job:string;turn:string;receipt:number;reply:string|null})[];
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;

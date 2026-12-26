@@ -470,13 +470,77 @@ const service = app({
     }
     if (process.env.CHECK_PI) {
       const body = JSON.parse(options.body || '{}');
-      const last = body.messages?.[body.messages.length - 1];
+      const msgs = body.messages || [];
+      const last = msgs[msgs.length - 1];
+      const toolNames = (body.tools || []).map((t) => t.function?.name);
+      const toolMsgs = msgs.filter((m) => m.role === 'tool');
+
       if (last?.role === 'user' && String(last.content || '').includes('SLOW_PI_TASK')) {
         return new Promise((_, reject) =>
           options.signal?.addEventListener('abort', () => reject(options.signal.reason || new Error('Aborted'))),
         );
       }
-      const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
+
+      // Main chat character turn delegating to Pi
+      if (toolNames.includes('pi_build_webapp')) {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'chat_pi_1',
+                  type: 'function',
+                  function: {
+                    name: 'pi_build_webapp',
+                    arguments: JSON.stringify({
+                      action: 'create',
+                      title: 'Radio Deck',
+                      goal: 'Create a 2-file retro radio deck web app.',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'I asked Pi to build Radio Deck—preview or install it below.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      // Create-mode Pi turn (either standalone or delegated by character)
+      if (toolNames.includes('webapp_propose_create')) {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'pi_create_1',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_propose_create',
+                    arguments: JSON.stringify({
+                      title: 'Radio Deck',
+                      summary: 'Built 2-file retro radio deck',
+                      html: '<!doctype html><html><head><title>Radio Deck</title></head><body><h1 id="deckTitle">Radio Deck</h1><script src="deck.js"></script></body></html>',
+                      files: [{ path: 'deck.js', content: 'document.getElementById("deckTitle").dataset.ready = "1";' }],
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Staged Radio Deck for review.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      const hasTools = toolNames.length > 0;
       if (!hasTools) {
         return Response.json({
           choices: [{ message: { content: 'Answer: 42.' }, finish_reason: 'stop' }],
@@ -494,7 +558,6 @@ const service = app({
           }],
         });
       }
-      const toolMsgs = (body.messages || []).filter((m) => m.role === 'tool');
       if (toolMsgs.length === 1) {
         const fixedHtml = '<!doctype html><html><head><title>Dice Fixed</title></head><body><button>Roll Fixed</button></body></html>';
         return Response.json({

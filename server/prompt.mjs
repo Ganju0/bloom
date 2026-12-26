@@ -1,5 +1,5 @@
 import { replaceCanvasHtml } from './canvas-html.mjs';
-import { notesTools, characterTools, viewTools, fileTools, desktopTools, valueTools } from './app-tools.mjs';
+import { notesTools, characterTools, viewTools, fileTools, desktopTools, valueTools, piWebAppTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
@@ -40,7 +40,7 @@ function mediaDeclarations(comfy, editing) {
   return list;
 }
 
-function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false) {
+function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false,piWebApps=false) {
   return [
     ...(memory ? memoryTools : []),
     ...mediaDeclarations(comfy, restrictWallpaper),
@@ -50,6 +50,7 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
     ...(filesMode ? fileTools(filesMode) : []),
     ...(desktop ? desktopTools : []),
     ...(values ? valueTools : []),
+    ...(piWebApps ? piWebAppTools : []),
   ];
 }
 /**
@@ -60,8 +61,9 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
  * @param {{enabled:boolean,mode?:string,files?:string[]}|null} [files]
  * @param {{enabled:boolean}|null} [desktop]
  * @param {{enabled?:boolean,revision?:number,values?:object,bindings?:object}|null} [values]
+ * @param {{enabled?:boolean}|null} [piWebApps]
  */
-export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null, desktop = null, values = null) {
+export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null, desktop = null, values = null, piWebApps = null) {
   const toolsUnsupported = !!supported && !supported.includes('tools');
   const enabled = (grant, isPaused) => !isPaused && grant?.enabled ? { ...grant, toolsUnsupported } : null;
   const memGrant = enabled(memory, paused?.memory);
@@ -71,14 +73,15 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const viewGrant = enabled(view, paused?.view);
   const fileGrant = enabled(files, paused?.files);
   const desktopGrant = enabled(desktop, paused?.desktop);
+  const piWebAppsGrant = enabled(piWebApps, paused?.canvas);
   // Shared display values bind both surfaces, so either one pausing blocks them.
   const valueGrant = viewGrant && desktopGrant && values && values.enabled !== false
     ? { ...values, enabled: true, toolsUnsupported }
     : null;
   const tools = toolsUnsupported
     ? []
-    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled);
-  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, desktop: desktopGrant, values: valueGrant, tools: tools.length ? tools : null };
+    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled, piWebAppsGrant?.enabled);
+  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, desktop: desktopGrant, values: valueGrant, piWebApps: piWebAppsGrant, tools: tools.length ? tools : null };
 }
 
 function schemaCost(tools) {
@@ -184,10 +187,11 @@ export function draftPrompt(
   /** @type {any} */ group = null,
   desktop = null,
   /** @type {any} */ values = null,
+  /** @type {any} */ piWebApps = null,
 ) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, files, group, desktop, values);
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, files, group, desktop, values, piWebApps);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -410,6 +414,7 @@ export function assemble(
   group = null,
   desktop = null,
   /** @type {any} */ values = null,
+  /** @type {any} */ piWebApps = null,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
@@ -481,6 +486,18 @@ export function assemble(
     !!view?.enabled && !view.toolsUnsupported && hasDesktopTools;
   const hasValuesTools = valuesAvailable && !values.toolsUnsupported;
   const hasFilesTools = !!files?.enabled && !files.toolsUnsupported;
+  const hasPiWebAppsTools = !!piWebApps?.enabled && !piWebApps.toolsUnsupported;
+  if (piWebApps?.enabled && mode !== 'continue') {
+    if (piWebApps.toolsUnsupported) omissions.push('Pi web app builder omitted · this model does not report tool support.');
+    else {
+      add(
+        'Pi web app builder',
+        'When the user wants a standalone or multi-file interactive web app built or updated, call pi_list_webapps to see existing room apps and pi_build_webapp to delegate coding to the Pi subagent. ' +
+          'Give Pi a complete, clear goal (layout, interactions, mobile and desktop behavior, and any window.bloom state/propose integration) instead of writing long raw HTML blocks in chat. ' +
+          'Pi stages a reviewed proposal for the owner to preview and apply; do not claim the app is already installed until applied. Keep quick color, preset, wallpaper, and bound display value changes on desktop_update and values_set.',
+      );
+    }
+  }
   if (desktop?.enabled && mode !== 'continue' && !desktop.toolsUnsupported) {
     add(
       'Desktop styling',
@@ -629,7 +646,7 @@ export function assemble(
     item: message(r.role, [{ source: 'Rule · ' + r.name + ' (' + r.reason + ')', text: render(r.text) }]),
     depth: r.depth,
   }));
-  const toolTokens = mode === 'continue' ? 0 : ((comfy?.enabled && !comfy.toolsUnsupported && comfy.horde) || hasDesktopTools || hasFilesTools || hasValuesTools
+  const toolTokens = mode === 'continue' ? 0 : ((comfy?.enabled && !comfy.toolsUnsupported && comfy.horde) || hasDesktopTools || hasFilesTools || hasValuesTools || hasPiWebAppsTools
     ? schemaCost(declarations(
         !!memory?.enabled && !memory.toolsUnsupported,
         comfy?.enabled && !comfy.toolsUnsupported ? comfy : null,
@@ -641,6 +658,7 @@ export function assemble(
         hasFilesTools ? files.mode : null,
         hasDesktopTools,
         hasValuesTools,
+        hasPiWebAppsTools,
       ))
     : schemaCosts[
         Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported) +
@@ -857,6 +875,7 @@ export function assemble(
     ...(files?.enabled && !files.toolsUnsupported && mode !== 'continue' ? {filesEnabled:true,filesMode:files.mode} : {}),
     ...(hasDesktopTools && mode !== 'continue' ? { desktopEnabled: true } : {}),
     ...(hasValuesTools && mode !== 'continue' ? { valuesEnabled: true } : {}),
+    ...(hasPiWebAppsTools && mode !== 'continue' ? { piWebAppsEnabled: true } : {}),
     ...(lore.starts.length ? { loreStarts: lore.starts } : {}),
     ...(memory?.enabled && !memory.toolsUnsupported && mode !== 'continue'
       ? { memoryEnabled: true }

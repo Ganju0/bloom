@@ -195,3 +195,22 @@ export const desktopTools = [
     },
   ),
 ];
+
+export const piWebAppTools = [
+  definition(
+    'pi_list_webapps',
+    'List web apps installed in this room (IDs, titles, versions, descriptions, and bundle file counts). Returns compact metadata only without raw HTML.',
+    {},
+  ),
+  definition(
+    'pi_build_webapp',
+    'Delegate creating or updating a single-file or multi-file HTML/JS/CSS web app to the Pi subagent. Keeps raw code out of chat context and stages a reviewed proposal for the owner to preview and apply. Use desktop_update or values_set for simple theme, wallpaper or value updates instead.',
+    {
+      action: { ...text, enum: ['create', 'edit'], description: '"create" for a new web app or "edit" for an existing room web app.' },
+      appId: { ...text, maxLength: 120, description: 'Existing web app ID from pi_list_webapps (required when action is "edit").' },
+      title: { ...text, maxLength: 80, description: 'Web app title (required for "create", optional rename for "edit").' },
+      goal: { ...text, maxLength: 6000, description: 'Complete design, layout, interaction, mobile/desktop ergonomics, and behavior specification for Pi.' },
+    },
+    ['action', 'goal'],
+  ),
+];

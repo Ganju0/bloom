@@ -143,7 +143,7 @@ else ready();
       };
       // CSP ignores query strings. Give each room its own media path instead of
       // opening the general Gallery endpoint to scripts in an opaque frame.
-      const renderCanvas = (room, source, bridge = '', vaultAppId = '') => {
+      const renderCanvas = (room, source, bridge = '', vaultAppId = '', customBundlePrefix = '') => {
         const host = String(req.headers?.host || '');
         const validHost = /^[a-zA-Z0-9.\[\]:-]+$/.test(host);
         const scheme = req.socket?.encrypted ? 'https://' : 'http://';
@@ -152,8 +152,11 @@ else ready();
           (_, asset) => prefix + asset);
         const origin = validHost && /^[\w-]+$/.test(room) && html.includes(prefix)
           ? scheme + host + prefix + ' ' : '';
-        const bundlePrefix = vaultAppId && /^[\w-]+$/.test(vaultAppId)
-          ? '/vault-app-asset/' + encodeURIComponent(vaultAppId) + '/' : '';
+        const bundlePrefix = customBundlePrefix
+          ? customBundlePrefix
+          : vaultAppId && /^[\w-]+$/.test(vaultAppId)
+            ? '/vault-app-asset/' + encodeURIComponent(vaultAppId) + '/'
+            : '';
         const bundleOrigin = validHost && bundlePrefix && html.includes(bundlePrefix)
           ? scheme + host + bundlePrefix : '';
         const sources = origin + (bundleOrigin ? bundleOrigin + ' ' : '') + 'data: blob:';
@@ -306,9 +309,16 @@ else ready();
         if (!app) return json({ error: 'Saved app not found.' }, 404);
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         const reloadToken = url.searchParams.get('r') || '0';
+        const revPayload = JSON.stringify({
+          type: 'bloom:vault-loaded',
+          appId: app.id,
+          worldSaveId: app.world_save_id,
+          worldSaveRevision: app.world_save_revision,
+          reloadKey: reloadToken,
+        }).replace(/</g, '\\u003c');
         const revBridge =
           app.world_save_id && typeof app.world_save_revision === 'number'
-            ? `<script>(function(){try{parent.postMessage({type:'bloom:vault-loaded',appId:${JSON.stringify(app.id)},worldSaveId:${JSON.stringify(app.world_save_id)},worldSaveRevision:${app.world_save_revision},reloadKey:${JSON.stringify(reloadToken)}},'*');}catch{}})();</script>`
+            ? `<script>(function(){try{parent.postMessage(${revPayload},'*');}catch{}})();</script>`
             : '';
         return renderCanvas(app.room, app.html, canvasBridge(app.state, null) + revBridge + bridge, app.id);
       }
@@ -345,7 +355,34 @@ else ready();
       if (path === '/pi-proposal-preview') {
         const preview = core.piProposalPreview(id);
         if (!preview) return json({ error: 'Proposal preview unavailable.' }, 404);
-        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
+        const propAssetPrefix =
+          preview.hasAssets && id && /^[\w-]+$/.test(id)
+            ? '/pi-proposal-asset/' + encodeURIComponent(id) + '/'
+            : '';
+        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null), '', propAssetPrefix);
+      }
+      if (path.startsWith('/pi-proposal-asset/')) {
+        const rest = path.slice('/pi-proposal-asset/'.length);
+        const slash = rest.indexOf('/');
+        if (slash <= 0) return json({ error: 'Proposal asset not found.' }, 404);
+        let propId = '';
+        let assetPath = '';
+        try {
+          propId = decodeURIComponent(rest.slice(0, slash));
+          assetPath = rest.slice(slash + 1).split('/').map(decodeURIComponent).join('/');
+        } catch {
+          return json({ error: 'Proposal asset not found.' }, 404);
+        }
+        const file = core.piProposalAsset(propId, assetPath);
+        if (!file) return json({ error: 'Proposal asset not found.' }, 404);
+        res.writeHead(200, {
+          'content-type': file.mime,
+          'cache-control': 'no-store',
+          'x-content-type-options': 'nosniff',
+          'content-security-policy': "default-src 'none'; sandbox",
+        });
+        res.end(file.content);
+        return;
       }
       if (path === '/api/canvas-library') {
         return json(core.canvasLibrary(url.searchParams.get('room') || '', url.searchParams.get('chat') || ''));

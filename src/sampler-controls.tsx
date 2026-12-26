@@ -21,7 +21,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
   const grants = room.group
-    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, tools: null }
+    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, tools: null }
     : promptTools(
         room.memory,
         room.comfy?.active ? room.comfy : null,
@@ -33,6 +33,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         null,
         { enabled: true },
         thread.displayValues,
+        room.piWebApps ? { enabled: true } : null,
       );
   const report =
     include && ready
@@ -52,6 +53,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           null,
           grants.desktop,
           grants.values,
+          grants.piWebApps,
         )
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;

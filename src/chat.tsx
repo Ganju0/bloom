@@ -31,6 +31,7 @@ import {
   type ModelChoice,
   type MediaAsset,
   type ComfyJob,
+  type PiProposal,
   savedOutputNotice,
   thinkingLevelLabel,
   type Run,
@@ -304,6 +305,92 @@ function MessageEditor({
   );
 }
 
+function PiWebAppReview({
+  prop,
+  act,
+  open,
+}: {
+  prop: PiProposal;
+  act: Action;
+  open: (id: string) => void;
+}) {
+  const [preview, setPreview] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const isCreate = prop.kind === 'create';
+  const apply = async () => {
+    if (busy) return;
+    setBusy(true);
+    const res = (await act('piApplyProposal', { proposalId: prop.id })) as { app?: { id?: string } } | undefined;
+    setBusy(false);
+    if (res) {
+      setPreview(false);
+      if (res.app?.id) open('vault-' + res.app.id);
+    }
+  };
+  const discard = async () => {
+    if (busy) return;
+    setBusy(true);
+    await act('piDiscardProposal', { proposalId: prop.id });
+    setBusy(false);
+    setPreview(false);
+  };
+  return (
+    <div className="chatMediaJob stack compact" aria-label={`Web app proposal: ${prop.title}`}>
+      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+        <strong>
+          {isCreate
+            ? `New web app: ${prop.title}`
+            : `Web app update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
+        </strong>
+        <i />
+        <small>
+          {prop.status === 'applied' ? 'Installed' : prop.stale ? 'Outdated' : 'Pi Agent'}
+        </small>
+      </div>
+      {prop.summary && <small>{prop.summary}</small>}
+      {prop.files && prop.files.length > 0 && (
+        <small>index.html, {prop.files.map((f) => f.path).join(', ')}</small>
+      )}
+      {preview && (
+        <iframe
+          title={`Preview ${prop.title}`}
+          sandbox="allow-scripts"
+          src={`/pi-proposal-preview?id=${encodeURIComponent(prop.id)}`}
+          className="piProposalPreview"
+        />
+      )}
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8 }}>
+        {prop.status === 'pending' && !prop.stale && (
+          <>
+            <button type="button" onClick={() => setPreview((v) => !v)}>
+              {preview ? 'Hide preview' : 'Preview'}
+            </button>
+            <button type="button" onClick={() => open('pi')}>
+              Open in Pi Agent
+            </button>
+            <button type="button" disabled={busy} onClick={() => void discard()}>
+              Discard
+            </button>
+            <button type="button" className="primary" style={{ marginLeft: 'auto' }} disabled={busy} onClick={() => void apply()}>
+              {isCreate ? 'Install app' : `Apply v${prop.expectedVersion + 1}`}
+            </button>
+          </>
+        )}
+        {prop.status === 'applied' && (
+          <>
+            <button type="button" onClick={() => open('pi')}>
+              Open in Pi Agent
+            </button>
+            <button type="button" className="primary" style={{ marginLeft: 'auto' }} onClick={() => open('vault-' + prop.appId)}>
+              Open app
+            </button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function Message({
   turn,
   index,
@@ -560,6 +647,11 @@ function Message({
         )}
         {thread.characterEdits?.filter(d=>d.turn===turn.id).map(edit=>
           <CharacterReview key={edit.id} edit={edit} room={room} chat={thread.chat.id} owner={p.owner} act={act}/>)}
+        {(thread.piProposals || [])
+          .filter((prop) => prop.sourceTurn === turn.id && !['discarded', 'revoked'].includes(prop.status))
+          .map((prop) => (
+            <PiWebAppReview key={prop.id} prop={prop} act={act} open={p.open} />
+          ))}
         {(thread.comfyJobs || [])
           .filter((cj) => cj.turn === turn.id && cj.status !== 'dismissed')
           .map((cj) => (
@@ -1160,8 +1252,8 @@ export function ChatPane(p: ChatProps) {
     )
       return;
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null }
-      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues);
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room.piWebApps ? { enabled: true } : null);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1178,6 +1270,7 @@ export function ChatPane(p: ChatProps) {
       room.group && activeSpeaker ? { speaker: activeSpeaker, members: groupMembers } : null,
       grants.desktop,
       grants.values,
+      grants.piWebApps,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [
@@ -1199,6 +1292,7 @@ export function ChatPane(p: ChatProps) {
     room.fileGrants,
     p.installedApps,
     room.characterGrant,
+    room.piWebApps,
     thread.liveView,
     thread.displayValues,
     p.supported,

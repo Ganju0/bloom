@@ -1897,11 +1897,13 @@ function Bloom() {
         return (
           <PiAgent
             rooms={data.rooms}
+            activeRoomId={room.id}
             choices={choices}
             preferred={choice?.id}
             connections={data.connections}
             profiles={profiles}
             openModels={() => open('models')}
+            onOpenApp={(appId) => open('vault-' + appId)}
             refresh={refresh}
           />
         );
