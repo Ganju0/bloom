@@ -88,6 +88,11 @@ test('Pi Canvas uses session-bound versions and reviewed one-shot results across
   assert.equal(foreign.latestJob.events.filter(e => e.status === 'error').length, 2);
   assert.ok(!JSON.stringify(requests.at(-1)).includes(html('Menu')));
   assert.equal(preview(restored).html, html('Route'));
+  script(body => body.messages.at(-1).role === 'user'
+    ? tools(call('canvas_edit', { canvasId: route.canvasId, revision: 1, html: html('stale') }, 'old')) : reply);
+  await send('Try editing an old version');
+  assert.equal((await done()).latestJob.events.at(-1).status, 'error');
+  assert.equal(preview(restored).html, html('Route'));
 
   await act('piCanvasResult', { ...menu, value: { error: 'Missing field' }, event: 'script' });
   const report = (await state()).canvases[1];
@@ -162,7 +167,8 @@ test('Pi steers the precise SDK job, delivers a queued follow-up after its answe
     return reply;
   });
   const { jobId } = await send('Plan');
-  while (!requests.length) await sleep(5);
+  for (let i = 0; i < 300 && !requests.length; i++) await sleep(5);
+  assert.equal(requests.length, 1);
   const steering = { sessionId, jobId, mode: 'steer', text: 'Use red' };
   await assert.rejects(act('piSteer', { ...steering, jobId: 'stale' }), /no longer/);
   await assert.rejects(act('piFork', snapshot(await state())), /finish/);
@@ -180,7 +186,9 @@ test('Pi steers the precise SDK job, delivers a queued follow-up after its answe
 
   script((_body, signal) => new Promise((_resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason))));
   const second = await send('Pause here');
-  while (requests.length < 4) await sleep(5);
+  for (let i = 0; i < 300 && requests.length < 4; i++) await sleep(5);
+  assert.equal(requests.length, 4);
+  await assert.rejects(act('piStop', { sessionId, jobId }), /ended/);
   await act('piSteer', { ...steering, jobId: second.jobId, text: 'Never delivered' });
   await act('piStop', { sessionId });
   assert.equal((await done()).latestJob.status, 'cancelled');

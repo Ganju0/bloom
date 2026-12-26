@@ -403,7 +403,12 @@ else ready();
       if (path === '/pi-canvas') {
         const preview = core.piCanvasPreview(id, Number(url.searchParams.get('revision')));
         if (!preview) return json({ error: 'Canvas unavailable.' }, 404);
-        return renderCanvas('', preview.html, canvasBridge(null, preview.lastResult));
+        const report = `<script>
+          const report = message => parent.postMessage({type:'bloom:pi-error',message:String(message).slice(0,320)},'*');
+          addEventListener('error', e => report(e.message || 'Script failed'), {once:true});
+          addEventListener('unhandledrejection', e => report(e.reason?.message || 'Promise rejected'), {once:true});
+        </script>`;
+        return renderCanvas('', preview.html, canvasBridge(null, preview.lastResult) + report);
       }
       if (path === '/pi-proposal-preview') {
         const preview = core.piProposalPreview(id);

@@ -109,7 +109,8 @@ export function createPiCanvases({
           signal.throwIfAborted();
           ensureCanvasActive();
           const result = execute(params);
-          return { content: [{ type: 'text', text: JSON.stringify(result) }], details: {} };
+          const summary = Array.isArray(result) ? `${result.length} canvases` : `${result.title} · v${result.revision}`;
+          return { content: [{ type: 'text', text: JSON.stringify(result) }], details: { summary } };
         },
       };
     }

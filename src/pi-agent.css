@@ -55,3 +55,105 @@
 @media (max-height: 520px) {
   .piTarget { max-height: max(44px, calc(2lh + 10px)); }
 }
+
+.piSessionBar {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) auto auto minmax(0, 1fr);
+  gap: 6px;
+}
+.piSessionPick select { flex: 1; }
+.piComposer textarea { flex: 1 1 auto; resize: none; }
+.piAgentRoot .piScrollArea[hidden] { display: none; }
+.piPanel {
+  min-height: 0;
+  overflow: auto;
+  padding: 4px;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.piPanel > * { flex-shrink: 0; }
+.piAgentRoot .piSearchResult {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  white-space: normal;
+  text-align: start;
+  padding: 8px;
+  overflow-wrap: anywhere;
+}
+.piSettings .row { flex-wrap: wrap; }
+.piSettings .row > label { flex: 1; }
+.piSettings .row:has(label) { align-items: flex-end; }
+.piSettings textarea { resize: vertical; }
+.piRun summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 12px 4px;
+  border-top: 1px solid var(--line);
+}
+.piLogEvent {
+  padding: 8px;
+  border-left: 2px solid var(--edge);
+}
+.piLiveText,
+.piRun .stack > div { white-space: pre-wrap; overflow-wrap: anywhere; }
+.piCanvas {
+  flex-shrink: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  overflow-wrap: anywhere;
+}
+.piCanvas iframe {
+  display: block;
+  width: 100%;
+  height: clamp(200px, 38dvh, 360px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: white;
+}
+.piCanvas select { flex: 1; }
+.piReview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 8em;
+  overflow-y: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--tint);
+}
+.piZoom > :not(.piExpanded) { display: none; }
+.piExpanded { height: 100%; overflow-y: auto; }
+.piExpanded > * { flex-shrink: 0; }
+.piExpanded iframe { flex: 1 0 160px; }
+@container pi (min-width: 580px) {
+  .piAgentRoot .piZoom {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .piZoom > .piConversation {
+    display: flex;
+    overflow-y: auto;
+  }
+}
+@container pi (max-width: 580px) {
+  .piSessionBar {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .piSessionPick { grid-column: 1 / -1; }
+  .piSessionBar .piModel { grid-column: 1; grid-row: 2; }
+  .piSteering { flex-wrap: wrap; }
+  .piAgentRoot .piSteering textarea { flex-basis: 100%; }
+  .piSteering select { flex: 1; }
+}
+
+.piControls { flex: 0 0 auto; max-height: 52%; overflow-y: auto; }
+.piControls > * { flex-shrink: 0; }
+.piAgentRoot .piControls { gap: 8px; }
+.piPanel input { min-height: 44px; }
+.piAgentRoot [role="alert"],
+.piConversation small { overflow-wrap: anywhere; }
+@media (max-height: 520px) {
+  .piAgentRoot:has(.piSteering) .piControls { max-height: 96px; }
+}

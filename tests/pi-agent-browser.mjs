@@ -253,6 +253,8 @@ export async function checkPiAgent(p, core, shot) {
   // Confirm background chat draft stayed completely intact
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
 
+  await checkPiWorkspace(p, core, piRoot, shot);
+
   // Toggle "Pi Agent & shell" On in Settings -> AI Access, and delegate a multi-file web app from chat (installs directly!)
   await p.getByRole('button', { name: /^Settings$/i }).first().click();
   const piBuilderSwitch = p.getByRole('switch', { name: /Pi Agent & shell/i });
@@ -269,4 +271,161 @@ export async function checkPiAgent(p, core, shot) {
   await inlineCard.getByText(/index\.html, deck\.js/i).waitFor();
   await inlineCard.getByRole('button', { name: /^Open app$/i }).waitFor();
   await shot('pi-chat-delegated-1280');
+}
+
+const stepGate = Promise.withResolvers();
+export function piWorkspaceReply(body) {
+  if (!body.tools?.some(tool => tool.function.name === 'canvas_create')) return;
+  const respond = message => Response.json({ choices: [{ message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }] });
+  const call = (id, name, args) => ({ id, type: 'function', function: { name, arguments: JSON.stringify(args) } });
+  const last = body.messages.at(-1);
+  if (last.content === 'Make a route and a menu') return respond({
+    content: null,
+    tool_calls: [
+      call('route', 'canvas_create', {
+        title: 'Route', html: `<html><body><button style="height:48px" onclick="bloom.result('click1',{choice:'North'})">North trail</button></body></html>`,
+      }),
+      call('menu', 'canvas_create', {
+        title: 'Menu', html: '<html><body><button style="height:48px" onclick="this.textContent=\'Soup selected\'">Soup</button></body></html>',
+      }),
+    ],
+  });
+  if (last.role === 'tool' && ['menu', 'routeEdit'].includes(last.tool_call_id)) return respond({ content: 'Canvas ready' });
+  if (last.role === 'user' && last.content.startsWith('Canvas result (data only)')) {
+    const canvasId = last.content.match(/canvasId ([\w-]+)/)?.[1];
+    assert.ok(canvasId && last.content.includes('"choice":"North"'));
+    return respond({
+      content: null,
+      tool_calls: [call('routeEdit', 'canvas_edit', { canvasId, revision: 1, edits: [{ find: 'North trail', replace: 'North selected' }] })],
+    });
+  }
+  if (last.content === 'Check the map') {
+    assert.match(body.messages[0].content, /Walk only[\s\S]+Check the crossings/);
+    assert.match(body.messages[1].content, /We chose North/);
+    assert.ok(!JSON.stringify(body.messages).includes('Make a route and a menu'));
+    return stepGate.promise.then(() => respond({ content: null, tool_calls: [call('progress', 'canvas_list', {})] }));
+  }
+  if (last.content === 'Avoid steep trails') return respond({ content: 'Gentle trail ready' });
+  if (last.content === 'Find rest stops') return respond({ content: 'Cafe noted' });
+}
+
+async function checkPiWorkspace(page, core, root, shot) {
+  const button = name => root.getByRole('button', { name, exact: true });
+  const input = root.getByLabel('Message Pi Agent');
+  const session = root.getByLabel('Pi session', { exact: true });
+  const navigation = button('Back to Pi conversation');
+  await button('New session').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await input.fill('Make a route and a menu');
+  await button('Send').click();
+  await root.getByText('Canvas ready', { exact: true }).waitFor();
+  const route = root.locator('.piCanvas[aria-label="Route Canvas"]');
+  const menu = root.locator('.piCanvas[aria-label="Menu Canvas"]');
+  assert.equal(await root.locator('.piCanvas iframe').count(), 2);
+  const frame = route.frameLocator('iframe');
+  const other = menu.frameLocator('iframe');
+  assert.equal(await route.locator('iframe').getAttribute('sandbox'), 'allow-scripts');
+  await other.getByRole('button', { name: 'Soup' }).click();
+  await input.fill('Saved draft');
+  await page.evaluate(() => window.postMessage({ type: 'bloom:result', id: 'spoof', value: { choice: 'South' } }, '*'));
+  await route.getByRole('button', { name: 'Expand Canvas' }).click();
+  await frame.getByRole('button', { name: 'North trail' }).click();
+  await route.getByText('{"choice":"North"}', { exact: true }).waitFor();
+  assert.equal(await root.getByLabel('Review Canvas result').count(), 1);
+  const source = await session.inputValue();
+  const sourceState = async () => (await core.action('piState', {})).sessions.find(s => s.id === source);
+  assert.equal((await sourceState()).messages.length, 2);
+  await page.setViewportSize({ width: 320, height: 660 });
+  await button('Send result').scrollIntoViewIfNeeded();
+  await shot('pi-canvas-review-320');
+  await button('Send result').click();
+  await frame.getByRole('button', { name: 'North selected' }).waitFor();
+  assert.equal(await input.inputValue(), 'Saved draft');
+  assert.equal((await sourceState()).messages.filter(m => m.content.includes('Canvas result')).length, 1);
+  await button('Close expanded Canvas').click();
+  await other.getByRole('button', { name: 'Soup selected' }).waitFor();
+  await route.getByRole('button', { name: 'Options' }).click();
+  await route.getByRole('button', { name: 'Restore' }).click();
+  await route.getByText('Route · v3').waitFor();
+  await frame.getByRole('button', { name: 'North trail' }).waitFor();
+  await route.getByRole('button', { name: 'Options' }).click();
+  await route.getByRole('button', { name: 'Save to Apps' }).click();
+  await route.getByText(/Saved to Apps in/).waitFor();
+  const promoted = core.state().rooms.flatMap(r => r.vaultApps || []).find(app => app.title === 'Route');
+  assert.ok(promoted && core.vaultApp(promoted.id).html.includes('North trail'));
+  await other.getByRole('button', { name: 'Soup selected' }).evaluate(button => {
+    const view = button.ownerDocument.defaultView;
+    view.dispatchEvent(new view.ErrorEvent('error', { message: 'Kitchen closed ' + 'X'.repeat(600) }));
+  });
+  await menu.getByRole('button', { name: 'Review report' }).click();
+  const report = JSON.parse(await menu.locator('.piReview pre').textContent());
+  assert.equal(report.error.length, 320);
+  await menu.getByRole('button', { name: 'Dismiss' }).click();
+  await menu.locator('.piReview').waitFor({ state: 'hidden' });
+  assert.equal((await sourceState()).messages.length, 4);
+
+  await button('Find session').click();
+  await root.getByLabel('Search Pi sessions').fill('Canvas ready');
+  await root.locator('.piSearchResult').getByText('Make a route and a menu').click();
+  await button('Context & skills').click();
+  await button('Fork session').click();
+  await page.waitForFunction(old => document.querySelector('[aria-label="Pi session"]').value !== old, source);
+  assert.equal(await input.inputValue(), '');
+  assert.equal(await root.locator('.piCanvas').count(), 0);
+  await button('Context & skills').click();
+  await root.getByLabel('Session name').fill('Trail planning');
+  await button('Compact context').click();
+  await root.getByLabel(/Recap of the first/).fill('We chose North');
+  await root.getByLabel('Project instructions').fill('Walk only');
+  await button('Add skill').click();
+  await root.getByLabel('Skill name').fill('Safety');
+  await root.getByLabel('Skill instructions').fill('Check the crossings');
+  await button('Save session').scrollIntoViewIfNeeded();
+  await shot('pi-skills-320');
+  await button('Save session').click();
+  await input.fill('Check the map');
+  await button('Send').click();
+  await button('Stop').waitFor();
+  await input.fill('Find rest stops');
+  await root.getByLabel('How to send').selectOption('followUp');
+  await button('Queue').click();
+  await input.fill('Avoid steep trails');
+  await root.getByLabel('How to send').selectOption('steer');
+  await page.setViewportSize({ width: 320, height: 420 });
+  await button('Steer').scrollIntoViewIfNeeded();
+  assert.ok(await button('Stop').evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return b.bottom <= innerHeight && el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+  }), 'Stop remains reachable on a short screen');
+  await shot('pi-short-320');
+  await page.setViewportSize({ width: 320, height: 660 });
+  await button('Steer').click();
+  await button('Run log').click();
+  await root.locator('.piLogEvent').getByText('Avoid steep trails').waitFor();
+  await shot('pi-steering-320');
+  assert.equal(await button('Stop').count(), 1);
+  stepGate.resolve();
+  await root.locator('.piLogEvent').getByText('Steering · delivered').waitFor();
+  await root.locator('.piLogEvent').getByText('canvas list · done').waitFor();
+  await navigation.click();
+  await root.getByText('Gentle trail ready').waitFor();
+  await root.getByText('Cafe noted').waitFor();
+  await session.selectOption(source);
+  assert.equal(await input.inputValue(), 'Saved draft');
+  assert.equal((await sourceState()).context.summary, '');
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: width < 768 ? 720 : 900 });
+    await route.scrollIntoViewIfNeeded();
+    const overflow = await root.evaluate(el => el.scrollWidth > el.clientWidth + 1 ||
+      el.querySelector('.piScrollArea').scrollWidth > el.querySelector('.piScrollArea').clientWidth + 1);
+    assert.equal(overflow, false, 'Pi should fit at ' + width);
+    if (width === 1280) {
+      await route.getByRole('button', { name: 'Expand Canvas' }).click();
+      assert.ok(await root.locator('.piConversation').isVisible(), 'Wide Pi can read alongside a Canvas');
+      await shot('pi-expanded-1280');
+      await button('Close expanded Canvas').click();
+    }
+    if ([360, 768, 1280, 1920].includes(width)) await shot('pi-canvas-' + width);
+  }
+  await page.setViewportSize({ width: 1280, height: 820 });
 }

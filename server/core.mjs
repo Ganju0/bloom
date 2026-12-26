@@ -4886,7 +4886,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'piSend') {
       return piAgent.send(p);
     } else if (type === 'piStop') {
-      return piAgent.stop(p.sessionId);
+      return piAgent.stop(p.sessionId, p.jobId);
     } else if (type === 'piApplyProposal') {
       const out = piAgent.applyProposal(p.proposalId);
       tasks.revokeInvalid();

@@ -484,6 +484,8 @@ const service = app({
       const toolNames = (body.tools || []).map((t) => t.function?.name);
       const toolMsgs = msgs.filter((m) => m.role === 'tool');
 
+      const workspaceReply = (await import('./pi-agent-browser.mjs')).piWorkspaceReply(body);
+      if (workspaceReply) return workspaceReply;
       if (last?.role === 'user' && String(last.content || '').includes('SLOW_PI_TASK')) {
         return new Promise((_, reject) =>
           options.signal?.addEventListener('abort', () => reject(options.signal.reason || new Error('Aborted'))),

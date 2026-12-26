@@ -276,9 +276,9 @@ export async function runPiAgentTurn({
       toolLog.push(entry);
       onToolEvent?.(entry);
     } else if (ev.type === 'tool_execution_end') {
-      const summary = Array.isArray(ev.result?.content)
+      const summary = ev.result?.details?.summary || (Array.isArray(ev.result?.content)
         ? ev.result.content.filter((c) => c.type === 'text').map((c) => c.text).join(' ').slice(0, 180)
-        : '';
+        : '');
       const entry = {
         tool: ev.toolName,
         status: ev.isError ? 'error' : 'ok',
