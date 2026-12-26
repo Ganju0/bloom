@@ -718,6 +718,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_APPS ||
     process.env.CHECK_LLAMASWAP ||
     process.env.CHECK_ATMOSPHERE ||
+    process.env.CHECK_DESKTOP_APPEARANCE ||
     process.env.CHECK_GRID ||
     process.env.CHECK_PI
   ),

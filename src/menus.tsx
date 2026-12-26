@@ -3,7 +3,7 @@ import { AppPermissions, JobDiagnosticsInline, type AccessProps } from './notes-
 import { InstalledAppsManager } from './apps-manager';
 import type { ActiveJob, EventRule, EventRuleRun, InstalledApp } from './api';
 import { Btn, Icon } from './ui';
-import { appList, ids, type AppId, type Chat, type Action } from './api';
+import { api, appList, ids, type AppId, type AppVisibility, type Chat, type Action } from './api';
 
 // Use native scrolling so the page follows a thumb, including a reversed drag.
 export function Pages({
@@ -380,6 +380,59 @@ export const uiDefaults = {
   iosInputs: isIOS(),
   pageSize: 50,
 };
+type VisibilityProps = { roomHidden: AppId[]; roomRevision: string; chat?: AppVisibility };
+
+function VisibleApps({ access, roomHidden, roomRevision, chat }: VisibilityProps & { access: AccessProps }) {
+  const [scope, setScope] = useState<'chat' | 'room'>('chat');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const hidden = scope === 'chat' && chat ? chat.hidden : roomHidden;
+  const save = async (next: AppId[] | null) => {
+    setBusy(true);
+    setProblem('');
+    try {
+      await api('appVisibility', {
+        scope, room: access.character.id, chat: access.chat.id, hidden: next,
+        expectedRevision: scope === 'room' ? roomRevision : chat?.revision || 'initial',
+        inheritedRevision: roomRevision,
+      });
+    } catch (e) {
+      setProblem(e instanceof Error ? e.message : 'Could not save visible apps.');
+    } finally {
+      await access.refresh().finally(() => setBusy(false));
+    }
+  };
+  const item = (id: AppId, label: string, icon: string) => (
+    <Switch key={id} label={label} icon={icon} disabled={busy} checked={!hidden.includes(id)}
+      change={show => void save(show ? hidden.filter(x => x !== id) : [...hidden, id])} />
+  );
+  return (
+    <section className="stack compact visibleApps" aria-label="Visible apps" aria-busy={busy}>
+      <h3>Visible apps · {access.character.card.name}</h3>
+      <div className="scopeSeg" role="group" aria-label="Visible apps scope">
+        {(['chat', 'room'] as const).map(id =>
+          <button key={id} type="button" disabled={busy} aria-pressed={id === scope}
+            onClick={() => { setScope(id); setProblem(''); }}>
+            {id === 'chat' ? 'This chat' : 'Room default'}
+          </button>)}
+      </div>
+      {scope === 'chat' && !chat && <small>Inheriting room default</small>}
+      <small>Hiding a shortcut leaves AI access unchanged.</small>
+      {problem && <div role="alert" className="error">{problem}</div>}
+      <div className="row scopeStatus">
+        {scope === 'chat' && chat && (
+          <button className="quiet" disabled={busy} onClick={() => void save(null)}>Use room default</button>
+        )}
+        <button className="quiet" disabled={busy || !hidden.length} onClick={() => void save([])}>Show all apps</button>
+      </div>
+      <div className="group">
+        {ids.filter(id => id !== 'settings' && id !== 'rooms').map(id => item(id, appList[id][0], appList[id][1]))}
+        {access.character.vaultApps?.map(app => item(`vault-${app.id}`, app.title, 'PanelsTopLeft'))}
+      </div>
+    </section>
+  );
+}
+
 export function Settings({
   access,
   installedApps = [],
@@ -388,8 +441,7 @@ export function Settings({
   eventRuleRuns = [],
   theme,
   room,
-  hidden,
-  setHidden,
+  visibility,
   prefs,
   save,
   open,
@@ -401,8 +453,7 @@ export function Settings({
   eventRuleRuns?: EventRuleRun[];
   theme: ReactNode;
   room: string;
-  hidden: AppId[];
-  setHidden: (v: AppId[]) => void;
+  visibility: VisibilityProps;
   prefs: typeof uiDefaults;
   save: (v: typeof uiDefaults) => void;
   open: (id: string) => void;
@@ -437,23 +488,7 @@ export function Settings({
           disclosures={diagDisclosures}
           refresh={access.refresh}
         />
-        <h3>Visible apps · {room}</h3>
-        <div className="group">
-          {ids
-            .filter((k) => k !== 'settings' && k !== 'rooms')
-            .map((k) => (
-              <Switch
-                key={k}
-                label={appList[k][0]}
-                icon={appList[k][1]}
-                checked={!hidden.includes(k)}
-                change={(v) => setHidden(v ? hidden.filter((x) => x !== k) : [...hidden, k])}
-              />
-            ))}
-        </div>
-        <button className="quiet" onClick={() => setHidden([])}>
-          Show all apps
-        </button>
+        <VisibleApps key={access.chat.id} access={access} {...visibility} />
       </div>
       <div className="stack">
         <h3>Theme · {room}</h3>

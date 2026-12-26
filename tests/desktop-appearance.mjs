@@ -124,7 +124,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   await page.getByRole('button', { name: 'Theme', exact: true }).click();
   await waitForPage('Theme');
-  await page.getByRole('button', { name: 'This chat', exact: true }).click();
+  await page.locator('.window .scopeBar').getByRole('button', { name: 'This chat', exact: true }).click();
   await page.getByRole('button', { name: 'Nord', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#2e3440',
@@ -151,7 +151,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.locator('.window .page[aria-label="Theme"]').evaluate((el) => {
     el.scrollTop = 0;
   });
-  await page.locator('.window').getByRole('button', { name: 'Room default', exact: true }).click();
+  await page.locator('.window .scopeBar').getByRole('button', { name: 'Room default', exact: true }).click();
   await page.getByRole('button', { name: 'Gruvbox', exact: true }).click();
   await page.waitForFunction(async () => {
     const res = await fetch('/api/state').then((r) => r.json());
@@ -223,6 +223,47 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');
   assert.equal(countTurns(), initialTurns, 'Switching or resetting appearance must never send a message');
 
+  // Launcher edits apply to the primary chat without touching its draft or permissions.
+  const tap = name => page.getByRole('button', { name, exact: true }).first().tap();
+  const visibility = page.locator('.visibleApps');
+  const notesShortcut = page.locator('.homegrid .shortcut', { hasText: 'Notes' });
+  const tapList = async (name, role = 'button') => {
+    await visibility.getByRole(role, { name, exact: true }).tap();
+    await page.locator('.visibleApps[aria-busy=false]').waitFor();
+  };
+  const openList = async () => {
+    await tap('Home');
+    await tap('Settings');
+    await tap('Apps & Jobs');
+    await waitForPage('Apps & Jobs');
+  };
+  await openList();
+  await tapList('Room default');
+  await tapList('Notes', 'switch');
+  await tapList('This chat');
+  await visibility.getByText('Inheriting room default').waitFor();
+  assert.equal(await visibility.getByRole('switch', { name: 'Notes' }).getAttribute('aria-checked'), 'false');
+  await tapList('Notes', 'switch');
+  await visibility.getByRole('button', { name: 'Use room default' }).scrollIntoViewIfNeeded();
+  assert.ok(await visibility.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await shot('chat-visible-apps-320');
+  await tap('Close app');
+  await notesShortcut.waitFor();
+  await switchChatMobile('Chat Two');
+  await tap('Home');
+  assert.equal(await notesShortcut.count(), 0);
+  await switchChatMobile('Chat Three');
+  await page.reload();
+  await page.waitForSelector('.composer textarea');
+  await tap('Home');
+  await notesShortcut.waitFor();
+  await openList();
+  await tapList('Use room default');
+  await tap('Close app');
+  assert.equal(await notesShortcut.count(), 0);
+  await tap('Chat');
+  assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');
+
   // 8. Desktop 1280px side-by-side split view: focusing secondary reference pane keeps primary desktop
   // Give Chat Three a distinct Solarized override first, then switch primary to Chat One (Gruvbox).
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -231,7 +272,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: 'Theme', exact: true }).click();
   await waitForPage('Theme');
-  await page.locator('.window').getByRole('button', { name: 'This chat', exact: true }).click();
+  await page.locator('.window .scopeBar').getByRole('button', { name: 'This chat', exact: true }).click();
   await page.getByRole('button', { name: 'Solarized', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#073642',

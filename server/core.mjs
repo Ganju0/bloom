@@ -822,6 +822,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       modelStats: all(modelStats),
       wallpapers,
       desktopAppearances: desktopState.desktopAppearances,
+      appVisibility: desktopState.appVisibility,
       desktopConfigs: desktopAppearance.listConfigs(),
       scopedWallpapers: desktopState.scopedWallpapers,
       desktopDecorations: desktopState.desktopDecorations,
@@ -4320,6 +4321,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           { summary: 'Applied HTML wallpaper' },
         ),
       );
+    } else if (type === 'appVisibility') {
+      result = transaction(() => desktopAppearance.setVisibility(p));
     } else if (type === 'desktopAppearance') {
       result = transaction(() => desktopAppearance.save(p));
     } else if (type === 'resetDesktopAppearance') {

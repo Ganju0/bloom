@@ -13,6 +13,15 @@ CREATE TABLE IF NOT EXISTS desktop_appearances (
 );
 CREATE INDEX IF NOT EXISTS desktop_appearances_room ON desktop_appearances(room);
 
+CREATE TABLE IF NOT EXISTS desktop_visibility (
+  scope_type TEXT NOT NULL CHECK(scope_type IN ('room','chat')),
+  scope_id TEXT NOT NULL,
+  room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+  hidden TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  PRIMARY KEY (scope_type, scope_id)
+);
+
 CREATE TABLE IF NOT EXISTS scoped_wallpapers (
   scope_type TEXT NOT NULL CHECK(scope_type IN ('global','chat')),
   scope_id TEXT NOT NULL,
@@ -864,6 +873,30 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     return out;
   }
 
+  // Launcher preferences never change tool grants, running windows or app saves.
+  function setVisibility(p) {
+    ensure(p.scope === 'chat' || p.scope === 'room', 'Choose this chat or room default.');
+    const { scopeType, scopeId, roomId } = resolveTarget(p);
+    const current = (type, id) => one(
+      'SELECT revision FROM desktop_visibility WHERE scope_type=? AND scope_id=?', type, id,
+    )?.revision || 'initial';
+    const revision = current(scopeType, scopeId);
+    ensure(revision === p.expectedRevision &&
+      (scopeType !== 'chat' || revision !== 'initial' || current('room', roomId) === p.inheritedRevision),
+      'Visible apps changed on another device. Review the latest list and try again.');
+    if (p.hidden === null && scopeType === 'chat') {
+      run("DELETE FROM desktop_visibility WHERE scope_type='chat' AND scope_id=?", scopeId);
+      return { revision: 'initial' };
+    }
+    ensure(Array.isArray(p.hidden) && p.hidden.length <= 1024 && p.hidden.every(id =>
+      typeof id === 'string' && /^[a-z][a-z0-9-]{0,79}$/.test(id) && id !== 'rooms' && id !== 'settings'),
+      'Choose apps from this launcher.');
+    const next = uid();
+    run('INSERT OR REPLACE INTO desktop_visibility(scope_type,scope_id,room,hidden,revision) VALUES(?,?,?,?,?)',
+      scopeType, scopeId, roomId, JSON.stringify([...new Set(p.hidden)]), next);
+    return { revision: next };
+  }
+
   function state() {
     const rows = all(
       `SELECT scope_type,scope_id,data,revision,updated FROM desktop_appearances
@@ -877,6 +910,11 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       if (row.scope_type === 'global') global = entry;
       else if (row.scope_type === 'room') rooms[row.scope_id] = entry;
       else if (row.scope_type === 'chat') chats[row.scope_id] = entry;
+    }
+    const appVisibility = { rooms: {}, chats: {} };
+    for (const row of all(`SELECT * FROM desktop_visibility WHERE room NOT IN (SELECT room FROM room_trash)`)) {
+      const entries = row.scope_type === 'room' ? appVisibility.rooms : appVisibility.chats;
+      entries[row.scope_id] = { hidden: JSON.parse(row.hidden), revision: row.revision };
     }
     const scopedWallpapers = all(
       `SELECT scope_type AS scopeType,scope_id AS scopeId,room,view,revision,mime='text/html' AS live
@@ -895,6 +933,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     );
     return {
       desktopAppearances: { global, rooms, chats },
+      appVisibility,
       scopedWallpapers,
       desktopDecorations,
       desktopHistoryVersion: `${histMeta?.count || 0}:${histMeta?.latest || 0}`,
@@ -902,6 +941,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   }
 
   function onChatDeleted(chatId) {
+    run("DELETE FROM desktop_visibility WHERE scope_type='chat' AND scope_id=?", chatId);
     run("DELETE FROM desktop_appearances WHERE scope_type='chat' AND scope_id=?", chatId);
     run("DELETE FROM scoped_wallpapers WHERE scope_type='chat' AND scope_id=?", chatId);
     run("DELETE FROM desktop_decorations WHERE scope_type='chat' AND scope_id=?", chatId);
@@ -1266,6 +1306,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
   return {
     resolveTarget,
     cloneAppearance,
+    setVisibility,
     save,
     reset,
     saveAsDefaultTheme,

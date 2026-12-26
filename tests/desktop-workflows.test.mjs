@@ -51,3 +51,33 @@ test('group appearance clones both scopes independently, without requiring trans
   assert.equal(core().state().desktopAppearances.rooms[copy.room].data.theme.popup, '#162736');
   assert.equal(core().state().desktopAppearances.chats[chat].data.theme.surface, '#402420');
 });
+
+test('launcher visibility inherits until a chat chooses its own list, with separate grants and stale protection', async t => {
+  const { core, act, room, chat, other, restart, grant, profileRoom } = await fixture(t);
+  const { chat: second } = await act('new', { room });
+  await grant('room');
+  const originalGrants = profileRoom().noteGrants;
+  const list = id => core().state().appVisibility.chats[id]?.hidden ?? core().state().appVisibility.rooms[room]?.hidden;
+  const choose = (scope, hidden, expectedRevision = 'initial', extra = {}) =>
+    act('appVisibility', { room, chat, scope, hidden, expectedRevision, ...extra });
+  const roomEdit = await choose('room', ['notes']);
+  assert.deepEqual(list(second), ['notes']);
+  await assert.rejects(choose('chat', [], 'initial', { inheritedRevision: 'initial' }), /changed/);
+  const own = await choose('chat', [], 'initial', { inheritedRevision: roomEdit.revision });
+  const updated = await choose('room', ['files', 'notes'], roomEdit.revision);
+  await restart();
+  assert.deepEqual(list(chat), []);
+  assert.deepEqual(list(second), ['files','notes']);
+  await assert.rejects(choose('chat', ['notes']), /changed/);
+  await assert.rejects(choose('chat', ['notes'], own.revision, { room: other }), /this room/);
+  await assert.rejects(choose('global', ['notes']), /room/);
+  await assert.rejects(choose('chat', ['settings'], own.revision), /app/);
+  await assert.rejects(choose('chat', ['rooms'], own.revision), /app/);
+  await choose('chat', null, own.revision);
+  assert.deepEqual(list(chat), ['files','notes']);
+  assert.deepEqual(profileRoom().noteGrants, originalGrants);
+  await choose('chat', ['pi'], 'initial', { inheritedRevision: updated.revision });
+  await act('deleteChat', { chat });
+  assert.equal(core().state().appVisibility.chats[chat], undefined);
+  assert.deepEqual(list(second), ['files','notes']);
+});

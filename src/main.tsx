@@ -109,7 +109,7 @@ function Bloom() {
     uiScale: Math.min(125, Math.max(80, Number(savedPrefs?.uiScale) || 100)),
     iosInputs: typeof savedPrefs?.iosInputs === 'boolean' ? savedPrefs.iosInputs : uiDefaults.iosInputs,
   };
-  const [hiddenApps, hide] = usePref<Record<string, AppId[]>>('hiddenApps', {});
+  const [hiddenApps] = usePref<Record<string, AppId[]>>('hiddenApps', {});
   type SavedArrangement = {
     wins: Win[];
     chatFrames?: (Rect | null)[];
@@ -557,7 +557,11 @@ function Bloom() {
     new Set([...(opened[room?.id || ''] || []), id, ...(other ? [other] : [])]),
   ).filter((k) => chatIds.has(k));
   const rid = room?.id || '';
-  const hidden = hiddenApps[rid] || [];
+  const roomVisibility = data?.appVisibility?.rooms[rid];
+  const chatVisibility = data?.appVisibility?.chats[id];
+  // Keep legacy device preferences until the room has an explicit shared list.
+  const roomHidden = roomVisibility?.hidden ?? hiddenApps[rid] ?? [];
+  const hidden = chatVisibility?.hidden ?? roomHidden;
   const original = room?.original;
   const fromBloom =
     original?.palette &&
@@ -2182,8 +2186,11 @@ function Bloom() {
               />
             }
             room={room.card.name}
-            hidden={hidden}
-            setHidden={(v) => hide({ ...hiddenApps, [rid]: v })}
+            visibility={{
+              roomHidden,
+              roomRevision: roomVisibility?.revision || 'initial',
+              chat: chatVisibility,
+            }}
             prefs={prefs}
             save={setPrefs}
             open={open}

@@ -847,6 +847,7 @@ export type DesktopAppearanceEntry = {
   revision: string;
   updated: number;
 };
+export type AppVisibility = { hidden: AppId[]; revision: string };
 export type DesktopAppearancesState = {
   global: DesktopAppearanceEntry | null;
   rooms: Record<string, DesktopAppearanceEntry>;
@@ -885,6 +886,7 @@ export type Data = {
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string; live?: number }[];
   desktopAppearances?: DesktopAppearancesState;
+  appVisibility?: { rooms: Record<string, AppVisibility>; chats: Record<string, AppVisibility> };
   desktopConfigs?: Record<string, { id: string; room: string; name: string; scope?: 'room' | 'chat'; windows: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; hasDecoration?: boolean; updatedAt: number }[]>;
   scopedWallpapers?: ScopedWallpaper[];
   desktopDecorations?: DesktopDecorationMeta[];

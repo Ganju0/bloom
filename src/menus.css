@@ -2148,6 +2148,7 @@ label.groupCheckRow > span {
   font-size: calc(11.5px * var(--ui, 1));
   padding: 4px 8px;
 }
+.phone .visibleApps :is(.scopeSeg, .scopeStatus, .group) button { min-height: 44px; }
 .phone .scopeSeg button,
 .phone .scopeStatus button {
   min-height: 40px;
