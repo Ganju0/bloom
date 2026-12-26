@@ -356,6 +356,20 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     return revision;
   }
 
+  // Group creation runs in a transaction. Reuse immutable blobs, but mint new
+  // revisions and keep the room fallback distinct from the selected chat.
+  function cloneAppearance(sourceRoom, sourceChat, room, chat) {
+    resolveTarget({ scope: 'chat', room: sourceRoom, chat: sourceChat });
+    resolveTarget({ scope: 'chat', room, chat });
+    run(
+      `INSERT INTO openbloom(room,source,style,desktop,mobile,live)
+       SELECT ?,?,style,desktop,mobile,live FROM openbloom WHERE room=?`,
+      room, 'clone:' + room, sourceRoom,
+    );
+    applySnapshot('room', room, room, captureSnapshot('room', sourceRoom, sourceRoom));
+    applySnapshot('chat', chat, room, captureSnapshot('chat', sourceChat, sourceRoom));
+  }
+
   function recordHistory({
     scopeType,
     scopeId,
@@ -1251,6 +1265,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
 
   return {
     resolveTarget,
+    cloneAppearance,
     save,
     reset,
     saveAsDefaultTheme,

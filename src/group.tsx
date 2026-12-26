@@ -160,7 +160,7 @@ export function GroupCreator({
             </label>
             <label className="row groupCheckRow">
               <input type="checkbox" checked={copyAppearance} onChange={(e) => setCopyAppearance(e.target.checked)} />
-              <span>Desktop &amp; mobile wallpapers</span>
+              <span>Theme, wallpapers and decorations</span>
             </label>
             <label className="row groupCheckRow">
               <input type="checkbox" disabled={!copyConversation} checked={copyConversation && copyApps} onChange={(e) => setCopyApps(e.target.checked)} />

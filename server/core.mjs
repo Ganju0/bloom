@@ -4239,10 +4239,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         }
 
         if (opts.appearance) {
-          const wps = all('SELECT view,revision,mime,bytes FROM wallpapers WHERE room=?', sourceRoomId);
-          for (const w of wps) {
-            run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)', groupId, w.view, w.revision, w.mime, w.bytes);
-          }
+          desktopAppearance.cloneAppearance(sourceRoomId, sourceChatId, groupId, newChatId);
         }
 
         for (const er of extraRows) {
