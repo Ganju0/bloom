@@ -1,3 +1,4 @@
+// @ts-check
 import { createDesktopTool } from './generation-desktop.mjs';
 import { createCanvasTool } from './generation-canvas.mjs';
 import { createPiTool } from './generation-pi.mjs';
@@ -44,7 +45,7 @@ import { bookStore, normalizeBook } from './books.mjs';
 import { createModelQueue } from './swap-queue.mjs';
 import { comparisons } from './comparisons.mjs';
 import { personaStore } from './personas.mjs';
-import { validateEdits, validateContextRules, dialogue, summarySource, validSummaries } from './context.mjs';
+import { validateEdits, validateContextRules, summarySource, validSummaries } from './context.mjs';
 import { createStage } from './stage.mjs';
 import { createMediaSystem } from './media.mjs';
 import { createDiagnosticsSystem } from './diagnostics.mjs';
@@ -61,16 +62,33 @@ import { modelStats } from './metrics.mjs';
 import { openDatabase } from './database.mjs';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { modelProvider, parameters, provider } from './providers.mjs';
+import { modelProvider, parameters } from './providers.mjs';
 import { writeCharx } from './charx.mjs';
 import { character, editedCard } from './cards.mjs';
-import { complete, discover, endpoint, probeLlamaSwapModel, restrictParameters } from './inference.mjs';
+import { complete, discover, probeLlamaSwapModel, restrictParameters } from './inference.mjs';
 import {
   assemble, comparisonReport, promptTools, draftPrompt, promptEffort, providerMessages,
   recentPrompts,
 } from './prompt.mjs';
 import { ensure, clean } from './validation.mjs';
 
+/** @param {import('node:sqlite').SQLOutputValue} value */
+function storedJson(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw Error('Expected stored JSON text.');
+  return JSON.parse(value);
+}
+
+/**
+ * @param {string} file
+ * @param {{
+ *   starters?: Array<{source: string, card: object}>,
+ *   fetcher?: typeof fetch,
+ *   changed?: (chat?: string, kind?: string, data?: unknown) => void,
+ *   directory?: string | null,
+ *   hordeOptions?: object
+ * }} [options]
+ */
 export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null, hordeOptions = {} } = {}) {
   const { db, one, all, run } = openDatabase(file);
   const plan = planStorage(db, changed);
@@ -120,7 +138,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   function getAssistantConfig() {
     const row = one("SELECT value FROM assistant_settings WHERE key='popup_assistant_config'");
     try {
-      return normalizeAssistantConfig(row ? JSON.parse(row.value) : null);
+      return normalizeAssistantConfig(row ? storedJson(row.value) : null);
     } catch {
       return normalizeAssistantConfig(null);
     }
@@ -169,10 +187,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   // Keep router and upstream restrictions separate. Either can narrow support.
   // Commands, credentials and raw runtime responses never enter this view.
   function modelCatalog(connection) {
-    const capabilities = new Map(Object.entries(JSON.parse(connection.capabilities || '{}')));
+    const capabilities = new Map(Object.entries(storedJson(connection.capabilities || '{}')));
     const engines = new Map();
     if (connection.provider === 'auto') {
-      for (const [id, info] of Object.entries(JSON.parse(connection.runtime || '{}'))) {
+      for (const [id, info] of Object.entries(storedJson(connection.runtime || '{}'))) {
         if (info.engine) engines.set(id, info.engine);
         if (info.supported) {
           capabilities.set(id, restrictParameters(capabilities.get(id), info.supported));
@@ -202,7 +220,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const merged = {};
     if (keepProbed && existingJson) {
       try {
-        for (const [m, info] of Object.entries(JSON.parse(existingJson))) {
+        for (const [m, info] of Object.entries(storedJson(existingJson))) {
           if (availableModels && !availableModels.has(m)) continue;
           if (info?.source === 'probed' || info?.source === 'fallback') merged[m] = info;
         }
@@ -242,7 +260,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   async function probe(id, model) {
     if (refreshes.has(id) || typeof model !== 'string' || !model) return {};
     const connection = one('SELECT * ' + connections + ' WHERE id=?', id);
-    if (connection?.router !== 'llama-swap' || !JSON.parse(connection.models).includes(model))
+    if (connection?.router !== 'llama-swap' || !storedJson(connection.models).includes(model))
       return {};
     const pending = probes.get(id) || new Map();
     if (pending.has(model)) return pending.get(model);
@@ -253,8 +271,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const { limit, ...detected } = info;
         const current = one('SELECT limits,runtime ' + connections + ' WHERE id=?', id);
         if (!current) return {};
-        const limits = JSON.parse(current.limits || '{}');
-        const runtime = JSON.parse(current.runtime || '{}');
+        const limits = storedJson(current.limits || '{}');
+        const runtime = storedJson(current.runtime || '{}');
         const updateLimit = limit && limits[model] !== limit;
         const updateEngine =
           connection.provider === 'auto' &&
@@ -307,7 +325,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Room not found.',
     );
-    return { ...r, card: character(JSON.parse(r.card)) };
+    return { ...r, card: character(storedJson(r.card)) };
   }
   const baseline = (id) =>
     ensure(
@@ -469,13 +487,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
          WHERE j.id=? AND j.mode!='continue' AND t.role='assistant' AND t.parent IS NOT NULL`,
         job,
       );
-      if (reply && !reply.content.trim()) {
+      if (reply && !String(reply.content).trim()) {
         // Older installations have no restore record. The prompt is still available.
         select(reply.chat, reply.restore ?? reply.parent);
         run('UPDATE jobs SET target=NULL WHERE id=?', job);
         tree.moveLabel(reply.parent, reply.target, true);
         run('DELETE FROM turns WHERE id=?', reply.target);
-        recovery = ['send', 'retry'].includes(request.mode) ? reply.parent : null;
+        recovery = (request.mode === 'send' || request.mode === 'retry') ? reply.parent : null;
       }
     }
     if (restarted) {
@@ -704,7 +722,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     for (const {room,view,revision,live} of wallpapers) {
       if (!backgrounds.has(room)) backgrounds.set(room,{});
       // Image-only pickers show a Live label instead of requesting an HTML file as an image.
-      backgrounds.get(room)[view]=live ? null : revision;
+      backgrounds.get(room)[String(view)]=live ? null : revision;
     }
     const noteGrants = access.grantsByRoom();
     const fileGrants = fileToolsAccess.grantsByRoom();
@@ -743,7 +761,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
          WHERE rooms.id NOT IN (SELECT room FROM room_trash)
          ORDER BY rooms.rowid`,
       ).map((r) => ({
-        id: r.id, art: r.art, png: r.png, card: character(JSON.parse(r.card)),
+        id: r.id, art: r.art, png: r.png, card: character(storedJson(r.card)),
         vaultApps: launchers.get(r.id) || [],
         characterGrant: r.grantRevision ? {enabled:true,revision:r.grantRevision,images:r.selection==='images'} : null,
         editRevision: r.editRevision || 'initial',
@@ -755,7 +773,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         piWebApps: !!optionsByRoom.get(r.id)?.pi_webapps,
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
         diagnosticDisclosures: disclosures.get(r.id) || [],
-        original: r.style ? JSON.parse(r.style) : undefined,
+        original: r.style ? storedJson(r.style) : undefined,
         group: r.groupId ? groups.infoForRoom(r.id) : undefined,
       })),
       comfy: {
@@ -786,11 +804,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           ...modelCatalog({provider: c.provider, runtime, capabilities}),
           ...(router && { router }),
           ...c,
-          ...(limits && { limits: JSON.parse(limits) }),
-          ...(thinking && { thinkingLevels: JSON.parse(thinking) }),
+          ...(limits && { limits: storedJson(limits) }),
+          ...(thinking && { thinkingLevels: storedJson(thinking) }),
           provider: c.provider ?? 'custom',
           hasKey: !!c.hasKey,
-          models: JSON.parse(c.models),
+          models: storedJson(c.models),
         }),
       ),
       favoriteModels: all('SELECT ref FROM model_favorites WHERE starred=1 ORDER BY ref').map((r) => r.ref),
@@ -801,19 +819,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         name: m.name,
         connection: m.connection,
         model: m.model,
-        tuning: JSON.parse(m.tuning || '{}'),
+        tuning: storedJson(m.tuning || '{}'),
         updated: m.updated,
       })),
       jobs: waiting.concat(all(
         "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR (j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat) AND (j.chat IS NULL OR j.chat NOT IN (SELECT chat FROM chat_trash)))",
       ).filter(job => !live.get(job.chat)?.waiting).map((job) => {
         const task = live.get(job.chat);
-        if (task?.waitingForSlot) job.queue = { waiting: true, position: 1, total: 1 };
-        if (task?.job === job.id && task.total > 1 && job.status === 'running')
-          job.queue = { position: task.position, total: task.total };
-        if (task?.job === job.id && task.progress && job.status === 'running')
-          job.progress = task.progress;
-        return job;
+        const running = task?.job === job.id && job.status === 'running';
+        const queue = running && task.total > 1
+          ? { position: task.position, total: task.total }
+          : task?.waitingForSlot ? { waiting: true, position: 1, total: 1 } : null;
+        return {
+          ...job,
+          ...(queue && { queue }),
+          ...(running && task.progress && { progress: task.progress }),
+        };
       })),
       personas: personas.list(),
       filesRevision,
@@ -822,7 +843,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const activeStudio = studioJobs.filter(j => ['queued','running','waiting','pending'].includes(j.status));
         const activeApps = tasks.listActive();
         if (!live.size && !activeApps.length && !activeStudio.length) return assistant.jobs().sort((a,b) => b.at-a.at);
-        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = JSON.parse(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
+        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = storedJson(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
         const chatRows = new Map(all('SELECT id,room,title FROM chats').map((c) => [c.id, c]));
         for (const [chatId, task] of live.entries()) {
           const ch = chatRows.get(chatId);
@@ -1053,7 +1074,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
 
   async function action(type, p = {}) {
     if (type==='restoreChat' || type==='purgeChat') {
-      const result=trash.decide(p,type==='purgeChat');
+      const result=trash.decide({ room: p.room, id: p.id, token: p.token },type==='purgeChat');
       changed('', 'sync');
       return result;
     }
@@ -1072,11 +1093,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'vaultEditStatus') return appEdits.status(p);
     if (type === 'vaultEditStop') return appEdits.stop(p);
     if (type === 'vaultEditClear') return appEdits.clear(p);
-    if (type === 'vaultReply') return viewer.snapshot(p);
+    if (type === 'vaultReply') return viewer.snapshot({ ticket: p.ticket, appId: p.appId, room: p.room, version: p.version, chat: p.chat });
     if (type === 'vaultRevoke') return viewer.revoke(p.ticket);
     if (type === 'vaultFollow') return transaction(() => viewer.follow(p));
     recordRecentAction(type, p?.room || p?.activeApp || null);
-    if (type==='compareCard') return edits.compare(p);
+    if (type==='compareCard') return edits.compare({ room: p.room, version: p.version });
     if (type === 'runPage') {
       ensure(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 20 &&
         p.ids.every(id => typeof id === 'string' && id.length <= 100), 'Choose 1 to 20 generations.');
@@ -1158,7 +1179,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const available = new Set(models);
           const retain = (raw) =>
             router === 'llama-swap' && raw
-              ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
+              ? Object.fromEntries(Object.entries(storedJson(raw)).filter(([id]) => available.has(id)))
               : {};
           const nextLimits = { ...retain(c.limits), ...limits };
           const nextRuntime = { ...(engine === 'auto' ? retain(c.runtime) : {}), ...runtime };
@@ -1193,7 +1214,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return { refreshed, changed: anyChanged };
     }
     if (type==='characterAccess') {
-      transaction(()=>edits.configure(p));
+      transaction(()=>edits.configure({ room: p.room, expected: p.expected, mode: p.mode }));
       changed('', 'sync');
       return {};
     }
@@ -1205,7 +1226,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'fileAccess') {
       const chat = getChat(p.chat);
       ensure(chat.room === p.room, 'Room mismatch.');
-      const grants = await fileToolsAccess.update(chat, p);
+      const grants = await fileToolsAccess.update(chat, { scope: p.scope, mode: p.mode, files: p.files, allFiles: p.allFiles, expected: p.expected });
       changed(chat.id);
       return { grants };
     }
@@ -1227,7 +1248,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'notesAccess') {
       const chat=getChat(p.chat);
       ensure(p.room===chat.room,'Open the current character’s settings.');
-      const grants=transaction(()=>access.update(chat,p));
+      const grants=transaction(()=>access.update(chat,{ scope: p.scope, notes: p.notes, allNotes: p.allNotes, expected: p.expected }));
       changed('', 'sync');
       return {grants};
     }
@@ -1242,7 +1263,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'readLorebook') return books.read(p.id, p.format === 'world');
     if (type === 'importLorebook') return { book: normalizeBook(p.book, p.name) };
     if (type === 'saveLorebook' || type === 'deleteLorebook') {
-      const result = transaction(() => type === 'saveLorebook' ? books.save(p) : books.remove(p));
+      const result = transaction(() => type === 'saveLorebook'
+        ? books.save({ id: p.id, revision: p.revision, book: p.book, global: p.global, rooms: p.rooms, chats: p.chats })
+        : books.remove({ id: p.id, revision: p.revision }));
       changed('', 'sync');
       return result;
     }
@@ -1296,10 +1319,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const ref=rest.join(':');
           const exists=connection==='custom'
             ? one('SELECT id FROM custom_models WHERE id=?',ref)
-            : connection && JSON.parse(one('SELECT models FROM connections WHERE id=?',connection)?.models || '[]').includes(ref);
+            : connection && storedJson(one('SELECT models FROM connections WHERE id=?',connection)?.models || '[]').includes(ref);
           ensure(exists,'This model is no longer available.');
         }
-        const saved=transaction(()=>tree.saveThinking(selected,p));
+        const saved=transaction(()=>tree.saveThinking(selected,{ model: p.model, value: p.value, revision: p.revision }));
         changed(chat.id);
         return saved;
       }
@@ -1314,7 +1337,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (p.job) {
           const gsRow = one('SELECT data FROM generation_settings WHERE job=?', p.job);
           const restoredRow = !gsRow ? one('SELECT data FROM restored_runs WHERE id=? AND chat=?', p.job, chat.id) : null;
-          const gs = gsRow ? JSON.parse(gsRow.data) : restoredRow?.data ? JSON.parse(restoredRow.data) : null;
+          const gs = gsRow ? storedJson(gsRow.data) : restoredRow?.data ? storedJson(restoredRow.data) : null;
           const extEffects = gs?.extensionEffects?.length
             ? gs.extensionEffects
             : gs?.settings?.extensionEffects;
@@ -1329,7 +1352,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
           if (saved) {
             const group = tests.get(chat.id, saved.test);
-            return withSettings(comparisonReport(group.frozen, JSON.parse(saved.data)));
+            return withSettings(comparisonReport(group.frozen, storedJson(saved.data)));
           }
           const job = one('SELECT target,mode FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
           if (job?.mode === 'compare' && job.target) return withSettings(prompts.get(p.job));
@@ -1369,7 +1392,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const catalog = selected ? modelCatalog(selected) : {};
         const caps = catalog.capabilities || {};
         const supported = Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined;
-        const engine = selected && JSON.parse(selected.models).includes(inspectProfile.model)
+        const engine = selected && storedJson(selected.models).includes(inspectProfile.model)
           ? modelProvider({ ...selected, ...catalog }, inspectProfile.model) : null;
         const params = engine ? parameters(engine, inspectProfile.params || {}, false, supported) : undefined;
         const inspectView = views.access(chat);
@@ -1399,6 +1422,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
+        let extensionEffects;
         if (!extPaused && activeExts.length && inspectProfile) {
           const previewTurn = prepareTurnRequest({
             profile: inspectProfile,
@@ -1409,10 +1433,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             paused: false,
             previewOnly: true,
           });
-          if (previewTurn.extensionEffects.length) draftReport.extensionEffects = previewTurn.extensionEffects;
+          if (previewTurn.extensionEffects.length) extensionEffects = previewTurn.extensionEffects;
         }
         return {
           ...draftReport,
+          ...(extensionEffects && { extensionEffects }),
           ...promptEffort(params),
           ...(speakerModelFallback && { speakerModelFallback: true }),
         };
@@ -1649,7 +1674,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return { kept: true, control: trial.control, contextId: nextContextId };
       }
       if (type==='viewAccess') {
-        transaction(()=>views.configure(chat,p));
+        transaction(()=>views.configure(chat,{ enabled: p.enabled }));
         const task = live.get(chat.id);
         if (task?.view) await cancel([task]);
         changed(chat.id);
@@ -1887,7 +1912,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         });
       else {
         const turn = getTurn(chat.id, p.turn);
-        if (type === 'branchLabel') tree.label(turn.id, p);
+        if (type === 'branchLabel') tree.label(turn.id, { name: p.name, starred: p.starred, previous: p.previous });
         else if (type === 'select') {
           const target = p.follow ? tree.descendantLeaf(chat.id, turn.id) : turn.id;
           if (p.local) tree.rememberDescendant(chat.id, target);
@@ -2009,7 +2034,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         name: c.name,
         url: c.url,
         key: c.key || '',
-        models: JSON.parse(c.models || '[]'),
+        models: storedJson(c.models || '[]'),
       })),
     probeLlamaSwap: (id, model) => action('probe', { id, model }),
     gallery: (filters) => media.gallery(filters),
@@ -2060,7 +2085,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (roomId && chatId && !leafId) {
         // Legacy 3-arg call: vaultApp(appId, chatId, leafId)
         const chatRow = one('SELECT room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', roomId);
-        targetRoom = chatRow?.room || '';
+        targetRoom = typeof chatRow?.room === 'string' ? chatRow.room : '';
         targetChat = roomId;
         targetLeaf = chatId;
         allowHomeFallback = !targetRoom;
@@ -2098,14 +2123,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         (SELECT json_group_array(slot) FROM version_art WHERE version=versions.rowid) AS artwork
         FROM versions LEFT JOIN version_meta m ON m.version=versions.rowid
         WHERE versions.room=? ORDER BY versions.rowid DESC`, id).map((v) => {
-        const data = character(JSON.parse(v.card));
+        const data = character(storedJson(v.card));
         return {
           id: v.id,
           at: v.at,
           rev: v.rev || undefined,
           source: v.source || 'user',
           creatorVersion: v.creator_version ?? (data.character_version || ''),
-          artwork: JSON.parse(v.artwork),
+          artwork: storedJson(v.artwork),
           name: data.name,
           description: data.description,
           first_mes: data.first_mes,
@@ -2142,7 +2167,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     exportCharx(id) {
       const row = ensure(one('SELECT card,image FROM rooms WHERE id=?', id), 'Unknown character.');
       const files = all('SELECT path,bytes FROM card_assets WHERE room=?', id);
-      const original = JSON.parse(row.card);
+      const original = storedJson(row.card);
       const card = original.spec === 'chara_card_v3' ? original : editedCard(original, {}, 3);
       return writeCharx(card, row.image && Buffer.from(row.image),
         new Map(files.map(file => [file.path, file.bytes])));

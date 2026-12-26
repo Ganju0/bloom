@@ -489,6 +489,7 @@ export function trees({ one, all, run, tests }) {
     run('INSERT INTO turn_context SELECT ?,revision FROM turn_context WHERE turn=?', turn, source);
   }
 
+  /** @param {string} chat @param {{compact?: boolean, ids?: string[]}} [options] */
   function runs(chat, { compact = false, ids } = {}) {
     // Comparison cards need seeds and rounds inline. Other settings are read
     // for just the visible page. Backups always use the complete records.

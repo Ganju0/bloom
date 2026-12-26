@@ -60,7 +60,7 @@ CREATE INDEX IF NOT EXISTS comparison_inputs_test ON comparison_inputs(test);
 
 const pack = (data) => deflateSync(JSON.stringify(data), { level: 1 });
 const unpack = (data) => JSON.parse(inflateSync(data).toString());
-const decode = ({ candidates, ...row }) => ({ ...row, candidates: JSON.parse(candidates) });
+const decode = row => ({ ...row, candidates: JSON.parse(row.candidates) });
 const fields = 'id,parent,candidates,status,kept,frozen IS NOT NULL AS saved';
 
 export function comparisons({ one, all, run }) {
