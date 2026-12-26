@@ -187,7 +187,7 @@ export function FindList<T>({
   continuous = false,
   position,
   onQuery,
-  matchAction,
+  pageStatus,
   current,
 }: {
   items: T[];
@@ -197,7 +197,7 @@ export function FindList<T>({
   continuous?: boolean;
   position?: React.RefObject<{query: string; scroll: number}>;
   onQuery?: (query: string) => void;
-  matchAction?: (matches: T[], query: string) => ReactNode;
+  pageStatus?: (visible: T[]) => ReactNode;
   current?: { index: number; number: number; reveal?: () => void };
 }) {
   const [query, set] = useState(() => position?.current.query ?? '');
@@ -265,7 +265,7 @@ export function FindList<T>({
               set(value);
             }}
           />
-          {matchAction?.(matches.map(({ item }) => item), query)}
+          {pageStatus?.(rows.map(({ item }) => item))}
           {back && <button onClick={showCurrent}>Back to #{current.number}</button>}
         </div>
         {controls}

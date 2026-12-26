@@ -881,7 +881,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (p.leaf && p.leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', base.id, p.leaf))
         base.leaf = p.leaf;
       const chat = tree.context(base);
-      return tree.searchTurns(chat, p.query);
+      if (p.ids !== undefined) {
+        ensure(Array.isArray(p.ids) && p.ids.length > 0 && p.ids.length <= 20 &&
+          p.ids.every(id => typeof id === 'string' && id.length > 0 && id.length <= 100),
+          'Choose 1 to 20 search results.');
+      }
+      return tree.searchTurns(chat, p.query, {index: p.index === true, ids:p.ids});
     }
     if (type === 'trashRoom' || type === 'recoverRoom') {
       transaction(() => {

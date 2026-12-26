@@ -53,4 +53,31 @@ export async function checkPages(p, core, shot, waitForPage) {
   await p.getByText('No matches',{exact:true}).first().waitFor();
   await search.fill('done');
   await p.waitForFunction(() => document.querySelectorAll('.runSettings').length === 20);
+
+  // Text beyond the compact preview must still be reachable after hit 200.
+  await p.goto('about:blank');
+  const late = await core.action('importChat',{room,title:'Many matches',
+    messages:Array.from({length:320},(_,i)=>({role:i%2?'assistant':'user',content:'preface '.repeat(30)+'riverbank '+i}))});
+  await p.setViewportSize({width:390,height:844});
+  await p.addInitScript(({room,chat})=>{
+    if (window!==top || location.protocol==='about:') return;
+    localStorage.clear();
+    sessionStorage.clear();
+    localStorage.setItem('bloom-a.active',JSON.stringify({[room]:chat}));
+  },{room,chat:late.chat});
+  await p.goto('/');
+  await p.locator('.composer textarea').first().waitFor();
+  await click('Chat menu'); await click('Chats & branches'); await click('Open chat manager');
+  await click('Branches'); await waitForPage('Branches');
+  const tree=p.locator('.page[aria-label="Branches"]');
+  const filter=tree.getByPlaceholder('Search branches');
+  await filter.fill('riverbank');
+  const pages=tree.getByLabel('Page',{exact:true});
+  await tree.locator('option[value="15"]').waitFor({state:'attached'});
+  await pages.selectOption('12');
+  await tree.locator('.results').getByText(/riverbank 240/).first().waitFor();
+  await filter.fill('riverbank 219');
+  await tree.locator('.results').getByText(/riverbank 219/).first().waitFor();
+  assert.equal(await tree.locator('.treeRow').count(),1);
+  assert.equal(core.thread(late.chat).chat.leaf,core.thread(late.chat).turns.at(-1).id);
 }

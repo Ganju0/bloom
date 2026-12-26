@@ -228,7 +228,14 @@ export function trees({ one, all, run, tests }) {
 
   function transcript(chat, opts = {}) {
     const { compact = false, pageSize = DEFAULT_MESSAGE_PAGE_SIZE, keepIds } = opts;
-    const turns = all(
+    const turns = opts.search ? all(
+      `SELECT t.id,t.parent,t.role,t.model,t.content,t.thought,
+        json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead
+      FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
+      LEFT JOIN context_versions v ON v.id=tc.revision
+      WHERE t.chat=? ORDER BY t.rowid`,
+      chat.id,
+    ) : all(
       `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
       json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead,
@@ -335,51 +342,43 @@ export function trees({ one, all, run, tests }) {
     };
   }
 
-  function searchTurns(chat, query, limit = 200) {
+  // The browser already knows the order, nesting, labels and filters. Send
+  // the matching IDs once and fetch only the visible excerpts after page one.
+  // Older callers still receive up to 200 fully described search results.
+  function searchTurns(chat, query, { index = false, ids = undefined } = {}) {
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return { total: 0, matches: [] };
-    const {turns: full, path: active} = transcript(chat);
+    const {turns, path} = ids ? {turns: turnPage(chat, ids), path: null} : transcript(chat, {search:true});
     const labelMap = labels(chat.id) || {};
     const matches = [];
+    const remaining = [];
+    const limit = index ? 20 : 200;
     let total = 0;
-    for (let i = 0; i < full.length; i++) {
-      const t = full[i];
+    for (const [i,t] of turns.entries()) {
+      // An excerpt page contains arbitrary IDs. Its array positions have
+      // no relation to the original message numbers shown in the tree.
       const num = i + 1;
-      const labelName = labelMap[t.id]?.name || '';
       const visible = t.role === 'user' ? (t.content || '') : visibleReply(t.content || '');
-      const haystack = [String(num), '#' + num, labelName, t.model || '', visible, t.content || '', t.thought || ''];
-      let matchedText = '';
-      for (const field of haystack) {
-        const idx = field.toLowerCase().indexOf(needle);
-        if (idx >= 0) {
-          matchedText = field;
-          break;
-        }
-      }
-      if (!matchedText) continue;
+      const fields = [labelMap[t.id]?.name, t.model, visible, t.content, t.thought];
+      if (!ids) fields.unshift('#' + num);
+      const field = fields.find(value => value && value.toLowerCase().includes(needle));
+      if (!field) continue;
       total++;
-      if (matches.length < limit) {
-        const source = visible.toLowerCase().includes(needle) ? visible : matchedText;
-        const idx = source.toLowerCase().indexOf(needle);
-        let snippet;
-        if (idx >= 0) {
-          const from = Math.max(0, idx - 40);
-          const to = Math.min(source.length, idx + needle.length + 80);
-          snippet = (from > 0 ? '…' : '') + source.slice(from, to).replace(/\s+/g, ' ').trim() + (to < source.length ? '…' : '');
-        } else {
-          snippet = turnPreview(t.role, t.content);
-        }
-        matches.push({
-          id: t.id,
-          number: num,
-          role: t.role,
-          parent: t.parent,
-          snippet,
-          onActivePath: active.has(t.id),
-        });
+      if (matches.length >= limit) {
+        if (index) remaining.push(t.id);
+        continue;
       }
+      const source = visible.toLowerCase().includes(needle) ? visible : field;
+      const idx = source.toLowerCase().indexOf(needle);
+      const from = Math.max(0, idx - 40);
+      const to = Math.min(source.length, idx + needle.length + 80);
+      const snippet = (from > 0 ? '…' : '') + source.slice(from, to).replace(/\s+/g, ' ').trim() +
+        (to < source.length ? '…' : '');
+      matches.push(index || ids ? {id:t.id, snippet} : {
+        id:t.id, number:num, role:t.role, parent:t.parent, snippet, onActivePath:path.has(t.id),
+      });
     }
-    return { total, matches };
+    return { total, matches, ...(index && {remaining}) };
   }
 
   function history(chat, turn) {

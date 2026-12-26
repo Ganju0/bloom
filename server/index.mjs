@@ -274,7 +274,7 @@ else ready();
           path.slice(5),
           path === '/api/import' ? body : JSON.parse(body.toString()),
         );
-        if (path === '/api/turnPage') return await sendSnapshot(req,res,result);
+        if (path === '/api/turnPage' || path === '/api/searchTurns') return await sendSnapshot(req,res,result);
         return json(result);
       }
       if (path === '/api/media' && (req.method === 'GET' || req.method === 'HEAD')) {

@@ -103,3 +103,26 @@ test('Deferred assistant canvas turns use canvas-stripped bodyChars and searchTu
   assert.equal(labelHit.total, 1);
   assert.match(labelHit.matches[0].snippet, /UNIQUE_LABEL_ZEBRA/);
 });
+
+test('search keeps every late result, loads 20 excerpts and stays in the selected chat', async t => {
+  const f=await fixture(t);
+  const room=f.core().state().rooms[0].id;
+  const {chat}=await f.act('importChat',{room,messages:Array.from({length:320},(_,i)=>({
+    role:i%2?'assistant':'user', content:'preface '.repeat(30)+'riverbank '+i,
+  }))});
+  const query='riverbank';
+  const search=body=>f.act('searchTurns',{chat,query,...body});
+  const legacy=await search({});
+  assert.equal(legacy.matches.length,200);
+  const first=await search({index:true});
+  assert.equal(first.total,320);
+  assert.equal(first.matches.length,20);
+  assert.equal(first.remaining.length,300);
+  const ids=first.remaining.slice(220,240);
+  const page=await search({ids});
+  assert.equal(page.matches.length,20);
+  assert.match(page.matches[0].snippet,/riverbank 240/);
+  assert.deepEqual((await search({chat:f.chat,ids})).matches,[]);
+  for (const bad of [[],[false],Array(21).fill(ids[0])])
+    await assert.rejects(search({ids:bad}),/1 to 20/);
+});

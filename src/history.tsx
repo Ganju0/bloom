@@ -1,5 +1,5 @@
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { visibleReply } from '../server/transcript.mjs';
 export { visibleReply };
 import {
@@ -245,6 +245,35 @@ export function ChatHistory({ thread, active }: { thread: Thread; active: boolea
     </>
   );
 }
+type SearchHit = {id:string; snippet:string};
+type SearchIndex = {key:string; entries:Map<string,string>};
+
+function ExcerptPage({ request, ids, apply }: {
+  request:string; ids:string; apply:React.Dispatch<React.SetStateAction<SearchIndex | null>>;
+}) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    if (ids === '[]') return;
+    const controller = new AbortController();
+    const {chat,leaf,query}=JSON.parse(request);
+    const selected:string[]=JSON.parse(ids);
+    setFailed(false);
+    api<{matches:SearchHit[]}>('searchTurns',{chat,leaf,query,ids:selected},controller.signal)
+      .then(({matches}) => {
+        if (controller.signal.aborted) return;
+        apply(current => {
+          if (current?.key !== request) return current;
+          const entries = new Map(current.entries);
+          for (const {id,snippet} of matches) entries.set(id,snippet);
+          return {key:request,entries};
+        });
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [request,ids,apply]);
+  return failed && ids !== '[]' ? <small role="status">Excerpts unavailable</small> : null;
+}
+
 export function BranchTree({
   thread,
   select,
@@ -263,59 +292,59 @@ export function BranchTree({
     act('branchLabel', { chat: thread.chat.id, turn, ...change });
   const [query, setQuery] = useState('');
   const searching = !!query.trim();
-  const [serverMatches, setServerMatches] = useState<Map<string, string> | null>(null);
+  const [index, setIndex] = useState<SearchIndex | null>(null);
+  const key = searching && thread.pagedBodies ? JSON.stringify({
+    chat:thread.chat.id, leaf:thread.chat.leaf, query:query.trim(), contextId:thread.chat.contextId,
+    length:thread.turns.length,
+  }) : '';
+  const serverMatches = index?.key === key ? index.entries : null;
   useEffect(() => {
-    const q = query.trim();
-    if (!q || !thread.pagedBodies) {
-      setServerMatches(null);
-      return;
-    }
-    let cancelled = false;
+    if (!key) { setIndex(null); return; }
+    const controller = new AbortController();
     const timer = setTimeout(() => {
-      api<{ total: number; matches: { id: string; snippet: string }[] }>('searchTurns', {
-        chat: thread.chat.id,
-        leaf: thread.chat.leaf,
-        query: q,
-      })
-        .then((res) => {
-          if (!cancelled) setServerMatches(new Map(res.matches.map((m) => [m.id, m.snippet])));
+      api<{ matches:SearchHit[]; remaining?:string[] }>('searchTurns', {
+        ...JSON.parse(key), index:true,
+      },controller.signal)
+        .then(({matches,remaining}) => {
+          if (controller.signal.aborted) return;
+          const entries = new Map(matches.map(m => [m.id,m.snippet]));
+          for (const id of remaining || []) entries.set(id,'');
+          setIndex({key,entries});
         })
-        .catch(() => {
-          if (!cancelled) setServerMatches(null);
-        });
+        .catch(() => { if (!controller.signal.aborted) setIndex(null); });
     }, 150);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [query, thread.chat.id, thread.chat.leaf, thread.pagedBodies]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [key]);
   const [folded, fold] = useState(new Set<string>()),
     [leaves, only] = useState(false);
-  const active = new Set(branch(thread).map((t) => t.id));
+  const active = useMemo(() => new Set(branch(thread).map(t => t.id)), [thread.turns,thread.chat.leaf]);
   const text = (t: Turn) =>
     t.bodyDeferred ? (t.preview || '') : t.role === 'user' ? t.content : preview(t.content);
-  const map = new Map<string | null, Turn[]>();
-  const ids = new Map<string, number>();
-  thread.turns.forEach((t, i) => {
-    ids.set(t.id, i + 1);
-    if (!map.has(t.parent)) map.set(t.parent, []);
-    map.get(t.parent)!.push(t);
-  });
-  const rows = [];
-  const stack = (map.get(null) || []).map((t) => ({ t, depth: 0 })).reverse();
-  while (stack.length) {
-    const node = stack.pop()!;
-    const { t, depth } = node,
-      children = map.get(t.id) || [];
-    if (stars ? labels[t.id]?.starred : !leaves || !children.length || t.id === thread.chat.leaf)
-      rows.push({ ...node, count: children.length });
-    if (searching || leaves || stars || !folded.has(t.id)) {
-      for (let i = children.length - 1; i >= 0; i--)
-        stack.push({ t: children[i], depth: depth + Number(children.length > 1) });
+  const {rows,ids} = useMemo(() => {
+    const map = new Map<string | null, Turn[]>();
+    const ids = new Map<string, number>();
+    thread.turns.forEach((t, i) => {
+      ids.set(t.id, i + 1);
+      if (!map.has(t.parent)) map.set(t.parent, []);
+      map.get(t.parent)!.push(t);
+    });
+    const rows = [];
+    const stack = (map.get(null) || []).map((t) => ({ t, depth: 0 })).reverse();
+    while (stack.length) {
+      const node = stack.pop()!;
+      const { t, depth } = node,
+        children = map.get(t.id) || [];
+      if (stars ? labels[t.id]?.starred : !leaves || !children.length || t.id === thread.chat.leaf)
+        rows.push({ ...node, count: children.length });
+      if (searching || leaves || stars || !folded.has(t.id)) {
+        for (let i = children.length - 1; i >= 0; i--)
+          stack.push({ t: children[i], depth: depth + Number(children.length > 1) });
+      }
     }
-  }
-  if (leaves)
-    rows.sort((a, b) => Number(!!labels[b.t.id]?.starred) - Number(!!labels[a.t.id]?.starred));
+    if (leaves)
+      rows.sort((a, b) => Number(!!labels[b.t.id]?.starred) - Number(!!labels[a.t.id]?.starred));
+    return {rows,ids};
+  }, [thread.turns,thread.chat.leaf,thread.labels,folded,leaves,stars,searching]);
   const flat = leaves || stars;
   const currentIndex = rows.findIndex((n) => n.t.id === thread.chat.leaf);
   return (
@@ -381,15 +410,18 @@ export function BranchTree({
               }
         }
         search="Search branches"
+        pageStatus={visible => serverMatches && <ExcerptPage
+          request={key} apply={setIndex}
+          ids={JSON.stringify(visible.map(row=>row.t.id).filter(id=>serverMatches.get(id)===''))}
+        />}
         extract={({ t }) =>
-          ids.get(t.id) +
+          serverMatches?.has(t.id) ? query : ids.get(t.id) +
           ' ' +
           (labels[t.id]?.name || '') +
           ' ' +
           text(t) +
           ' ' +
-          t.model +
-          (serverMatches?.has(t.id) ? ' ' + query + ' ' + (serverMatches.get(t.id) || '') : '')
+          (t.model || '')
         }
         row={({ t, depth, count }) => (
           <div
