@@ -440,7 +440,7 @@ const service = app({
         data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported }],
       });
     if (process.env.CHECK_SUMMARY && url.endsWith('/models'))
-      return Response.json({ data: [{ id: 'Qwen-27B', context_length: 4096 }] });
+      return Response.json({ data: [{ id: 'Qwen-27B', context_length: 8192 }] });
     if (process.env.CHECK_LIMITS && url.endsWith('/models'))
       return Response.json({
         data: [
@@ -905,7 +905,7 @@ async function checkSummary() {
     await core.action('generate', {
       chat: chatId,
       mode: 'send',
-      profile: { ...c, context: 4096, reserve: 2048, params: {} },
+      profile: { ...c, context: 8192, reserve: 2048, params: {} },
       leaf: read().chat.leaf,
       text,
     });
@@ -919,7 +919,7 @@ async function checkSummary() {
   const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
   const draft =
     'Private draft ' +
-    'scene '.repeat(1650) +
+    'scene '.repeat(1900) +
     'The conductor waves from the window. Keep the blue notebook sealed until Sakura meets the stationmaster.';
   await chat.fill(draft);
   const summarize = p.getByRole('button', { name: 'Summarize first half', exact: true });
