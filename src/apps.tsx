@@ -1,3 +1,4 @@
+import { useReadings } from './system-readings';
 import { CardComparison } from './character-edit';
 import { GroupCreator } from './group';
 import { TranscriptImport } from './transcript-import';
@@ -25,7 +26,6 @@ import {
   type Data,
   type Look,
   type Room,
-  type SystemInfo,
   type Thread,
   type Tuning,
   type Job,
@@ -1033,7 +1033,8 @@ export function Appearance({
     </Pages>
   );
 }
-export function Monitor({ info, jobs, failed }: { info?: SystemInfo; jobs: Data['jobs']; failed: boolean }) {
+export function Monitor({ jobs }: { jobs: Data['jobs'] }) {
+  const { info, failed } = useReadings();
   if (!info) return <p role="status">{failed ? 'System readings unavailable. Retrying…' : 'Reading system information…'}</p>;
   return (
     <div className="stack">

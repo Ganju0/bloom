@@ -1,3 +1,4 @@
+import { GpuLabel } from './system-readings';
 import { useStreamingThread, type ChatStreams } from './chat-stream';
 import { AppActivity } from './activity';
 import { ChatExtensions } from './extensions';
@@ -108,7 +109,6 @@ export type ChatProps = {
     ready?: boolean;
     loading?: { model: string; since: number; stopping?: boolean; estimated?: boolean };
     error?: { model?: string; message: string };
-    vram?: string;
     onLogs: () => void;
     onStopSwap?: () => void;
     onDismissError?: () => void;
@@ -1898,7 +1898,7 @@ export function ChatPane(props: ChatProps) {
           <span className="swapStripText">
             {swapLoading.stopping ? 'Unloading' : 'Loading'} {swapLoading.model} · {swapElapsed}
           </span>
-          {p.swapStrip?.vram && <small className="swapStripVram">{p.swapStrip.vram}</small>}
+          <GpuLabel />
           <button type="button" onClick={p.swapStrip!.onLogs}>
             Logs
           </button>

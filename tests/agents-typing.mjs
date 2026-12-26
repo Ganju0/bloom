@@ -46,7 +46,9 @@ export async function checkAgentTyping(p, shot, fixture) {
   let index = 0;
   const timer = setInterval(() => peer.text(' update-'+(++index)), 90);
   try {
-    for (const width of [390,1280]) {
+    // Keep the first keystrokes after rotation separate from typing at a
+    // stable desktop size. Record both, including any missed WebKit frames.
+    for (const [phase,width] of [['phone',390],['resize',1280],['desktop',1280]]) {
       await p.setViewportSize({width,height:width === 390 ? 844 : 800});
       await editor.waitFor();
       const keys = 'Please keep the changes in the current branch and check the results.';
@@ -57,7 +59,7 @@ export async function checkAgentTyping(p, shot, fixture) {
       await p.keyboard.type(keys, {delay:22});
       await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       const result = await p.evaluate(() => window.endTyping());
-      console.log('AGENTS', JSON.stringify({width,patches:patches-before,averagePatchBytes:Math.round(bytes/patches),full,...result}));
+      console.log('AGENTS', JSON.stringify({phase,width,patches:patches-before,averagePatchBytes:Math.round(bytes/patches),full,...result}));
       assert.ok(patches > before, 'No incremental agent update arrived during typing');
       assert.ok(suffixes > 0, 'Expected an append to reuse the existing paragraph');
       assert.ok(largest < 3500, 'The growing paragraph was resent during typing');
@@ -70,7 +72,7 @@ export async function checkAgentTyping(p, shot, fixture) {
       const position = index;
       await app.getByText('update-'+(position+2), {exact:false}).last().waitFor();
       assert.deepEqual(await editor.evaluate(field => [field.selectionStart, field.selectionEnd]), [4,12]);
-      await shot('agents-typing-'+width);
+      await shot('agents-typing-'+phase);
     }
   } finally {
     clearInterval(timer);

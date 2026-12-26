@@ -1,3 +1,4 @@
+import { SystemReadings, GpuLabel } from './system-readings';
 import { hydratePage, mergeHydrated, rememberThread } from './thread-cache';
 import { createChatStreams } from './chat-stream';
 import { DeviceChecks } from './device-checks';
@@ -47,7 +48,6 @@ import {
   type LlamaSwapSummary,
   type Thread, type Turn,
   type Action,
-  type SystemInfo,
   type Tuning,
   type Look,
 } from './api';
@@ -167,7 +167,7 @@ function Bloom() {
   const [askOpen, setAskOpen] = useState(false);
   const [summaryRequestSeq, setSummaryRequestSeq] = useState(0);
   const [mobile, setMobile] = useState(() => isPhoneViewport());
-  const [, setViewportRev] = useState(0);
+  const [, setViewportSize] = useState(() => innerWidth + 'x' + innerHeight);
   const [allWindows, windows] = useState<Win[]>([]);
   const [recording, setRecording] = useState(false);
   const stopRecording = () => {
@@ -190,10 +190,6 @@ function Bloom() {
   const shotInput = useRef<HTMLInputElement>(null);
   const [shooting, setShooting] = useState(false);
   const [toast, notify] = useState<{ id?: string; app?: AppId; text: string }>();
-  const [lastReadings, system] = useState<SystemInfo>();
-  const [readingsFailed, setReadingsFailed] = useState(false);
-  // Only the monitor can label stale readings. Keep those out of live resource indicators.
-  const info = readingsFailed ? undefined : lastReadings;
   const [swapSummary, setSwapSummary] = useState<LlamaSwapSummary>({
     configured: false,
     connections: [],
@@ -1383,7 +1379,7 @@ function Bloom() {
   useEffect(() => {
     const resize = () => {
       setMobile(isPhoneViewport());
-      setViewportRev((n) => n + 1);
+      setViewportSize(innerWidth + 'x' + innerHeight);
       const vp = window.visualViewport;
       document.documentElement.style.setProperty(
         '--phone-height',
@@ -1480,29 +1476,6 @@ function Bloom() {
     };
   }, []);
   const needSystemInfo = !mobile || wins.some((w) => w.id === 'system' && !w.hidden);
-  useEffect(() => {
-    if (!needSystemInfo) return;
-    let alive = true;
-    const monitor = () => {
-      if (!document.hidden)
-        void api<SystemInfo>('system')
-          .then((v) => {
-            if (alive) {
-              system(v);
-              setReadingsFailed(false);
-            }
-          })
-          .catch(() => {
-            if (alive) setReadingsFailed(true);
-          });
-    };
-    monitor();
-    const meter = setInterval(monitor, 10000);
-    return () => {
-      alive = false;
-      clearInterval(meter);
-    };
-  }, [needSystemInfo]);
   useEffect(() => {
     if (id) void load(id).catch(errorOf);
     if (other) void load(other).catch(errorOf);
@@ -1884,7 +1857,6 @@ function Bloom() {
         return (
           <LlamaSwapApp
             key={swapTab.seq}
-            info={info}
             initialPage={swapTab.page}
             initialConnection={swapTab.connection}
             openModels={() => open('models')}
@@ -1930,7 +1902,7 @@ function Bloom() {
       case 'diagnostics':
         return <DeviceChecks recording={recording} start={()=>{recordDevice();setRecording(true);}} stop={stopRecording}/>;
       case 'system':
-        return <Monitor info={lastReadings} failed={readingsFailed} jobs={data.jobs} />;
+        return <Monitor jobs={data.jobs} />;
       case 'plan':
         return <ProjectPlan />;
       case 'agents':
@@ -2332,18 +2304,12 @@ function Bloom() {
             since: jobStartedAt.current.get(paneJob.id) || Date.now(),
           }
         : undefined;
-    const gpu0 = info?.gpu?.[0];
-    const vramText =
-      gpu0 && Number(gpu0[2]) > 0
-        ? (Number(gpu0[1]) / 1024).toFixed(1) + ' / ' + Math.round(Number(gpu0[2]) / 1024) + ' GB'
-        : undefined;
     const swapStrip =
       swapConn
         ? {
             ready: swapConn.models.some((m) => m.id === swapTarget && m.state === 'ready'),
             loading: swapLoadingModel,
             error: swapConn.lastError?.model === swapTarget ? swapConn.lastError ?? undefined : undefined,
-            vram: vramText,
             onLogs: () => openLlamaSwapLogs(swapConn.id),
             onStopSwap: activeSwapModel?.state === 'starting'
               ? () => unloadSwapModel(swapConn.id, activeSwapModel.id)
@@ -2587,8 +2553,7 @@ function Bloom() {
         ))}
     </div>
   );
-  const gpu = info?.gpu[0],
-    busy =
+  const busy =
       data.jobs.some((j) => j.status === 'running') ||
       (data.comfy?.jobs || []).some((j) => j.status === 'running');
   const stop = (
@@ -2670,6 +2635,7 @@ function Bloom() {
     '--scene-strength': String(Math.max(0, Math.min(100, look.sceneStrength ?? 55)) / 100),
   } as CSSProperties;
   return (
+    <SystemReadings enabled={needSystemInfo}>
     <main
       style={vars}
       className={mobile ? 'phone' : 'desktop'}
@@ -2873,13 +2839,7 @@ function Bloom() {
             icon="Cpu"
             run={() => open(hasLlamaSwap ? 'llamaswap' : 'system')}
           >
-            {gpu
-              ? (+gpu[1] / 1024).toFixed(1) + ' / ' + Math.round(+gpu[2] / 1024) + ' GB'
-              : busy
-                ? 'Generating'
-                : hasLlamaSwap
-                  ? 'llama-swap'
-                  : 'System'}
+            <GpuLabel fallback={busy ? 'Generating' : hasLlamaSwap ? 'llama-swap' : 'System'} />
           </Btn>
           <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
           <Btn
@@ -3248,6 +3208,7 @@ function Bloom() {
         }}
       />
     </main>
+    </SystemReadings>
   );
 }
 createRoot(document.getElementById('root')!).render(<Bloom />);

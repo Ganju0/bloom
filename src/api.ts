@@ -1008,11 +1008,11 @@ export type Result = {
   members?: GroupMember[];
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
-export async function api<T = Result>(type: string, input?: object): Promise<T> {
+export async function api<T = Result>(type: string, input?: object, signal?: AbortSignal): Promise<T> {
   const finish = timeRequest(type);
-  if (!finish) return requestApi<T>(type, input);
+  if (!finish) return requestApi<T>(type, input, signal);
   try {
-    const response = await requestApi<T>(type, input);
+    const response = await requestApi<T>(type, input, signal);
     finish(true);
     return response;
   } catch (error) {
@@ -1020,12 +1020,13 @@ export async function api<T = Result>(type: string, input?: object): Promise<T> 
     throw error;
   }
 }
-async function requestApi<T>(type: string, input?: object): Promise<T> {
+async function requestApi<T>(type: string, input?: object, signal?: AbortSignal): Promise<T> {
   const res = await fetch(
     '/api/' + type,
     input === undefined
-      ? {}
+      ? { signal }
       : {
+          signal,
           method: 'POST',
           headers: { 'X-Bloom': '1' },
           body: input instanceof File ? input : JSON.stringify(input),

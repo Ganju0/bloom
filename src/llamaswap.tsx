@@ -1,3 +1,4 @@
+import { useReadings } from './system-readings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
@@ -44,16 +45,16 @@ function vramLabel(info?: SystemInfo) {
 }
 
 export function LlamaSwapApp({
-  info,
   initialPage = 0,
   initialConnection = '',
   openModels,
 }: {
-  info?: SystemInfo;
   initialPage?: number;
   initialConnection?: string;
   openModels: () => void;
 }) {
+  const readings = useReadings();
+  const info = readings.failed ? undefined : readings.info;
   const [selectedId, setSelectedId] = useState(initialConnection);
   const [state, setState] = useState<LlamaSwapState | null>(null);
   const [models, setModels] = useState<LlamaSwapModel[]>([]);
