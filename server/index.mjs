@@ -270,12 +270,12 @@ else ready();
           const mime = req.headers?.['content-type'] || '';
           return json(core.uploadMedia(room, name, body, mime));
         }
-        return json(
-          await core.action(
-            path.slice(5),
-            path === '/api/import' ? body : JSON.parse(body.toString()),
-          ),
+        const result = await core.action(
+          path.slice(5),
+          path === '/api/import' ? body : JSON.parse(body.toString()),
         );
+        if (path === '/api/turnPage') return await sendSnapshot(req,res,result);
+        return json(result);
       }
       if (path === '/api/media' && (req.method === 'GET' || req.method === 'HEAD')) {
         const thumb = url.searchParams.get('thumb') === '1' || url.searchParams.get('thumb') === 'true';

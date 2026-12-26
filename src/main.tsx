@@ -1,3 +1,4 @@
+import { hydratePage, mergeHydrated, rememberThread } from './thread-cache';
 import { createChatStreams } from './chat-stream';
 import { DeviceChecks } from './device-checks';
 import { finishDevice, recordDevice, signalDevice } from './device-probe';
@@ -932,6 +933,9 @@ function Bloom() {
     setSwapTab((prev) => ({ connection, page: 1, seq: prev.seq + 1 }));
     open('llamaswap');
   };
+  const pinnedThreads = useRef<Set<string>>(new Set());
+  pinnedThreads.current = new Set([id, other, ...wins.map(w => canvasOriginMeta[w.id]?.chatId)]
+    .filter((key): key is string => !!key));
   const views = useRef({ id, other, visible, room: room?.id, splitLeaf });
   views.current = { id, other, visible, room: room?.id, splitLeaf };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
@@ -959,23 +963,6 @@ function Bloom() {
   const pageSizeRef = useRef(prefs.pageSize ?? 50);
   pageSizeRef.current = prefs.pageSize ?? 50;
 
-  function mergeHydrated(prevThread: Thread | undefined, nextThread: Thread, keepHydrated = true): Thread {
-    if (!keepHydrated || !prevThread || prevThread.chat.id !== nextThread.chat.id || !nextThread.pagedBodies)
-      return nextThread;
-    const prevById = new Map(prevThread.turns.map((t) => [t.id, t]));
-    let reused = false;
-    const turns = nextThread.turns.map((t) => {
-      if (!t.bodyDeferred) return t;
-      const old = prevById.get(t.id);
-      if (old && !old.bodyDeferred && old.revision === t.revision) {
-        reused = true;
-        return old;
-      }
-      return t;
-    });
-    return reused ? { ...nextThread, turns } : nextThread;
-  }
-
   async function hydrateTurns(chatId: string, ids: string[], leaf?: string, isSplit = false) {
     if (!ids.length) return;
     const fetched: Turn[] = [];
@@ -984,18 +971,12 @@ function Bloom() {
     }
     if (!fetched?.length) return;
     const byId = new Map(fetched.map((t) => [t.id, t]));
-    const apply = (prev: Thread | undefined) => {
-      if (!prev || prev.chat.id !== chatId || (leaf && prev.chat.leaf !== leaf)) return prev;
-      return {
-        ...prev,
-        turns: prev.turns.map((t) => {
-          const body = byId.get(t.id);
-          return t.bodyDeferred && body && body.revision === t.revision ? body : t;
-        }),
-      };
-    };
-    if (isSplit) setSplitThread((prev) => apply(prev));
-    else setThreads((prev) => ({ ...prev, [chatId]: apply(prev[chatId]) || prev[chatId] }));
+    const apply = (prev?: Thread) => hydratePage(prev, chatId, leaf, byId);
+    if (isSplit) setSplitThread(apply);
+    else setThreads(prev => {
+      const next = apply(prev[chatId]);
+      return !next || next === prev[chatId] ? prev : { ...prev, [chatId]: next };
+    });
   }
 
   async function load(key: string, keepHydratedArg?: unknown) {
@@ -1008,10 +989,11 @@ function Bloom() {
       const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit);
       const thread = withCheckpoint(result, read.patch);
       if (!deletedChatsRef.current.has(key)) {
+        const pinned = pinnedThreads.current;
         if (reads.current.get(key) === read) {
-          setThreads((prev) => ({ ...prev, [key]: mergeHydrated(prev[key], thread, keepHydrated) }));
+          setThreads(prev => rememberThread(prev, mergeHydrated(prev[key], thread, keepHydrated), pinned));
         } else {
-          setThreads((prev) => (prev[key] ? prev : { ...prev, [key]: thread }));
+          setThreads(prev => prev[key] ? prev : rememberThread(prev, thread, pinned));
         }
       }
       if (key === views.current.id && views.current.splitLeaf) {
