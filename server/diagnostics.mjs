@@ -554,7 +554,21 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
           'SELECT * FROM diagnostic_disclosures ORDER BY created_at DESC, rowid DESC LIMIT ?',
           bounded,
         );
-    return rows.map((row) => ({
+    return rows.map(formatDisclosure);
+  }
+  function disclosuresByRoom() {
+    const byRoom = new Map();
+    for (const row of all(`SELECT * FROM (
+      SELECT *, row_number() OVER (PARTITION BY room ORDER BY created_at DESC, rowid DESC) AS position
+      FROM diagnostic_disclosures
+    ) WHERE position<=30 ORDER BY room,position`)) {
+      if (!byRoom.has(row.room)) byRoom.set(row.room, []);
+      byRoom.get(row.room).push(formatDisclosure(row));
+    }
+    return byRoom;
+  }
+  function formatDisclosure(row) {
+    return {
       id: row.id,
       room: row.room,
       chat: row.chat || null,
@@ -566,7 +580,7 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
       summary: row.summary,
       payloadHash: row.payload_hash,
       createdAt: row.created_at,
-    }));
+    };
   }
 
   return {
@@ -578,5 +592,6 @@ export function createDiagnosticsSystem({ one, all, run, transaction }) {
     claimApproval,
     recordDisclosure,
     listDisclosures,
+    disclosuresByRoom,
   };
 }

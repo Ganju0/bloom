@@ -386,15 +386,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     shutdown,
   });
   function pathTo(chat, id, scope) {
-    const path = [],
-      seen = new Set();
+    if (!id) return [];
+    // A single round trip for the selected ancestors. UNION terminates on
+    // cycles. Walk by ID so ordering never depends on rowid or query plans.
+    const rows = all(`WITH RECURSIVE ancestors(id,parent) AS (
+      SELECT id,parent FROM turns WHERE chat=? AND id=?
+      UNION SELECT t.id,t.parent FROM turns t JOIN ancestors a ON a.parent=t.id WHERE t.chat=?
+    ) SELECT t.*, l.data AS loreEvents, EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
+        s.speaker_id AS speakerId, s.speaker_name AS speakerName
+      FROM ancestors a JOIN turns t ON t.id=a.id LEFT JOIN lore_events l ON l.turn=t.id
+      LEFT JOIN turn_speakers s ON s.turn=t.id AND t.role='assistant'`, chat, id, chat);
+    const byId = new Map(rows.map(row => [row.id, row]));
+    const path = [];
     while (id) {
-      ensure(!seen.has(id), 'Invalid branch.');
-      seen.add(id);
-      const turn = getTurn(chat, id);
-      const sp = turn.role === 'assistant' ? groups.getTurnSpeaker(turn.id) : null;
-      const baseTurn = sp ? { ...turn, speakerId: sp.speakerId, speakerName: sp.speakerName } : turn;
-      path.push(scope ? tree.resolve(scope, baseTurn) : baseTurn);
+      const turn = ensure(byId.get(id), 'Message not found in this chat.');
+      ensure(path.length < rows.length, 'Invalid branch.');
+      if (turn.speakerId == null) {
+        delete turn.speakerId;
+        delete turn.speakerName;
+      }
+      path.push(scope ? tree.resolve(scope, turn) : turn);
       id = turn.parent;
     }
     return path.reverse();
@@ -407,6 +418,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   // outside that path belongs to a different revision.
   function onPath(chat, target) {
     if (target === chat.leaf) return true;
+    if (!one('SELECT 1 FROM turns WHERE parent=? AND chat=? LIMIT 1', target, chat.id)) return false;
     return !!one(
       `WITH RECURSIVE path(id) AS (
       SELECT ? UNION SELECT t.parent FROM turns t JOIN path p ON p.id=t.id WHERE t.chat=?
@@ -608,27 +620,25 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       typeof p.note === 'string' ? p.note : '',
       Date.now(),
     );
+    // A new linear transcript has no branch settings, labels or revisions to
+    // copy. Insert it in order and remember the final path just once.
+    const insert = db.prepare(`INSERT INTO turns(id,chat,parent,role,content,model,thought,stats,at)
+      VALUES(?,?,?,?,?,?,?,?,?)`);
     let parent = null;
     for (const message of messages) {
       ensure(
         message?.role === 'user' || message?.role === 'assistant',
         'Each message needs the role user or assistant.',
       );
-      const turn = append(
-        id,
-        parent,
-        message.role,
-        clean(message.content),
+      const turn = uid();
+      insert.run(turn, id, parent, message.role, clean(message.content),
         typeof message.model === 'string' ? message.model : '',
-      );
-      if (typeof message.thought === 'string' && message.thought.trim())
-        run('UPDATE turns SET thought=? WHERE id=?', message.thought, turn);
-      if (message.stats && typeof message.stats === 'object')
-        run('UPDATE turns SET stats=? WHERE id=?', JSON.stringify(message.stats), turn);
-      if (Number.isSafeInteger(message.at) && message.at > 0)
-        run('UPDATE turns SET at=? WHERE id=?', message.at, turn);
+        typeof message.thought === 'string' && message.thought.trim() ? message.thought : '',
+        message.stats && typeof message.stats === 'object' ? JSON.stringify(message.stats) : null,
+        Number.isSafeInteger(message.at) && message.at > 0 ? message.at : Date.now());
       parent = turn;
     }
+    select(id, parent);
     if (typeof p.system === 'string' && p.system.trim())
       run(
         'INSERT INTO instructions VALUES(?,?,?)',
@@ -691,7 +701,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       // Image-only pickers show a Live label instead of requesting an HTML file as an image.
       backgrounds.get(room)[view]=live ? null : revision;
     }
+    const noteGrants = access.grantsByRoom();
+    const fileGrants = fileToolsAccess.grantsByRoom();
+    const disclosures = diagnostics.disclosuresByRoom();
     const memProfiles = memory.profiles();
+    const studioJobs = media.listJobs();
     const comfyGrants = media.grants();
     const optionsByRoom = new Map(all('SELECT * FROM room_tool_options').map(x=>[x.room,x]));
     const remote = media.getHordeConfig();
@@ -715,32 +729,34 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         (SELECT count(*) FROM chats WHERE room=t.room) AS chats
         FROM room_trash t JOIN rooms r ON r.id=t.room ORDER BY t.at DESC,t.rowid DESC`),
       rooms: all(
-        `SELECT rooms.id,openbloom.style,e.revision AS editRevision,g.revision AS grantRevision,g.selection
+        `SELECT rooms.id,rooms.card,rooms.image IS NOT NULL AS art,hex(substr(rooms.image,1,8))='89504E470D0A1A0A' AS png,
+                gr.room AS groupId,openbloom.style,e.revision AS editRevision,g.revision AS grantRevision,g.selection
          FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room
+         LEFT JOIN group_rooms gr ON gr.room=rooms.id
          LEFT JOIN room_edits e ON e.room=rooms.id
          LEFT JOIN app_grants g ON g.room=rooms.id AND g.app='character' AND g.chat IS NULL
          WHERE rooms.id NOT IN (SELECT room FROM room_trash)
          ORDER BY rooms.rowid`,
       ).map((r) => ({
-        ...getRoom(r.id),
+        id: r.id, art: r.art, png: r.png, card: character(JSON.parse(r.card)),
         vaultApps: launchers.get(r.id) || [],
         characterGrant: r.grantRevision ? {enabled:true,revision:r.grantRevision,images:r.selection==='images'} : null,
         editRevision: r.editRevision || 'initial',
         backgrounds: backgrounds.get(r.id) || {},
-        noteGrants: access.grants(r.id),
-        fileGrants: fileToolsAccess.grants(r.id),
-        memory: memProfiles.get(r.id) || memory.profile(r.id),
+        noteGrants: noteGrants.get(r.id) || [],
+        fileGrants: fileGrants.get(r.id) || [],
+        memory: memProfiles.get(r.id),
         unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
         piWebApps: !!optionsByRoom.get(r.id)?.pi_webapps,
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
-        diagnosticDisclosures: diagnostics.listDisclosures(30, r.id),
+        diagnosticDisclosures: disclosures.get(r.id) || [],
         original: r.style ? JSON.parse(r.style) : undefined,
-        group: groups.infoForRoom(r.id) || undefined,
+        group: r.groupId ? groups.infoForRoom(r.id) : undefined,
       })),
       comfy: {
         url: media.getConfig().url,
         workflows: media.listWorkflows(),
-        jobs: media.listJobs(),
+        jobs: studioJobs,
         studioDrafts: media.listStudioDrafts(),
         stabilityMatrix: media.getStabilityMatrix(),
         horde: {
@@ -797,9 +813,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       personas: personas.list(),
       filesRevision,
       activeJobs: (() => {
+        const out = [];
+        const activeStudio = studioJobs.filter(j => ['queued','running','waiting','pending'].includes(j.status));
+        const activeApps = tasks.listActive();
+        if (!live.size && !activeApps.length && !activeStudio.length) return assistant.jobs().sort((a,b) => b.at-a.at);
         const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = JSON.parse(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
         const chatRows = new Map(all('SELECT id,room,title FROM chats').map((c) => [c.id, c]));
-        const out = [];
         for (const [chatId, task] of live.entries()) {
           const ch = chatRows.get(chatId);
           const id = task.job || task.comparison || task.queueId || chatId;
@@ -827,8 +846,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           });
         }
         out.push(...assistant.jobs());
-        for (const cj of media.listJobs()) {
-          if (!['queued', 'running', 'waiting', 'pending'].includes(cj.status)) continue;
+        for (const cj of activeStudio) {
           out.push({
             id: cj.id,
             kind: 'comfy',
@@ -842,7 +860,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             at: cj.created || cj.at || Date.now(),
           });
         }
-        for (const vt of tasks.listActive()) {
+        for (const vt of activeApps) {
           out.push({
             id: vt.id,
             kind: 'vault',
@@ -892,6 +910,22 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const labels = tree.labels(chat.id);
     const groups = tests.list(id);
     const runs = tree.runs(id, { compact });
+    let keepIds;
+    if (compact) {
+      keepIds = new Set();
+      const targets = new Map(runs.map((r) => [r.id, r.target]));
+      for (const g of groups) {
+        if (g.parent) keepIds.add(g.parent);
+        for (const c of g.candidates || []) {
+          const target = c.turn || targets.get(c.job);
+          if (target) keepIds.add(target);
+        }
+      }
+      const activeLive = live.get(id);
+      if (activeLive?.target) keepIds.add(activeLive.target);
+    }
+    const {turns, path} = tree.transcript(chat, {compact, pageSize, keepIds});
+    const liveView = views.access(chat);
     const preview = summaryPreview(chat);
     const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
     const consistencyTrials = consistency.listForBranch(id, chat.leaf, chat.contextId);
@@ -906,8 +940,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       chat: withBooks(chat),
       thinking: tree.thinking(chat),
       canvasVersion: canvas.version(chat),
-      liveView: views.access(chat),
-      displayValues: valuesAccess(chat, chat.leaf, views.access(chat).scene),
+      liveView,
+      displayValues: valuesAccess(chat, chat.leaf, liveView.scene),
       characterEdits: edits.list(chat),
       fileProposals: fileToolsAccess.pendingProposals(id),
       piProposals: piAgent.proposalsForChat(id),
@@ -923,22 +957,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ...(compact && { pagedSettings: true, pagedBodies: true, pageSize: clampPageSize(pageSize) }),
       backups: tree.list(id),
       comfyJobs: media.jobsForChat(id),
-      turns: (() => {
-        if (!compact) return tree.transcript(chat);
-        const keepIds = new Set();
-        const targets = new Map(runs.map((r) => [r.id, r.target]));
-        for (const g of groups) {
-          if (g.parent) keepIds.add(g.parent);
-          for (const c of g.candidates || []) {
-            const target = c.turn || targets.get(c.job);
-            if (target) keepIds.add(target);
-          }
-        }
-        const activeLive = live.get(id);
-        if (activeLive?.target) keepIds.add(activeLive.target);
-        return tree.transcript(chat, { compact: true, pageSize, keepIds });
-      })(),
-      extensions: extensions.list(chat, pathTo(id, chat.leaf, chat).map((t) => t.id)),
+      turns,
+      extensions: extensions.list(chat, path),
     };
   }
 

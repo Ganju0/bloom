@@ -58,19 +58,20 @@ function validate(schema, args) {
 }
 
 export function fileAccess({ one, all, run, files, isPaused = () => false }) {
+  function formatGrant({selection, claimed, ...row}) {
+    const files = JSON.parse(selection);
+    return {...row, enabled:!claimed, files, all:Array.isArray(files) && files.includes('*')};
+  }
   function grants(room) {
-    return all(
-      'SELECT revision,chat,scope,mode,selection,claimed FROM file_grants WHERE room=? ORDER BY revision',
-      room,
-    ).map(({ selection, claimed, ...row }) => {
-      const list = JSON.parse(selection);
-      return {
-        ...row,
-        enabled: !claimed,
-        files: list,
-        all: Array.isArray(list) && list.includes('*'),
-      };
-    });
+    return all("SELECT revision,chat,scope,mode,selection,claimed FROM file_grants WHERE room=? ORDER BY revision",room).map(formatGrant);
+  }
+  function grantsByRoom() {
+    const byRoom = new Map();
+    for (const {room, ...row} of all("SELECT room,revision,chat,scope,mode,selection,claimed FROM file_grants ORDER BY revision")) {
+      if (!byRoom.has(room)) byRoom.set(room, []);
+      byRoom.get(room).push(formatGrant(row));
+    }
+    return byRoom;
   }
 
   async function update(chat, { scope, mode = 'propose', files: selected, allFiles, expected }) {
@@ -457,6 +458,7 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
 
   return {
     grants,
+    grantsByRoom,
     update,
     grant,
     claim,

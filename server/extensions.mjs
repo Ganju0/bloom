@@ -238,7 +238,7 @@ export function chatExtensions({ one, all, run }) {
   function list(chat, pathIds = null) {
     const rows = all('SELECT * FROM chat_extensions WHERE chat=?', chat.id);
     const byId = new Map(rows.map((r) => [r.extension_id, r]));
-    const onBranch = pathIds ? new Set(pathIds) : null;
+    const onBranch = pathIds instanceof Set ? pathIds : pathIds ? new Set(pathIds) : null;
 
     return BUILTIN_EXTENSIONS.map((meta) => {
       const row = byId.get(meta.id);

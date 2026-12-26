@@ -191,7 +191,7 @@ export function createMemoryStore({ one, all, run }) {
   function profiles() {
     const map = new Map();
     for (const row of all(
-      'SELECT room, role, memory_enabled, memory_prompt, memory_notices FROM room_profiles',
+      'SELECT r.id AS room, role, memory_enabled, memory_prompt, memory_notices FROM rooms r LEFT JOIN room_profiles ON room=r.id',
     )) {
       const role = row.role === 'assistant' ? 'assistant' : 'character';
       map.set(row.room, {

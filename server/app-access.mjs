@@ -36,13 +36,21 @@ function validate(schema,args) {
 }
 
 export function appAccess({one,all,run,isPaused=()=>false}) {
+  function formatGrant({selection, claimed, ...row}) {
+    const notes = JSON.parse(selection);
+    const allRoom = Array.isArray(notes) && notes.includes('*');
+    return {...row, enabled:!claimed, notes, all:allRoom, write:allRoom};
+  }
   function grants(room) {
-    return all("SELECT revision,chat,scope,selection,claimed FROM app_grants WHERE room=? AND app='notes' ORDER BY revision",room)
-      .map(({selection,claimed,...row})=>{
-        const list=JSON.parse(selection);
-        const allRoom=Array.isArray(list) && list.includes('*');
-        return {...row,enabled:!claimed,notes:list,all:allRoom,write:allRoom};
-      });
+    return all("SELECT revision,chat,scope,selection,claimed FROM app_grants WHERE room=? AND app='notes' ORDER BY revision",room).map(formatGrant);
+  }
+  function grantsByRoom() {
+    const byRoom = new Map();
+    for (const {room, ...row} of all("SELECT room,revision,chat,scope,selection,claimed FROM app_grants WHERE app='notes' ORDER BY revision")) {
+      if (!byRoom.has(room)) byRoom.set(room, []);
+      byRoom.get(room).push(formatGrant(row));
+    }
+    return byRoom;
   }
   function update(chat,{scope,notes,allNotes,expected}) {
     const existing=grants(chat.room);
@@ -194,5 +202,5 @@ export function appAccess({one,all,run,isPaused=()=>false}) {
     }
     return {log,valid,execute};
   }
-  return {grants,update,grant,claim,release,finish,session,activity,receipt};
+  return {grants,grantsByRoom,update,grant,claim,release,finish,session,activity,receipt};
 }

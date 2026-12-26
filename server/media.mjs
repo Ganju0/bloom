@@ -524,18 +524,17 @@ export function createMediaSystem({
     return data;
   }
 
+  function studioAccess(row) {
+    if (row?.enabled == null) return {enabled:true, confirm:false, explicit:false};
+    return {enabled:!!row.enabled, confirm:!!row.confirm, explicit:true};
+  }
   function grant(room) {
-    const row = one('SELECT enabled, confirm FROM comfy_grants WHERE room=?', room);
-    if (!row) return { enabled: true, confirm: false, explicit: false };
-    return { enabled: !!row.enabled, confirm: !!row.confirm, explicit: true };
+    return studioAccess(one('SELECT enabled, confirm FROM comfy_grants WHERE room=?', room));
   }
 
   function grants() {
-    const map = new Map();
-    for (const row of all('SELECT room, enabled, confirm FROM comfy_grants')) {
-      map.set(row.room, { enabled: !!row.enabled, confirm: !!row.confirm, explicit: true });
-    }
-    return map;
+    const rows = all('SELECT r.id AS room,enabled,confirm FROM rooms r LEFT JOIN comfy_grants ON room=r.id');
+    return new Map(rows.map(row => [row.room, studioAccess(row)]));
   }
 
   function isComfyReady() {

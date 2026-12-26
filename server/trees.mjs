@@ -123,14 +123,16 @@ export function trees({ one, all, run, tests }) {
 
   function rememberDescendant(chatId, leafId) {
     if (!leafId) return;
-    const seen = new Set([leafId]);
-    let row = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, leafId);
-    let cur = row?.parent;
-    while (cur && !seen.has(cur)) {
-      seen.add(cur);
-      run('INSERT OR REPLACE INTO branch_descendants(turn,leaf) VALUES(?,?)', cur, leafId);
-      cur = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, cur)?.parent;
-    }
+    // UNION bounds traversal even if an imported parent chain has a cycle.
+    // Only ancestors in this chat can acquire a preferred descendant.
+    run(`WITH RECURSIVE path(id,parent) AS (
+      SELECT id,parent FROM turns WHERE chat=? AND id=?
+      UNION SELECT t.id,t.parent FROM turns t JOIN path p ON p.parent=t.id WHERE t.chat=?
+    )
+    INSERT INTO branch_descendants(turn,leaf)
+      SELECT id,? FROM path WHERE id<>?
+      ON CONFLICT(turn) DO UPDATE SET leaf=excluded.leaf WHERE leaf<>excluded.leaf`,
+      chatId, leafId, chatId, leafId, leafId);
   }
 
   function isDescendant(chatId, ancestorId, candidateId) {
@@ -259,7 +261,7 @@ export function trees({ one, all, run, tests }) {
         hydrate.add(pathList[pathList.length - limit - 1]);
       }
     }
-    return turns.map(({ ownHead, ...turn }) => {
+    const resolvedTurns = turns.map(({ ownHead, ...turn }) => {
       const resolved = resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead);
       if (!hydrate || hydrate.has(turn.id)) return resolved;
       const fullContent = resolved.content || '';
@@ -276,6 +278,7 @@ export function trees({ one, all, run, tests }) {
         ...(hasCanvas && { hasCanvas: true }),
       };
     });
+    return {turns: resolvedTurns, path};
   }
 
   function turnPage(chat, ids) {
@@ -295,11 +298,15 @@ export function trees({ one, all, run, tests }) {
       ...unique,
     );
     if (!rows.length) return [];
-    const allParents = new Map(
-      all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map((r) => [r.id, r.parent]),
-    );
+    // Branch membership only matters for a turn whose revision can differ.
+    // Most page reads need no full path at all.
     const path = new Set();
-    for (let id = chat.leaf; id && !path.has(id); id = allParents.get(id)) path.add(id);
+    if (rows.some(t => t.ownHead || chat.revisions?.[t.id])) {
+      const parents = new Map(
+        all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map(r => [r.id, r.parent]),
+      );
+      for (let id = chat.leaf; id && !path.has(id); id = parents.get(id)) path.add(id);
+    }
     return rows.map(({ ownHead, ...turn }) =>
       resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead),
     );
@@ -308,22 +315,22 @@ export function trees({ one, all, run, tests }) {
   function turnBodiesBefore(chat, beforeId, limit = DEFAULT_MESSAGE_PAGE_SIZE) {
     const parsedLimit = Math.floor(Number(limit));
     const cap = Math.max(1, Math.min(100, Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : DEFAULT_MESSAGE_PAGE_SIZE));
-    const parents = new Map(
-      all('SELECT id,parent FROM turns WHERE chat=?', chat.id).map((r) => [r.id, r.parent]),
-    );
-    if (!beforeId || !parents.has(beforeId)) {
-      return { turns: [], hasMore: false, nextBefore: null };
-    }
+    if (!beforeId) return {turns: [], hasMore: false, nextBefore: null};
+    const ancestors = all(`WITH RECURSIVE page(id,parent,depth) AS (
+      SELECT id,parent,0 FROM turns WHERE chat=? AND id=?
+      UNION ALL SELECT t.id,t.parent,p.depth+1 FROM page p JOIN turns t ON t.id=p.parent
+        WHERE t.chat=? AND p.depth<?
+    ) SELECT id FROM page WHERE depth>0 ORDER BY depth`, chat.id, beforeId, chat.id, cap+1);
     const batch = [];
     const seen = new Set([beforeId]);
-    let cur = parents.get(beforeId);
-    while (cur && !seen.has(cur) && batch.length < cap) {
-      seen.add(cur);
-      batch.push(cur);
-      cur = parents.get(cur);
+    let hasMore = false;
+    for (const {id} of ancestors) {
+      if (seen.has(id)) break;
+      if (batch.length === cap) { hasMore = true; break; }
+      seen.add(id);
+      batch.push(id);
     }
     batch.reverse();
-    const hasMore = !!(cur && !seen.has(cur));
     const turns = batch.length ? turnPage(chat, batch) : [];
     return {
       turns,
@@ -335,11 +342,8 @@ export function trees({ one, all, run, tests }) {
   function searchTurns(chat, query, limit = 200) {
     const needle = String(query || '').trim().toLowerCase();
     if (!needle) return { total: 0, matches: [] };
-    const full = transcript(chat, { compact: false });
+    const {turns: full, path: active} = transcript(chat);
     const labelMap = labels(chat.id) || {};
-    const parents = new Map(full.map((t) => [t.id, t.parent]));
-    const active = new Set();
-    for (let id = chat.leaf; id && !active.has(id); id = parents.get(id)) active.add(id);
     const matches = [];
     let total = 0;
     for (let i = 0; i < full.length; i++) {
