@@ -6,7 +6,7 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   await core.action('connect', { name: 'Test', url: 'https://desktop.invalid/v1' });
   const { id: chat, room } = core.state().chats[0];
   await p.setViewportSize({ width: 320, height: 640 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.waitForSelector('.composer textarea');
   await p.evaluate(room => {
     localStorage.setItem('bloom-a.appearance', JSON.stringify({

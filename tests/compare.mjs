@@ -15,7 +15,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   ])
     await core.action('saveCustomModel', { name, connection, model, tuning: { temperature } });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const tap = (name, root = p) => root.getByRole('button', { name, exact: true }).first().tap();
   const dialog = p.getByRole('dialog');
   const prompt = 'What did they find under the pier?';
@@ -165,7 +165,7 @@ export async function checkRegens(p, core, requests, shot, story) {
     tuning: { temperature: 0.82 },
   });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const tap = (name, root = p) => root.getByRole('button', { name, exact: true }).first().tap();
   const compose = p.locator('.composer textarea').first();
   const dialog = p.getByRole('dialog');

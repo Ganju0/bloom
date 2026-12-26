@@ -53,7 +53,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
 
   // 1. Phone 320px: save Room default palette (Catppuccin) and Room default wallpaper
   await page.setViewportSize({ width: 320, height: 660 });
-  await page.goto('https://127.0.0.1:3003/');
+  await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
   // Open Settings -> Theme (defaults to Room default)

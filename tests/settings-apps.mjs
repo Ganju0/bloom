@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function checkSettingsApps(p, shot) {
   // 1. Desktop (1280px): open Settings -> Apps, inspect built-in tool, pause/resume, register & remove custom tool
   await p.setViewportSize({ width: 1280, height: 800 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.waitForSelector('nav.taskbar');
   await p.getByRole('button', { name: 'Apps', exact: true }).click();
   await p.locator('.pop').getByRole('button', { name: 'Settings', exact: true }).first().click();

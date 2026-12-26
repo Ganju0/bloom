@@ -125,7 +125,7 @@ export async function checkOvisTyping(p) {
           turns = transcript(count);
           streaming = stream;
           revision = 0;
-          await p.goto('https://127.0.0.1:3003/');
+          await p.goto('/');
           await p.locator('.composer textarea').last().waitFor();
           if (width === 390) await click('Home');
           await click('Ovis');

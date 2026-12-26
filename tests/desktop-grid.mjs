@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 export async function checkDesktopGrid(p, shot) {
   await p.setViewportSize({ width: 1280, height: 800 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.waitForSelector('nav.taskbar');
 
   // Open 4 distinct desktop app windows via Apps launcher

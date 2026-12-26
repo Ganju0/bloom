@@ -7,7 +7,7 @@ export async function checkBackup(p,core,shot,waitForPage) {
   const second = await core.action('backupTree',{chat});
   const before = core.thread(chat);
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home');
   await click('Chats');
   await click('Stats');

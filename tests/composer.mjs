@@ -43,7 +43,7 @@ export async function checkComposer(p, core, story, requests, shot) {
     provider: 'compatible',
   });
   const chat = core.state().chats[0].id;
-  const url = 'https://127.0.0.1:3003/';
+  const url = '/';
   const viewport = (width, height) => p.setViewportSize({ width, height });
   const input = p.locator('[data-pane=first] .composer textarea');
   const stream = p.locator('[data-pane=first] .stream');

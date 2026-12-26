@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-type Draft = { text: string; image?: Blob; revision?: string; warning?: string };
+type Draft = { text: string; image?: Blob; savingImage?: boolean; revision?: string; warning?: string };
 const memoryOnly = 'Draft recovery is unavailable. Keep this tab open until you send.';
 const changedElsewhere = 'Another tab changed this draft. Copy your edits before reloading.';
 const pendingKey = (chat: string) => 'bloom-a.pending.' + chat;
@@ -43,12 +43,22 @@ async function read(chat: string): Promise<Draft> {
     const tx = db.transaction(['drafts', 'images']);
     const header = tx.objectStore('drafts').get(chat);
     const image = tx.objectStore('images').get(chat);
-    tx.oncomplete = () => resolve({ text: '', ...header.result, image: image.result });
+    tx.oncomplete = () => {
+      const stored = image.result;
+      // Older clients wrote the Blob itself. Keep those attachments readable.
+      const restored = stored?.bytes instanceof ArrayBuffer
+        ? new Blob([stored.bytes], {type: stored.type}) : stored;
+      resolve({ text: '', ...header.result, image: restored });
+    };
     tx.onabort = () => reject(tx.error);
   });
 }
 
 async function write(chat: string, previous: Draft, draft: Draft) {
+  // Some WebKit stores reject File and Blob. Convert once per new attachment,
+  // before opening a transaction so the browser cannot auto-commit mid-read.
+  const attachment = draft.image && previous.image !== draft.image
+    ? {type:draft.image.type, bytes:await draft.image.arrayBuffer()} : undefined;
   const db = await storage();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(['drafts', 'images'], 'readwrite');
@@ -69,7 +79,7 @@ async function write(chat: string, previous: Draft, draft: Draft) {
       }
       drafts.put({ text: draft.text, revision: draft.revision }, chat);
       if (previous.image !== draft.image) {
-        if (draft.image) images.put(draft.image, chat);
+        if (attachment) images.put(attachment, chat);
         else images.delete(chat);
       }
     };
@@ -80,7 +90,7 @@ export function useDrafts(first?: string, second?: string) {
   const [items, setItems] = useState<Record<string, Draft>>({});
   const latest = useRef<Record<string, Draft>>({});
   const loading = useRef(new Set<string>());
-  const pending = useRef(new Map<string, Set<Draft>>());
+  const pending = useRef(new Map<string, {base:Draft; writing:Draft}>());
   useEffect(() => {
     function preserve(event: PageTransitionEvent) {
       if (event.persisted) return;
@@ -88,7 +98,7 @@ export function useDrafts(first?: string, second?: string) {
         const draft = latest.current[chat];
         if (draft.warning) continue;
         try {
-          const bases = Array.from(writes, (before) => before.revision);
+          const bases = [writes.base.revision, writes.writing.revision];
           sessionStorage.setItem(
             pendingKey(chat),
             JSON.stringify({ bases, text: draft.text, removeImage: !draft.image }),
@@ -122,25 +132,36 @@ export function useDrafts(first?: string, second?: string) {
     }
   }, [first, second]);
 
+  // One writer per chat. Coalesce keystrokes that arrive during a write.
+  // Re-check the stored revision on each commit, including after a file read.
+  async function persist(chat: string, base: Draft) {
+    try {
+      for (;;) {
+        const writing = latest.current[chat];
+        pending.current.set(chat, {base, writing});
+        await write(chat, base, writing);
+        const current = latest.current[chat];
+        if (current.savingImage && current.image === writing.image)
+          publish(chat, {...current, savingImage:false});
+        if (current.revision === writing.revision) break;
+        base = writing;
+      }
+    } catch (error) {
+      const warning = error instanceof Error && error.message === changedElsewhere ? changedElsewhere : memoryOnly;
+      publish(chat, {...latest.current[chat], savingImage:false, warning});
+    } finally {
+      pending.current.delete(chat);
+    }
+  }
+
   function update(chat: string, fields: Partial<Pick<Draft, 'text' | 'image'>>) {
     const previous = latest.current[chat];
     if (!previous) return;
     const draft = { ...previous, ...fields };
+    if (draft.image !== previous.image) draft.savingImage = !!draft.image && !previous.warning;
     draft.revision = draft.text || draft.image ? crypto.randomUUID() : undefined;
     publish(chat, draft);
-    if (previous.warning) return;
-    const writes = pending.current.get(chat) ?? new Set<Draft>();
-    writes.add(previous);
-    pending.current.set(chat, writes);
-    write(chat, previous, draft)
-      .catch((error) => {
-        const warning = error?.message === changedElsewhere ? changedElsewhere : memoryOnly;
-        publish(chat, { ...latest.current[chat], warning });
-      })
-      .finally(() => {
-        writes.delete(previous);
-        if (!writes.size) pending.current.delete(chat);
-      });
+    if (!previous.warning && !pending.current.has(chat)) void persist(chat, previous);
   }
   function accepted(chat: string, sent: Draft) {
     // The sender might already be writing the next message when the host replies.

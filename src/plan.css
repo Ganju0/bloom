@@ -278,6 +278,8 @@ main[data-glass] .glass.window:has(.planLayout) {
   border-bottom: 1px solid var(--plan-line);
 }
 .planFiles label.planPicker {
+  /* Native selects can report the full filename as scrollable overflow in WebKit. */
+  overflow: clip;
   flex: 1;
   min-width: 0;
   flex-direction: row;

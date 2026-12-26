@@ -6,7 +6,7 @@ export async function checkFavorites(p,core,shot) {
   const change = starred => core.action('modelFavorite',{ref,starred});
   await change(true);
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const click = name => p.getByRole('button',{name,exact:true}).first().click();
   await click('Home');
   await click('Models');
@@ -91,7 +91,7 @@ export async function checkFavorites(p,core,shot) {
   const visible = await models.evaluateAll(rows => {
     const pane = rows[0].closest('.results');
     const row = rows.find(el => Math.abs(el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100) < 32);
-    return {name:row.innerText, scroll:pane.scrollTop};
+    return {name:row.innerText.trim(), scroll:pane.scrollTop};
   });
   assert.ok(visible.scroll > 0);
   await inspect(visible.name);

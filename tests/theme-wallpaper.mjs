@@ -11,7 +11,7 @@ export async function checkThemeWallpaper(page, core, shot) {
 
   // 1. Phone 320px: Theme presets + Wallpaper Gallery picker + independent crop/fit
   await page.setViewportSize({ width: 320, height: 660 });
-  await page.goto('https://127.0.0.1:3003/');
+  await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
   // Open Settings -> Theme

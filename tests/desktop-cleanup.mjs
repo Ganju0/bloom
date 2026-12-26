@@ -15,7 +15,7 @@ export async function checkDesktopCleanup(p, core, shot) {
     return win;
   }
   await p.setViewportSize({ width: 1920, height: 1080 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const win = await open('Characters');
   await click(win, 'Maximize Characters');
   await p.waitForTimeout(300);

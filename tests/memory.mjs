@@ -81,7 +81,7 @@ export async function checkMemory(p, core, shot, waitForPage) {
     key: '',
   });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.phone').waitFor();
 
   // Open Characters -> Edit Sakura -> Memory tab on phone width.

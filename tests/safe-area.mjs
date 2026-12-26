@@ -9,7 +9,7 @@ export async function checkSafeArea(p, shot) {
   const landscape = { width: 844, height: 390, insets: { top: 0, bottom: 21, left: 47, right: 47 } };
 
   await p.setViewportSize(native);
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const phone = p.locator('main.phone');
   const nav = phone.locator('nav.mobile');
   const composer = phone.locator('.composer textarea');

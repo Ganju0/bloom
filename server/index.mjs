@@ -55,8 +55,13 @@ export function app({
   reports,
   diagnostics = false,
   ovis, agentOptions,
+  readSystem = systemInfo,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
+  // Polling clients can share a running hardware probe. Always retry on the
+  // next read after it settles, including if the host utility failed.
+  let probe;
+  const systemSnapshot = () => probe ??= Promise.resolve().then(readSystem).finally(() => { probe = undefined; });
   const events = eventStream();
   const core = createCore(join(directory, 'bloom.db'), {
     starters,
@@ -342,7 +347,7 @@ else ready();
         if (out.error) return json({ error: out.error }, out.status || 400);
         return json(out);
       }
-      if (path === '/api/system') return json(await systemInfo());
+      if (path === '/api/system') return json(await systemSnapshot());
       if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, null))) return;
       if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, null)))
         return;

@@ -14,7 +14,7 @@ export async function checkPages(p, core, shot, waitForPage) {
   }
   const leaf = core.thread(chat).chat.leaf;
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const earlier = p.locator('.loadEarlier');
   await earlier.waitFor();
   const articles = p.locator('.stream article');

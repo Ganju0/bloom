@@ -5,7 +5,7 @@ import { writeCharx, readCharx } from '../server/charx.mjs';
 export async function checkCharx(p, core, shot, waitForPage, fixture) {
   const click = name => p.getByRole('button',{name,exact:true}).first().click();
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home'); await click('Characters');
   const bytes = writeCharx({name:'Archive',first_mes:'Restored greeting'},Buffer.from(fixture.portrait,'base64'),new Map());
   await p.getByLabel('Import JSON, PNG or CHARX').setInputFiles({name:'card.charx',mimeType:'application/zip',buffer:bytes});

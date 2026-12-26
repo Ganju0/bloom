@@ -17,6 +17,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
   const input = dialog.getByLabel('Ask Bloom assistant');
   const phone = width => page.setViewportSize({ width, height: width === 320 ? 640 : 844 });
   const fits = async () => {
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
     const layout = await dialog.evaluate(el => {
       const box = el.getBoundingClientRect();
       const controls = [...el.querySelectorAll('button, input, select')];
@@ -40,7 +41,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
   };
   const intro = process.env.CHECK_POPUP === 'SAKURA';
   await phone(320);
-  await page.goto('https://127.0.0.1:3003/');
+  await page.goto('/');
   await page.locator('.gripAsk').tap();
   await button('Up the hill').tap();
   await dialog.getByText(/castle beyond/).waitFor();
@@ -60,7 +61,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
 
   // Desktop 1280x800 check
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.goto('https://127.0.0.1:3003/');
+  await page.goto('/');
   await page.waitForSelector('.popupAssistantTrigger');
 
   // Open via Alt+K keyboard shortcut

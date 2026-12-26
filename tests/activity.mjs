@@ -59,7 +59,7 @@ export async function checkActivity(p, core, shot, requests) {
   await core.action('comfyGrant', { room, enabled: true, confirm: true });
 
   await p.setViewportSize({ width: 320, height: 568 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await tap('Home');
   await tap('Settings');
 

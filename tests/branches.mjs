@@ -79,7 +79,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   const dialog = p.getByRole('dialog', { name: 'Alternatives' });
   const results = dialog.locator('.results');
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await counter.waitFor();
   assert.equal(await p.locator('.alternatesBottom, .altFoot').count(), 0);
   assert.equal(await p.locator('.stream > article').last().locator('.alternates').count(), 1);

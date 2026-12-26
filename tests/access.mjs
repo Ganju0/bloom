@@ -53,7 +53,7 @@ export async function checkAccess(p, core, shot, waitForPage) {
   await core.action('hordeConfig', { enabled: true, skipCheck: true, baseUrl: 'https://horde.invalid/api/v2' });
 
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await tap('Home');
   await tap('Settings');
   await waitForPage('AI Access');

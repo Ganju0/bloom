@@ -19,7 +19,7 @@ export async function checkTextExport(p,core,shot,waitForPage) {
   let downloads = 0;
   p.on('download',()=>downloads++);
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home'); await click('Chats'); await click('Stats'); await waitForPage('Stats');
   const row = p.locator('.window:visible .chatExports');
   const dialog = p.getByRole('dialog',{name:'Export path as text'});

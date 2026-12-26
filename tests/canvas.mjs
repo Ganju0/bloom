@@ -49,7 +49,7 @@ export async function checkCanvas(p,core,shot,requests) {
   };
   await core.action('connect',{name:'Test',url:'https://canvas.invalid/v1'});
   await p.setViewportSize({width:390,height:844});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await input.fill('Make me a dice roller');
   await tap('Send');
   await tap('Roll a d20');

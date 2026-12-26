@@ -65,7 +65,7 @@ export async function checkStreamPerf(p, core, story, shots) {
   for (const mode of ['phone', 'split', 'background']) {
     const active = mode === 'background' ? other : chat;
     await p.setViewportSize(mode === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 });
-    await p.goto('https://127.0.0.1:3003/');
+    await p.goto('/');
     await input.fill('Retain this draft');
     if (mode === 'split') {
       await click('Split chat');

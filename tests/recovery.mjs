@@ -15,7 +15,7 @@ export async function checkRecovery(p, core, story, requests, shot) {
     await button('Stop reply').waitFor({ state: 'hidden' });
   };
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await input.fill('What did the owl see?');
   await button('Send').tap();
   // This laptop gets one snapshot and no live events. The Stop response

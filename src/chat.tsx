@@ -100,6 +100,7 @@ export type ChatProps = {
   draft: string;
   restoring: boolean;
   draftWarning?: string;
+  savingImage?: boolean;
   image?: Blob;
   attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
@@ -1128,6 +1129,7 @@ export function ChatPane(props: ChatProps) {
       prepend.current = null;
     } else if (el && stick.current) {
       el.scrollTop = el.scrollHeight;
+      readingTop.current = el.scrollTop;
     } else if (el && el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70) {
       stick.current = true;
       setStuck(true);
@@ -1142,6 +1144,7 @@ export function ChatPane(props: ChatProps) {
       // Also covers visualViewport changes, the keyboard and the phone sheet.
       lastSize.current = { w: el.clientWidth, h: el.clientHeight };
       el.scrollTop = stick.current ? el.scrollHeight : readingTop.current;
+      if (stick.current) readingTop.current = el.scrollTop;
       if (el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70 && !stick.current) {
         stick.current = true;
         setStuck(true);
@@ -1723,11 +1726,13 @@ export function ChatPane(props: ChatProps) {
           ref={stream}
           onScroll={(e) => {
             const el = e.currentTarget;
-            if (
-              el.clientHeight > 60 &&
-              el.clientWidth === lastSize.current.w &&
-              el.clientHeight === lastSize.current.h
-            ) {
+            // WebKit can deliver the first upward scroll before reporting the
+            // status bar resize. Preserve an actual move away from the bottom,
+            // while ignoring a keyboard resize that only changes the gap.
+            const sameWidth = el.clientWidth === lastSize.current.w;
+            const movedUp = stick.current && el.scrollTop < readingTop.current - 70 &&
+              el.scrollHeight - el.scrollTop - Math.max(el.clientHeight, lastSize.current.h) > 70;
+            if (el.clientHeight > 60 && sameWidth && (el.clientHeight === lastSize.current.h || movedUp)) {
               readingTop.current = el.scrollTop;
               const nextStick = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
               // Following a checkpoint fires scroll too. Only update the button when its state changes.
@@ -1981,8 +1986,10 @@ export function ChatPane(props: ChatProps) {
       )}
       {p.image && imageURL && (
         <div className="status">
-          <img width={50} height={44} src={imageURL} alt="Image preview" />
-          <span>Image attached</span>
+          {p.savingImage ? <span>Saving image…</span> : <>
+            <img width={50} height={44} src={imageURL} alt="Image preview" />
+            <span>Image attached</span>
+          </>}
           <i />
           <Btn icon="X" label="Remove image" run={() => p.attach()} />
         </div>

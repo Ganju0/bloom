@@ -32,7 +32,7 @@ export async function checkLinks(p,core,shot,requests){
   const receiver=p.frameLocator('.standaloneHtml iframe[title="Coast map"]');
   const panel=p.locator('.window:visible .linkPanel');
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.phone').waitFor();
   await button('Home').tap();
   await button('Sealed letter').tap();

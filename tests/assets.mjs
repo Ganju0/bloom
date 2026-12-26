@@ -9,7 +9,7 @@ export async function checkAssets(p, core, shot, waitForPage) {
   const requests = [];
   p.on('request', req => { if (req.url().startsWith('https://example.invalid/')) requests.push(req.url()); });
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home'); await click('Characters'); await click('Edit Artwork');
   await click('Data'); await waitForPage('Data');
   await click('Add asset');

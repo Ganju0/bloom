@@ -22,7 +22,7 @@ export async function checkDevice(p, core, shot, directory, shots) {
       el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1));
   };
   await view(390);
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button(nav,'Home').click();
   await button(p,'Diagnostics').first().click();
   await button(app,'Run checks').waitFor();
@@ -123,14 +123,14 @@ export async function checkDevice(p, core, shot, directory, shots) {
   assert.equal(await field.inputValue(),'');
   assert.equal(await app.getByText('Device report').count(),0);
   // An ordinary launch never advertises Diagnostics. A URL opt-in has no host access.
-  await p.route(/^https:\/\/127\.0\.0\.1:3003\/(?:\?diagnostics=1)?$/,route=>route.fulfill({
+  await p.route(url=>url.pathname==='/' && (!url.search || url.search==='?diagnostics=1'),route=>route.fulfill({
     contentType:'text/html',body:readFileSync('public/index.html','utf8'),
   }));
   await view(390);
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button(nav,'Home').click();
   assert.equal(await button(p,'Diagnostics').count(),0);
-  await p.goto('https://127.0.0.1:3003/?diagnostics=1');
+  await p.goto('/?diagnostics=1');
   await button(nav,'Home').click();
   await button(p,'Diagnostics').first().click();
   await button(app,'Run checks').click();

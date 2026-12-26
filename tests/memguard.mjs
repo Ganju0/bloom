@@ -6,7 +6,7 @@ export async function checkMemoryConflict(p, core, shot, waitForPage) {
   const {entry} = await core.action('memoryAdd',{room:room.id,content:'Before'});
   const base = {room:room.id,id:entry.id,expectedUpdated:entry.updatedAt};
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home'); await click('Characters'); await click('Edit '+room.card.name);
   await click('Memory'); await waitForPage('Memory');
   await click('Edit memory');

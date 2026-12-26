@@ -19,7 +19,7 @@ export async function checkFiles(p,core,shot) {
     }
   };
   await p.setViewportSize({width:390,height:844});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button('Home').tap();
   await button('Files').tap();
   await app.getByText(/shared across all rooms/).waitFor();
@@ -71,7 +71,7 @@ export async function checkFiles(p,core,shot) {
   const laptop=await p.context().newPage();
   laptop.setDefaultTimeout(4000);
   await laptop.setViewportSize({width:1366,height:820});
-  await laptop.goto('https://127.0.0.1:3003/');
+  await laptop.goto('/');
   await laptop.getByRole('button',{name:'Apps',exact:true}).waitFor();
   if(!await laptop.locator('.fileApp').isVisible()) {
     await laptop.getByRole('button',{name:'Apps',exact:true}).click();

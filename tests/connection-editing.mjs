@@ -9,7 +9,7 @@ export async function checkConnectionEditing(page, core, shot) {
   });
 
   await page.setViewportSize({ width: 320, height: 660 });
-  await page.goto('https://127.0.0.1:3003/');
+  await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
   // Open Models app -> verify top-level Add API action is visible on Models tab at 320px

@@ -17,7 +17,7 @@ export async function checkOvisTools(p, shot, snapshot, conversations) {
   ];
   conversations.p1={source:'codex-transcript',turns};
   await p.setViewportSize({width:390,height:844});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   const button=name=>p.getByRole('button',{name,exact:true}).first();
   await button('Home').click();
   await button('Ovis').click();

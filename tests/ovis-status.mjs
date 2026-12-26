@@ -12,7 +12,7 @@ export async function checkOvisStatus(p,shot,snapshot,conversations) {
     if (req.url().includes('/api/ovis/read?')) reads.push(req.url());
   });
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button('Home').click();
   await button('Ovis').click();
   await p.locator('.ovisChat').getByText('Done already.').waitFor();

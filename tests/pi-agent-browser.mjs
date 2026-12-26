@@ -89,7 +89,7 @@ export async function checkPiAgent(p, core, shot) {
 
   // Desktop 1280x820 check
   await p.setViewportSize({ width: 1280, height: 820 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.composer textarea').waitFor();
 
   // Type a background chat draft so we can confirm Pi Agent leaves it intact
@@ -314,9 +314,11 @@ async function checkPiWorkspace(page, core, root, shot) {
   const input = root.getByLabel('Message Pi Agent');
   const session = root.getByLabel('Pi session', { exact: true });
   const navigation = button('Back to Pi conversation');
+  const before = await session.inputValue();
   await button('New session').click();
   await page.setViewportSize({ width: 390, height: 844 });
   await input.fill('Make a route and a menu');
+  assert.notEqual(await session.inputValue(), before, 'First draft belongs to the new Pi session');
   await button('Send').click();
   await root.getByText('Canvas ready', { exact: true }).waitFor();
   const route = root.locator('.piCanvas[aria-label="Route Canvas"]');

@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 export async function checkAgents(p,shot,fixture) {
-  const base='https://127.0.0.1:3003/';
+  const base='/';
   const button=(name,page=p)=>page.getByRole('button',{name,exact:true}).first();
   const state=(text,page=p)=>page.locator('.agentStatus').getByText(text,{exact:true}).waitFor();
   const editor=p.locator('.agentApp .ovisComposer textarea');
@@ -101,6 +101,7 @@ export async function checkAgents(p,shot,fixture) {
   await app.getByRole('region',{name:'Codex limits'}).waitFor({state:'hidden'});
   for (const width of [768,1280,1920]) {
     await p.setViewportSize({width,height:860});
+    await p.locator('main.phone').waitFor({state:'hidden'});
     if (await button('Maximize Agents').isVisible()) await button('Maximize Agents').click();
     await button('Start Codex').waitFor();
     await button('New session').waitFor({state:'hidden'});
@@ -276,6 +277,7 @@ export async function checkAgents(p,shot,fixture) {
   await app.getByText('Question 1',{exact:true}).waitFor();
   for (const width of [768,1280,1920]) {
     await p.setViewportSize({width,height:860});
+    await p.locator('main.phone').waitFor({state:'hidden'});
     if (await button('Maximize Agents').isVisible()) await button('Maximize Agents').click();
     await check('history-'+width);
   }

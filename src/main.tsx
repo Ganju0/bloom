@@ -2527,6 +2527,7 @@ function Bloom() {
         draft={draft?.text ?? ''}
         restoring={!draft}
         draftWarning={draft?.warning}
+        savingImage={draft?.savingImage}
         image={draft?.image}
         attach={(image) => drafts.update(key, { image })}
         setDraft={(text) => drafts.update(key, { text })}
@@ -2670,7 +2671,7 @@ function Bloom() {
     '--width': width + 'px',
     '--stage':
       mobile && sheet === 'half'
-        ? 'calc(100% - var(--sheet-height, 50%))'
+        ? 'calc(100% - ' + (sheetHeight || '50%') + ')'
         : mobile
           ? 'calc(100% - 24px)'
           : '100%',

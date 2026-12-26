@@ -47,7 +47,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
     }),
   );
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.fill('Where did the train stop?');
   await openQuick();
   const quick = p.locator('.samplerQuick');

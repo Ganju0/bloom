@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function checkSettings(p, shot) {
   const button = (scope, name) => scope.getByRole('button', { name, exact: true });
   await p.setViewportSize({width: 1280, height: 800});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button(p.locator('nav.taskbar'), 'Apps').click();
   await button(p.locator('.pop'), 'Settings').first().click();
   const win = p.locator('.window').last();

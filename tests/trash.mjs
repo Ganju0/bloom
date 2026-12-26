@@ -4,7 +4,7 @@ export async function checkTrash(p, core, shot, waitForPage) {
   const click = name => p.getByRole('button',{name,exact:true}).first().click();
   const {room} = await core.action('room',{name:'Recovered',greeting:'Welcome back'});
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await click('Home'); await click('Characters'); await click('Edit Recovered');
   await click('Data'); await waitForPage('Data');
   p.once('dialog', d => d.accept());

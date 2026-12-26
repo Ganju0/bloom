@@ -30,7 +30,7 @@ export async function checkCharacter(p,core,shot,fixture) {
   await core.action('connect',{name:'Test',url:'https://character.invalid/v1'});
   const room=core.state().rooms[0].id;
   await p.setViewportSize({width:390,height:844});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await tap('Home');await tap('Characters');await tap('Edit Sakura');
   await tap('Change Phone wallpaper');
   await p.locator('.artPicker input').setInputFiles({name:'sakura.jpg',mimeType:'image/jpeg',buffer:Buffer.from(fixture.portrait,'base64')});

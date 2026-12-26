@@ -185,7 +185,7 @@ async function measurePhoneTargets(p, label) {
 export async function checkHorde(p, core, shot, waitForPage) {
   // 1. Phone viewport (390x844)
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.phone').waitFor();
   await p.getByRole('button', { name: 'Home', exact: true }).tap();
   await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
@@ -244,6 +244,9 @@ export async function checkHorde(p, core, shot, waitForPage) {
   assert.ok(generateBefore && generateBefore.y >= 0 && generateBefore.y + generateBefore.height <= 844);
   await p.getByRole('button', { name: 'Generate on AI Horde' }).click();
   await createPage.getByText(/Queue #12/).waitFor({ timeout: 8000 });
+  // Chromium can scroll the clicked button to its natural position, next
+  // to the previous output. Re-establish the same mid-form test position.
+  await createPage.evaluate((el, top) => { el.scrollTop = top; }, scrolled.top);
   const sticky = await p.evaluate(() => {
     const page = document.querySelector('.mediaStudio .page:not([inert])');
     const bar = page.querySelector('.hordeActionBar');

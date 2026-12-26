@@ -33,7 +33,7 @@ export async function checkChatTrash(p, core, shot, waitForPage) {
   };
 
   await p.setViewportSize({width:320,height:660});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await active(chat);
   const input=p.locator('.composer textarea');
   await input.fill('Keep this frequency');

@@ -23,7 +23,7 @@ export async function checkOvisArrival(p, shot, snapshot) {
   const start = async width=>{
     full = false;
     await p.setViewportSize({width,height:width===390?844:761});
-    await p.goto('https://127.0.0.1:3003/');
+    await p.goto('/');
     if (width===390) await button('Home').click();
     await button('Ovis').click();
     await chat.getByText('Still working.').waitFor();
@@ -95,7 +95,7 @@ export async function checkOvisArrival(p, shot, snapshot) {
 
   // Leave the phone's editor focused as ordinary polling replaces an excerpt.
   full=false;
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button('Home').click();
   await button('Ovis').click();
   await chat.getByText('Still working.').waitFor();

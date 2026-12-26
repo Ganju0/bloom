@@ -43,6 +43,11 @@ export async function checkViews(p,core,shot,requests) {
       await screen(width);
       await p.locator(selector).first().waitFor();
       if(name==='scene') {
+        const view=width<=640?'mobile':'desktop';
+        await p.waitForFunction(view=>{
+          const image=document.querySelector('.liveView [data-block="banner"] img');
+          return image && new URL(image.src).searchParams.get('view')===view;
+        },view);
         const src=new URL(await pane.locator('[data-block="banner"] img').evaluate(img=>img.src));
         assert.equal(src.searchParams.get('scope'),'chat');
         assert.equal(src.searchParams.get('chat'),chat.id);
@@ -71,7 +76,7 @@ export async function checkViews(p,core,shot,requests) {
   for(const view of ['mobile','desktop'])
     await core.action('wallpaper',{scope:'chat',room:room.id,chat:chat.id,view,mediaId:media.id});
   await screen(390);
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await tap('Chat menu');
   assert.equal(await p.getByRole('button',{name:'Live view',exact:true}).count(),0,'Live view button must stay hidden in Chat menu when no view is hidden');
   await tap('Restore chat theme');

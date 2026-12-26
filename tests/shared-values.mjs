@@ -150,7 +150,7 @@ export async function checkValues(p, core, shot) {
   const chat = core.state().chats.find((c) => c.room === room.id);
   await core.action('desktopDecoration', { room: room.id, chat: chat.id, scope: 'chat', html: decorationHtml });
   await screen(320);
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.waitForSelector('.composer textarea');
   // A fresh tab offers previously saved chat HTML without auto-launching it.
   assert.equal(await p.locator('iframe.decoration').count(),0);

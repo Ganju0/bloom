@@ -25,7 +25,7 @@ export async function checkNoteDrafts(p,core,shot) {
     if (request.postData()?.includes('Tab only')) sent=true;
   });
   await p.setViewportSize({width:320,height:568});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await open();
   await select.selectOption(note.id);
   const settle = () => p.evaluate(() => new Promise(resolve =>

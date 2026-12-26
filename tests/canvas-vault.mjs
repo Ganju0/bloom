@@ -88,7 +88,7 @@ export function canvasVaultReply(request) {
 export async function checkCanvasVault(p, core, shot) {
   await core.action('connect', { name: 'Test', url: 'https://canvas.invalid/v1' });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.phone').waitFor();
 
   // Send a message to receive the interactive HTML canvas
@@ -184,7 +184,7 @@ export async function checkCanvasVault(p, core, shot) {
   await menu.getByRole('menuitem', { name: 'Full screen' }).tap();
   await p.locator('.window.fullscreen').waitFor();
   const fsPhone = await p.locator('.window.fullscreen').boundingBox();
-  assert.ok(fsPhone && fsPhone.x === 0 && fsPhone.y === 0 && fsPhone.width === 390 && fsPhone.height === 844);
+  assert.ok(fsPhone && fsPhone.x === 0 && fsPhone.y === 0 && Math.abs(fsPhone.width-390)<0.5 && Math.abs(fsPhone.height-844)<0.5);
   await p.locator('.vaultFsBar button[aria-label="Exit full screen"]').tap();
   await p.locator('.window.fullscreen').waitFor({ state: 'detached' });
 

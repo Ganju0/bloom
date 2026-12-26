@@ -114,7 +114,7 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   }
 
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await p.locator('.phone').waitFor();
 
   // Open Media Studio -> Queue -> verify default-off notice when tapping "Explain this failure"

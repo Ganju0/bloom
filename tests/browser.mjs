@@ -7,7 +7,9 @@ import { checkCharacter, characterReply } from './character.mjs';
 import { checkAccess, notesReply } from './access.mjs';
 import { checkCompare, checkRegens } from './compare.mjs';
 import { createRequire } from 'node:module';
-import { Readable, Writable } from 'node:stream';
+import { randomUUID } from 'node:crypto';
+import { once } from 'node:events';
+import { lanAddress, lanServer } from '../server/lan.mjs';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -418,6 +420,7 @@ const ovisBridge = createOvisBridge({
 });
 const agents = process.env.CHECK_AGENTS ? (await import('./agent-fixture.mjs')).agentFixture(directory) : null;
 const service = app({
+  readSystem: () => ({cpu:'Fixture CPU', load:0.1, free:4e9, total:8e9, uptime:3600, gpu:[]}),
   diagnostics: process.env.CHECK_DEVICE ? directory + '/device-runs' : false,
   reports,
   ovis: agents ? undefined : ovisBridge,
@@ -687,9 +690,32 @@ const service = app({
     );
   },
 });
+// Give each worker a disposable HTTPS origin. File uploads, blob URLs and
+// browser downloads must travel through the browser's own network stack.
+// The fixture accepts only this browser context and never shares the live DB.
+const key = randomUUID();
+const ip = lanAddress(process.env.BLOOM_LAN_IP);
+const {server} = lanServer(directory, (req, res) => {
+  if (req.headers['x-test-device'] !== key && req.headers.cookie !== 'bloom-fixture=' + key)
+    return res.writeHead(404).end();
+  if (process.env.CHECK_COMPOSER && req.url === '/api/generate') {
+    const end = res.end.bind(res);
+    res.end = (...args) => {
+      void story.acknowledge().then(() => end(...args));
+      return res;
+    };
+  }
+  return service.handle(req, res);
+}, ip);
+server.listen(0, '0.0.0.0');
+await once(server, 'listening');
+const origin = 'https://' + ip + ':' + server.address().port;
 const browser = await browserType.launch();
 console.log('Testing', browserName, browser.version());
 const browserContext = await browser.newContext({
+  baseURL: origin,
+  extraHTTPHeaders: {'X-Test-Device': key},
+  ignoreHTTPSErrors: true,
   viewport: { width: 1366, height: 820 },
   ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
   hasTouch: !!(
@@ -725,6 +751,8 @@ const browserContext = await browser.newContext({
     process.env.CHECK_PI
   ),
 });
+// WebKit transfers downloads to its own network process without extra headers.
+await browserContext.addCookies([{name:'bloom-fixture',value:key,url:origin,secure:true,httpOnly:true}]);
 const p = await browserContext.newPage();
 const errors = [];
 p.setDefaultTimeout(4000);
@@ -763,57 +791,17 @@ await p.addInitScript((bufferEvents) => {
     close() {}
   };
 }, !!process.env.CHECK_SSE);
-await p.context().route('**/*', async (route) => {
-  const r = route.request(),
-    url = new URL(r.url());
-  if (url.port === '7318')
-    return route.fulfill({
-      contentType: 'text/html',
-      headers: { 'content-security-policy': "frame-ancestors 'self' https://127.0.0.1:3003" },
-      body: 'Ovis test window',
-    });
-  if (url.pathname === '/api/events')
-    return route.fulfill({
-      contentType: 'text/event-stream',
-      body: 'retry: 100000\ndata: {"event":"sync"}\n\n',
-    });
-  const req = Readable.from([r.postDataBuffer() || Buffer.alloc(0)]);
-  req.headers = {...r.headers(), host:url.host};
-  req.socket = {encrypted:url.protocol==='https:'};
-  req.url = url.pathname + url.search;
-  req.method = r.method();
-  const res = {
-    headers: {},
-    setHeader(k, v) {
-      this.headers[k] = v;
-    },
-    writeHead(status, headers) {
-      this.status = status;
-      Object.assign(this.headers, headers);
-    },
-    end(body) {
-      this.body = body;
-    },
-  };
-  if (url.pathname === '/api/media' || url.pathname.startsWith('/api/media/room/') ||
-    (url.pathname === '/api/device-checks' && url.search === '?pulse')) {
-    const chunks = [];
-    const stream = new Writable({
-      write(chunk, encoding, done) { chunks.push(chunk); done(); },
-    });
-    stream.setHeader = res.setHeader.bind(res);
-    stream.writeHead = res.writeHead.bind(res);
-    await service.handle(req, stream);
-    if (url.search === '?pulse') await new Promise(resolve => stream.once('finish',resolve));
-    res.body = Buffer.concat(chunks);
-  } else await service.handle(req, res);
-  if (process.env.CHECK_COMPOSER && url.pathname === '/api/generate') await story.acknowledge();
-  if (res.status > 399) console.log(url.pathname, res.status, res.body);
-  await route.fulfill({
-    body: typeof res.body === 'string' ? res.body : Buffer.from(res.body),
-    status: res.status,
-    headers: res.headers,
+await browserContext.route(url => url.origin !== origin && !['blob:', 'data:'].includes(url.protocol), route => {
+  const url = new URL(route.request().url());
+  if (url.port === '7318') return route.fulfill({
+    contentType: 'text/html',
+    headers: { 'content-security-policy': "frame-ancestors 'self' " + origin },
+    body: 'Ovis test window',
   });
+  return route.abort();
+});
+p.on('response', res => {
+  if (res.status() >= 400) console.log(new URL(res.url()).pathname, res.status());
 });
 async function shot(name) {
   await p.waitForTimeout(300);
@@ -937,7 +925,7 @@ async function checkSummary() {
   }
   const before = read();
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   const dialog = p.getByRole('dialog');
   const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
@@ -1057,7 +1045,7 @@ async function checkLimits() {
     provider: 'llamacpp',
   });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   const dialog = p.getByRole('dialog');
   const warning = p.locator('.contextWarning');
@@ -1115,7 +1103,7 @@ async function checkLimits() {
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].max_tokens, undefined);
-  const question = 'What happened next? ' + 'story '.repeat(200);
+  const question = 'What happened next? ' + 'story '.repeat(200).trimEnd();
   await chat.fill(question);
   await p.locator('[data-level=trim]').waitFor();
   await shot('context-trim');
@@ -1137,7 +1125,7 @@ async function checkLimits() {
   assert.equal(thread.runs[0].settings.context, 4096);
   assert.equal(thread.runs[0].settings.contextSource, 'reported');
   assert.equal(thread.runs[0].settings.reserve, 0);
-  const huge = 'too long '.repeat(1500);
+  const huge = 'too long '.repeat(1500).trimEnd();
   await chat.fill(huge);
   await p.locator('[data-level=over]').waitFor();
   assert.ok(await send.isDisabled());
@@ -1242,7 +1230,7 @@ async function checkContextEditor() {
     await inspector.getByRole('button', { name: 'Edit context' }).waitFor();
   };
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await chat.fill('Explain it again');
   await open();
@@ -1437,7 +1425,7 @@ async function checkPrompt() {
   const { core } = service;
   await core.action('connect', { name: 'Local', url: 'http://example.invalid/v1' });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   const hamburger = p.getByRole('button', { name: 'Chat menu', exact: true });
   const inspect = p.getByRole('button', { name: 'Prompt inspector', exact: true });
@@ -1602,7 +1590,7 @@ async function checkMenus() {
     await core.action('edit', { chat: first.id, turn, text: 'Alternative ' + i });
   }
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   const dismiss = () => click('Dismiss');
   for (const [width, height] of [
@@ -1754,7 +1742,7 @@ async function checkOpenBloom() {
   const count = service.core.state().rooms.length;
   assert.equal(service.core.importProfiles(entries), 0);
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await shot('openbloom-mobile');
   await proseContrast();
@@ -1806,7 +1794,7 @@ async function checkCodex() {
   const gate = new Promise(resolve=>{resume=resolve;});
   await p.route('**/api/ovis/read?pane_id=p1*',async route=>{await gate; await route.fulfill({json:{text:agentScreen}});},{times:1});
   await p.setViewportSize({width:390,height:844});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await click('Home');
   await click('Ovis');
@@ -1887,7 +1875,7 @@ async function checkSseFallback() {
     provider: 'compatible',
   });
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await chat.fill('hi');
   await p.getByRole('button', { name: 'Send', exact: true }).first().click();
@@ -1898,7 +1886,7 @@ async function checkSseFallback() {
 }
 
 async function checkDefault() {
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await shot('desktop');
   await click('Apps');
@@ -2204,7 +2192,7 @@ async function checkDefault() {
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, 34);
     assert.equal(bar.width, width);
-    assert.equal(bar.y + bar.height, height);
+    assert.ok(Math.abs(bar.y + bar.height - height) < 0.5, 'Taskbar must meet the viewport edge');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
     const box = await chat.boundingBox();
     assert.ok(box.width > 120 && box.y + box.height <= bar.y);
@@ -2409,7 +2397,7 @@ async function checkFeatures() {
       await new Promise((resolve) => setTimeout(resolve, 5));
   }
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   const app = async (name) => {
     await click(name === 'Wallpaper' ? 'Recents' : 'Home');
@@ -2560,7 +2548,7 @@ async function checkFeatures() {
   await app('Wallpaper');
   await click('Reset wallpaper');
   await p.waitForFunction(() =>
-    document.querySelector('main').style.getPropertyValue('--wallpaper').includes('/api/art'),
+    document.querySelector('main').style.getPropertyValue('--wallpaper').replaceAll('\\','').includes('/api/art'),
   );
   await click('Chat');
   await chat.waitFor();
@@ -2592,7 +2580,7 @@ async function checkFeatures() {
 
 async function checkPlan() {
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.waitFor();
   await click('Home');
   await p.waitForTimeout(350);
@@ -2762,7 +2750,7 @@ async function checkPlan() {
   await p.locator('.planIndex').waitFor();
   await noOverflow();
   await shot('plan-desktop');
-  await p.goto('https://127.0.0.1:3003/project-plan.html');
+  await p.goto('/project-plan.html');
   assert.equal(await p.locator('main section').count(), readPlan().length);
   await shot('print');
 }
@@ -2810,7 +2798,7 @@ async function checkProviders() {
     await detail.waitFor();
   };
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await chat.fill('Draft on the phone');
   await tap('Send');
   await p.getByLabel('Connection name').fill('Studio');
@@ -2978,7 +2966,12 @@ async function checkProviders() {
   assert.equal(await second.locator('textarea').inputValue(), 'Separate draft');
 
   // Replacing the last API still requires an explicit choice, even for a single model.
+  const disconnected = p.waitForResponse(async response => {
+    if (new URL(response.url()).pathname !== '/api/state' || !response.ok()) return false;
+    return (await response.json()).connections.length === 0;
+  });
   for (const { id } of core.state().connections) await core.action('disconnect', { id });
+  await disconnected;
   await p.setViewportSize({ width: 390, height: 844 });
   await p.reload();
   await chat.fill('Review the new destination');
@@ -3092,7 +3085,7 @@ try {
     // foreground misses dark text on a translucent accent in a user bubble.
     await service.core.action('connect',{name:'Contrast',url:'https://contrast.invalid/v1'});
     await p.setViewportSize({width:390,height:844});
-    await p.goto('https://127.0.0.1:3003/');
+    await p.goto('/');
     await p.locator('main[data-glass="openbloom"]').waitFor();
     await chat.fill('Keep the station clock and change the time to 11:49 PM.');
     await click('Send');
@@ -3138,6 +3131,8 @@ try {
   } catch {}
   if (videoFile) console.log('Recorded video:', videoFile);
   await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 2500))]);
+  server.close();
+  server.closeAllConnections();
   await service.close();
   rmSync(directory, { recursive: true, force: true });
   process.exit(code);

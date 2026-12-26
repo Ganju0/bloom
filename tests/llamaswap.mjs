@@ -138,7 +138,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   await p.setViewportSize({ width: 390, height: 844 });
   const oldStar = conn.connection + ':DeepSeek-V4-Q8';
   await p.addInitScript((id) => localStorage.setItem('bloom-a.favoriteModels', JSON.stringify([id])), oldStar);
-  await p.goto('http://127.0.0.1:3003/');
+  await p.goto('/');
   await p.waitForSelector('.composer textarea');
 
   // 1. Default auto-follow picks the loaded llama-swap model (Qwen4-35B-EXL3) automatically,
@@ -206,7 +206,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   // A separate origin has its own localStorage. It gets stars from the same SQLite server.
   const laptop = await p.context().newPage();
   await laptop.setViewportSize({ width: 1366, height: 850 });
-  await laptop.goto('https://127.0.0.1:3003/');
+  await laptop.goto('/');
   await laptop.getByRole('button', { name: 'Models', exact: true }).first().click();
   const synced = laptop.locator('.window .modelEntry').filter({ hasText: 'DeepSeek-V4-Q8' }).locator('.modelStar');
   await synced.waitFor();

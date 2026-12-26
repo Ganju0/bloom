@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 export async function checkPersonas(p, core, shot, waitForPage) {
   const tap = (name) => p.getByRole('button', { name, exact: true }).first().tap();
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await tap('Home');
   await tap('Characters');
   await tap('Personas');

@@ -25,7 +25,7 @@ export async function checkOvisStartup(p, shot, snapshot, conversations) {
   const chat=p.locator('.ovisChat');
   const open=async width=>{
     await p.setViewportSize({width,height:width<500?844:790});
-    await p.goto('https://127.0.0.1:3003/');
+    await p.goto('/');
     await p.locator('.composer textarea').last().waitFor({state:'attached'});
     if (width<500 && !await button('Ovis').isVisible()) await button('Home').click();
     const read=p.waitForResponse('**/api/ovis/read?*');

@@ -12,7 +12,7 @@ export async function checkStage(p,core,shot,waitForPage,requests) {
   },selector);
   await core.action('connect',{name:'Stage test',url:'https://stage.invalid/v1',provider:'compatible'});
   await p.setViewportSize({width:320,height:640});
-  await p.goto('https://127.0.0.1:3003/');
+  await p.goto('/');
   await button('Home').click();
   await button('Media Studio').click();
   await button('Gallery').click();

@@ -108,6 +108,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const [directSave, setDirectSave] = usePref<boolean>('piDirectSave', true);
   const [attachedKey, setAttachedKey] = useState('');
   const [previewId, setPreviewId] = useState('');
+  const [changingSession, setChangingSession] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState('');
   const [loadError, setLoadError] = useState('');
@@ -256,6 +257,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   async function newSession(fork = false) {
     if (busyAction) return;
     setBusyAction(true);
+    setChangingSession(true);
     setError('');
     try {
       const created = fork && activeSession
@@ -266,7 +268,10 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not create session.');
     } finally {
-      if (alive.current) setBusyAction(false);
+      if (alive.current) {
+        setChangingSession(false);
+        setBusyAction(false);
+      }
     }
   }
 
@@ -670,7 +675,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
               : 'Configure a model connection in Models to talk with Pi.'
           }
           value={draft}
-          disabled={running ? !canSteer : !choices.length}
+          disabled={changingSession || (running ? !canSteer : !choices.length)}
           maxLength={12000}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
