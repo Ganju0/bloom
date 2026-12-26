@@ -2568,6 +2568,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     if (args.surfaceStyle !== undefined) {
                       const { target, reset, ...patch } = args.surfaceStyle || {};
                       ensure(desktopSurfaces.includes(target), 'Choose a desktop surface or app window.');
+                      ensure(reset === undefined || typeof reset === 'boolean', 'Choose true or false for reset.');
                       const style = mergeSurfaces({ [target]: patch })[target];
                       ensure((reset === true && !Object.keys(patch).length) ||
                         (reset !== true && style && Object.keys(patch).every(k => patch[k] === style[k])),
