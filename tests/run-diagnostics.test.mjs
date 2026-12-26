@@ -229,3 +229,33 @@ test('Opt-in same-model comparison checks both persisted answers, shared seed an
     assert.doesNotMatch(JSON.stringify(result), /synthetic-id|private-test-key|127\.0\.0\.1|Signal|wrong/);
   }
 });
+
+test('desktop trials require the same bound reading to change across two real generations', async t => {
+  assert.equal(parseArgs(live).tasks.includes('desktop'), false);
+  assert.deepEqual(parseArgs(['--reconnect', '--browsers', 'webkit']).browsers, ['webkit']);
+  const options = parseArgs([...live, '--tasks', 'desktop']);
+  for (const stale of [false, true]) {
+    const fetcher = async (url, options) => {
+      if (url.endsWith('/models')) return catalog({});
+      if (url.endsWith('/model')) return Response.json({ model_name: model });
+      const body = JSON.parse(options.body);
+      const users = body.messages.filter(m => m.role === 'user');
+      assert.doesNotMatch(users.at(-1).content, /values_set|desktop_update/);
+      const results = body.messages.filter(m => m.role === 'tool');
+      if (users.length === 1) {
+        if (!results.length) return call('desktop_update', { scope: 'chat', decoration: '<b data-bloom="tide">—</b>' });
+        if (results.length === 1) return call('values_set', { revision: 0, set: { tide: '1.2 m' } });
+      } else if (!results.length && !stale) {
+        return call('values_set', { revision: 1, set: { tide: 1.8 } });
+      }
+      return respond({ content: 'I updated your gauge.' });
+    };
+    const result = await runDiagnostics(options, { output: outputDir(t), fetcher });
+    const row = result.results[0].details[0];
+    assert.equal(row.status, stale ? 'failed' : 'passed', JSON.stringify(row));
+    assert.equal(row.turns, 2);
+    if (stale) assert.equal(row.reason, 'stale-reading');
+    else assert.equal(row.receipts, 3);
+    assert.doesNotMatch(JSON.stringify(result), /weather station|data-bloom|tide|updated your gauge/);
+  }
+});

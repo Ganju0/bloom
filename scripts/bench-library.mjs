@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createCore } from '../server/core.mjs';
 
 const rooms = 120, messages = 2000, branches = 150;
+const size = Number(process.env.BENCH_WORDS) || 70;
 const core = createCore(':memory:', {
   starters: Array.from({length: rooms}, (_, i) => ({
     source: 'bench-' + i, card: {name: 'Person ' + i, first_mes: 'Ready'},
@@ -27,7 +28,7 @@ try {
   const { chat } = await core.action('importChat', {
     room: state.rooms[0].id, title: 'Library benchmark',
     messages: Array.from({length: messages}, (_, i) => ({
-      role: i%2 ? 'assistant' : 'user', content: 'line ' + i + ' ' + 'text '.repeat(70),
+      role: i%2 ? 'assistant' : 'user', content: 'line ' + i + ' ' + 'text '.repeat(size),
     })),
   });
   console.log('Import', ms(start), 'ms');
@@ -45,6 +46,13 @@ try {
   measure('Library', () => core.state());
   measure('Compact thread', compact);
   measure('Previous page', previous);
+  const first = thread.turns[0].id;
+  const leaf = thread.chat.leaf;
+  start = performance.now();
+  const resumed = await core.action('select', {chat, turn:first, follow:true, local:true});
+  console.log('Resume from first message', ms(start), 'ms');
+  assert.equal(resumed.leaf, leaf);
+  if (process.env.BENCH_PROFILE) for(let i=0; i<50; i++) compact();
 } finally {
   await core.close();
 }

@@ -66,7 +66,29 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   assert.equal(await quick.getByLabel('Reasoning budget value', { exact: true }).isVisible(), false);
   assert.equal(await quick.getByLabel('Reasoning message', { exact: true }).isVisible(), false);
   await quick.locator('summary', { hasText: 'Reasoning tokens' }).tap();
-  await quick.getByLabel('Reasoning budget value', { exact: true }).fill('512');
+  // Hold the full transcript reads that race a settings acknowledgement.
+  // A second slider change must use the new revision immediately, without
+  // waiting for either the event stream or a large transcript to return.
+  let resume;
+  const gate = new Promise(done => { resume = done; });
+  const blockRead = async route => { await gate; await route.continue(); };
+  const pattern = '**/api/thread?*';
+  await p.route(pattern, blockRead);
+  try {
+    let previous = null;
+    for (const amount of [256, 512]) {
+      const response = p.waitForResponse(r => r.url().endsWith('/api/branchThinking'), {timeout: 6000});
+      await quick.getByLabel('Reasoning budget value', { exact: true }).fill(String(amount));
+      const ack = await response;
+      assert.equal(ack.request().postDataJSON().revision, previous);
+      assert.ok(ack.ok());
+      previous = (await ack.json()).revision;
+      assert.ok(previous);
+    }
+  } finally {
+    resume();
+    await p.unroute(pattern, blockRead);
+  }
   await quick.getByLabel('Reasoning message', { exact: true }).fill('Wrap up');
   assert.match(
     await quick.locator('summary', { hasText: 'Reasoning tokens' }).textContent(),

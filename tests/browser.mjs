@@ -2743,8 +2743,9 @@ async function checkPlan() {
   await p.locator('.recents .line').filter({ hasText: 'Project Plan' }).click();
   await click('Jump to comments');
   assert.equal(await input.inputValue(), 'An unsent thought');
+  await p.goto('about:blank');
   await p.setViewportSize({ width: 1440, height: 900 });
-  await p.reload();
+  await p.goto('/');
   await chat.waitFor();
   await click('Apps');
   await p.locator('.launcher').getByRole('button', { name: 'Project Plan', exact: true }).first().click();

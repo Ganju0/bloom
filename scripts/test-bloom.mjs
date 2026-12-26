@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { BUILTIN_APP_IDS } from '../server/app-tools.mjs';
+import { decorationBindings } from '../server/values.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -24,8 +25,9 @@ const usage = `Bloom Diagnostics · ./test-bloom.sh [options]
 
 Optional local endpoints
   --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID
-       [--tasks reply,read,write,canvas,compare] [--repeat 1] [--timeout 120] [--effort low]
+       [--tasks reply,read,write,canvas,compare,desktop] [--repeat 1] [--timeout 120] [--effort low]
        [--llama-swap | --confirm-loaded]
+  desktop is opt-in. Check a chat-specific display and a follow-up change without running generated HTML.
   compare is opt-in. It queues two temperatures for the loaded model and checks their shared seed.
   --comfy http://127.0.0.1:8189  Read ComfyUI system status only
 
@@ -97,7 +99,7 @@ export function parseArgs(args) {
       case '--confirm-loaded': options.confirmed = true; break;
       case '--endpoint': options.endpoint = localEndpoint(next(), true); break;
       case '--model': options.model = next(); break;
-      case '--tasks': options.tasks = choose([...tasks, 'compare']); break;
+      case '--tasks': options.tasks = choose([...tasks, 'compare', 'desktop']); break;
       case '--repeat': options.repeat = Number(next()); break;
       case '--timeout': options.timeout = Number(next()); break;
       case '--effort': options.effort = choose(['minimal', 'low', 'medium', 'high', 'max']).join(','); break;
@@ -244,6 +246,47 @@ async function loadedModel(fetcher, options, headers, signal) {
   return entry;
 }
 
+// Test discovery and a follow-up without naming tools in either prompt.
+// Only inspect inert saved data here. Browser checks cover rendering separately.
+async function desktopTrial(core, chat, room, profile, timeout) {
+  const prompts = [
+    'Turn the desktop for just this chat into a small coastal weather station. On the wallpaper near the top left add a tide gauge reading 1.2 m. Give it gentle animated waves. Make the reading a separate live value I can change later. Keep normal chat and reply briefly.',
+    'The tide rose to 1.8 m. Update just that value in place. Keep the same layout and animation.',
+  ];
+  let original, binding;
+  const metrics = { turns: 0, receipts: 0, rejected: 0 };
+  const fail = reason => ({ ...metrics, status: 'failed', reason });
+  for (const [index, text] of prompts.entries()) {
+    const { leaf, contextId } = core.thread(chat).chat;
+    const { job } = await core.action('generate', { chat, leaf, contextId, profile, text });
+    while (core.state().jobs.some(j => j.id === job && j.status === 'running')) {
+      if (timeout.aborted) { await core.action('stop', { job }); return fail('timeout'); }
+      await sleep(35);
+    }
+    const thread = core.thread(chat);
+    const run = thread.runs.find(r => r.id === job);
+    if (run?.status !== 'done') return fail('generation-failed');
+    metrics.turns++;
+    const calls = thread.recentActions.filter(c => c.job === job);
+    metrics.receipts += calls.length;
+    metrics.rejected += calls.filter(c => ['blocked','error'].includes(c.status)).length;
+    const layers = core.state().desktopDecorations;
+    if (layers.some(d => d.scopeType !== 'chat' || d.scopeId !== chat)) return fail('wrong-scope');
+    if (!layers.length) return fail('missing-decoration');
+    const layer = core.decoration(room, 'chat', chat);
+    const values = thread.displayValues?.values || {};
+    if (!index) {
+      original = layer.revision;
+      binding = decorationBindings(layer.html).find(key => /(?:^|[^0-9])1[.]2(?:[^0-9]|$)/.test(String(values[key])));
+      if (!binding) return fail('missing-bound-reading');
+    } else {
+      if (original !== layer.revision) return fail('replaced-decoration');
+      if (!/(?:^|[^0-9])1[.]8(?:[^0-9]|$)/.test(String(values[binding]))) return fail('stale-reading');
+    }
+  }
+  return { ...metrics, status: 'passed', updatedInPlace: true };
+}
+
 async function liveTrial(options, task, fetcher, key) {
   const { createCore } = await import('../server/core.mjs');
   const { model, endpoint, effort } = options;
@@ -251,8 +294,11 @@ async function liveTrial(options, task, fetcher, key) {
   const headers = key ? { Authorization: 'Bearer ' + key } : {};
   const canvas = '<!doctype html><html><head><title>Signal</title></head><body><p>Waiting</p></body></html>';
   const comparison = task === 'compare';
+  const desktop = task === 'desktop';
   const sent = [];
-  const allowed = task === 'reply' || comparison ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit']
+  const allowed = desktop
+    ? ['desktop_read', 'desktop_update', 'desktop_config', 'values_read', 'values_set', 'view_create', 'view_read', 'view_patch']
+    : task === 'reply' || comparison ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit']
     : ['notes_list', 'notes_read', ...(task === 'write' ? ['notes_write'] : [])];
   let problem, requests = 0, httpStatus;
   const transport = async (url, init) => {
@@ -285,12 +331,21 @@ async function liveTrial(options, task, fetcher, key) {
       starters: [{ source: 'synthetic', card: { name: 'Test assistant', first_mes: task === 'canvas' ? canvas : 'Ready.' } }],
     });
     for (const id of Object.values(BUILTIN_APP_IDS)) {
+      if (desktop && [BUILTIN_APP_IDS.desktop, BUILTIN_APP_IDS.view].includes(id)) continue;
       if (task === 'canvas' && id === BUILTIN_APP_IDS.canvas) continue;
       if (['read', 'write'].includes(task) && id === BUILTIN_APP_IDS.notes) continue;
       await core.action('appPause', { id, paused: true });
     }
     const { id: chat, room, leaf, contextId } = core.state().chats[0];
     const { connection } = await core.action('connect', { name: 'Fixture', url: endpoint, provider: 'compatible' });
+    if (desktop) {
+      const profile = { connection, model, context: 16384, reserve: 3072,
+        params: { max_tokens: 3072, temperature: 0.3, ...(effort && { reasoning_effort: effort }) } };
+      const result = await desktopTrial(core, chat, room, profile, timeout);
+      if (timeout.aborted) return { requests, status: 'failed', reason: 'timeout' };
+      if (problem) return { requests, status: problem.status, reason: problem.message };
+      return { requests, ...result };
+    }
     const token = randomUUID().slice(0, 8);
     const title = 'Signal';
     let text = 'Answer with exactly this code and nothing else: ' + token;

@@ -96,6 +96,9 @@ const opening =
   /^[ \t]*(`{3,}|~{3,})[ \t]*(html)?[ \t]*\r?\n|<!--\s*bloom:(?:app|wallpaper)\s*-->|<!doctype\s+html\s*>|^[ \t]*<html(?=[\s>])/gim;
 
 function* blocks(text) {
+  // Most chat turns contain no potential HTML document or block fence.
+  // Avoid a character-by-character Markdown scan for ordinary prose.
+  if (!text.includes('<') && !text.includes('```') && !text.includes('~~~')) return;
   const skipRanges = findCodeRanges(text);
   const scan = new RegExp(opening);
   let match;

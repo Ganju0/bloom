@@ -49,6 +49,7 @@ export async function checkStreamPerf(p, core, story, shots) {
   const { chat: other } = await history('reference');
   const { chat } = await history('primary');
   await p.addInitScript(({ room, chat }) => {
+    if (location.protocol === 'about:') return;
     localStorage.clear();
     localStorage.setItem('bloom-a.active', JSON.stringify({ [room]: chat }));
     window.historyParses = 0;
@@ -64,6 +65,9 @@ export async function checkStreamPerf(p, core, story, shots) {
   const results = [];
   for (const mode of ['phone', 'split', 'background']) {
     const active = mode === 'background' ? other : chat;
+    // End the previous case before resizing. A phone-to-desktop transition
+    // would start a new system read immediately before we unload that page.
+    await p.goto('about:blank');
     await p.setViewportSize(mode === 'phone' ? { width: 390, height: 844 } : { width: 1280, height: 800 });
     await p.goto('/');
     await input.fill('Retain this draft');

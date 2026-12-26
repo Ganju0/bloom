@@ -8,9 +8,29 @@ function key(thread:Thread, model:string) {
   return JSON.stringify([thread.chat.id,thread.chat.leaf,model]);
 }
 
+type SavedThinking = {
+  chat: Thread['chat'];
+  model: string;
+  value: BranchThinking | null;
+  expected: string | null;
+  revision: string | null;
+};
+
+// Acknowledge the exact leaf we wrote, even when a concurrent snapshot read
+// was superseded. A later edit on a different device always wins.
+export function withSavedThinking<T extends Thread | undefined>(thread: T, saved: SavedThinking): T {
+  if (!thread || thread.chat.id !== saved.chat.id || thread.chat.leaf !== saved.chat.leaf ||
+      thread.chat.contextId !== saved.chat.contextId ||
+      (thread.thinking?.[saved.model]?.revision ?? null) !== saved.expected) return thread;
+  const thinking = { ...thread.thinking };
+  if (saved.revision && saved.value) thinking[saved.model] = { revision: saved.revision, value: saved.value };
+  else delete thinking[saved.model];
+  return { ...thread, thinking };
+}
+
 // Slider changes can arrive faster than a host round trip. Only coalesce
 // edits targeting the same model and leaf, with the first observed version.
-export function useBranchThinking() {
+export function useBranchThinking(acknowledge: (saved: SavedThinking) => void) {
   const pending=useRef(new Map<string,BranchThinking|null>());
   const [,render]=useState(0);
   function value(thread:Thread|undefined,model:string) {
@@ -30,12 +50,14 @@ export function useBranchThinking() {
     let revision:string|null=thread.thinking?.[model]?.revision??null;
     try {
       for (;;) {
-        const submitted=queue.get(id);
+        const submitted=queue.get(id) ?? null;
         const result=await api<{revision:string|null}>('branchThinking',{
           chat,leaf,contextId,local,model,value:submitted,revision,
         });
+        // Never make the next input wait on a full transcript fetch.
+        // The normal change event will reconcile all connected panes.
+        acknowledge({ chat: thread.chat, model, value: submitted, expected: revision, revision: result.revision });
         revision=result.revision;
-        if (queue.get(id)===submitted) await load(chat);
         if (queue.get(id)===submitted) break;
       }
     } catch (e) {

@@ -27,6 +27,7 @@ function transcript(count) {
 // maps turns for the list and parts once per rendered turn. No app test hooks.
 function installProbe() {
   // Each page starts on the same default desktop in this isolated browser context.
+  if (location.protocol === 'about:') return;
   localStorage.clear();
   // React may flush a pending poll during an input event. The first visit to
   // a new response is polling work. Revisiting its arrays is extra render work,
@@ -118,6 +119,7 @@ export async function checkOvisTyping(p) {
     return route.fulfill({ json: { source: 'omp-transcript', turns } });
   });
   for (const width of [390, 1280]) {
+    await p.goto('about:blank');
     await p.setViewportSize({ width, height: width === 390 ? 844 : 800 });
     for (const count of [4, 320]) {
       for (const stream of [false, true]) {

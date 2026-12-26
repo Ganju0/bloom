@@ -12,7 +12,7 @@ import {
   type CompareTarget,
 } from './compare';
 import { useChatTheme } from './chat-theme';
-import { useBranchThinking, thinkingOf } from './branch-thinking';
+import { useBranchThinking, thinkingOf, withSavedThinking } from './branch-thinking';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
@@ -826,7 +826,17 @@ function Bloom() {
       : choice?.name || '';
   const engine = choice?.provider || 'compatible';
   const customTuning = useCustomTuning();
-  const branchThinking = useBranchThinking();
+  const branchThinking = useBranchThinking(saved => {
+    const key = saved.chat.id;
+    setThreads(prev => {
+      const next = withSavedThinking(prev[key], saved);
+      return next === prev[key] ? prev : { ...prev, [key]: next };
+    });
+    setSplitThread(prev => withSavedThinking(prev, saved));
+    // A snapshot started before the acknowledgement may still carry the
+    // previous revision. Supersede it without blocking the sampler queue.
+    if (reads.current.has(key)) void load(key).catch(errorOf);
+  });
   const sharedTuning = (item:ModelChoice) => tuningFor(item.provider,
     item.custom ? customTuning.value(item.custom) as Tuning : profiles[item.baseRef], item.capacity);
   const tuningOf = (item:ModelChoice, target=thread) => ({

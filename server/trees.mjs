@@ -137,16 +137,12 @@ export function trees({ one, all, run, tests }) {
 
   function isDescendant(chatId, ancestorId, candidateId) {
     if (!candidateId || candidateId === ancestorId) return false;
-    const seen = new Set();
-    let cur = candidateId;
-    while (cur && !seen.has(cur)) {
-      seen.add(cur);
-      const row = one('SELECT parent FROM turns WHERE chat=? AND id=?', chatId, cur);
-      if (!row) return false;
-      if (row.parent === ancestorId) return true;
-      cur = row.parent;
-    }
-    return false;
+    // Validate a remembered leaf inside SQLite. A long branch used to
+    // prepare one query per ancestor before even selecting the message.
+    return Boolean(one(`WITH RECURSIVE path(id,parent) AS (
+      SELECT id,parent FROM turns WHERE chat=? AND id=?
+      UNION SELECT t.id,t.parent FROM turns t JOIN path p ON p.parent=t.id WHERE t.chat=?
+    ) SELECT 1 FROM path WHERE parent=? LIMIT 1`, chatId, candidateId, chatId, ancestorId));
   }
 
   function descendantLeaf(chatId, turnId) {
