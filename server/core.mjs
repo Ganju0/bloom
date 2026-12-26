@@ -461,7 +461,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       WHERE t.chat=? AND t.parent IS NOT NULL
     ) SELECT tool,status,summary FROM app_activity
     WHERE chat=? AND turn IN (SELECT id FROM path)
-      AND tool IN ('values_set','view_create','view_patch','desktop_update')
+      AND tool IN ('values_set','view_create','view_patch','desktop_update','desktop_config')
     ORDER BY at DESC,rowid DESC LIMIT 1`, leaf, chat.id, chat.id);
     return row ? { tool: row.tool, status: row.status, summary: row.summary } : null;
   }
@@ -2518,6 +2518,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                       room: chat.room,
                       chat: chat.id,
                       presets: Object.keys(DESKTOP_PRESETS),
+                      ...desktopAppearance.configNames(chat.room, args.configOffset),
                       ...(decorationScope && { activeDecoration: {
                         source: decorationScope,
                         boundNames: decorationBindings || [],
@@ -2540,6 +2541,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     };
                     installedApps.recordRun(BUILTIN_APP_IDS.desktop);
                     entryLog = { tool: fn, status: 'ok', summary: 'Read desktop settings', at: Date.now() };
+                  } else if (fn === 'desktop_config') {
+                    payload = transaction(() => {
+                      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.desktop), 'Desktop styling is paused.');
+                      return desktopAppearance.characterConfig(chat, args, meta);
+                    });
+                    mutatedMemory = true;
+                    installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+                    const summary = args.action === 'save' ? 'Save desktop' : 'Apply desktop';
+                    entryLog = { tool: fn, status: 'ok', summary, at: Date.now() };
                   } else if (fn === 'desktop_update') {
                     const scope = args.scope === 'room' ? 'room' : 'chat';
                     const preset = typeof args.preset === 'string' && Object.hasOwn(DESKTOP_PRESETS, args.preset)

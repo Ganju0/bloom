@@ -333,7 +333,7 @@ export function Theme({
   hasDefaultTheme?: boolean;
   onSaveDefaultTheme?: () => Promise<void> | void;
   onResetDefaultTheme?: () => Promise<void> | void;
-  configs?: { id: string; name: string; scope?: 'room' | 'chat'; windows: unknown[]; hasDecoration?: boolean }[];
+  configs?: { id: string; name: string; scope?: 'room' | 'chat'; appearanceOnly?: boolean; windows: unknown[]; hasDecoration?: boolean }[];
   onSaveConfig?: (name: string) => Promise<boolean>;
   onApplyConfig?: (id: string) => Promise<boolean>;
   onDeleteConfig?: (id: string) => Promise<boolean>;
@@ -462,7 +462,7 @@ export function Theme({
                     {' · '}
                     {cfg.scope === 'room' ? 'Room' : 'Chat'}
                     {' · '}
-                    {cfg.windows.length} win
+                    {cfg.appearanceOnly ? 'Appearance only' : cfg.windows.length + (cfg.windows.length === 1 ? ' window' : ' windows')}
                   </small>
                 </span>
                 <div className="savedDesktopActions">

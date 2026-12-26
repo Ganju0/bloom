@@ -469,6 +469,7 @@ const service = app({
             ? [{ id: 'Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP' }]
             : [{ id: 'Qwen-27B' }],
       });
+    if (process.env.CHECK_ATMOSPHERE) return (await import('./atmosphere.mjs')).desktopReply(JSON.parse(options.body));
     if (process.env.CHECK_BRANCHES) return branchReply(JSON.parse(options.body));
     if (process.env.CHECK_VIEWS) return viewReply(JSON.parse(options.body),requests);
     if (process.env.CHECK_VALUES) return valuesReply(JSON.parse(options.body),requests);

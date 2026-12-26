@@ -42,6 +42,7 @@ const actions = {
   notes_write: 'Write room note',
   desktop_read: 'Read desktop settings',
   desktop_update: 'Style desktop',
+  desktop_config: 'Saved desktops',
   pi_bash: 'Run bash command',
   pi_read: 'Read host file',
   pi_write: 'Write host file',
@@ -72,6 +73,7 @@ export function appHistory({all,run}) {
     const known=Object.hasOwn(actions,tool);
     let summary=known ? actions[tool] : 'Unknown action';
     if(status==='ok') {
+      if(tool==='desktop_config' && ['Save desktop','Apply desktop'].includes(detail.summary)) summary=detail.summary;
       if(tool==='desktop_read' && detail.readDecoration) summary='Read decoration HTML';
       if(tool==='desktop_update' && ['Edit chat decoration','Edit room decoration','Clear chat decoration',
         'Clear room decoration','Decoration unchanged','Update desktop settings'].includes(detail.summary)) summary=detail.summary;

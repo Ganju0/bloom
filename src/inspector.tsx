@@ -339,7 +339,7 @@ function PromptView({
         <small>Saved speaker model unavailable — using chat default.</small>
       )}
       {left < 0 && <p role="alert">Increase the context or lower the reply limit before sending.</p>}
-      {sent && result.desktopEnabled && !result.appCalls?.some(c=>c.tool==='desktop_update') &&
+      {sent && result.desktopEnabled && !result.appCalls?.some(c=>c.tool==='desktop_update' || c.tool==='desktop_config') &&
         <small>This reply made no desktop update request.</small>}
       {result.viewEnabled && !result.appCalls?.some(c=>c.tool.startsWith('view_')) &&
         <small>Live view enabled. No view tools used.</small>}

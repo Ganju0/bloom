@@ -162,3 +162,99 @@ test('desktop_update targets one native surface and rejects malformed input atom
   await update({ target: 'notes', reset: true });
   assert.deepEqual(styles(), { taskbar: { opacity: 93 } });
 });
+
+test('a character saves and applies a visual desktop, Undo restores the right bytes, names and scope', async t => {
+  const { act, invoke, core, room, chat, restart, thread, profileRoom } = await modelTools(t);
+  const name = 'Lantern room';
+  const config = (action, extra = {}) => invoke('desktop_config', { action, name, ...extra });
+  const decoration = () => core().decoration(room, 'chat', chat)?.html;
+  const wallpaper = () => core().background(room, 'mobile', 'chat', chat)?.bytes;
+  const history = () => core().desktopHistory(room, chat);
+  const style = () => core().state().desktopAppearances.chats[chat]?.data.look.accent;
+  const undo = (entryId, mode = 'undo') => act('desktopUndo', { chat, room, entryId, mode });
+  await act('wallpaper', { room, chat, scope: 'chat', image, view: 'mobile' });
+  const bytes = wallpaper();
+  await invoke('desktop_update', { preset: 'nord', decoration: '<b>Lanterns</b>', surfaceStyle: { target: 'composer', blur: 11 } });
+  const saved = await config('save');
+  assert.equal(saved.ok, true);
+  assert.equal(history()[0].actorKind, 'ai');
+  assert.equal(history()[0].actor, profileRoom().card.name);
+  assert.equal(history()[0].id, saved.historyId);
+  const list = await invoke('desktop_read');
+  assert.deepEqual(list.configs, [{ name, scope: 'chat', revision: saved.revision }]);
+  assert.doesNotMatch(JSON.stringify(list.configs), /Lanterns|html|window|bytes/);
+  assert.equal(core().state().desktopConfigs[room][0].appearanceOnly, true);
+  await invoke('desktop_update', { preset: 'gruvbox', decoration: '', wallpaper: { action: 'reset' } });
+  await restart();
+  assert.equal(decoration(), undefined);
+  assert.equal(wallpaper(), undefined);
+  const applied = await config('apply', { revision: saved.revision });
+  assert.equal(applied.ok, true);
+  assert.equal(history()[0].id, applied.historyId);
+  assert.equal(history()[0].actorKind, 'ai');
+  assert.equal(history()[0].scopeType, 'chat');
+  assert.equal(style(), '#88c0d0');
+  assert.equal(decoration(), '<b>Lanterns</b>');
+  assert.deepEqual(wallpaper(), bytes);
+  assert.equal(core().state().desktopAppearances.chats[chat].data.theme.surfaces.composer.blur, 11);
+  assert.equal(core().state().desktopAppearances.rooms[room], undefined);
+  const after = thread();
+  assert.ok(after.recentActions.some(item => item.summary === 'Apply desktop'));
+  assert.doesNotMatch(JSON.stringify(after.recentActions), /Lanterns|Lantern room/);
+  await undo(applied.historyId);
+  assert.equal(style(), '#fabd2f');
+  assert.equal(wallpaper(), undefined);
+  assert.equal(decoration(), undefined);
+  await undo(saved.historyId);
+  assert.equal(core().state().desktopConfigs[room], undefined);
+  assert.equal(style(), '#fabd2f', 'Undo of saving a name leaves the current desktop alone');
+  await undo(saved.historyId, 'restore');
+  assert.equal(core().state().desktopConfigs[room][0].name, name);
+  assert.equal(thread().chat.leaf, after.chat.leaf);
+  assert.equal(thread().turns.length, after.turns.length);
+  const manual = await act('desktopConfigApply', { room, chat, id: core().state().desktopConfigs[room][0].id });
+  assert.equal(manual.windows, undefined);
+  assert.equal(decoration(), '<b>Lanterns</b>');
+  assert.deepEqual(wallpaper(), bytes);
+});
+
+test('AI configurations respect owner overwrites, room ownership, manual arrangements, global Pause and rechecks', async t => {
+  const { act, invoke, core, room, chat, other, requests, send, done, script } = await modelTools(t);
+  const named = args => invoke('desktop_config', args);
+  const name = 'Office';
+  await act('desktopConfigSave', { room: other, scope: 'room', name: 'Different room' });
+  for (const args of [
+    { action: 'apply', name: 'Different room' }, { action: 'save', name, room: other },
+    { action: 'save', name, scope: 'global' }, { action: 'save', name: '  ' },
+    { action: 'save', name: 'a'.repeat(65) }, { action: 'delete', name },
+  ]) assert.ok((await named(args)).error);
+  assert.deepEqual((await invoke('desktop_read')).configs, []);
+  const saved = await named({ action: 'save', scope: 'room', name });
+  assert.equal(saved.scope, 'room');
+  assert.ok((await named({ action: 'save', name })).error);
+  await act('desktopAppearance', { scope: 'room', room, look: { accent: '#317785' } });
+  const manual = await act('desktopConfigSave', { room, name, scope: 'room', windows: [{id:'notes'}] });
+  await assert.rejects(act('desktopUndo', { room, entryId: saved.historyId }), /changed/);
+  assert.match((await named({ action: 'apply', name, revision: saved.revision })).error, /changed/);
+  const applied = await named({ action: 'apply', name });
+  assert.equal(applied.ok, true);
+  assert.doesNotMatch(JSON.stringify(applied), /notes|windows/);
+  const restored = await act('desktopUndo', { room, chat, entryId: applied.historyId, mode: 'restore' });
+  assert.equal(restored.windows, undefined);
+  const paused = { id:'builtin-desktop-styling', paused:true };
+  script(async body => {
+    if (results(body).length) return reply;
+    assert.ok(body.tools.some(tool => tool.function.name === 'desktop_config'));
+    await act('appPause', paused);
+    return tools(call('desktop_config', { action: 'save', name:'Blocked' }, 'denied'));
+  });
+  await send();
+  await done();
+  assert.match(results(requests.at(-1))[0].error, /paused/);
+  assert.equal(core().state().desktopConfigs[room].length, 1);
+  script(() => reply);
+  await send();
+  await done();
+  assert.ok(!requests.at(-1).tools?.some(tool => tool.function.name.startsWith('desktop_')));
+  assert.equal((await act('desktopConfigApply', { room, chat, id: manual.config.id })).windows[0].id, 'notes');
+});

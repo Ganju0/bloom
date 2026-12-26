@@ -163,12 +163,12 @@ const BUILTIN_APPS = [
     description: 'Lets models cosmetically style this chat or room desktop (palette, wallpaper, transparent HTML decorations, and named shared display values bound into them) by default. Every change is versioned with Undo.',
     rules: [
       {
-        trigger: 'Model calls desktop_read, desktop_update or shared value tools',
+        trigger: 'Model calls desktop_read, desktop_update, desktop_config or shared value tools',
         condition: 'Ordinary solo chat; Desktop styling is not paused (shared values also need Live views)',
         effect: 'Applies cosmetic styling or bound value updates with a versioned snapshot for 1-tap Undo',
       },
     ],
-    access: ['Desktop appearance, wallpaper, decoration HTML and bound shared display values in this chat or room. Changes have Undo.'],
+    access: ['Desktop appearance, saved desktops, wallpaper, decoration HTML and bound shared display values in this chat or room. Changes have Undo.'],
   },
 ];
 

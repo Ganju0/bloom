@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS desktop_configs (
   theme_json TEXT NOT NULL DEFAULT '{}',
   windows_json TEXT NOT NULL DEFAULT '[]',
   decoration_html TEXT,
+  wallpapers_json TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE (room, name)
@@ -220,12 +221,13 @@ function cleanSummary(text, fallback) {
 }
 
 export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) {
-  try {
-    const cols = all('PRAGMA table_info(desktop_configs)');
-    if (cols.length && !cols.some((c) => c.name === 'scope')) {
-      run("ALTER TABLE desktop_configs ADD COLUMN scope TEXT NOT NULL DEFAULT 'chat'");
-    }
-  } catch {}
+  const cols = all('PRAGMA table_info(desktop_configs)');
+  if (cols.length && !cols.some((c) => c.name === 'scope')) {
+    run("ALTER TABLE desktop_configs ADD COLUMN scope TEXT NOT NULL DEFAULT 'chat'");
+  }
+  if (cols.length && !cols.some((c) => c.name === 'wallpapers_json')) {
+    run('ALTER TABLE desktop_configs ADD COLUMN wallpapers_json TEXT');
+  }
   function resolveTarget(p) {
     const scopeType = p.scope || 'room';
     ensure(['global', 'room', 'chat'].includes(scopeType), 'Unknown desktop scope.');
@@ -748,7 +750,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       `SELECT j.target FROM jobs j WHERE j.chat=? AND j.target=? AND j.status='done'
        AND j.mode IN ('send','regen','guided','correct','retry')
        AND NOT EXISTS (SELECT 1 FROM app_activity a WHERE a.job=j.id AND a.tool='values_set')
-       AND NOT EXISTS (SELECT 1 FROM app_activity a WHERE a.job=j.id AND a.tool='desktop_update')
+       AND NOT EXISTS (SELECT 1 FROM app_activity a WHERE a.job=j.id AND a.tool IN ('desktop_update','desktop_config'))
        ORDER BY j.at DESC LIMIT 1`, chat.id, chat.leaf,
     );
     return {
@@ -855,8 +857,9 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     }
     const mode = p.mode === 'restore' ? 'restore' : 'undo';
     const targetSnap = JSON.parse(mode === 'restore' ? row.after_json : row.before_json);
+    if (Object.hasOwn(targetSnap, 'savedConfig')) return undoConfigSave(row, mode, targetSnap);
     const currentBefore = captureSnapshot(row.scope_type, row.scope_id, room.id);
-    if (Array.isArray(p.currentWindows)) currentBefore.windows = sanitizeWindows(p.currentWindows);
+    if (Array.isArray(targetSnap.windows) && Array.isArray(p.currentWindows)) currentBefore.windows = sanitizeWindows(p.currentWindows);
     const revision = applySnapshot(row.scope_type, row.scope_id, room.id, targetSnap);
     const currentAfter = captureSnapshot(row.scope_type, row.scope_id, room.id);
     const restoredWindows = Array.isArray(targetSnap?.windows) ? sanitizeWindows(targetSnap.windows) : undefined;
@@ -1192,7 +1195,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       scope: row.scope === 'room' ? 'room' : 'chat',
       look: JSON.parse(row.look_json || '{}'),
       theme: JSON.parse(row.theme_json || '{}'),
-      windows: JSON.parse(row.windows_json || '[]'),
+      windows: JSON.parse(row.windows_json || '[]') ?? [],
+      appearanceOnly: row.windows_json === 'null',
       hasDecoration: Boolean(row.decoration_html),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -1229,7 +1233,41 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     return Object.keys(out).length ? out : undefined;
   }
 
-  function saveConfig(p = {}) {
+  function writeConfig(row) {
+    run(
+      `INSERT INTO desktop_configs(id,room,name,scope,look_json,theme_json,windows_json,decoration_html,wallpapers_json,created_at,updated_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)
+       ON CONFLICT(room,name) DO UPDATE SET
+         scope=excluded.scope,
+         look_json=excluded.look_json,
+         theme_json=excluded.theme_json,
+         windows_json=excluded.windows_json,
+         decoration_html=excluded.decoration_html,
+         wallpapers_json=excluded.wallpapers_json,
+         updated_at=excluded.updated_at`,
+      row.id, row.room, row.name, row.scope, row.look_json, row.theme_json, row.windows_json,
+      row.decoration_html, row.wallpapers_json, row.created_at, row.updated_at,
+    );
+  }
+
+  // Saving a new name is independent of changing the active desktop. Its
+  // undo must never rewind newer edits or remove a replacement with that name.
+  function undoConfigSave(row, mode, target) {
+    const original = JSON.parse(row.after_json).savedConfig || JSON.parse(row.before_json).savedConfig;
+    const current = one('SELECT * FROM desktop_configs WHERE room=? AND name=?', row.room, original.name);
+    ensure(!current || Object.keys(original).every(key => current[key] === original[key]),
+      'This saved desktop changed. Keep the newer version or choose a different name.');
+    if (target.savedConfig) writeConfig(target.savedConfig);
+    else run('DELETE FROM desktop_configs WHERE id=? AND room=?', original.id, row.room);
+    const historyId = recordHistory({
+      scopeType: row.scope_type, scopeId: row.scope_id, roomId: row.room, action: mode,
+      summary: target.savedConfig ? `Restored saved desktop "${original.name}"` : `Undid save of "${original.name}"`,
+      before: { savedConfig: current || null }, after: target,
+    });
+    return { scopeType: row.scope_type, scopeId: row.scope_id, historyId };
+  }
+
+  function saveConfig(p = {}, meta = {}) {
     const scope = p.scope === 'room' ? 'room' : 'chat';
     const target = resolveTarget({ scope, room: p.room, chat: p.chat });
     const name = String(p.name || '').trim().slice(0, 64);
@@ -1248,63 +1286,92 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     else delete look.frames;
     const theme = mergeThemes(gData.theme, rData.theme, cData.theme);
     const dec = readDecoration(scope, target.scopeId, target.roomId) || readDecoration('room', target.roomId, target.roomId);
-    const windows = sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter((w) => w?.id !== 'settings') : p.windows);
-    const now = Date.now();
-    const existing = one('SELECT id FROM desktop_configs WHERE room=? AND name=?', target.roomId, name);
-    const id = existing ? existing.id : uid();
-    run(
-      `INSERT INTO desktop_configs(id,room,name,scope,look_json,theme_json,windows_json,decoration_html,created_at,updated_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(room,name) DO UPDATE SET
-         scope=excluded.scope,
-         look_json=excluded.look_json,
-         theme_json=excluded.theme_json,
-         windows_json=excluded.windows_json,
-         decoration_html=excluded.decoration_html,
-         updated_at=excluded.updated_at`,
-      id,
-      target.roomId,
-      name,
-      scope,
-      JSON.stringify(look),
-      JSON.stringify(theme),
-      JSON.stringify(windows),
-      dec?.html ?? null,
-      now,
-      now,
-    );
-    return {
-      config: formatConfig(one('SELECT * FROM desktop_configs WHERE id=?', id)),
-      updated: Boolean(existing),
+    const automatic = meta.actorKind === 'ai';
+    const existing = one('SELECT id,created_at,updated_at FROM desktop_configs WHERE room=? AND name=?', target.roomId, name);
+    ensure(!automatic || !existing, 'That name is already saved. Choose another name or apply the saved desktop.');
+    // Characters can change presentation only. An absent window list leaves
+    // device-local arrangements untouched, even during a later manual restore.
+    const windows = automatic ? null : sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter(w => w?.id !== 'settings') : []);
+    const wallpapers = {
+      ...captureSnapshot('room', target.roomId, target.roomId).wallpapers,
+      ...(scope === 'chat' && captureSnapshot('chat', target.scopeId, target.roomId).wallpapers),
     };
+    const now = Date.now();
+    const row = {
+      id: existing?.id || uid(), room: target.roomId, name, scope,
+      look_json: JSON.stringify(look), theme_json: JSON.stringify(theme),
+      windows_json: JSON.stringify(windows), decoration_html: dec?.html ?? null,
+      wallpapers_json: JSON.stringify(wallpapers), created_at: existing?.created_at ?? now,
+      updated_at: Math.max(now, (existing?.updated_at || 0) + 1),
+    };
+    writeConfig(row);
+    const historyId = automatic ? recordHistory({
+      ...target, ...meta, action: 'configSave', summary: `Saved desktop "${name}"`,
+      before: { savedConfig: null }, after: { savedConfig: row },
+    }) : undefined;
+    return { config: formatConfig(row), updated: Boolean(existing), historyId };
   }
 
-  function applyConfig(p = {}) {
+  function applyConfig(p = {}, meta = {}) {
     const scope = p.scope === 'room' ? 'room' : 'chat';
     const target = resolveTarget({ scope, room: p.room, chat: p.chat });
     const row = one('SELECT * FROM desktop_configs WHERE id=? AND room=?', p.id, target.roomId);
     ensure(row, 'Saved desktop configuration not found in this room.');
-    const look = JSON.parse(row.look_json || '{}');
-    const theme = JSON.parse(row.theme_json || '{}');
-    const windows = sanitizeWindows(JSON.parse(row.windows_json || '[]'));
-    const beforeWindows = Array.isArray(p.currentWindows)
-      ? sanitizeWindows(p.currentWindows.filter((w) => w?.id !== 'settings'))
-      : undefined;
-    const res = applyComposite(
-      {
-        scope,
-        room: target.roomId,
-        chat: scope === 'chat' ? target.scopeId : undefined,
-        look,
-        theme,
-        replace: true,
-        beforeWindows,
-        afterWindows: windows,
-        decoration: row.decoration_html ?? null,
-      },
-      { actor: 'You', actorKind: 'user', action: 'config', summary: `Restored "${row.name}"` },
+    const config = formatConfig(row);
+    const before = captureSnapshot(scope, target.scopeId, target.roomId);
+    const data = {};
+    if (Object.keys(config.look).length) data.look = sanitizeLook(config.look);
+    if (Object.keys(config.theme).length) data.theme = sanitizeTheme(config.theme);
+    const after = {
+      data,
+      // Older configurations did not capture backgrounds. Preserve the current ones.
+      wallpapers: row.wallpapers_json ? JSON.parse(row.wallpapers_json) : before.wallpapers,
+      decoration: row.decoration_html ? storeBlob('text/html', Buffer.from(row.decoration_html)) : null,
+    };
+    if (!config.appearanceOnly && meta.actorKind !== 'ai') {
+      if (Array.isArray(p.currentWindows)) before.windows = sanitizeWindows(p.currentWindows.filter(w => w?.id !== 'settings'));
+      after.windows = sanitizeWindows(config.windows);
+    }
+    const revision = applySnapshot(scope, target.scopeId, target.roomId, after);
+    const historyId = recordHistory({
+      ...target, ...meta, action: 'config', summary: `Restored "${row.name}"`, before, after,
+    });
+    return { applied: true, scopeType: scope, scopeId: target.scopeId, revision, historyId, config, windows: after.windows };
+  }
+
+  function configNames(room, offset = 0) {
+    ensure(Number.isSafeInteger(offset) && offset >= 0, 'Choose an offset from the last list.');
+    const rows = all(
+      `SELECT name,scope,id,updated_at FROM desktop_configs WHERE room=?
+       ORDER BY updated_at DESC, rowid DESC LIMIT 21 OFFSET ?`, room, offset,
     );
-    return { applied: true, ...res, config: formatConfig(row), windows };
+    return {
+      configs: rows.slice(0, 20).map(r => ({ name: r.name, scope: r.scope, revision: r.id + ':' + r.updated_at })),
+      ...(rows.length > 20 && { nextConfigOffset: offset + 20 }),
+    };
+  }
+
+  function characterConfig(chat, args, meta) {
+    ensure(args && Object.keys(args).every(k => ['action', 'name', 'scope', 'revision'].includes(k)),
+      'Only a saved desktop name, action, scope and optional revision are supported.');
+    const { action, scope = 'chat', revision } = args;
+    ensure(['save', 'apply'].includes(action), 'Choose save or apply.');
+    ensure(['chat', 'room'].includes(scope), 'Choose this chat or its room default.');
+    ensure(typeof args.name === 'string' && args.name.trim() && args.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(args.name),
+      'Choose a desktop name up to 64 characters on one line.');
+    const name = args.name.trim();
+    const p = { room: chat.room, chat: chat.id, name, scope };
+    let saved;
+    if (action === 'save') saved = saveConfig(p, meta);
+    else {
+      const row = one('SELECT id,updated_at FROM desktop_configs WHERE room=? AND name=?', chat.room, name);
+      ensure(row, 'That name is not saved in this room. Check desktop_read.');
+      ensure(revision === undefined || revision === row.id + ':' + row.updated_at,
+        'This desktop changed. Check desktop_read for its latest revision.');
+      saved = applyConfig({ ...p, id: row.id }, meta);
+    }
+    return { ok: true, action, name, scope, historyId: saved.historyId,
+      revision: saved.config.id + ':' + saved.config.updatedAt };
   }
 
   function deleteConfig(p = {}) {
@@ -1323,6 +1390,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     saveAsDefaultTheme,
     resetDefaultTheme,
     listConfigs,
+    configNames,
+    characterConfig,
     saveConfig,
     applyConfig,
     deleteConfig,
