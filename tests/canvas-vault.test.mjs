@@ -903,3 +903,179 @@ test('vault_links old-schema migration drops triggers, preserves rows, and suppo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('multi-file HTML Vault version rollback restores bundle files, handles bundle-only edits, single-to-multi rollback, and fork snapshots', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-rollback-bundle-'));
+  const service = createServer({ directory: dir });
+  const { core } = service;
+  const httpServer = createHttpServer(service.handle);
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+  const srv = { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => httpServer.close(r)) };
+  try {
+    const r1 = await core.action('room', { name: 'Deck Room' });
+
+    // v1: HTML + deck.js + styles.css
+    const v1 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Retro Deck',
+      note: 'v1 seed',
+      html: '<html><head><link rel="stylesheet" href="styles.css"></head><body><h1>V1</h1><script src="deck.js"></script></body></html>',
+    });
+    const appId = v1.app.id;
+    await core.action('vaultFilePut', { room: r1.room, appId, path: 'deck.js', content: 'var v="V1";' });
+    await core.action('vaultFilePut', { room: r1.room, appId, path: 'styles.css', content: 'body{color:black}' });
+
+    // v2: changed HTML, changed deck.js, deleted styles.css, added extra.json
+    const v2 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      appId,
+      expectedVersion: 1,
+      title: 'Retro Deck',
+      note: 'v2 edit',
+      html: '<html><head></head><body><h1>V2</h1><script src="deck.js"></script></body></html>',
+    });
+    assert.equal(v2.app.version, 2);
+    await core.action('vaultFilePut', { room: r1.room, appId, path: 'deck.js', content: 'var v="V2";' });
+    await core.action('vaultFileDelete', { room: r1.room, appId, path: 'styles.css' });
+    await core.action('vaultFilePut', { room: r1.room, appId, path: 'extra.json', content: '{"v":2}' });
+
+    const versionsBefore = await core.action('vaultAppVersions', { room: r1.room, appId });
+    assert.equal(versionsBefore.versions.length, 2);
+    const v1Row = versionsBefore.versions.find((v) => v.version === 1);
+    const v2Row = versionsBefore.versions.find((v) => v.version === 2);
+    assert.equal(v1Row.fileCount, 2);
+    assert.equal(v2Row.fileCount, 2);
+
+    // Rollback to v1 -> creates v3 and restores HTML + deck.js + styles.css, removing extra.json
+    const rolledToV1 = await core.action('vaultRollbackApp', { room: r1.room, appId, versionId: v1Row.id });
+    assert.equal(rolledToV1.app.version, 3);
+    assert.equal(rolledToV1.app.fileCount, 2);
+
+    const htmlAfterV1 = await (await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`)).text();
+    assert.ok(htmlAfterV1.includes('<h1>V1</h1>'));
+    assert.ok(!htmlAfterV1.includes('<h1>V2</h1>'));
+
+    const deckAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`);
+    assert.equal(deckAfterV1.status, 200);
+    assert.equal(await deckAfterV1.text(), 'var v="V1";');
+
+    const cssAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles.css`);
+    assert.equal(cssAfterV1.status, 200);
+    assert.equal(await cssAfterV1.text(), 'body{color:black}');
+
+    const extraAfterV1 = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/extra.json`);
+    assert.equal(extraAfterV1.status, 404);
+
+    // Rollback forward to v2 -> creates v4 and restores v2's HTML + deck.js + extra.json, removing styles.css
+    const rolledToV2 = await core.action('vaultRollbackApp', { room: r1.room, appId, versionId: v2Row.id });
+    assert.equal(rolledToV2.app.version, 4);
+    assert.equal(rolledToV2.app.fileCount, 2);
+    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
+    assert.equal((await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles.css`)).status, 404);
+    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/extra.json`)).text(), '{"v":2}');
+
+    // Bundle-only change (v5 keeps identical HTML, changes only deck.js) -> rollback to v4 restores deck.js
+    const v5 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      appId,
+      expectedVersion: 4,
+      title: 'Retro Deck',
+      note: 'bundle-only edit',
+      html: '<html><head></head><body><h1>V2</h1><script src="deck.js"></script></body></html>',
+    });
+    assert.equal(v5.app.version, 5);
+    await core.action('vaultFilePut', { room: r1.room, appId, path: 'deck.js', content: 'var v="V5_ONLY";' });
+    const v4Row = (await core.action('vaultAppVersions', { room: r1.room, appId })).versions.find((v) => v.version === 4);
+    await core.action('vaultRollbackApp', { room: r1.room, appId, versionId: v4Row.id });
+    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/deck.js`)).text(), 'var v="V2";');
+
+    // Forking a multi-file app copies bundle files and snapshots v1
+    const forked = await core.action('vaultForkApp', { room: r1.room, appId, title: 'Forked Deck' });
+    assert.equal(forked.app.fileCount, 2);
+    assert.equal(await (await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(forked.app.id)}/deck.js`)).text(), 'var v="V2";');
+    const forkVersions = await core.action('vaultAppVersions', { room: r1.room, appId: forked.app.id });
+    assert.equal(forkVersions.versions[0].fileCount, 2);
+
+    // Single-file v1 -> multi-file v2 -> rollback to v1 removes added bundle file
+    const singleV1 = await core.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Single To Multi',
+      html: '<html><body><h1>Single V1</h1></body></html>',
+    });
+    await core.action('vaultSaveApp', {
+      room: r1.room,
+      appId: singleV1.app.id,
+      expectedVersion: 1,
+      title: 'Single To Multi',
+      html: '<html><body><h1>Multi V2</h1><script src="app.js"></script></body></html>',
+    });
+    await core.action('vaultFilePut', { room: r1.room, appId: singleV1.app.id, path: 'app.js', content: 'console.log(2);' });
+    const singleV1Row = (await core.action('vaultAppVersions', { room: r1.room, appId: singleV1.app.id })).versions.find((v) => v.version === 1);
+    assert.equal(singleV1Row.fileCount, 0);
+    const backToSingle = await core.action('vaultRollbackApp', { room: r1.room, appId: singleV1.app.id, versionId: singleV1Row.id });
+    assert.equal(backToSingle.app.fileCount, 0);
+    assert.equal((await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(singleV1.app.id)}/app.js`)).status, 404);
+  } finally {
+    await srv.close();
+    core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('vault_app_versions migration adds files_json column and preserves legacy rollback compatibility', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-vav-mig-'));
+  try {
+    const dbPath = join(dir, 'bloom.sqlite');
+    const seed = createCore(dbPath);
+    const r1 = await seed.action('room', { name: 'Legacy Room' });
+    const v1 = await seed.action('vaultSaveApp', {
+      room: r1.room,
+      title: 'Legacy App',
+      html: '<html><body>v1</body></html>',
+    });
+    await seed.action('vaultSaveApp', {
+      room: r1.room,
+      appId: v1.app.id,
+      expectedVersion: 1,
+      title: 'Legacy App',
+      html: '<html><body>v2</body></html>',
+    });
+    seed.close();
+
+    // Downgrade vault_app_versions schema to pre-files_json layout
+    const pre = new DatabaseSync(dbPath);
+    pre.exec(`
+      CREATE TABLE vault_app_versions_old (
+        id TEXT PRIMARY KEY,
+        app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+        version INTEGER NOT NULL,
+        title TEXT NOT NULL,
+        html TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at INTEGER NOT NULL
+      );
+      INSERT INTO vault_app_versions_old(id,app_id,version,title,html,note,created_at)
+        SELECT id,app_id,version,title,html,note,created_at FROM vault_app_versions;
+      DROP TABLE vault_app_versions;
+      ALTER TABLE vault_app_versions_old RENAME TO vault_app_versions;
+    `);
+    pre.close();
+
+    const core = createCore(dbPath);
+    try {
+      const versions = await core.action('vaultAppVersions', { room: r1.room, appId: v1.app.id });
+      const v1Row = versions.versions.find((v) => v.version === 1);
+      assert.ok(v1Row);
+      assert.equal(v1Row.fileCount, 0);
+      const rolled = await core.action('vaultRollbackApp', { room: r1.room, appId: v1.app.id, versionId: v1Row.id });
+      assert.equal(rolled.app.version, 3);
+      assert.equal(core.vaultApp(v1.app.id, r1.room).html, '<html><body>v1</body></html>');
+    } finally {
+      core.close();
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -711,6 +711,7 @@ function ChatBar({
                   </span>
                   <small>
                     {formatTime(v.createdAt)} · {v.chars} chars
+                    {v.fileCount ? ` · ${v.fileCount} ${v.fileCount === 1 ? 'file' : 'files'}` : ''}
                   </small>
                 </div>
                 <i />

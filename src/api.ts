@@ -1294,6 +1294,7 @@ export type VaultAppVersion = {
   title: string;
   note: string;
   chars: number;
+  fileCount?: number;
   createdAt: number;
   current: boolean;
 };
