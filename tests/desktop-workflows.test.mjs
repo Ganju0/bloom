@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { fixture } from './app-fixture.mjs';
-import { resolveDesktopAppearance } from '../src/desktop-appearance.mjs';
+import { call, fixture, reply, results, tools } from './app-fixture.mjs';
+import { resolveDesktopAppearance, readableSurface, surfaceStyle } from '../src/desktop-appearance.mjs';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -80,4 +80,85 @@ test('launcher visibility inherits until a chat chooses its own list, with separ
   await act('deleteChat', { chat });
   assert.equal(core().state().appVisibility.chats[chat], undefined);
   assert.deepEqual(list(second), ['files','notes']);
+});
+
+test('individual window, taskbar, popup and composer settings inherit, snapshot and reset separately', async t => {
+  const { act, core, room, chat, restart } = await fixture(t);
+  const style = (scope, surfaces) => act('desktopAppearance', { scope, room, chat, theme: { surfaces } });
+  const resolved = () => resolveDesktopAppearance({ data: core().state(), room: {id:room}, chatId: chat }).theme;
+  await style('room', {
+    windows: { color: '#141416', opacity: 87, blur: 4 },
+    notes: { blur: 9 },
+    taskbar: { color: '#101221', opacity: 100 },
+    popup: { color: '#151524' },
+    'vault-123': { color: '#221122' },
+  });
+  await style('chat', {
+    composer: { color: '#123456', blur: 100, opacity: -10 },
+    notes: { color: '#221155' },
+    html: { color: '#002200' },
+    ['__proto__']: { opacity: 99 },
+  });
+  const theme = resolved();
+  assert.deepEqual(surfaceStyle(theme, 'notes'), { color: '#221155', opacity: 87, blur: 9 });
+  assert.deepEqual(surfaceStyle(theme, 'files'), { color: '#141416', opacity: 87, blur: 4 });
+  assert.deepEqual(surfaceStyle(theme, 'composer'), { color: '#123456', opacity: 82, blur: 42 });
+  assert.equal(surfaceStyle(theme, 'taskbar').color, '#101221');
+  assert.equal(surfaceStyle(theme, 'popup').color, '#151524');
+  assert.equal(theme.surfaces.html, undefined);
+  assert.equal(Object.hasOwn(theme.surfaces, '__proto__'), false);
+  const saved = await act('desktopConfigSave', { room, chat, scope: 'chat', name: 'Lake' });
+  const defaults = await act('desktopSaveDefaultTheme', { room, chat, sourceScope: 'chat' });
+  assert.equal(defaults.data.theme.surfaces['vault-123'], undefined);
+  assert.equal(defaults.data.theme.surfaces.composer.blur, 42);
+  await act('desktopResetDefaultTheme', { expectedRevision: defaults.revision });
+  await style('chat', { notes: null });
+  await restart();
+  assert.equal(surfaceStyle(resolved(), 'notes').color, '#141416');
+  assert.equal(surfaceStyle(resolved(), 'notes').blur, 9);
+  assert.equal(surfaceStyle(resolved(), 'composer').blur, 42);
+  await act('desktopConfigApply', { room, chat, id: saved.config.id });
+  assert.deepEqual(resolved(), theme);
+});
+
+test('surface tint keeps muted text legible over white art, including at the opacity floor', () => {
+  const luminance = (hex, opacity) => [1,3,5].reduce((sum, start, i) => {
+    const c = 1 - opacity + opacity * parseInt(hex.slice(start, start + 2), 16) / 255;
+    const value = c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    return sum + value * [0.2126, 0.7152, 0.0722][i];
+  }, 0);
+  assert.equal(readableSurface('#112233', 100), '#112233');
+  for (const opacity of [82,90,100]) {
+    for (const color of ['#ffffff','#000000','#ff0000','#00ff00','#0000ff','#d8a6b2']) {
+      const tint = readableSurface(color, opacity);
+      const contrast = (luminance('#c8cbd4',1) + 0.05) / (luminance(tint, opacity / 100) + 0.05);
+      assert.ok(contrast >= 4.5, color + ' at ' + opacity);
+    }
+  }
+});
+
+async function modelTools(t) {
+  const f = await fixture(t);
+  const invoke = async (name, args = {}) => {
+    f.script(body => results(body).length ? reply : tools(call(name, args, 'one')));
+    await f.send();
+    await f.done();
+    return results(f.requests.at(-1))[0];
+  };
+  return { ...f, invoke };
+}
+
+test('desktop_update targets one native surface and rejects malformed input atomically', async t => {
+  const { invoke, core, chat } = await modelTools(t);
+  const update = surfaceStyle => invoke('desktop_update', { surfaceStyle });
+  assert.ok((await update({ target: 'notes', color: '#110022', blur: 4 })).ok);
+  assert.ok((await update({ target: 'taskbar', opacity: 93 })).ok);
+  for (const surface of [{ target: 'body', blur: 1 }, { target: 'notes', color: 'url(image)' },
+    { target: 'notes', blur: 200 }, { target: 'notes', reset: true, color: '#995544' }]) {
+    assert.ok((await update(surface)).error);
+  }
+  const styles = () => core().state().desktopAppearances.chats[chat].data.theme.surfaces;
+  assert.deepEqual(styles().notes, { color: '#110022', blur: 4 });
+  await update({ target: 'notes', reset: true });
+  assert.deepEqual(styles(), { taskbar: { opacity: 93 } });
 });

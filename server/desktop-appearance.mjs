@@ -1,5 +1,6 @@
 import { createHash, randomUUID as uid } from 'node:crypto';
 import { decorationBindings } from './values.mjs';
+import { mergeThemes, mergeSurfaces } from './desktop-surfaces.mjs';
 
 export const desktopAppearanceSchema = `
 CREATE TABLE IF NOT EXISTS desktop_appearances (
@@ -207,6 +208,9 @@ function sanitizeTheme(raw, base = {}) {
       next[k] = clamp(Number(raw[k]), min, max);
     }
   }
+  const surfaces = mergeSurfaces(base.surfaces, raw.surfaces);
+  if (Object.keys(surfaces).length) next.surfaces = surfaces;
+  else delete next.surfaces;
   return next;
 }
 
@@ -1058,7 +1062,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     'size', 'font', 'accent', 'icons', 'cards', 'scene', 'sceneStrength',
   ];
   const GLOBAL_THEME_CHROME_KEYS = [
-    'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur',
+    'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur', 'surfaces',
   ];
 
   function pickKeys(obj, keys) {
@@ -1115,12 +1119,19 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ...pickKeys(rData.look, GLOBAL_THEME_LOOK_KEYS),
       ...pickKeys(cData.look, GLOBAL_THEME_LOOK_KEYS),
     }, {});
-    const mergedTheme = sanitizeTheme({
-      ...pickKeys(gData.theme, GLOBAL_THEME_CHROME_KEYS),
-      ...snapTheme,
-      ...pickKeys(rData.theme, GLOBAL_THEME_CHROME_KEYS),
-      ...pickKeys(cData.theme, GLOBAL_THEME_CHROME_KEYS),
-    }, {});
+    const mergedTheme = sanitizeTheme(mergeThemes(
+      pickKeys(gData.theme, GLOBAL_THEME_CHROME_KEYS),
+      snapTheme,
+      pickKeys(rData.theme, GLOBAL_THEME_CHROME_KEYS),
+      pickKeys(cData.theme, GLOBAL_THEME_CHROME_KEYS),
+    ));
+    // Room-specific Web App IDs must not travel into the global theme.
+    if (mergedTheme.surfaces) {
+      for (const id of Object.keys(mergedTheme.surfaces)) {
+        if (id.startsWith('vault-')) delete mergedTheme.surfaces[id];
+      }
+      if (!Object.keys(mergedTheme.surfaces).length) delete mergedTheme.surfaces;
+    }
     if (!Object.keys(mergedLook).length && !Object.keys(mergedTheme).length) {
       return {
         scopeType: 'global',
@@ -1235,7 +1246,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const frames = mergeFrames(gData.look?.frames, rData.look?.frames, cData.look?.frames);
     if (frames) look.frames = frames;
     else delete look.frames;
-    const theme = { ...(gData.theme || {}), ...(rData.theme || {}), ...(cData.theme || {}) };
+    const theme = mergeThemes(gData.theme, rData.theme, cData.theme);
     const dec = readDecoration(scope, target.scopeId, target.roomId) || readDecoration('room', target.roomId, target.roomId);
     const windows = sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter((w) => w?.id !== 'settings') : p.windows);
     const now = Date.now();

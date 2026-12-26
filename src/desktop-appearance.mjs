@@ -1,3 +1,5 @@
+import { mergeThemes } from '../server/desktop-surfaces.mjs';
+
 export const LOOK_DEFAULTS = {
   adaptive: true,
   autoTint: true,
@@ -55,13 +57,49 @@ function mergeLook(base, ...layers) {
   return out;
 }
 
-function mergeTheme(base, ...layers) {
-  let out = { ...base };
-  for (const layer of layers) {
-    if (!layer || typeof layer !== 'object') continue;
-    out = { ...out, ...layer };
+export function surfaceStyle(theme, id, editing = false) {
+  const popup = id === 'popup';
+  const window = !['composer', 'taskbar', 'popup'].includes(id);
+  const overrides = theme.surfaces?.[id];
+  const base = window ? theme.surfaces?.windows : null;
+  if (!editing && !overrides && !base) return undefined;
+  return {
+    color: (popup ? theme.popup : theme.surface) || '#191b25',
+    opacity: Math.max(82, popup ? theme.popOpacity : theme.menuOpacity),
+    blur: popup ? theme.popBlur : theme.menuBlur,
+    ...base, ...overrides,
+  };
+}
+
+// Keep the selected hue. Limit brightness against white artwork so muted
+// labels as well as main text stay readable at the chosen opacity.
+export function readableSurface(color, opacity) {
+  const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+  const alpha = opacity / 100;
+  const luminance = scale => rgb.reduce((sum, c, i) => {
+    const channel = 1 - alpha + alpha * c / 255 * scale;
+    const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+    return sum + linear * [0.2126, 0.7152, 0.0722][i];
+  }, 0);
+  if (luminance(1) <= 0.065) return color;
+  let lo = 0, hi = 1;
+  for (let i = 0; i < 8; i++) {
+    const mid = (lo + hi) / 2;
+    if (luminance(mid) <= 0.065) lo = mid;
+    else hi = mid;
   }
-  return out;
+  return '#' + rgb.map(c => Math.floor(c * lo).toString(16).padStart(2, '0')).join('');
+}
+
+export function surfaceVars(theme, id, prefix = '') {
+  const style = surfaceStyle(theme, id);
+  if (!style) return undefined;
+  return {
+    ['--' + prefix + 'base']: readableSurface(style.color, style.opacity),
+    ['--' + prefix + 'alpha']: style.opacity + '%',
+    ['--' + prefix + 'soften']: style.blur + 'px',
+    ...(!prefix && { '--text': '#f4f4f6', '--muted': '#c8cbd4' }),
+  };
 }
 
 function roomArtUrl(room) {
@@ -129,7 +167,7 @@ export function resolveDesktopAppearance({
         : scope === 'room'
           ? [globalData.theme, legacyRoomTheme, roomData.theme]
           : [globalData.theme, legacyRoomTheme, roomData.theme, chatData.theme];
-    return mergeTheme(CHROME_DEFAULTS, ...layers);
+    return mergeThemes(CHROME_DEFAULTS, ...layers);
   };
 
   const scopedWalls = data?.scopedWallpapers || [];

@@ -1779,8 +1779,8 @@ async function checkOpenBloom() {
       );
       await click('Chat menu');
       await click('Appearance');
-      await click('Room glass');
-      await click('OpenBloom');
+      assert.equal(await p.locator('.glass-options').count(), 0);
+      assert.equal(await p.locator('main').getAttribute('data-glass'), 'openbloom');
       await shot('settings-' + entry.source);
       await click('Dismiss');
     }
@@ -2214,13 +2214,7 @@ async function checkDefault() {
   const glassVar = (name) => main.evaluate((el, key) => el.style.getPropertyValue(key), name);
   assert.equal(await main.getAttribute('data-glass'), 'room');
   const tint = await glassVar('--pigment');
-  await click('Classic');
-  assert.equal(await main.getAttribute('data-glass'), 'classic');
-  await click('Dismiss');
-  await shot('classic');
-  await click('Chat menu');
-  await click('Appearance');
-  await click('Room glass');
+  assert.equal(await p.locator('.glass-options').count(), 0);
   await p.getByLabel('Accent').fill('#090124');
   assert.equal(await glassVar('--pigment'), '#090124');
   assert.notEqual(await glassVar('--accent'), '#090124');
@@ -3097,7 +3091,7 @@ try {
   else if (process.env.CHECK_DIAGNOSTICS) await checkDiagnostics(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_APPS) await checkSettingsApps(p, shot);
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
-  else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot);
+  else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot, service.core, waitForPage);
   else if (process.env.CHECK_GRID) await (await import('./desktop-grid.mjs')).checkDesktopGrid(p, shot);
   else if (process.env.CHECK_PI) await (await import('./pi-agent-browser.mjs')).checkPiAgent(p, service.core, shot);
   else if (process.env.CHECK_MENUS) await checkMenus();

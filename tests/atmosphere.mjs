@@ -1,90 +1,95 @@
 import assert from 'node:assert/strict';
 
-export async function checkAtmosphere(p, shot) {
+// Keep the original scenario flag. The glass/filter pickers were retired in
+// favor of scoped surface controls. Existing appearances must stay recoverable.
+export async function checkAtmosphere(p, shot, core, waitForPage) {
+  const { id: chat, room } = core.state().chats[0];
+  await core.action('desktopAppearance', {
+    room, scope: 'room', look: { adaptive: false, scene: 'hearth', sceneStrength: 40 },
+  });
   await p.setViewportSize({ width: 320, height: 640 });
   await p.goto('https://127.0.0.1:3003/');
-  await p.waitForSelector('main');
+  const button = name => p.getByRole('button', { name, exact: true }).first();
+  const open = async () => {
+    await button('Home').tap();
+    await button('Settings').tap();
+    await button('Theme').tap();
+    await waitForPage('Theme');
+  };
+  const panel = p.locator('.surfaceControls');
+  const select = id => panel.getByLabel('Style', { exact: true }).selectOption(id);
+  const stored = async (target, field, value) => {
+    await p.waitForFunction(async args => {
+      const state = await fetch('/api/state').then(r => r.json());
+      return state.desktopAppearances.rooms[args.room].data.theme?.surfaces?.[args.target]?.[args.field] === args.value;
+    }, { room, target, field, value });
+  };
+  const style = (selector, name) => p.locator(selector).first().evaluate((el, key) =>
+    getComputedStyle(el).getPropertyValue(key).trim(), name);
 
-  // 1. Off by default: no .atmosphere overlay rendered
-  const initialCount = await p.locator('.atmosphere').count();
-  assert.equal(initialCount, 0, 'Atmosphere must be off by default');
+  await p.waitForSelector('.atmosphere[data-scene=hearth]');
+  assert.equal(await p.locator('main').getAttribute('data-glass'), 'classic');
+  await p.locator('.composer textarea').fill('Draft in progress');
+  await open();
+  await panel.scrollIntoViewIfNeeded();
+  assert.equal(await p.locator('.scenePills,.glass-options').count(), 0);
+  const color = panel.getByLabel('Color');
+  const presetBar = await style('nav.mobile', '--base');
+  await select('settings');
+  await color.fill('#172735');
+  await stored('settings', 'color', '#172735');
+  const win = '.window[data-surface=settings]';
+  assert.equal(await style(win, '--base'), '#172735');
+  assert.equal(await style('nav.mobile', '--base'), presetBar);
+  await select('taskbar');
+  await color.fill('#112334');
+  await stored('taskbar', 'color', '#112334');
+  await panel.getByLabel('Blur', { exact: true }).fill('7');
+  await stored('taskbar', 'blur', 7);
+  assert.equal(await style('nav.mobile', '--base'), '#112334');
+  assert.equal(await style('nav.mobile', 'backdrop-filter'), 'blur(7px)');
+  await select('composer');
+  await color.fill('#ffffff');
+  await stored('composer', 'color', '#ffffff');
+  await panel.getByLabel('Opacity', { exact: true }).fill('82');
+  await stored('composer', 'opacity', 82);
+  await panel.getByText(/keep text readable/).waitFor();
+  assert.notEqual(await style('main', '--composer-base'), '#ffffff');
+  assert.equal(await style(win, '--base'), '#172735');
+  assert.equal(await style('nav.mobile', '--base'), '#112334');
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  await shot('surfaces-320');
+  await button('Close app').tap();
+  await button('Chat').tap();
+  assert.match(await style('.chat .composer', 'background-color'), /0\.82/);
+  assert.equal(await p.locator('.composer textarea').inputValue(), 'Draft in progress');
+  await p.emulateMedia({ reducedMotion: 'reduce' });
+  assert.equal(await style('.atmosphere', 'animation-name'), 'none');
+  await shot('surfaces-chat-320');
 
-  // Open Home -> Settings -> Theme on phone (320 px)
-  await p.getByRole('button', { name: 'Home', exact: true }).first().tap();
-  await p.getByRole('button', { name: 'Settings', exact: true }).first().tap();
-  await p.getByRole('button', { name: 'Theme', exact: true }).first().tap();
-  const group = p.getByRole('group', { name: 'Atmosphere scene' });
-  await group.waitFor({ state: 'visible' });
-  await group.scrollIntoViewIfNeeded();
-
-  // Verify Off is pressed and Strength slider is disabled when Off
-  assert.equal(await group.getByRole('button', { name: 'Off' }).getAttribute('aria-pressed'), 'true');
-  const strength = p.getByLabel('Strength');
-  assert.equal(await strength.isDisabled(), true, 'Strength slider should be disabled while Off');
-
-  // 2. Toggle through all 4 scene treatments and verify controls stay stable & no overflow at 320 px
-  let prevRect = null;
-  for (const [id, label] of [
-    ['vignette', 'Vignette'],
-    ['hearth', 'Hearth'],
-    ['paper', 'Paper'],
-    ['crt', 'CRT'],
-  ]) {
-    const btn = group.getByRole('button', { name: label });
-    await btn.tap();
-    assert.equal(await btn.getAttribute('aria-pressed'), 'true');
-    const overlay = p.locator(`.atmosphere[data-scene="${id}"]`);
-    await overlay.waitFor({ state: 'visible' });
-
-    const metrics = await p.evaluate(() => {
-      const el = document.querySelector('.atmosphere');
-      const cs = el ? getComputedStyle(el) : null;
-      return {
-        pointerEvents: cs?.pointerEvents,
-        overflow: document.documentElement.scrollWidth > window.innerWidth,
-        strength: getComputedStyle(document.querySelector('main')).getPropertyValue('--scene-strength').trim(),
-      };
-    });
-    assert.equal(metrics.pointerEvents, 'none', `${id} overlay must not block pointer events`);
-    assert.equal(metrics.overflow, false, `No horizontal overflow at 320 px with ${id}`);
-    assert.equal(metrics.strength, '0.55');
-
-    const rect = await group.boundingBox();
-    if (prevRect) {
-      assert.ok(
-        Math.abs(rect.y - prevRect.y) <= 1 && Math.abs(rect.height - prevRect.height) <= 1,
-        `Controls must stay stable when switching to ${id}`,
-      );
-    }
-    prevRect = rect;
-  }
-
-  // 3. Adjust Strength slider and verify CSS variable updates
-  assert.equal(await strength.isDisabled(), false);
-  await strength.fill('80');
-  await strength.dispatchEvent('input');
-  const updatedStrength = await p.evaluate(() =>
-    getComputedStyle(document.querySelector('main')).getPropertyValue('--scene-strength').trim(),
-  );
-  assert.equal(updatedStrength, '0.8');
-
-  // 4. Verify Hearth respects data-reduced (no animation)
-  await group.getByRole('button', { name: 'Hearth' }).tap();
-  await p.evaluate(() => document.querySelector('main')?.setAttribute('data-reduced', 'true'));
-  const anim = await p.evaluate(() => getComputedStyle(document.querySelector('.atmosphere')).animationName);
-  assert.equal(anim, 'none', 'Hearth animation must pause under reduced motion');
-  await p.evaluate(() => document.querySelector('main')?.removeAttribute('data-reduced'));
-
-  await shot('atmosphere-320');
-
-  // 5. Verify desktop (1280 px) layout + turning back Off removes overlay
+  await p.reload();
+  await p.waitForSelector('.composer textarea');
+  assert.equal(await style('nav.mobile', '--base'), '#112334');
+  await open();
+  await select('composer');
+  await panel.getByRole('button', { name: 'Reset this style' }).tap();
+  await stored('composer', 'color', undefined);
+  assert.equal(await p.locator('main').getAttribute('data-composer'), null);
+  assert.equal(await style(win, '--base'), '#172735');
+  assert.equal(await style('nav.mobile', '--base'), '#112334');
   await p.setViewportSize({ width: 1280, height: 800 });
-  const desktopOverflow = await p.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth,
-  );
-  assert.equal(desktopOverflow, false, 'No horizontal overflow at 1280 px');
-
-  await group.getByRole('button', { name: 'Off' }).click();
-  assert.equal(await p.locator('.atmosphere').count(), 0, 'Turning Off must remove .atmosphere');
-  await shot('atmosphere-1280');
+  await p.waitForSelector('nav.taskbar');
+  await p.locator('.pins button[aria-label="Notes"]').click();
+  await p.waitForSelector('.window[data-surface=notes]');
+  assert.equal(await style('nav.taskbar', '--base'), '#112334');
+  assert.equal(await style(win, '--base'), '#172735');
+  assert.notEqual(await style('.window[data-surface=notes]', '--base'), '#172735');
+  await shot('surfaces-1280');
+  await p.locator('nav.taskbar .pins button[aria-label="Settings"]').click();
+  await p.locator('.window .scopeBar').getByRole('button', { name: 'Reset desktop' }).click();
+  await p.waitForFunction(() => !document.querySelector('.atmosphere'));
+  assert.notEqual(await style(win, '--base'), '#172735');
+  assert.notEqual(await style('nav.taskbar', '--base'), '#112334');
+  assert.equal(await p.locator('.composer textarea').inputValue(), 'Draft in progress');
+  assert.equal(core.state().desktopAppearances.chats[chat], undefined);
 }

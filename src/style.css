@@ -2356,19 +2356,6 @@ main[data-glass='room'] .chat .actions button:has(svg) {
   color: var(--muted);
   opacity: 0.88;
 }
-.glass-options {
-  gap: 4px;
-}
-.glass-options input {
-  flex: none;
-}
-@media (max-width: 360px) {
-  .glass-options button {
-    padding-inline: 5px;
-    font-size: 12px;
-  }
-}
-
 /* OpenBloom saved the panel opacity and message opacity independently. */
 iframe.wall {
   width: 100%;
@@ -2441,15 +2428,6 @@ main[data-glass='openbloom'] .chat :is(.prose, .prose em, .actions button:has(sv
   line-height: 1.5;
 }
 
-.scenePills {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
-  gap: 6px;
-}
-.scenePills button {
-  width: 100%;
-  min-width: 0;
-}
 .atmosphere {
   position: fixed;
   inset: 0;

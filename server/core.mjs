@@ -3,6 +3,7 @@ import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
 import { createPiAgent, piSchema } from './pi-agent.mjs';
 import { applyTextPatch, defaultHostCwd, editHostFile, execHostBash, paginateTextLines, readHostFile, writeHostFile } from './pi-host-tools.mjs';
+import { desktopSurfaces, mergeSurfaces } from './desktop-surfaces.mjs';
 import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
@@ -2547,12 +2548,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     const styleObj = args.style && typeof args.style === 'object' ? args.style : {};
                     const lookPatch = { ...(preset?.look || {}) };
                     const themePatch = { ...(preset?.theme || {}) };
-                    for (const k of ['accent', 'autoTint', 'adaptive', 'opacity', 'mobile', 'blur', 'bubble', 'frost', 'cards', 'font', 'size', 'scene', 'sceneStrength']) {
+                    for (const k of ['accent', 'autoTint', 'opacity', 'mobile', 'blur', 'bubble', 'frost', 'cards', 'font', 'size']) {
                       if (styleObj[k] !== undefined) lookPatch[k] = styleObj[k];
                     }
                     if (styleObj.accent !== undefined && styleObj.autoTint === undefined) lookPatch.autoTint = false;
                     for (const k of ['surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur']) {
                       if (styleObj[k] !== undefined) themePatch[k] = styleObj[k];
+                    }
+                    if (args.surfaceStyle !== undefined) {
+                      const { target, reset, ...patch } = args.surfaceStyle || {};
+                      ensure(desktopSurfaces.includes(target), 'Choose a desktop surface or app window.');
+                      const style = mergeSurfaces({ [target]: patch })[target];
+                      ensure((reset === true && !Object.keys(patch).length) ||
+                        (reset !== true && style && Object.keys(patch).every(k => patch[k] === style[k])),
+                        'Choose a color, opacity from 82 to 100, blur from 0 to 42 or reset.');
+                      themePatch.surfaces = { [target]: reset ? null : style };
                     }
                     let wallpaperSpec = null;
                     if (args.wallpaper && typeof args.wallpaper === 'object') {

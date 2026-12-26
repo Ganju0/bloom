@@ -1,3 +1,5 @@
+import { desktopSurfaces } from './desktop-surfaces.mjs';
+
 // Shared declarations for model requests, token accounting and the owner UI.
 // No handler, document or grant data is included in a model tool schema.
 const text = { type: 'string' };
@@ -185,11 +187,21 @@ export const desktopTools = [
   ),
   definition(
     'desktop_update',
-    'Cosmetically style this chat (default scope "chat"; use "room" only if asked). Atomic, versioned with Undo. Does not set shared display values (use values_set). style accepts accent (#rrggbb), autoTint, adaptive, surface, popup, opacity, mobile, blur, bubble, frost, menuOpacity, popOpacity, menuBlur, popBlur, cards, font, size, scene, sceneStrength.',
+    'Cosmetically style this chat (default scope "chat"; use "room" only if asked). Atomic, versioned with Undo. Does not set shared display values (use values_set). Use surfaceStyle for one window or control. style accepts accent (#rrggbb), autoTint, surface, popup, opacity, mobile, blur, bubble, frost, menuOpacity, popOpacity, menuBlur, popBlur, cards, font, size.',
     {
       scope: desktopScope,
       preset: { ...text, enum: ['catppuccin', 'gruvbox', 'nord', 'dracula', 'tokyo-night', 'one-dark', 'solarized', 'auto'] },
       style: { type: 'object' },
+      surfaceStyle: {
+        type: 'object', additionalProperties: false, required: ['target'],
+        properties: {
+          target: { ...text, enum: desktopSurfaces },
+          color: { ...text, pattern: '^#[a-fA-F0-9]{6}$' },
+          opacity: { type: 'integer', minimum: 82, maximum: 100 },
+          blur: { type: 'integer', minimum: 0, maximum: 42 },
+          reset: { type: 'boolean', description: 'Remove only this override to inherit the previous style.' },
+        },
+      },
       wallpaper: {
         type: 'object',
         properties: {

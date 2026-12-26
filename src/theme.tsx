@@ -1,15 +1,61 @@
 import { api, type Action, type DesktopHistoryEntry, type DesktopScope, type Look, type MediaAsset, type WallFit } from './api';
 import { Switch, trackFill } from './menus';
 import { useEffect, useState } from 'react';
-export const chromeDefaults = {
-  surface: '',
-  popup: '',
-  menuOpacity: 89,
-  popOpacity: 94,
-  menuBlur: 22,
-  popBlur: 24,
+import { CHROME_DEFAULTS, surfaceStyle, readableSurface } from './desktop-appearance.mjs';
+
+type SurfaceStyle = { color?: string; opacity?: number; blur?: number };
+export type Chrome = typeof CHROME_DEFAULTS & { surfaces?: Record<string, SurfaceStyle | null> };
+
+type SurfaceProps = {
+  theme: Chrome;
+  windows: { id: string; title: string }[];
+  overrides?: Chrome['surfaces'];
+  setSurface: (id: string, style: SurfaceStyle | null) => void;
 };
-export type Chrome = typeof chromeDefaults;
+
+function SurfaceControls({ theme, windows, overrides, setSurface }: SurfaceProps) {
+  const [selected, select] = useState('windows');
+  const target = selected.startsWith('vault-') && !windows.some(w => w.id === selected) ? 'windows' : selected;
+  const style = surfaceStyle(theme, target, true);
+  const adjusted = readableSurface(style.color, style.opacity);
+  return (
+    <div className="stack compact surfaceControls">
+      <label>
+        Style
+        <select aria-label="Style" value={target} onChange={e => select(e.target.value)}>
+          <option value="windows">App windows</option>
+          <option value="composer">Chat composer</option>
+          <option value="taskbar">Taskbar</option>
+          <option value="popup">Popup menus</option>
+          <optgroup label="Individual windows">
+            {windows.map(w => <option key={w.id} value={w.id}>{w.title}</option>)}
+          </optgroup>
+        </select>
+      </label>
+      <label className="swatch">
+        Color
+        <input type="color" value={style.color} onChange={e => setSurface(target, { color: e.target.value })} />
+      </label>
+      {adjusted !== style.color && <small>Bloom darkens this color to keep text readable.</small>}
+      {(['opacity', 'blur'] as const).map(field => {
+        const [min, max] = field === 'opacity' ? [82, 100] : [0, 42];
+        const label = field === 'opacity' ? 'Opacity' : 'Blur';
+        return (
+          <label className="range simple" key={field}>
+            {label}
+            <input type="range" aria-label={label} min={min} max={max} value={style[field]}
+              style={trackFill(style[field], min, max)} onChange={e => setSurface(target, { [field]: +e.target.value })} />
+            <small>{style[field]}{field === 'opacity' ? '%' : 'px'}</small>
+          </label>
+        );
+      })}
+      <button className="quiet" disabled={!overrides?.[target]} onClick={() => setSurface(target, null)}>
+        Reset this style
+      </button>
+    </div>
+  );
+}
+
 export type ScopeInfo = {
   scope: DesktopScope;
   setScope: (scope: DesktopScope) => void;
@@ -254,7 +300,9 @@ export function DesktopHistory({
 }
 export function Theme({
   theme,
-  save,
+  windows,
+  overrides,
+  setSurface,
   look,
   accent,
   update,
@@ -268,13 +316,11 @@ export function Theme({
   onSaveConfig,
   onApplyConfig,
   onDeleteConfig,
-}: {
-  theme: Chrome;
-  save: (v: Chrome) => void;
+}: SurfaceProps & {
   look: Look;
   accent: string;
   update: (v: Look) => void;
-  applyBoth?: (nextTheme: Chrome, nextLook: Look) => void;
+  applyBoth: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
   historyProps?: {
     room: string;
@@ -317,12 +363,7 @@ export function Theme({
       popBlur: preset.popBlur,
     };
     const nextLook = { ...look, accent: preset.accent, autoTint: false };
-    if (applyBoth) {
-      applyBoth(nextTheme, nextLook);
-    } else {
-      save(nextTheme);
-      update(nextLook);
-    }
+    applyBoth(nextTheme, nextLook);
   };
   return (
     <>
@@ -522,81 +563,7 @@ export function Theme({
           />
         </label>
       </div>
-      {(['surface', 'popup'] as const).map((k) => {
-        const opacity = k === 'surface' ? 'menuOpacity' : 'popOpacity',
-          blur = k === 'surface' ? 'menuBlur' : 'popBlur';
-        return (
-          <div className="stack compact" key={k}>
-            <label className="swatch">
-              {k === 'surface' ? 'Apps & taskbar' : 'Popup menus'}
-              <input
-                type="color"
-                value={theme[k] || '#1c1c26'}
-                onChange={(e) => save({ ...theme, [k]: e.target.value })}
-              />
-            </label>
-            {([opacity, blur] as const).map((field) => {
-              const max = field === opacity ? 100 : 42;
-              return (
-                <label className="range simple" key={field}>
-                  {field === opacity ? 'Opacity' : 'Blur'}
-                  <input
-                    type="range"
-                    min={0}
-                    max={max}
-                    value={theme[field]}
-                    style={trackFill(theme[field], 0, max)}
-                    onChange={(e) => save({ ...theme, [field]: +e.target.value })}
-                  />
-                  <small>
-                    {theme[field]}
-                    {field === opacity ? '%' : 'px'}
-                  </small>
-                </label>
-              );
-            })}
-          </div>
-        );
-      })}
-      <div className="stack compact">
-        <strong>Atmosphere</strong>
-        <small>Optional whole-scene treatment (off by default).</small>
-        <div className="scenePills" role="group" aria-label="Atmosphere scene">
-          {(
-            [
-              ['', 'Off'],
-              ['vignette', 'Vignette'],
-              ['hearth', 'Hearth'],
-              ['paper', 'Paper'],
-              ['crt', 'CRT'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id || 'off'}
-              type="button"
-              className={(look.scene || '') === id ? 'primary' : undefined}
-              aria-pressed={(look.scene || '') === id}
-              onClick={() => update({ ...look, scene: id })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <label className="range simple">
-          Strength
-          <input
-            type="range"
-            min={0}
-            max={100}
-            disabled={!look.scene}
-            value={look.sceneStrength ?? 55}
-            style={trackFill(look.sceneStrength ?? 55, 0, 100)}
-            onChange={(e) => update({ ...look, sceneStrength: +e.target.value })}
-          />
-          <small>{look.scene ? `${look.sceneStrength ?? 55}%` : 'Off'}</small>
-        </label>
-      </div>
-      <button onClick={() => save(chromeDefaults)}>Reset menus and apps</button>
+      <SurfaceControls theme={theme} windows={windows} overrides={overrides} setSurface={setSurface} />
     </>
   );
 }

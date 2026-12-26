@@ -18,8 +18,9 @@ import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint } from './events';
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
-import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
-import { resolveDesktopAppearance } from './desktop-appearance.mjs';
+import { Theme, Wallpaper, type Chrome, type ScopeInfo } from './theme';
+import { resolveDesktopAppearance, surfaceVars } from './desktop-appearance.mjs';
+import { mergeThemes } from '../server/desktop-surfaces.mjs';
 import { DecorationFrame } from './decoration-frame';
 import { useEffect, useLayoutEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -616,7 +617,7 @@ function Bloom() {
       out.look = nextLook as Partial<Look>;
     }
     if (patch.theme) {
-      out.theme = { ...(base?.theme || {}), ...patch.theme };
+      out.theme = mergeThemes(base?.theme, patch.theme);
     }
     return out;
   };
@@ -646,13 +647,6 @@ function Bloom() {
       }
     }
     if (Object.keys(frameDelta).length) delta.frames = frameDelta;
-    return Object.keys(delta).length ? delta : null;
-  };
-  const diffTheme = (base: Chrome, next: Chrome): Partial<Chrome> | null => {
-    const delta: Partial<Chrome> = {};
-    for (const k of ['surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur'] as const) {
-      if (next[k] !== base[k]) (delta as Record<string, unknown>)[k] = next[k];
-    }
     return Object.keys(delta).length ? delta : null;
   };
   const serverEntryFor = (scope: DesktopScope, r = rid, c = id) => {
@@ -2017,10 +2011,9 @@ function Bloom() {
                 }}
                 theme={themeChrome}
                 accent={themeScope === 'chat' ? glass.accent : themeLook.autoTint ? glass.accent : themeLook.accent}
-                save={(next) => {
-                  const delta = diffTheme(themeChrome, next);
-                  if (delta) saveScopedAppearance(themeScope, { theme: delta });
-                }}
+                windows={ids.map(id => ({ id, title: appTitle(id) }))}
+                overrides={((optimisticAppear[scopeKeyOf(themeScope)] ?? serverEntryFor(themeScope)?.data)?.theme as Partial<Chrome>)?.surfaces}
+                setSurface={(target, style) => saveScopedAppearance(themeScope, { theme: { surfaces: { [target]: style } } })}
                 applyBoth={(nextTheme, nextLook) => {
                   saveScopedAppearance(themeScope, {
                     theme: nextTheme,
@@ -2229,13 +2222,6 @@ function Bloom() {
                     })
                 : undefined
             }
-            original={original?.palette && original.look ? !!fromBloom : undefined}
-            switchGlass={(mode) => {
-              setOriginals({ ...originals, [rid]: mode === 'openbloom' });
-              if (mode !== 'openbloom') {
-                saveScopedAppearance(appearanceScope, { look: { adaptive: mode === 'room' } });
-              }
-            }}
           />
         );
       }
@@ -2643,8 +2629,11 @@ function Bloom() {
       },
     });
   };
+  const barStyle = surfaceVars(theme, 'taskbar') as CSSProperties | undefined;
   const vars = {
     ...glass.vars,
+    ...surfaceVars(theme, 'composer', 'composer-'),
+    ...surfaceVars(theme, 'popup', 'popup-'),
     fontFamily: roomFont || prefs.font + ', system-ui,sans-serif',
     ...(fromBloom && {
       '--bg': glass.neutralize(original.palette.bg, 72),
@@ -2689,6 +2678,7 @@ function Bloom() {
       style={vars}
       className={mobile ? 'phone' : 'desktop'}
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
+      data-composer={theme.surfaces?.composer ? 'custom' : undefined}
       data-recording={recording || undefined}
       data-sheet={mobile ? sheet : undefined}
       onPointerDownCapture={(e) => {
@@ -2766,6 +2756,7 @@ function Bloom() {
             title={appTitle(w.id)}
             mark={vault.get(w.id)?.linkIcon}
             themeColor={vault.get(w.id)?.themeColor}
+            surface={surfaceVars(theme, isCanvasWindowId(w.id) ? 'canvas' : w.id) as CSSProperties}
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             mobile={mobile}
@@ -2805,7 +2796,7 @@ function Bloom() {
         ))}
       </div>
       {mobile ? (
-        <nav className="mobile">
+        <nav className="mobile" style={barStyle}>
           <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')} />
           <Btn
             label="Close app"
@@ -2837,7 +2828,7 @@ function Bloom() {
           {stop}
         </nav>
       ) : (
-        <nav className="taskbar">
+        <nav className="taskbar" style={barStyle}>
           <Btn label="Apps" icon="LayoutGrid" active={pop === 'apps'} run={() => open('apps')}>
             Apps
           </Btn>

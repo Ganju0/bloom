@@ -229,6 +229,7 @@ export function Window({
   headerLeft,
   headerExtra,
   themeColor,
+  surface,
   zIndex,
 }: {
   win: Win;
@@ -243,6 +244,7 @@ export function Window({
   headerLeft?: ReactNode;
   headerExtra?: ReactNode;
   themeColor?: string;
+  surface?: React.CSSProperties;
   zIndex?: number;
 }) {
   const frame = useRef<HTMLElement>(null);
@@ -309,6 +311,7 @@ export function Window({
         data-surface={win.id.startsWith('vault-') ? 'app' : win.id.startsWith('canvas-') ? 'canvas' : win.id}
         aria-label={title}
         style={{
+          ...surface,
           display: win.hidden ? 'none' : 'flex',
           left: Math.max(0, Math.min(x, Math.max(0, innerWidth - Math.min(w, innerWidth)))),
           top: Math.max(0, Math.min(y, Math.max(0, innerHeight - 34 - Math.min(h, Math.max(120, innerHeight - 34))))),

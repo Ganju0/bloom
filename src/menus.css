@@ -605,9 +605,6 @@ main[data-reduced='true'] * {
   .page .fontRow .fontUpload {
     width: 26px;
   }
-  .page .glass-options button {
-    padding-inline: 3px;
-  }
 }
 .sentPhoto {
   display: block;
@@ -656,9 +653,6 @@ main[data-reduced='true'] * {
   background: #8b8e9b;
   opacity: 0.52;
   box-shadow: none;
-}
-.page .glass-options button {
-  flex: 1;
 }
 .page .accentRow {
   gap: 8px;
@@ -812,16 +806,32 @@ main[data-glass] .shade .glass.pop {
   backdrop-filter: blur(var(--soften));
 }
 main[data-glass] .shade .glass.pop {
-  --base: var(--pop-bg);
-  --alpha: var(--pop-alpha);
-  --soften: var(--pop-blur);
+  --base: var(--popup-base, var(--pop-bg));
+  --alpha: var(--popup-alpha, var(--pop-alpha));
+  --soften: var(--popup-soften, var(--pop-blur));
 }
 main[data-glass='openbloom'] {
   --paper: color-mix(in srgb, var(--surface) 37%, #101016);
 }
 main[data-glass] .glass.window:has(.pages, .menuRows, .library, .findList) {
-  background: color-mix(in srgb, var(--menu-bg) var(--menu-alpha), transparent);
+  background: color-mix(in srgb, var(--base) var(--alpha), transparent);
 }
+main[data-composer] .chat .composer {
+  --text: #f4f4f6;
+  --muted: #c8cbd4;
+  color: var(--text);
+  background: color-mix(in srgb, var(--composer-base) var(--composer-alpha), transparent);
+  -webkit-backdrop-filter: blur(var(--composer-soften));
+  backdrop-filter: blur(var(--composer-soften));
+}
+.surfaceControls select {
+  min-width: 0;
+  max-width: 100%;
+}
+.phone .surfaceControls :is(label, select, button, input[type=color]) {
+  min-height: 44px;
+}
+.phone .surfaceControls input[type=color] { min-width: 44px; }
 .desktop .chat > header {
   cursor: grab;
   touch-action: none;

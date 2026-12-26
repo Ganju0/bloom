@@ -812,12 +812,10 @@ export function ModelList({
 export function Appearance({
   look,
   accent,
-  original,
   mobile,
   frameView,
   fonts,
   uploadFont,
-  switchGlass,
   set,
   scopeInfo,
   decoration,
@@ -826,12 +824,10 @@ export function Appearance({
 }: {
   look: Look;
   accent: string;
-  original?: boolean;
   mobile: boolean;
   frameView: 'desktop' | 'mobile';
   fonts: CustomFont[];
   uploadFont: (file: File) => Promise<CustomFont | undefined>;
-  switchGlass: (mode: 'openbloom' | 'room' | 'classic') => void;
   set: (look: Look) => void;
   scopeInfo?: ScopeInfo;
   decoration?: { source: 'chat' | 'room'; url: string; revision: string } | null;
@@ -933,27 +929,6 @@ export function Appearance({
               Home icons
             </button>
           )}
-        </div>
-        <div className="row glass-options" role="group" aria-label="Glass">
-          {original !== undefined && (
-            <button type="button" aria-pressed={original} onClick={() => switchGlass('openbloom')}>
-              OpenBloom
-            </button>
-          )}
-          <button
-            type="button"
-            aria-pressed={!original && look.adaptive}
-            onClick={() => switchGlass('room')}
-          >
-            Room glass
-          </button>
-          <button
-            type="button"
-            aria-pressed={!original && !look.adaptive}
-            onClick={() => switchGlass('classic')}
-          >
-            Classic
-          </button>
         </div>
         <div className="row accentRow">
           <span>Accent</span>
