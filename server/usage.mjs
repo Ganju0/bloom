@@ -122,6 +122,7 @@ export function parseCodexRateLimits(result) {
   };
 }
 
+/** @param {(name: string, args: string[], options: {timeout:number, maxBuffer:number}, callback: (error: import("node:child_process").ExecFileException|null, stdout: string, stderr: string) => void) => unknown} [execFile] */
 export function fetchAgyUsage(execFile = execFileCb) {
   return new Promise((resolve) => {
     execFile('agy', ['usage', '--json'], { timeout: 15000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
@@ -182,7 +183,7 @@ export function fetchCodexUsage(spawn = spawnCb) {
       finish({
         available: false,
         fetchedAt: Date.now(),
-        error: error?.code === 'ENOENT' ? 'Codex CLI (codex) not found.' : String(error?.message || 'Codex error.'),
+        error: error && 'code' in error && error.code === 'ENOENT' ? 'Codex CLI (codex) not found.' : String(error?.message || 'Codex error.'),
         limits: [],
       });
     });

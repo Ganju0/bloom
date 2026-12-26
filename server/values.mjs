@@ -16,10 +16,7 @@ function ensure(value, message) {
   return value;
 }
 function errorWith(message, code, details = {}) {
-  const error = Error(message);
-  error.code = code;
-  error.details = { code, ...details };
-  return error;
+  return Object.assign(Error(message), { code, details: { code, ...details } });
 }
 function shortKey(name) {
   const text = String(name);
@@ -115,6 +112,7 @@ export function resolveBlock(block, values = {}) {
 }
 
 export function bindingTargets(scene, decorationNames, values = {}) {
+  /** @type {Array<{surface: string, name:string, interactive:boolean, display:unknown, source:string, block?:string, type?:string, reason?:string}>} */
   const targets = [];
   for (const name of new Set(Array.isArray(decorationNames) ? decorationNames : [])) {
     const present = Object.hasOwn(values, name);

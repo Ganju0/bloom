@@ -101,8 +101,6 @@ const SOURCE_PROCESSING_SET = new Set(HORDE_SOURCE_PROCESSING);
 
 const MAX_LORAS = 5;
 const MAX_MEDIA_BYTES = 24 * 1024 * 1024;
-const ALLOWED_IMAGE_MIMES = new Set(['image/webp', 'image/png', 'image/jpeg', 'image/gif']);
-
 const RC_MESSAGES = {
   InvalidAPIKey: 'AI Horde rejected the API key. Check your key or switch to Anonymous mode.',
   BadClientAgent: 'AI Horde rejected the Client-Agent header.',
@@ -211,14 +209,14 @@ export function normalizeLoras(rawLoras) {
     if (isVersion && !/^\d+$/.test(name)) {
       throw Error('LoRA version ID must be a numeric Civitai version ID: ' + name);
     }
+    const trigger = String(item.inject_trigger ?? item.injectTrigger ?? '').trim().slice(0, 30);
     const entry = {
       name,
+      ...(trigger && { inject_trigger: trigger }),
       model: clampNum(item.model ?? 1, -5, 5, 1),
       clip: clampNum(item.clip ?? 1, -5, 5, 1),
       ...(isVersion ? { is_version: true } : {}),
     };
-    const trigger = String(item.inject_trigger ?? item.injectTrigger ?? '').trim().slice(0, 30);
-    if (trigger) entry.inject_trigger = trigger;
     clean.push(entry);
     if (clean.length > MAX_LORAS) {
       throw Error('AI Horde supports at most 5 LoRAs per generation.');
@@ -298,6 +296,7 @@ export function buildHordePayload(input = {}, defaults = {}) {
   const loras = normalizeLoras(input.loras);
   const post_processing = normalizePostProcessing(input.postProcessing ?? input.post_processing);
 
+  /** @type {Record<string, string | number | boolean | object>} */
   const params = {
     sampler_name,
     cfg_scale,

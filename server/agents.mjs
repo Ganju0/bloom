@@ -49,7 +49,7 @@ export function createAgents(directory,options={}) {
       CREATE INDEX IF NOT EXISTS messages_by_session ON messages(session,seq);
     `);
     for (const row of db.prepare('SELECT data FROM sessions').all()) {
-      const data=JSON.parse(row.data);
+      const data=JSON.parse(String(row.data));
       // Old releases persisted empty drafts. Leave those rows untouched.
       if (data.blank && !db.prepare('SELECT 1 FROM messages WHERE session=? LIMIT 1').get(data.id)) continue;
       data.blank=false;
@@ -150,7 +150,7 @@ export function createAgents(directory,options={}) {
     }
     // A cold check uses the same executable and login as the session adapter,
     // without creating or resuming a provider thread.
-    const reader=createAgentClient(provider,root,{disconnected(){},ask(_,q,reply){reply(null);}},options.transport);
+    const reader=createAgentClient(provider,root,{disconnected(){},ask(_,_question,reply){reply(null);}},options.transport);
     clients.add(reader);
     try { return await reader.usage(); }
     finally {clients.delete(reader);reader.close();}
@@ -299,7 +299,7 @@ export function createAgents(directory,options={}) {
       cursor=t.cursor;
     }
     const client=createAgentClient(provider,path,{
-      disconnected(){},ask(_,q,reply){reply(null);},resolved(){},output(){},history(){},
+      disconnected(){},ask(_,_question,reply){reply(null);},resolved(){},output(){},history(){},
     },options.transport);
     clients.add(client);
     function ticket(value) {
@@ -372,7 +372,7 @@ export function createAgents(directory,options={}) {
         'Refresh saved conversations before reading this one.');
       const cursor=body.cursor?t.pages?.get(body.cursor):null;
       valid(!body.cursor||cursor,'Refresh saved conversations.');
-      const client=createAgentClient('codex',root,{disconnected(){},ask(_,q,reply){reply(null);}},options.transport);
+      const client=createAgentClient('codex',root,{disconnected(){},ask(_,_question,reply){reply(null);}},options.transport);
       clients.add(client);
       try {
         const page=await client.preview(t.nativeId,cursor);
@@ -486,7 +486,8 @@ export function createAgents(directory,options={}) {
       .all(id,before);
     return {turns:readRows(rows.slice(0,40)),older:rows.length>40};
   }
-  async function sync({id,since,after,before,cursor}={},res) {
+  /** @param {{id?: string, since?: string, after?: number, before?: number, cursor?: string}} request */
+  async function sync({id,since,after,before,cursor}={},res=undefined) {
     start();
     if (before) return earlier(id,Number(before));
     if (since===version) {

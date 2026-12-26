@@ -160,7 +160,7 @@ export function answerAssistantQuestion({
   question,
   activeApp = 'home',
   config = DEFAULT_CONFIG,
-  settingsSummary = {},
+  settingsSummary = { connections: 0, rooms: 0 },
   recentActions = [],
   chatActivity = [],
   branchMeta = null,

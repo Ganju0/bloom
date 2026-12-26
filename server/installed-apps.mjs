@@ -304,7 +304,7 @@ export function installedAppsStore({ one, all, run }) {
     });
   }
 
-  function install({ name, kind = 'background', version = '1.0.0', author = 'Owner', description = '', rules = [], access = [] } = {}) {
+  function install({ name = undefined, kind = 'background', version = '1.0.0', author = 'Owner', description = '', rules = [], access = [] } = {}) {
     const cleanName = String(name || '').trim().slice(0, 80);
     req(cleanName.length >= 1, 'Enter a name for the tool.');
     const cleanKind = KINDS.has(kind) ? kind : 'background';

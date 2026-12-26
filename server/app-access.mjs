@@ -112,63 +112,64 @@ export function appAccess({one,all,run,isPaused=()=>false}) {
 
   // Registry entries can only use the scope bound to this generation.
   // No client-supplied room, chat, file path or arbitrary action dispatch.
-  const registry = new Map([
-    ['notes_list', ({room,allowed},{query='',offset=0})=>{
-      const allRoom=allowed.includes('*');
-      const rows=allRoom
-        ? all(`SELECT id,title,body FROM notes
-            WHERE room=? AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
-            ORDER BY title COLLATE NOCASE,id LIMIT 9 OFFSET ?`,room,query,query,offset)
-        : all(`SELECT id,title,body FROM notes
-            WHERE room=? AND id IN (SELECT value FROM json_each(?))
-            AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
-            ORDER BY title COLLATE NOCASE,id LIMIT 9 OFFSET ?`,room,JSON.stringify(allowed),query,query,offset);
-      const notes=rows.slice(0,8).map(note=>({id:note.id,title:note.title,revision:fingerprint(note)}));
-      return {payload:{notes,...(rows.length>8 && {nextOffset:offset+8})},
-        sources:notes.map(({id,revision})=>({id,revision})),
-        summary:'Listed '+notes.length+(notes.length===1?' title':' titles')};
-    }],
-    ['notes_read', ({room,allowed},{id,revision,offset=0})=>{
-      const permitted=allowed.includes('*') || allowed.includes(id);
-      const note=permitted && one('SELECT * FROM notes WHERE room=? AND id=?',room,id);
-      if(!note || fingerprint(note)!==revision || offset>note.body.length)
-        return {payload:{error:unavailable},status:'stale',summary:'Note unavailable or changed'};
-      let end=Math.min(offset+2000,note.body.length);
-      if(end<note.body.length && /[\uD800-\uDBFF]/.test(note.body[end-1])) end--;
-      const content=note.body.slice(offset,end);
-      return {payload:{id,revision,content,...(end<note.body.length && {nextOffset:end})},
-        sources:[{id,revision,offset,length:content.length}],
-        summary:'Read '+Array.from(content).length+' characters'};
-    }],
-    ['notes_write', ({room,allowed},{id,title,body})=>{
-      if(!allowed.includes('*'))
-        return {payload:{error:'Note editing is not enabled.'},status:'blocked',summary:'Note edit not permitted'};
-      const cleanTitle=String(title||'').trim();
-      if(!cleanTitle || cleanTitle.length>160)
-        return {payload:{error:'Provide a note title up to 160 characters.'},status:'invalid',summary:'Invalid note title'};
-      const cleanBody=String(body ?? '');
-      const existing=id
-        ? one('SELECT * FROM notes WHERE room=? AND id=?',room,id)
-        : one('SELECT * FROM notes WHERE room=? AND lower(title)=lower(?)',room,cleanTitle);
-      let saved;
-      if(existing) {
-        run('UPDATE notes SET title=?,body=? WHERE id=? AND room=?',cleanTitle,cleanBody,existing.id,room);
-        saved=one('SELECT * FROM notes WHERE id=?',existing.id);
-      } else {
-        const nextId=randomUUID();
-        run('INSERT INTO notes VALUES(?,?,?,?)',nextId,room,cleanTitle,cleanBody);
-        saved=one('SELECT * FROM notes WHERE id=?',nextId);
-      }
-      const rev=fingerprint(saved);
-      return {
-        status:'saved',
-        mutated:true,
-        payload:{ok:true,status:existing?'updated':'created',id:saved.id,title:saved.title,revision:rev},
-        sources:[{id:saved.id,revision:rev}],
-        summary:(existing?'Updated note ':'Created note ')+saved.title,
-      };
-    }],
-  ]);
+  /** @typedef {{id?: string, query?: string, offset?: number, title?: string, revision?: string, body?: string}} NoteArguments */
+  /** @type {Map<string, (scope: {room:string,allowed:string[]}, args:NoteArguments) => {payload:object, sources?:object[], status?:string, summary:string, mutated?:boolean}>} */
+  const registry = new Map();
+  registry.set('notes_list', ({room,allowed},{query='',offset=0})=>{
+    const allRoom=allowed.includes('*');
+    const rows=allRoom
+      ? all(`SELECT id,title,body FROM notes
+          WHERE room=? AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
+          ORDER BY title COLLATE NOCASE,id LIMIT 9 OFFSET ?`,room,query,query,offset)
+      : all(`SELECT id,title,body FROM notes
+          WHERE room=? AND id IN (SELECT value FROM json_each(?))
+          AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
+          ORDER BY title COLLATE NOCASE,id LIMIT 9 OFFSET ?`,room,JSON.stringify(allowed),query,query,offset);
+    const notes=rows.slice(0,8).map(note=>({id:note.id,title:note.title,revision:fingerprint(note)}));
+    return {payload:{notes,...(rows.length>8 && {nextOffset:offset+8})},
+      sources:notes.map(({id,revision})=>({id,revision})),
+      summary:'Listed '+notes.length+(notes.length===1?' title':' titles')};
+  });
+  registry.set('notes_read', ({room,allowed},{id,revision,offset=0})=>{
+    const permitted=allowed.includes('*') || allowed.includes(id);
+    const note=permitted && one('SELECT * FROM notes WHERE room=? AND id=?',room,id);
+    if(!note || fingerprint(note)!==revision || offset>note.body.length)
+      return {payload:{error:unavailable},status:'stale',summary:'Note unavailable or changed'};
+    let end=Math.min(offset+2000,note.body.length);
+    if(end<note.body.length && /[\uD800-\uDBFF]/.test(note.body[end-1])) end--;
+    const content=note.body.slice(offset,end);
+    return {payload:{id,revision,content,...(end<note.body.length && {nextOffset:end})},
+      sources:[{id,revision,offset,length:content.length}],
+      summary:'Read '+Array.from(content).length+' characters'};
+  });
+  registry.set('notes_write', ({room,allowed},{id,title,body})=>{
+    if(!allowed.includes('*'))
+      return {payload:{error:'Note editing is not enabled.'},status:'blocked',summary:'Note edit not permitted'};
+    const cleanTitle=String(title||'').trim();
+    if(!cleanTitle || cleanTitle.length>160)
+      return {payload:{error:'Provide a note title up to 160 characters.'},status:'invalid',summary:'Invalid note title'};
+    const cleanBody=String(body ?? '');
+    const existing=id
+      ? one('SELECT * FROM notes WHERE room=? AND id=?',room,id)
+      : one('SELECT * FROM notes WHERE room=? AND lower(title)=lower(?)',room,cleanTitle);
+    let saved;
+    if(existing) {
+      run('UPDATE notes SET title=?,body=? WHERE id=? AND room=?',cleanTitle,cleanBody,existing.id,room);
+      saved=one('SELECT * FROM notes WHERE id=?',existing.id);
+    } else {
+      const nextId=randomUUID();
+      run('INSERT INTO notes VALUES(?,?,?,?)',nextId,room,cleanTitle,cleanBody);
+      saved=one('SELECT * FROM notes WHERE id=?',nextId);
+    }
+    const rev=fingerprint(saved);
+    return {
+      status:'saved',
+      mutated:true,
+      payload:{ok:true,status:existing?'updated':'created',id:saved.id,title:saved.title,revision:rev},
+      sources:[{id:saved.id,revision:rev}],
+      summary:(existing?'Updated note ':'Created note ')+saved.title,
+    };
+  });
   function session(chat,job,turn,permission,signal) {
     const seen=new Map();
     const log=[];

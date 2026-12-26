@@ -74,10 +74,10 @@ function guessLogSource(data, declared) {
 }
 
 export function createLlamaSwapBridge({
-  getConnections,
-  onModelReady,
+  getConnections = undefined,
+  onModelReady = undefined,
   fetcher = fetch,
-  changed = () => {},
+  changed = (_chat, _event, _detail) => {},
 } = {}) {
   const states = new Map(); // connId -> tracker
   let closed = false;
@@ -340,7 +340,7 @@ export function createLlamaSwapBridge({
     pushSubscriberEvent(st, 'inflight', formatInflight(st));
   }
 
-  async function fetchJson(st, path, { method = 'GET', body, timeout = 3000 } = {}) {
+  async function fetchJson(st, path, { method = 'GET', body = undefined, timeout = 3000 } = {}) {
     const res = await fetcher(st.base + path, {
       method,
       headers: authHeaders(

@@ -27,7 +27,7 @@ test('an existing raw reply works across preview, saves, library, installation a
   await f.send();
   await f.done();
   assert.ok(f.requests[0].messages.some(m=>m.content?.includes('```html\n<!-- bloom:app -->') &&
-    m.content.includes('window.bloom.propose(text)') && m.content.includes('bloom:reply') &&
+    m.content.includes('bloom.save({key: value})') && m.content.includes('window.bloom.propose(text)') && m.content.includes('bloom:reply') &&
     m.content.includes('bloom.proposeTask') && m.content.includes('bloom:task') &&
     m.content.includes('bloom.proposeEvent') && m.content.includes('bloom:links')));
   const turn=f.thread().chat.leaf;

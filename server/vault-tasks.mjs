@@ -22,7 +22,7 @@ function samplerValues(tuning) {
   return values;
 }
 
-export function vaultTasks({db, one, all, run, transaction, viewer, modelQueue, resolveModel, checkConnection,
+export function vaultTasks({ one, all, run, transaction, viewer, modelQueue, resolveModel, checkConnection,
   fetcher, probe, changed, shutdown, recordCanvasRun}) {
   run("UPDATE vault_tasks SET status='interrupted', finished=unixepoch()*1000 WHERE status IN ('queued','running')");
   const active = new Map();

@@ -164,7 +164,7 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
       LEFT JOIN wallpapers w ON w.room=r.id AND w.view=a.slot WHERE a.version=?`, room, version);
     return {revision:revision(room), fields, artwork};
   }
-  function restore({room,version,expectedRevision,at}) {
+  function restore({room,version,expectedRevision = undefined,at = undefined}) {
     if(expectedRevision!==undefined) check(revision(room)===expectedRevision,changed);
     const saved=check(one('SELECT card FROM versions WHERE rowid=? AND room=?',version,room),'Version unavailable.');
     const images=Object.fromEntries(all('SELECT * FROM version_art WHERE version=?',version).map(row=>[row.slot,row]));
@@ -172,7 +172,7 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
   }
   function prepare(room,{fields={},version,images={}},permission,attachment) {
     check(keys(fields,Object.keys(cardFields)));
-    if (Object.hasOwn(fields,'group_only_greetings')) {
+    if ('group_only_greetings' in fields) {
       check(Array.isArray(fields.group_only_greetings) && fields.group_only_greetings.every(s=>typeof s==='string'));
     }
     check(keys(images,slots) && (permission.images || !Object.keys(images).length),'Artwork access is off.');

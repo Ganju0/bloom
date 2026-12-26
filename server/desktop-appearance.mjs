@@ -140,6 +140,7 @@ function sanitizeFrame(raw) {
 
 function sanitizeLook(raw, base = {}) {
   if (!raw || typeof raw !== 'object') return base;
+  /** @type {Record<string, unknown>} */
   const next = { ...base };
   const numRanges = {
     opacity: [0, 100],
@@ -192,6 +193,7 @@ function sanitizeLook(raw, base = {}) {
 
 function sanitizeTheme(raw, base = {}) {
   if (!raw || typeof raw !== 'object') return base;
+  /** @type {Record<string, unknown>} */
   const next = { ...base };
   for (const k of ['surface', 'popup']) {
     if (typeof raw[k] === 'string' && validHex(raw[k].trim())) {

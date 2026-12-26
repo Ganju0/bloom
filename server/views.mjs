@@ -219,7 +219,7 @@ export function liveViews({one,run,isPaused=()=>false}) {
     }
     return {tools,messages,commit};
   }
-  function session(chat,turn,grant,signal,recordCall) {
+  function session(_chat,turn,grant,signal,recordCall) {
     let scene=grant?.scene;
     let changed=false;
     const seen=new Map();

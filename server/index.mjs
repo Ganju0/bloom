@@ -50,11 +50,11 @@ export function systemInfo() {
 
 export function app({
   directory = process.env.BLOOM_A_DATA || join(homedir(), '.bloom-a'),
-  starters,
-  fetcher,
-  reports,
+  starters = undefined,
+  fetcher = undefined,
+  reports = undefined,
   diagnostics = false,
-  ovis, agentOptions,
+  ovis = undefined, agentOptions = undefined,
   readSystem = systemInfo,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -477,7 +477,7 @@ else ready();
       }
       if (path === '/api/card') return json(JSON.parse(core.exportCard(id)));
       if (path === '/api/desktop-history') {
-        return json(core.desktopHistory(id, url.searchParams.get('chat') || '', url.searchParams.get('limit')));
+        return json(core.desktopHistory(id, url.searchParams.get('chat') || '', Number(url.searchParams.get('limit'))));
       }
       if (path === '/api/decoration') {
         const scope = url.searchParams.get('scope') || 'chat';
@@ -629,7 +629,9 @@ export async function start({
     bootRefreshTimer.unref();
     catalogTimer = setInterval(autoSync, 30000);
     catalogTimer.unref();
-    lan.describe(server.address().port);
+    const address = server.address();
+    if (!address || typeof address === 'string') throw Error('Missing LAN listener address.');
+    lan.describe(address.port);
     if (history==='all' && process.env.BLOOM_AGENTS!=='0') console.log('Agents • Saved history across folders is visible to connected devices.');
     if (process.env.BLOOM_DIAGNOSTICS === '1') console.log('Device reports enabled. Open Home or Apps → Diagnostics.');
     for (const name of ['SIGTERM', 'SIGINT']) process.once(name, shutdown);

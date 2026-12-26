@@ -318,7 +318,7 @@ export function createMemoryStore({ one, all, run }) {
     return rows.map(formatRow);
   }
 
-  function save(room, { content, chatId = null, chatTitle = null, requireEnabled = false } = {}) {
+  function save(room, { content = undefined, chatId = null, chatTitle = null, requireEnabled = false } = {}) {
     ensureRoom(room);
     if (requireEnabled && !profile(room).enabled)
       throw Error('Memory is turned off for this profile.');

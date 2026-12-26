@@ -150,7 +150,7 @@ export async function execHostBash({
     const id = `${Date.now().toString(36)}-${randomUUID().slice(0, 8)}`;
     const logPath = join(tmpdir(), `bloom-pi-bg-${id}.log`);
     const fd = openSync(logPath, 'a');
-    let spawnErr = null;
+    let spawnError = '';
     let exitedCode = null;
     const child = spawn('bash', ['-c', cmd], {
       cwd: workDir,
@@ -164,7 +164,7 @@ export async function execHostBash({
       // ignore
     }
     child.on('error', (err) => {
-      spawnErr = err;
+      spawnError = err.message || String(err);
     });
     child.on('exit', (code) => {
       exitedCode = code;
@@ -172,7 +172,7 @@ export async function execHostBash({
     child.unref();
 
     await new Promise((r) => setTimeout(r, 120));
-    if (spawnErr) throw new Error(`Failed to start background command: ${spawnErr.message}`);
+    if (spawnError) throw new Error(`Failed to start background command: ${spawnError}`);
 
     return {
       status: exitedCode !== null ? 'exited' : 'running_in_background',

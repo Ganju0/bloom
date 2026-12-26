@@ -243,6 +243,7 @@ export function chatExtensions({ one, all, run }) {
     return BUILTIN_EXTENSIONS.map((meta) => {
       const row = byId.get(meta.id);
       const scope = row?.scope || 'off';
+      /** @type {typeof meta.defaults | ReturnType<typeof normalizeExtensionConfig>} */
       let config = { ...meta.defaults };
       if (row?.config) {
         try {

@@ -6,7 +6,7 @@ function check(test,message) {
 
 // An approved event is a reversible change to one destination's shared values.
 // Never merge it into a private save or execute a rule based on an app-supplied name.
-export function vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun}) {
+export function vaultLinks({one,all,run,transaction,viewer,changed,recordCanvasRun}) {
   function decorate(apps) {
     const byKey=new Map(apps.map(a=>[`${a.id}:${a.room}`,a]));
     for (const {app,room,revision} of all('SELECT app,room,revision FROM vault_link_revisions')) {

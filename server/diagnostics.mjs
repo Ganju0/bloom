@@ -177,6 +177,7 @@ function sanitizeTypeToken(value) {
   return KNOWN_TYPES.has(upper) ? upper : null;
 }
 
+/** @param {{errorType?: string, exceptionType?: string, message?: string, httpStatus?: number}} [info] */
 export function classifyComfyErrorCode({ errorType, exceptionType, message, httpStatus } = {}) {
   const errType = String(errorType || '').toLowerCase();
   const excType = String(exceptionType || '').toLowerCase();

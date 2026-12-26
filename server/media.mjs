@@ -256,9 +256,9 @@ export function createMediaSystem({
   transaction,
   directory,
   fetcher = fetch,
-  changed = () => {},
-  applyWallpaper = () => {},
-  onJobFailed = () => {},
+  changed = (_chat, _event = undefined, _detail = undefined) => {},
+  applyWallpaper = (_room, _view, _mime, _bytes) => {},
+  onJobFailed = (_id, _diagnostic) => {},
   isPaused = () => false,
   hordeOptions = {},
 }) {
@@ -1413,8 +1413,7 @@ export function createMediaSystem({
         const outputs = client.extractOutputs(entry);
         if (!outputs.length) {
           const err = Error('ComfyUI finished without producing an image or video output.');
-          err.diagnostic = { stage: 'download_output', errorCode: 'no_output' };
-          throw err;
+          throw Object.assign(err, { diagnostic: { stage: 'download_output', errorCode: 'no_output' } });
         }
 
         const promptBinding = bindings.find((b) => b.slot === 'prompt');
@@ -1681,8 +1680,7 @@ export function createMediaSystem({
         const gens = Array.isArray(result?.generations) ? result.generations : [];
         if (!gens.length) {
           const err = Error('AI Horde finished without returning any images.');
-          err.diagnostic = { stage: 'download_output', errorCode: 'no_output' };
-          throw err;
+          throw Object.assign(err, { diagnostic: { stage: 'download_output', errorCode: 'no_output' } });
         }
 
         const promptText = String(applied.prompt || jobRow.prompt_text || '');

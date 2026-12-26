@@ -195,7 +195,7 @@ export function fileStore(directory, { one, all, run }) {
     check(file.revision === revision, changed);
     return file;
   }
-  function save({name,body,revision}) {
+  function save({name,body,revision = undefined}) {
     const target = path(name);
     check(typeof body === 'string' && !body.includes('\0') && body.isWellFormed() &&
       Buffer.byteLength(body) <= limit, 'Use UTF-8 text up to 1 MB.');

@@ -550,7 +550,7 @@ export function createPiAgent({
     recordRun: () => installedApps?.recordRun?.(builtinCanvasId),
   });
 
-  function state({ logSessionId } = {}) {
+  function state({ logSessionId = undefined } = {}) {
     let sessions = all('SELECT id, title, created_at AS createdAt, updated_at AS updatedAt FROM pi_sessions ORDER BY updated_at DESC, rowid DESC');
     if (!sessions.length) {
       const first = createSession('Workspace Session');

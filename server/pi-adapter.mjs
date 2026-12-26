@@ -72,11 +72,11 @@ export async function runPiAgentTurn({
   conn,
   profile,
   signal,
-  onText,
-  onUsage,
-  onToolEvent,
-  onReady,
-  onDelivered,
+  onText = undefined,
+  onUsage = undefined,
+  onToolEvent = undefined,
+  onReady = undefined,
+  onDelivered = undefined,
   maxToolRounds = 6,
 }) {
   let toolRounds = 0;
@@ -84,6 +84,7 @@ export async function runPiAgentTurn({
   let totalOutputTokens = 0;
   const toolLog = [];
 
+  /** @type {import('@mariozechner/pi-ai').Model<'openai-completions'>} */
   const syntheticModel = {
     id: profile.model,
     name: profile.model,
@@ -110,6 +111,7 @@ export async function runPiAgentTurn({
         let stepIn = 0;
         let stepOut = 0;
 
+        /** @type {import('@mariozechner/pi-ai').AssistantMessage} */
         const partial = {
           role: 'assistant',
           content: [],
@@ -152,6 +154,7 @@ export async function runPiAgentTurn({
         totalOutputTokens += stepOut;
         onUsage?.({ inputTokens: totalInputTokens || null, outputTokens: totalOutputTokens || null });
 
+        /** @type {import('@mariozechner/pi-ai').AssistantMessage['content']} */
         const content = [];
         if (text) {
           content.push({ type: 'text', text });
@@ -177,6 +180,7 @@ export async function runPiAgentTurn({
         }
 
         const hasCalls = content.some((b) => b.type === 'toolCall');
+        /** @type {import('@mariozechner/pi-ai').AssistantMessage} */
         const finalMsg = {
           ...partial,
           content: content.length ? content : [{ type: 'text', text: '' }],
@@ -189,9 +193,10 @@ export async function runPiAgentTurn({
           stopReason: hasCalls ? 'toolUse' : 'stop',
           timestamp: Date.now(),
         };
-        stream.push({ type: 'done', reason: finalMsg.stopReason, message: finalMsg });
+        stream.push({ type: 'done', reason: hasCalls ? 'toolUse' : 'stop', message: finalMsg });
       } catch (err) {
         const aborted = runSignal?.aborted || /aborted|cancel/i.test(err?.message || '');
+        /** @type {import('@mariozechner/pi-ai').AssistantMessage} */
         const errMsg = {
           role: 'assistant',
           content: [{ type: 'text', text: '' }],
@@ -219,6 +224,7 @@ export async function runPiAgentTurn({
     return stream;
   };
 
+  /** @type {import('@mariozechner/pi-ai').Message[]} */
   const initialMessages = history.map((m) =>
     m.role === 'assistant'
       ? {
@@ -267,7 +273,7 @@ export async function runPiAgentTurn({
     if (ev.type === 'message_end' && ev.message.role === 'assistant' && ev.message.stopReason === 'stop') {
       previousAnswer = ev.message.content.filter(c => c.type === 'text').map(c => c.text).join('').trim();
     }
-    if (ev.type === 'message_end' && ev.message.role === 'user' && ev.message.queueId) {
+    if (ev.type === 'message_end' && ev.message.role === 'user' && 'queueId' in ev.message && ev.message.queueId) {
       onDelivered?.(ev.message, previousAnswer);
       previousAnswer = '';
     }

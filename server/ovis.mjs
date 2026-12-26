@@ -142,7 +142,7 @@ export function herdrCall(method, params, socketPath, timeoutMs = 30000) {
     socket.on('error', (error) => {
       finish(
         Object.assign(
-          new Error(`Cannot reach herdr (${error?.code || 'connection failed'}).`),
+          new Error(`Cannot reach herdr (${(error && 'code' in error && error.code) || 'connection failed'}).`),
           { code: 'connect_failed' },
         ),
       );
@@ -196,7 +196,7 @@ export function createOvisBridge(options = {}) {
       if (!inflight) {
         // A failed refresh must not resurrect a stale percentage on the next tab change.
         cache = null;
-        inflight = Promise.resolve().then(read)
+        inflight = Promise.resolve().then(() => read())
           .then((value) => {
             if (value?.available) cache = { at: Date.now(), value };
             return value;

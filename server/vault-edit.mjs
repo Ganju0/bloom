@@ -203,6 +203,7 @@ const MAX_VAULT_HTML_BYTES = 512 * 1024;
 const EDIT_SYSTEM = [
   'You are editing a single-file standalone HTML app for Bloom.',
   'Return ONLY the complete updated HTML document (starting with <!doctype html> or inside a single ```html fenced block).',
+  'Restore saved state on load. Pass objects directly to bloom.save and let Bloom serialize them. Keep existing save formats readable.',
   'Preserve existing window.bloom.state, window.bloom.save, window.bloom.propose, window.bloom.proposeTask, window.bloom.proposeEvent, and bloom:reply/bloom:task/bloom:links listeners unless the user asks to change them.',
   'Fill 100% of the viewport edge-to-edge with no outer OS window chrome. Keep animations light (transform/opacity only).',
 ].join(' ');

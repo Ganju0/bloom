@@ -22,7 +22,7 @@ else {
         JSON.stringify({
           topic: row.topic,
           title: titles.get(row.topic) || row.title,
-          date: new Date(row.created).toISOString(),
+          date: new Date(Number(row.created)).toISOString(),
           comment: row.body,
         }),
       );

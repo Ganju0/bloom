@@ -241,7 +241,7 @@ function antigravity(path,hooks,transport) {
   return {
     close:rpc.close,
     async prepare(){await init();return {models:[]};},
-    async list(cursor,query,projects=false) {
+    async list(cursor,_query,projects=false) {
       await init();
       const data=await rpc.request('session/list',{...(!projects?{cwd:path}:{}),...(cursor?{cursor}:{})});
       return {items:data.sessions.filter(s=>projects || s.cwd===path).map(s=>({

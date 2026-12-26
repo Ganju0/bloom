@@ -141,6 +141,7 @@ export function activeLore(cardBook, books, path, omissions, render, timeline = 
       pending.set(index, { index, entry, order });
     }
     const sorted = [...pending.values()].sort((a,b) => a.order - b.order);
+    /** @type {{raw: string, lower: string} | undefined} */
     let extraText;
     for (let pass = 0; pass < 4; pass++) {
       const added = [], candidates = [];
@@ -191,7 +192,7 @@ export function activeLore(cardBook, books, path, omissions, render, timeline = 
           continue;
         }
         const groups = String(ext.group || '').split(',').map(g => g.trim()).filter(Boolean);
-        candidates.push({entry, index, order, label, groups, ext, sticky, slot, text, cost, reason:result.reason});
+        candidates.push({entry, index, order, label, groups, ext, sticky, slot, text, cost, reason:result.reason, rejected:false});
       }
       chooseGroups(candidates, claimed, book.name + ':' + timeline.length + ':' + seed, omissions);
       for (const {entry, order, label, ext, sticky, slot, text, cost, reason, rejected} of candidates) {

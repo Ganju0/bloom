@@ -596,7 +596,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     };
   }
 
-  function saveVaultApp({ roomId, title, description = '', note = '', appId, html, sourceChat = null, sourceTurn = null, initialState = null, expectedVersion }) {
+  function saveVaultApp({ roomId, title, description = '', note = '', appId = undefined, html, sourceChat = null, sourceTurn = null, initialState = null, expectedVersion = undefined }) {
     const cleanTitle = String(title || '').trim().slice(0, 80);
     check(cleanTitle.length > 0, 'Enter a title for the saved app.');
     const cleanDesc = String(description || '').trim().slice(0, 240);
@@ -876,8 +876,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       );
       if (upd.changes !== 1) {
         const err = new Error('Shared world save changed elsewhere. Reload before saving.');
-        err.code = 'WORLD_SAVE_CONFLICT';
-        throw err;
+        throw Object.assign(err, { code: 'WORLD_SAVE_CONFLICT' });
       }
       run('UPDATE vault_apps SET updated_at=? WHERE id=?', now, app.id);
       return { saved: true, worldSaveId: ws.id, worldSaveRevision: expectedWorldRevision + 1 };
@@ -1122,7 +1121,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
   }
 
-  function forkVaultApp(roomId, appId, { targetRoomId, title, copyState = false } = {}) {
+  function forkVaultApp(roomId, appId, { targetRoomId = undefined, title = undefined, copyState = false } = {}) {
     const src = getVaultApp(appId, roomId);
     check(src && !src.deleted_at, 'Saved app not found in this room.');
     const destRoom = targetRoomId || roomId;

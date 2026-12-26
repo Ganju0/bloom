@@ -381,8 +381,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     };
   }
   const recordCanvasRun = at => installedApps.recordRun(BUILTIN_APP_IDS.canvas, at);
-  const links = vaultLinks({db,one,all,run,transaction,viewer,changed,recordCanvasRun});
-  const tasks = vaultTasks({recordCanvasRun,db,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
+  const links = vaultLinks({one,all,run,transaction,viewer,changed,recordCanvasRun});
+  const tasks = vaultTasks({recordCanvasRun,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const appEdits = vaultEdits({recordCanvasRun,one,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   const piAgent = createPiAgent({
@@ -2189,7 +2189,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     piCanvasPreview: piAgent.canvases.preview,
     piProposalPreview: (proposalId) => piAgent.previewProposal(proposalId),
     piProposalAsset: (proposalId, filePath) => piAgent.previewProposalAsset(proposalId, filePath),
-    exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
+    exportCard: (id) => {
+      const card = one('SELECT card FROM rooms WHERE id=?', id)?.card;
+      return typeof card === 'string' ? card : undefined;
+    },
     close: async () => {
       clearInterval(timerTick);
       await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close(),piAgent.close(),assistant.stop()]);
