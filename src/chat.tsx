@@ -1,3 +1,4 @@
+import { useStreamingThread, type ChatStreams } from './chat-stream';
 import { AppActivity } from './activity';
 import { ChatExtensions } from './extensions';
 import { CompactLiveView, LiveView, ViewSettings, useViewLayout } from './live-view';
@@ -15,7 +16,7 @@ import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
 import { alternative, totals, visibleReply } from './history';
-import { Fragment, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
+import { Fragment, memo, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   api,
   art,
@@ -49,6 +50,7 @@ export { Canvas, htmlOf } from './canvas';
 
 export type Sheet = 'peek' | 'compact' | 'half' | 'full';
 export type ChatProps = {
+  streams: ChatStreams;
   wallpaper: string;
   frame: import('./desktop').ChatFrame;
   owner: string;
@@ -103,7 +105,7 @@ export type ChatProps = {
   setDraft: (s: string) => void;
   swapStrip?: {
     ready?: boolean;
-    loading?: { model: string; since: number; stopping?: boolean };
+    loading?: { model: string; since: number; stopping?: boolean; estimated?: boolean };
     error?: { model?: string; message: string };
     vram?: string;
     onLogs: () => void;
@@ -845,6 +847,10 @@ function Message({
     </article>
   );
 }
+// Historical bubbles keep stable props during a stream. A snapshot, menu
+// action or changed parent prop still renders them with the current controls.
+const ChatMessage = memo(Message);
+
 function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens'>) {
   const [draft, setDraft] = useState<string>();
   const step = (by: number) => {
@@ -876,14 +882,27 @@ function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens
   );
 }
 
-export function ChatPane(p: ChatProps) {
+export function ChatPane(props: ChatProps) {
+  const base = props.thread;
+  const streamed = useStreamingThread(props.streams, base);
+  const p = streamed === base ? props : {...props, thread: streamed};
   const { room, thread, model, job, act, open, secondary, mobile, draft, setDraft } = p;
   const viewLayout=useViewLayout(thread.chat.id,mobile);
   const scene=thread.liveView?.scene;
   const modelAction = p.canSwitch ? 'switch' : 'models';
   const effort = p.thinking !== 'off' ? p.reasoningEffort : '';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
-  const path = useMemo(() => branch(thread), [thread]);
+  // Streaming only replaces the leaf. Leave the branch and sibling indexes
+  // intact while text arrives, including on a large, paged transcript.
+  const basePath = useMemo(() => branch(base), [base]);
+  const path = useMemo(() => {
+    if (thread === base) return basePath;
+    const updated = thread.turns.find(t => t.id === thread.chat.leaf);
+    if (!updated) return basePath;
+    const result = basePath.slice();
+    result[result.length - 1] = updated;
+    return result;
+  }, [basePath, base, thread]);
   const pageSize = Math.max(10, p.pageSize || thread.pageSize || 50);
   const [start, setStart] = useState(() => Math.max(0, path.length - pageSize));
   const [loadingEarlier, setLoadingEarlier] = useState(false);
@@ -896,8 +915,8 @@ export function ChatPane(p: ChatProps) {
   }, [pageSize, path.length]);
   useEffect(() => {
     if (!p.hydrateTurns) return;
-    const firstIdx = Math.max(0, Math.min(start, path.length));
-    const missing = path.slice(firstIdx).filter((t) => t.bodyDeferred).map((t) => t.id);
+    const firstIdx = Math.max(0, Math.min(start, basePath.length));
+    const missing = basePath.slice(firstIdx).filter((t) => t.bodyDeferred).map((t) => t.id);
     if (!missing.length) { setLoadingEarlier(false); return; }
     let cancelled = false;
     setLoadingEarlier(true);
@@ -905,17 +924,17 @@ export function ChatPane(p: ChatProps) {
       if (!cancelled) setLoadingEarlier(false);
     });
     return () => { cancelled = true; };
-  }, [path, start]);
+  }, [basePath, start]);
   const prepend = useRef<number | null>(null);
   const families = useMemo(() => {
     const groups = new Map<string | null, Turn[]>();
-    for (const t of thread.turns) {
+    for (const t of base.turns) {
       const group = groups.get(t.parent);
       if (group) group.push(t);
       else groups.set(t.parent, [t]);
     }
     return groups;
-  }, [thread.turns]);
+  }, [base.turns]);
   const recent = path.at(-1);
   const compact = !!p.compact && !secondary;
   const compactReplyText = useMemo(() => {
@@ -1058,7 +1077,8 @@ export function ChatPane(p: ChatProps) {
   };
   const running = job?.status === 'running';
   const swapReady = !!p.swapStrip?.ready;
-  const swapLoading = p.swapStrip?.loading;
+  const loading = p.swapStrip?.loading;
+  const swapLoading = loading?.estimated && thread !== base ? undefined : loading;
   const swapError = p.swapStrip?.error;
   const [swapTick, setSwapTick] = useState(() => Date.now());
   useEffect(() => {
@@ -1309,7 +1329,7 @@ export function ChatPane(p: ChatProps) {
     room.group,
     activeSpeaker,
   ]);
-  const rows = useMemo(() => summarySource(path, thread.chat), [path, thread.chat]);
+  const rows = useMemo(() => summarySource(basePath, base.chat), [basePath, base.chat]);
   const canSummarize = !!rows.length || path.some((turn) => turn.bodyDeferred);
   const summaries = thread.chat.summaries || [];
   const covered = new Set(summaries.flatMap((s) => s.ids));
@@ -1327,9 +1347,10 @@ export function ChatPane(p: ChatProps) {
   useEffect(() => {
     if (p.openSummarySeq) setMenu('Summarize first half');
   }, [p.openSummarySeq]);
-  const runById = new Map((thread.runs || []).map((r) => [r.id, r]));
-  const turnById = new Map(thread.turns.map((turn) => [turn.id, turn]));
-  const tests = new Map((thread.comparisons || []).map((g) => [g.parent, g]));
+  const runById = useMemo(() => new Map((thread.runs || []).map(r => [r.id, r])), [thread.runs]);
+  const tests = useMemo(() => new Map((thread.comparisons || []).map(g => [g.parent, g])), [thread.comparisons]);
+  const turnById = useMemo(() => new Map(tests.size ? thread.turns.map(t => [t.id, t] as const) : []),
+    [tests, thread.turns]);
   // A comparison reply is rendered by its parent. Keep the pair together.
   const first = start && tests.has(path[start - 1]?.id) ? start - 1 : start;
   const tooLarge = !p.models && budget?.warning === 'over';
@@ -1382,12 +1403,15 @@ export function ChatPane(p: ChatProps) {
       wait(false);
     }
   };
-  const records = new Map<string, Run[]>();
-  for (const r of thread.runs || []) {
-    if (!r.target) continue;
-    if (!records.has(r.target)) records.set(r.target, []);
-    records.get(r.target)!.push(r);
-  }
+  const records = useMemo(() => {
+    const byTurn = new Map<string, Run[]>();
+    for (const r of thread.runs || []) {
+      if (!r.target) continue;
+      if (!byTurn.has(r.target)) byTurn.set(r.target, []);
+      byTurn.get(r.target)!.push(r);
+    }
+    return byTurn;
+  }, [thread.runs]);
   const tokenEstimate = (
     <span
       className="chatTokens"
@@ -1746,15 +1770,17 @@ export function ChatPane(p: ChatProps) {
                   c.turn === turn.id || (c.job && runById.get(c.job)?.target === turn.id),
               );
             const isLatestComparison = index >= path.length - 2;
+            const updating = thread !== base && index === path.length - 1;
+            const siblings = families.get(turn.parent)!;
             return (
             <Fragment key={turn.id}>
-              {!belongs && <Message
+              {!belongs && <ChatMessage
                 records={records}
-                siblings={families.get(turn.parent)!}
+                siblings={updating ? siblings.map(t => t.id === turn.id ? turn : t) : siblings}
                 turn={turn}
                 index={index}
                 latest={index === path.length - 1}
-                p={p}
+                p={updating ? p : props}
               />}
               {group && <ComparisonReplies
                 key={group.id} owner={p.owner}

@@ -2,6 +2,8 @@
 
 **26 December · Engineering pass in progress** · Keep the existing phone and desktop presentation. The owner wants measured improvements to streaming and large chat trees, transactional database upgrades with recovery checks, and smaller backend modules. Help models correct tool mistakes without leaking private data or increasing access. Verify with local inference, synthetic data, real browser engines and the existing recovery checks. Keep the UI review separate.
 
+**Streaming · Implemented** · Only a matching chat pane consumes text and reasoning checkpoints. The full snapshot remains authoritative after completion, Stop, reconnect or a job change. Test with Notes open, an independent draft and a second chat. The profiling fixture counts shell renders and window commits separately from updates inside chat.
+
 **Large libraries · Implemented** · Import a linear history in one transaction, remember the last leaf once and keep every message ID, branch edit and generation record available. Reuse the selected path for extension scope, fetch old bodies in bounded pages and batch per-room state. Use `npm run bench:library` for a synthetic 120-room, 2,000-message, 150-branch comparison. It measures local server work, excluding network, browser and model latency.
 
 **Storage · Implemented** · Number each change to the main database in `server/database.mjs`. Keep one-time data imports in the upgrade. Keep interrupted-job handling on every boot. Rehearse upgrades, rollback, process exit and incompatible versions against disposable files in `tests/database.test.mjs`. The Agents database has its own lifecycle.

@@ -1,3 +1,4 @@
+import { createChatStreams } from './chat-stream';
 import { DeviceChecks } from './device-checks';
 import { finishDevice, recordDevice, signalDevice } from './device-probe';
 import { completeRecording } from './device-reports';
@@ -80,6 +81,7 @@ function TaskbarClock() {
 }
 
 function Bloom() {
+  const [streams] = useState(createChatStreams);
   const noteDrafts = useNoteDrafts();
   const [data, setData] = useState<Data>(),
     [threads, setThreads] = useState<Record<string, Thread>>({});
@@ -1429,12 +1431,7 @@ function Bloom() {
         if (read) read.patch = patch;
         if (views.current.id !== chat && views.current.other !== chat) return;
         signalDevice('checkpoint',0,'chat');
-        setThreads((prev) => {
-          const thread = prev[chat];
-          if (!thread) return prev;
-          const next = withCheckpoint(thread, patch);
-          return next === thread ? prev : { ...prev, [chat]: next };
-        });
+        streams.publish(chat, patch);
       },
       async update(changes) {
         const { id, other, visible } = views.current;
@@ -2339,6 +2336,7 @@ function Bloom() {
       : awaitingColdLoad && paneJob
         ? {
             model: paneJob.model,
+            estimated: true,
             since: jobStartedAt.current.get(paneJob.id) || Date.now(),
           }
         : undefined;
@@ -2371,6 +2369,7 @@ function Bloom() {
       : resolved.wallpaper;
     return (
       <ChatPane
+        streams={streams}
         wallpaper={paneWall.live ? '' : paneWall.url}
         key={rid + (secondary ? 'second' : 'first')}
         frame={desktop.frame(secondary ? 1 : 0)}

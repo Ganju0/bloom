@@ -9,6 +9,7 @@ import { readPlan } from '../server/plan.mjs';
 // Build React's production profiling variant in memory, leaving the release files alone.
 async function profilingBundle() {
   const main = readFileSync('src/main.tsx', 'utf8')
+    .replace('function Bloom() {', 'function Bloom() { if (window.samples) window.samples.shell++;')
     .replace('<Bloom />', '<Profiler id="root" onRender={window.profileRender}><Bloom /></Profiler>')
     .replace('<Window\n', '<Profiler key={w.id} id="windows" onRender={window.profileRender}><Window\n')
     .replace('</Window>', '</Window></Profiler>');
@@ -87,7 +88,7 @@ export async function checkStreamPerf(p, core, story, shots) {
       if (mode !== 'phone' && !window.measuredWindow) throw Error('Missing Notes profiler');
       window.historyParses = 0;
       const receive = window.bloomEvent;
-      window.samples = { root: [], windows: [], times: [], lastText: '' };
+      window.samples = { shell: 0, root: [], windows: [], times: [], lastText: '' };
       window.bloomEvent = raw => {
         const event = JSON.parse(raw);
         if (window.samples && event.event === 'delta' && event.chat === active) {
@@ -109,12 +110,12 @@ export async function checkStreamPerf(p, core, story, shots) {
     await p.waitForFunction(expected => window.samples.lastText === expected, text);
     const sample = await p.evaluate(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      const { root, windows, times } = window.samples;
+      const { shell, root, windows, times } = window.samples;
       window.samples = null;
       const total = a => Math.round(a.reduce((n, ms) => n + ms, 0) * 10) / 10;
       return {
         checkpoints: times.length, hz: Math.round(10000 * (times.length - 1) / (times.at(-1) - times[0])) / 10,
-        commits: root.length, renderMs: total(root), windowCommits: windows.length, windowsMs: total(windows),
+        shellRenders: shell, commits: root.length, renderMs: total(root), windowCommits: windows.length, windowsMs: total(windows),
         historyParses: window.historyParses,
       };
     });
@@ -138,5 +139,7 @@ export async function checkStreamPerf(p, core, story, shots) {
     assert.equal(await input.inputValue(), 'Retain this draft');
   }
   writeFileSync(join(shots, 'stream-perf.json'), JSON.stringify(results, null, 2) + '\n');
+  assert.ok(results.every(r => r.shellRenders === 0), 'Streaming rendered the desktop shell');
+  assert.ok(results.every(r => r.windowCommits === 0), 'Streaming rendered an unrelated window');
   assert.ok(results.every(r => r.historyParses === 0), 'Streaming reparsed unchanged Markdown');
 }

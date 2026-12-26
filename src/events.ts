@@ -7,13 +7,12 @@ export function withCheckpoint(thread: Thread, patch?: Checkpoint): Thread {
   if (!patch || thread.chat.leaf !== patch.id) return thread;
   // A continuation reuses a turn. Only update the running generation that sent this patch.
   if (!thread.runs?.some((run) => run.id === patch.job && run.status === 'running')) return thread;
-  const turns = thread.turns.map((turn) =>
-    turn.id === patch.id &&
-    turn.content.length <= patch.content.length &&
-    turn.thought.length <= patch.thought.length
-      ? { ...turn, content: patch.content, thought: patch.thought }
-      : turn,
-  );
+  const index = thread.turns.findIndex(turn => turn.id === patch.id);
+  const turn = thread.turns[index];
+  if (!turn || turn.content.length > patch.content.length || turn.thought.length > patch.thought.length ||
+      (turn.content === patch.content && turn.thought === patch.thought)) return thread;
+  const turns = thread.turns.slice();
+  turns[index] = { ...turn, content: patch.content, thought: patch.thought };
   return { ...thread, turns };
 }
 
