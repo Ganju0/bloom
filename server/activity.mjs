@@ -30,6 +30,8 @@ const actions = {
   values_set: 'Set display values',
   canvas_result: 'Offer Canvas result',
   canvas_dismiss: 'Dismiss Canvas result',
+  canvas_read: 'Read inline HTML canvas',
+  canvas_edit: 'Edit inline HTML canvas',
   vault_follow: 'Share one reply with a saved app',
   vault_send: 'Send reviewed app message',
   canvas_share: 'Share Canvas result',
@@ -46,6 +48,8 @@ const actions = {
   pi_edit: 'Edit host file',
   pi_task: 'Delegate Pi task',
   pi_list_webapps: 'List room web apps',
+  pi_read_webapp: 'Read room web app',
+  pi_edit_webapp: 'Edit room web app',
   pi_build_webapp: 'Build web app via Pi',
 };
 

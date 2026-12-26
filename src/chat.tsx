@@ -1253,9 +1253,10 @@ export function ChatPane(p: ChatProps) {
       reserve < 0
     )
       return;
+    const hasBranchCanvas = path.some((t) => t.role === 'assistant' && Boolean(htmlProposal(t.content)));
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null }
-      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room.piWebApps ? { enabled: true } : null);
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room.piWebApps ? { enabled: true } : null, hasBranchCanvas ? { enabled: true } : null);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1273,6 +1274,7 @@ export function ChatPane(p: ChatProps) {
       grants.desktop,
       grants.values,
       grants.piWebApps,
+      grants.canvas,
     );
     return { ...budgetStatus(report), input: report.input };
   }, [

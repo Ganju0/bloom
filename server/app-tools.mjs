@@ -287,6 +287,42 @@ export const piHostCharacterTools = [
   ),
 ];
 
+export const canvasTools = [
+  definition(
+    'canvas_read',
+    'Read the HTML source (with 1-indexed line numbers and offset/limit paging) of an inline [Interactive HTML canvas] from this chat branch, plus a list of all inline canvases on the branch. Omit turnId to read the latest inline HTML canvas.',
+    {
+      turnId: { ...text, maxLength: 120, description: 'Optional turnId of a specific inline Canvas on this branch (defaults to the latest Canvas).' },
+      offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum lines to read (default 250).' },
+    },
+  ),
+  definition(
+    'canvas_edit',
+    'Apply exact text replacements (oldText/newText or edits array) to an inline [Interactive HTML canvas] from this chat branch. The updated interactive HTML canvas is attached to your reply automatically without needing to rewrite or paste unchanged HTML.',
+    {
+      turnId: { ...text, maxLength: 120, description: 'Optional turnId of the inline Canvas to patch (defaults to the latest Canvas on this branch).' },
+      oldText: { ...text, maxLength: 65536, description: 'Exact text to find (for a single edit).' },
+      newText: { ...text, maxLength: 65536, description: 'Replacement text (for a single edit).' },
+      edits: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 32,
+        description: 'Multiple disjoint exact-text replacements in the HTML.',
+        items: {
+          type: 'object',
+          properties: {
+            oldText: { ...text, maxLength: 65536 },
+            newText: { ...text, maxLength: 65536 },
+          },
+          required: ['oldText', 'newText'],
+          additionalProperties: false,
+        },
+      },
+    },
+  ),
+];
+
 export const piWebAppTools = [
   definition(
     'pi_list_webapps',
@@ -294,8 +330,50 @@ export const piWebAppTools = [
     {},
   ),
   definition(
+    'pi_read_webapp',
+    'Read index.html or any bundle file (e.g. app.js, styles.css) of an installed room Web App with 1-indexed line numbers, plus optional structural codeMap (map: true).',
+    {
+      appId: { ...text, maxLength: 120, description: 'Installed web app ID from pi_list_webapps.' },
+      file: { ...text, maxLength: 160, description: 'File inside the web app to read (defaults to "index.html").' },
+      map: { type: 'boolean', description: 'Set true to also return a structural code map of DOM IDs, CSS classes, and JS symbols.' },
+      offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
+      limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum lines to read (default 250).' },
+    },
+    ['appId'],
+  ),
+  definition(
+    'pi_edit_webapp',
+    'Directly patch or update an installed room Web App (index.html or any bundle file like app.js / styles.css) using exact oldText/newText (or edits array, content replacement, or deleteFile), saving a new version with rollback history and live reload.',
+    {
+      appId: { ...text, maxLength: 120, description: 'Installed web app ID from pi_list_webapps.' },
+      file: { ...text, maxLength: 160, description: 'Target file inside the web app (defaults to "index.html").' },
+      oldText: { ...text, maxLength: 65536, description: 'Exact text to find (for a single edit).' },
+      newText: { ...text, maxLength: 65536, description: 'Replacement text (for a single edit).' },
+      edits: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 32,
+        description: 'Multiple disjoint exact-text replacements in the target file.',
+        items: {
+          type: 'object',
+          properties: {
+            oldText: { ...text, maxLength: 65536 },
+            newText: { ...text, maxLength: 65536 },
+          },
+          required: ['oldText', 'newText'],
+          additionalProperties: false,
+        },
+      },
+      content: { ...text, maxLength: 262144, description: 'Optional full file content when creating a new bundle file or replacing a file completely.' },
+      deleteFile: { type: 'boolean', description: 'Set true to delete a non-entry bundle file.' },
+      title: { ...text, maxLength: 80, description: 'Optional updated web app title.' },
+      summary: { ...text, maxLength: 160, description: 'Short summary of what changed for version history.' },
+    },
+    ['appId'],
+  ),
+  definition(
     'pi_build_webapp',
-    'Delegate creating or updating a single-file or multi-file HTML/JS/CSS web app to the Pi subagent. Installs directly (with rollback history) and keeps raw code out of chat context. Use desktop_update or values_set for simple theme, wallpaper or value updates instead.',
+    'Delegate creating a new single-file or multi-file HTML/JS/CSS web app (or a large multi-file rewrite) to the Pi subagent. Installs directly (with rollback history) and keeps raw code out of chat context. Prefer pi_read_webapp + pi_edit_webapp for quick surgical edits to existing installed web apps.',
     {
       action: { ...text, enum: ['create', 'edit'], description: '"create" for a new web app or "edit" for an existing room web app.' },
       appId: { ...text, maxLength: 120, description: 'Existing web app ID from pi_list_webapps (required when action is "edit").' },
@@ -307,4 +385,4 @@ export const piWebAppTools = [
 ];
 
 export const piCharacterTools = (includeWebApps = true) =>
-  includeWebApps ? [...piHostCharacterTools, ...piWebAppTools] : piHostCharacterTools;
+  includeWebApps ? [...piHostCharacterTools, ...canvasTools, ...piWebAppTools] : piHostCharacterTools;

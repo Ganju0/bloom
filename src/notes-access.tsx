@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { AppActivity } from './activity';
 import { promptTools } from '../server/prompt.mjs';
+import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { BUILTIN_APP_IDS, fileGrant, notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import {
   api,
+  branch,
   type Chat,
   type DiagnosticDisclosure,
   type DiagnosticState,
@@ -55,6 +57,9 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         ? 'card'
         : 'off';
 
+  const hasBranchCanvas = branch(access.thread).some(
+    (t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)),
+  );
   const tools =
     access.model && !access.comparing && !room.group
       ? promptTools(
@@ -69,6 +74,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           { enabled: true },
           access.thread.displayValues,
           room.piWebApps ? { enabled: true } : null,
+          hasBranchCanvas ? { enabled: true } : null,
         ).tools
       : null;
 

@@ -432,35 +432,20 @@ function buildCompactDiff(beforeText, afterText, maxBytes = 4096) {
   return Buffer.from(joined, 'utf8').subarray(0, maxBytes).toString('utf8') + '\n... [diff preview truncated]';
 }
 
-export async function editHostFile({
-  path: rawPath,
-  oldText,
-  newText,
-  edits,
-  cwd,
-  defaultCwd = defaultHostCwd(),
-}) {
-  if (!String(rawPath ?? '').trim()) throw new Error('path is required.');
-  const target = resolveHostPath(rawPath, cwd || defaultCwd);
-
-  const rawList = Array.isArray(edits) && edits.length > 0
-    ? edits
-    : oldText !== undefined
-      ? [{ oldText, newText: newText ?? '' }]
-      : [];
+export function applyTextPatch(originalRaw, { oldText, newText, edits, label = 'document' } = {}) {
+  const rawList =
+    Array.isArray(edits) && edits.length > 0
+      ? edits
+      : oldText !== undefined
+        ? [{ oldText, newText: newText ?? '' }]
+        : [];
   if (!rawList.length) {
     throw new Error('Provide oldText and newText (or a non-empty edits array of { oldText, newText }).');
   }
 
-  let originalRaw;
-  try {
-    originalRaw = await readFile(target, 'utf8');
-  } catch (err) {
-    throw new Error(`Cannot read ${target}: ${err.code === 'ENOENT' ? 'File does not exist' : err.message}`);
-  }
-
-  const hadCrlf = originalRaw.includes('\r\n');
-  const source = hadCrlf ? originalRaw.replace(/\r\n/g, '\n') : originalRaw;
+  const textStr = String(originalRaw ?? '');
+  const hadCrlf = textStr.includes('\r\n');
+  const source = hadCrlf ? textStr.replace(/\r\n/g, '\n') : textStr;
 
   const located = [];
   for (let idx = 0; idx < rawList.length; idx++) {
@@ -473,11 +458,13 @@ export async function editHostFile({
 
     const firstIdx = source.indexOf(findStr);
     if (firstIdx === -1) {
-      throw new Error(`Edit #${idx + 1}: oldText did not match ${target}. Re-read the file to get exact lines.`);
+      throw new Error(`Edit #${idx + 1}: oldText did not match ${label}. Read the current lines first to match exact whitespace.`);
     }
     const secondIdx = source.indexOf(findStr, firstIdx + 1);
     if (secondIdx !== -1) {
-      throw new Error(`Edit #${idx + 1}: oldText matched multiple locations in ${target}. Include more surrounding lines so the match is unique.`);
+      throw new Error(
+        `Edit #${idx + 1}: oldText matched multiple locations in ${label}. Include more surrounding lines so the match is unique.`,
+      );
     }
     located.push({ start: firstIdx, end: firstIdx + findStr.length, replace: repStr, index: idx });
   }
@@ -485,7 +472,7 @@ export async function editHostFile({
   located.sort((a, b) => a.start - b.start);
   for (let i = 1; i < located.length; i++) {
     if (located[i].start < located[i - 1].end) {
-      throw new Error('Edits overlap in the target file. Merge overlapping changes into one edit.');
+      throw new Error('Edits overlap in the target content. Merge overlapping changes into one edit.');
     }
   }
 
@@ -496,13 +483,67 @@ export async function editHostFile({
     updated = updated.slice(0, h.start) + h.replace + updated.slice(h.end);
   }
 
-  const toWrite = hadCrlf ? updated.replace(/\n/g, '\r\n') : updated;
-  await writeFile(target, toWrite, 'utf8');
-
   return {
-    path: target,
+    content: hadCrlf ? updated.replace(/\n/g, '\r\n') : updated,
     edits_applied: located.length,
     first_changed_line: firstChangedLine,
     diff: buildCompactDiff(source, updated),
+  };
+}
+
+export function paginateTextLines(rawText, { offset = 1, limit = 250, maxBytes = MAX_READ_BYTES } = {}) {
+  const text = String(rawText ?? '');
+  const lines = text.split('\n');
+  const totalLines = lines.length;
+  const startLine = Math.min(Math.max(1, Math.floor(Number(offset) || 1)), Math.max(1, totalLines));
+  const maxLines = Math.min(MAX_READ_LINES, Math.max(1, Math.floor(Number(limit) || 250)));
+
+  const outLines = [];
+  let usedBytes = 0;
+  let endLine = startLine - 1;
+  for (let i = startLine - 1; i < Math.min(totalLines, startLine - 1 + maxLines); i++) {
+    const formatted = `${i + 1}: ${lines[i]}`;
+    const lineBytes = Buffer.byteLength(formatted, 'utf8') + 1;
+    if (outLines.length > 0 && usedBytes + lineBytes > maxBytes) break;
+    outLines.push(formatted);
+    usedBytes += lineBytes;
+    endLine = i + 1;
+  }
+
+  return {
+    total_lines: totalLines,
+    start_line: startLine,
+    end_line: Math.max(startLine, endLine),
+    ...(endLine < totalLines ? { next_offset: endLine + 1 } : {}),
+    content: outLines.join('\n'),
+  };
+}
+
+export async function editHostFile({
+  path: rawPath,
+  oldText,
+  newText,
+  edits,
+  cwd,
+  defaultCwd = defaultHostCwd(),
+}) {
+  if (!String(rawPath ?? '').trim()) throw new Error('path is required.');
+  const target = resolveHostPath(rawPath, cwd || defaultCwd);
+
+  let originalRaw;
+  try {
+    originalRaw = await readFile(target, 'utf8');
+  } catch (err) {
+    throw new Error(`Cannot read ${target}: ${err.code === 'ENOENT' ? 'File does not exist' : err.message}`);
+  }
+
+  const patched = applyTextPatch(originalRaw, { oldText, newText, edits, label: target });
+  await writeFile(target, patched.content, 'utf8');
+
+  return {
+    path: target,
+    edits_applied: patched.edits_applied,
+    first_changed_line: patched.first_changed_line,
+    diff: patched.diff,
   };
 }

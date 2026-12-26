@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
 import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
+import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
@@ -20,8 +21,10 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
+  const pathTurns = branch(thread);
+  const hasBranchCanvas = pathTurns.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
   const grants = room.group
-    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, tools: null }
+    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null, tools: null }
     : promptTools(
         room.memory,
         room.comfy?.active ? room.comfy : null,
@@ -34,13 +37,14 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         { enabled: true },
         thread.displayValues,
         room.piWebApps ? { enabled: true } : null,
+        hasBranchCanvas ? { enabled: true } : null,
       );
   const report =
     include && ready
       ? draftPrompt(
           room.card,
           thread.chat,
-          branch(thread),
+          pathTurns,
           requestProfile,
           draft?.text,
           !!draft?.image,
@@ -54,6 +58,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           grants.desktop,
           grants.values,
           grants.piWebApps,
+          grants.canvas,
         )
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;

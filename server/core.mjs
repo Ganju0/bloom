@@ -2,7 +2,7 @@ import { vaultLinks } from './vault-links.mjs';
 import { vaultTasks } from './vault-tasks.mjs';
 import { vaultEdits, validateHtmlCandidate } from './vault-edit.mjs';
 import { createPiAgent, piSchema } from './pi-agent.mjs';
-import { defaultHostCwd, editHostFile, execHostBash, readHostFile, writeHostFile } from './pi-host-tools.mjs';
+import { applyTextPatch, defaultHostCwd, editHostFile, execHostBash, paginateTextLines, readHostFile, writeHostFile } from './pi-host-tools.mjs';
 import { desktopAppearances, desktopAppearanceSchema, DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { sanitizeErrorText } from './sanitize-error.mjs';
 import { vaultChat } from './vault-chat.mjs';
@@ -1745,10 +1745,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     let valuesGrant=appTools ? valuesAccess(chat,viewBase,viewGrant?.scene) : null;
     const desktopGrant = appTools ? desktopAppearance.promptAccess(chat) : null;
     const piWebAppsGrant = appTools && toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null;
-    if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, piWebApps: piWebAppsForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant);
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
+    const branchHasCanvas = (leafId) =>
+      Boolean(leafId && pathTo(chat.id, leafId, chat).some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content))));
+    let canvasGrant = appTools && branchHasCanvas(viewBase || before) ? { enabled: true } : null;
+    if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, piWebApps: piWebAppsForPrompt, canvas: canvasForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant, canvasGrant);
     function prepare() {
       if (batch) {
         const { parent, report } = batch.plan;
@@ -1836,6 +1839,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (appTools) {
               viewGrant = views.access(chat, chosenTurn);
               valuesGrant = valuesAccess(chat, chosenTurn, viewGrant?.scene);
+              canvasGrant = branchHasCanvas(chosenTurn) ? { enabled: true } : null;
               ({
                 view: viewForPrompt,
                 character: characterForPrompt,
@@ -1846,6 +1850,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 desktop: desktopForPrompt,
                 values: valuesForPrompt,
                 piWebApps: piWebAppsForPrompt,
+                canvas: canvasForPrompt,
                 tools: activeTools,
               } = promptTools(
                 memProfile,
@@ -1853,7 +1858,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 supported,
                 notePermission,
                 characterPermission,
-                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant,
+                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant, canvasGrant,
               ));
             }
           }
@@ -1941,6 +1946,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         desktopForPrompt,
         valuesForPrompt,
         piWebAppsForPrompt,
+        canvasForPrompt,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -2243,7 +2249,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           }
           task.progress = null;
           text = running;
-        } else while (true) {
+        } else {
+          let stagedCanvasHtml = '';
+          let stagedCanvasTurn = '';
+          while (true) {
           if (info.report.viewEnabled && !viewSession.valid()) {
             ensure(!apps.log.some(entry=>entry.tool.startsWith('view_') && entry.status==='ok'),
               'Live view access changed. Send again to continue.');
@@ -2281,8 +2290,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('values_'));
             if (!roundTools?.length) roundTools=null;
           }
-          if (info.report.piWebAppsEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.canvas) || !toolOptions(chat.room)?.pi_webapps)) {
+          if (info.report.piWebAppsEnabled && !toolOptions(chat.room)?.pi_webapps) {
             roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('pi_'));
+            if (!roundTools?.length) roundTools=null;
+          }
+          if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+            roundTools = roundTools?.filter(
+              (tool) => !['canvas_read', 'canvas_edit', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
+            );
             if (!roundTools?.length) roundTools=null;
           }
           if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
@@ -2418,6 +2433,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             const isDesktopTool=fn.startsWith('desktop_');
             const isValuesTool=fn.startsWith('values_');
             const isPiTool=fn.startsWith('pi_');
+            const isCanvasTool=fn==='canvas_read' || fn==='canvas_edit';
             if (isValuesTool) {
               payload=valuesSession.execute(call,parseError ? null : args,offered);
             } else if (isViewTool) {
@@ -2616,8 +2632,109 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                 }
               }
               if (entryLog) apps.log.push(entryLog);
+            } else if (isCanvasTool) {
+              if (parseError) {
+                payload = { error: parseError };
+                entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+              } else if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+                payload = { error: 'Web apps and Canvas are paused.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (overBudget) {
+                payload = { error: 'Tool call limit reached for this turn.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else if (!offered) {
+                payload = { error: 'This action was not offered for this reply.' };
+                entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
+              } else {
+                try {
+                  const branchTurns = pathTo(chat.id, info.id || before, chat);
+                  const branchCanvases = [];
+                  branchTurns.forEach((t, idx) => {
+                    if (t.role !== 'assistant') return;
+                    const h = extractCanvasHtml(t.content);
+                    if (!h) return;
+                    branchCanvases.push({
+                      turnId: t.id,
+                      messageIndex: idx + 1,
+                      title: extractCanvasTitle(h) || 'Interactive HTML canvas',
+                      html: h,
+                      lines: h.split('\n').length,
+                      bytes: Buffer.byteLength(h, 'utf8'),
+                    });
+                  });
+
+                  const requestedTurnId = String(args.turnId || '').trim();
+                  const useStaged =
+                    Boolean(stagedCanvasHtml) && (!requestedTurnId || requestedTurnId === stagedCanvasTurn || requestedTurnId === 'staged');
+                  const targetCanvas = useStaged
+                    ? {
+                        turnId: stagedCanvasTurn || 'staged',
+                        title: extractCanvasTitle(stagedCanvasHtml) || 'Staged HTML canvas',
+                        html: stagedCanvasHtml,
+                      }
+                    : requestedTurnId
+                      ? branchCanvases.find((c) => c.turnId === requestedTurnId)
+                      : branchCanvases.at(-1);
+
+                  ensure(
+                    targetCanvas,
+                    requestedTurnId
+                      ? `No inline HTML canvas found for turnId "${requestedTurnId}" on this chat branch.`
+                      : 'No inline HTML canvas exists on this chat branch yet.',
+                  );
+
+                  if (fn === 'canvas_read') {
+                    const page = paginateTextLines(targetCanvas.html, { offset: args.offset, limit: args.limit });
+                    const linkedApp = one(
+                      'SELECT id, title, version FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL',
+                      chat.room,
+                      targetCanvas.turnId,
+                    );
+                    payload = {
+                      turnId: targetCanvas.turnId,
+                      title: targetCanvas.title,
+                      stagedInThisReply: useStaged,
+                      ...(linkedApp ? { installedWebApp: { appId: linkedApp.id, title: linkedApp.title, version: linkedApp.version } } : {}),
+                      canvases: branchCanvases.map(({ html: _h, ...meta }) => meta),
+                      ...page,
+                    };
+                    entryLog = { tool: fn, status: 'ok', summary: `Read inline HTML canvas · ${targetCanvas.title}`, at: Date.now() };
+                  } else if (fn === 'canvas_edit') {
+                    const patched = applyTextPatch(targetCanvas.html, {
+                      oldText: args.oldText,
+                      newText: args.newText,
+                      edits: args.edits,
+                      label: targetCanvas.title || 'HTML canvas',
+                    });
+                    ensure(Buffer.byteLength(patched.content, 'utf8') <= 512 * 1024, 'Patched HTML canvas exceeds 512 KB limit.');
+                    ensure(
+                      Boolean(extractCanvasHtml(patched.content) || /<html[\s>]/i.test(patched.content)),
+                      'Patched content is no longer a complete HTML document.',
+                    );
+                    stagedCanvasHtml = patched.content.trim();
+                    stagedCanvasTurn = targetCanvas.turnId;
+                    recordCanvasRun();
+                    payload = {
+                      status: 'staged_for_reply',
+                      sourceTurnId: targetCanvas.turnId,
+                      title: extractCanvasTitle(stagedCanvasHtml) || targetCanvas.title,
+                      edits_applied: patched.edits_applied,
+                      first_changed_line: patched.first_changed_line,
+                      diff: patched.diff,
+                      note: 'The updated interactive HTML canvas will be attached to your reply automatically — do not paste the full HTML block again.',
+                    };
+                    entryLog = { tool: fn, status: 'ok', summary: `Edited inline HTML canvas · ${targetCanvas.title}`, at: Date.now() };
+                  }
+                } catch (toolError) {
+                  const msg = toolError instanceof Error ? toolError.message : String(toolError);
+                  payload = { error: msg };
+                  entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
+                }
+              }
+              if (entryLog) apps.log.push(entryLog);
             } else if (isPiTool) {
-              const isWebAppPiTool = fn === 'pi_list_webapps' || fn === 'pi_build_webapp';
+              const isWebAppPiTool =
+                fn === 'pi_list_webapps' || fn === 'pi_read_webapp' || fn === 'pi_edit_webapp' || fn === 'pi_build_webapp';
               if (parseError) {
                 payload = { error: parseError };
                 entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -2709,6 +2826,42 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     }));
                     payload = { count: appsList.length, webApps: appsList };
                     entryLog = { tool: fn, status: 'ok', summary: `${appsList.length} web app${appsList.length === 1 ? '' : 's'}`, at: Date.now() };
+                  } else if (fn === 'pi_read_webapp') {
+                    payload = piAgent.readRoomWebApp({
+                      room: chat.room,
+                      appId: args.appId,
+                      file: args.file,
+                      map: Boolean(args.map),
+                      offset: args.offset,
+                      limit: args.limit,
+                    });
+                    entryLog = { tool: fn, status: 'ok', summary: `Read web app · ${payload.title} (${payload.file})`, at: Date.now() };
+                  } else if (fn === 'pi_edit_webapp') {
+                    const roomCard = getRoom(chat.room).card;
+                    const updatedApp = piAgent.editRoomWebApp({
+                      room: chat.room,
+                      chatId: chat.id,
+                      turnId: answer,
+                      actorName: roomCard.name || 'Character',
+                      appId: args.appId,
+                      file: args.file,
+                      oldText: args.oldText,
+                      newText: args.newText,
+                      edits: args.edits,
+                      content: args.content,
+                      deleteFile: Boolean(args.deleteFile),
+                      title: args.title,
+                      summary: args.summary,
+                    });
+                    payload = updatedApp;
+                    recordCanvasRun();
+                    mutatedMemory = true;
+                    entryLog = {
+                      tool: fn,
+                      status: 'saved',
+                      summary: `Edited web app · ${updatedApp.title} (v${updatedApp.version})`,
+                      at: Date.now(),
+                    };
                   } else if (fn === 'pi_build_webapp') {
                     const roomCard = getRoom(chat.room).card;
                     const delegated = await piAgent.runDelegated({
@@ -3218,7 +3371,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
               history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
             if (isComfyTool) comfyCalls.push(entryLog);
-            else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool) memoryCalls.push(entryLog);
+            else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool && !isCanvasTool) memoryCalls.push(entryLog);
             if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
               payload = { ...payload, budget };
             }
@@ -3257,7 +3410,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           for (const notice of notices) changed(chat.id, 'memory', notice);
           if (mutatedMemory) changed('');
           changed(chat.id);
-
+          }
+          if (!auxiliary && stagedCanvasHtml) {
+            controller.signal.throwIfAborted();
+            if (!text.trim()) text = 'Updated the interactive HTML canvas.';
+            if (!extractCanvasHtml(text)) {
+              text = `${text.trim()}\n\n\`\`\`html\n${stagedCanvasHtml}\n\`\`\``;
+            }
+          }
         }
         controller.signal.throwIfAborted();
         ensure(text.trim(), 'No visible answer returned. Check the reasoning and output limits.');
@@ -4908,10 +5068,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const selected = inspectProfile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', inspectProfile.connection);
         const caps = selected && modelCatalog(selected).capabilities || {};
         const inspectView = views.access(chat);
+        const inspectHasCanvas = path.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
         const preview = isGroupRoom
-          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null }
+          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
           : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null);
+              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -4929,6 +5090,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           preview.desktop,
           preview.values,
           preview.piWebApps,
+          preview.canvas,
         );
         const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
         const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));

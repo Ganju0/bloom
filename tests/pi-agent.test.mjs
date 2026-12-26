@@ -1300,7 +1300,7 @@ test('Pi workspace-wide default tools (rooms, apps, files, notes without pre-att
     });
     const deadline = Date.now() + 4000;
     while (Date.now() < deadline) {
-      if (!core.state().jobs.some((j) => j.chat === chatId && j.status === 'running')) break;
+      if (!core.state().jobs.some((j) => j.chat === chatId && ['queued', 'running'].includes(j.status))) break;
       await new Promise((r) => setTimeout(r, 25));
     }
 
@@ -1403,7 +1403,7 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
 
       if (phase === 'char_host') {
         const sys = body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-        assert.match(sys, /Never claim you lack shell, terminal, or filesystem access/);
+        assert.match(sys, /Never claim you lack shell, terminal, filesystem, or HTML editing access/);
         const offered = (body.tools || []).map((t) => t.function?.name);
         assert.ok(offered.includes('pi_bash'));
         assert.ok(offered.includes('pi_read'));
@@ -1535,7 +1535,7 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
     });
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
-      if (!core.state().jobs.some((j) => j.chat === chatId && j.status === 'running')) break;
+      if (!core.state().jobs.some((j) => j.chat === chatId && ['queued', 'running'].includes(j.status))) break;
       await new Promise((r) => setTimeout(r, 25));
     }
     const afterThread = core.thread(chatId);
@@ -1559,6 +1559,233 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
     await core.action('piStop', { sessionId: sess });
     const stopped = await waitForPiJob(core, sess);
     assert.equal(stopped.job.status, 'cancelled');
+  } finally {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Character can directly read and surgically patch both inline HTML Canvases (canvas_read/canvas_edit) and installed room Web Apps (pi_read_webapp/pi_edit_webapp)', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-html-edit-'));
+  let phase = 'emit_initial_canvas';
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'qwen-local' }] });
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body || '{}');
+      const toolMsgs = body.messages.filter((m) => m.role === 'tool');
+      const offered = (body.tools || []).map((t) => t.function?.name);
+
+      if (phase === 'emit_initial_canvas') {
+        return Response.json({
+          choices: [{
+            message: {
+              content:
+                'Here is your storage map:\n\n```html\n<!doctype html><html><head><title>Disk Map</title><style>body{overflow:hidden;font-size:10px}</style></head><body><div id="map">Desktop layout</div></body></html>\n```',
+            },
+            finish_reason: 'stop',
+          }],
+        });
+      }
+
+      if (phase === 'patch_inline_canvas') {
+        // Even with Pi Agent & shell OFF, canvas_read & canvas_edit are offered because the branch has an inline Canvas!
+        assert.ok(offered.includes('canvas_read'));
+        assert.ok(offered.includes('canvas_edit'));
+
+        // Confirm history stripped the raw HTML to [Interactive HTML canvas]
+        const prevAssistant = body.messages.filter((m) => m.role === 'assistant' && typeof m.content === 'string').at(-1);
+        assert.match(prevAssistant.content, /\[Interactive HTML canvas\]/);
+        assert.ok(!prevAssistant.content.includes('overflow:hidden'));
+
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{ id: 'cr1', type: 'function', function: { name: 'canvas_read', arguments: '{}' } }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          const readData = JSON.parse(toolMsgs[0].content);
+          assert.equal(readData.title, 'Disk Map');
+          assert.match(readData.content, /overflow:hidden/);
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ce1',
+                  type: 'function',
+                  function: {
+                    name: 'canvas_edit',
+                    arguments: JSON.stringify({
+                      oldText: 'body{overflow:hidden;font-size:10px}',
+                      newText: 'body{overflow-y:auto;font-size:15px}',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Fixed the mobile scrolling and font size — try it below!' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'patch_installed_webapp') {
+        assert.ok(offered.includes('pi_read_webapp'));
+        assert.ok(offered.includes('pi_edit_webapp'));
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{ id: 'wl1', type: 'function', function: { name: 'pi_list_webapps', arguments: '{}' } }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          const listData = JSON.parse(toolMsgs[0].content);
+          const targetAppId = listData.webApps[0].appId;
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'wr1',
+                  type: 'function',
+                  function: {
+                    name: 'pi_read_webapp',
+                    arguments: JSON.stringify({ appId: targetAppId, map: true }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 2) {
+          const appData = JSON.parse(toolMsgs[1].content);
+          assert.ok(appData.codeMap.entry.domIds.includes('gauge'));
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'we1',
+                  type: 'function',
+                  function: {
+                    name: 'pi_edit_webapp',
+                    arguments: JSON.stringify({
+                      appId: appData.appId,
+                      oldText: '<div id="gauge">Desktop only</div>',
+                      newText: '<div id="gauge" class="mobile-ready">Phone & Desktop</div>',
+                      summary: 'Make gauge responsive on mobile',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Updated the installed Storage Gauge app to v2!' }, finish_reason: 'stop' }],
+        });
+      }
+
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  const core = createCore(join(dir, 'bloom.db'), { fetcher, directory: dir });
+  try {
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['qwen-local'] });
+    const roomA = core.state().chats[0].room;
+    const chatId = core.state().chats[0].id;
+    const profile = {
+      connection: conn.connection,
+      provider: 'compatible',
+      model: 'qwen-local',
+      context: 16384,
+      reserve: 512,
+      params: {},
+    };
+
+    const waitChat = async () => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline) {
+        if (!core.state().jobs.some((j) => j.chat === chatId && ['queued', 'running'].includes(j.status))) return;
+        await new Promise((r) => setTimeout(r, 25));
+      }
+      throw new Error('Timed out waiting for chat turn');
+    };
+
+    // 1. Emit initial inline HTML Canvas
+    let tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Draw a storage map in HTML',
+      profile,
+    });
+    await waitChat();
+
+    // 2. Patch inline HTML Canvas with Pi Agent & shell OFF (auto-offered because branch has a Canvas!)
+    phase = 'patch_inline_canvas';
+    tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Fix it for mobile',
+      profile,
+    });
+    await waitChat();
+
+    const afterInline = core.thread(chatId);
+    const patchedTurn = afterInline.turns.find((t) => t.id === afterInline.chat.leaf);
+    assert.match(patchedTurn.content, /Fixed the mobile scrolling/);
+    assert.match(patchedTurn.content, /overflow-y:auto;font-size:15px/);
+
+    // 3. Install a room Web App, enable Pi Agent & shell, and directly read + surgically edit the installed Web App
+    const savedWebApp = await core.action('vaultSaveApp', {
+      room: roomA,
+      title: 'Storage Gauge',
+      html: '<!doctype html><html><head><title>Storage Gauge</title></head><body><div id="gauge">Desktop only</div></body></html>',
+    });
+    await core.action('roomToolOptions', { room: roomA, piWebApps: true });
+
+    phase = 'patch_installed_webapp';
+    tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Update the installed Storage Gauge app for mobile',
+      profile,
+    });
+    await waitChat();
+
+    const updatedVault = core.vaultApp(savedWebApp.app.id, roomA);
+    assert.equal(updatedVault.version, 2);
+    assert.match(updatedVault.html, /Phone & Desktop/);
+    const versions = (await core.action('vaultAppVersions', { room: roomA, appId: savedWebApp.app.id })).versions;
+    assert.equal(versions.length, 2, 'v1 preserved in vault_app_versions for rollback');
   } finally {
     await core.close();
     rmSync(dir, { recursive: true, force: true });

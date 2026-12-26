@@ -3,9 +3,11 @@ import { awaitBase } from './swap-queue.mjs';
 import { extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
 import {
+  applyTextPatch,
   defaultHostCwd,
   editHostFile,
   execHostBash,
+  paginateTextLines,
   readHostFile,
   resolveHostPath,
   writeHostFile,
@@ -2189,6 +2191,194 @@ export function createPiAgent({
     }
   }
 
+  function readRoomWebApp({ room, appId, file = 'index.html', map = false, offset = 1, limit = 250 }) {
+    ensureCanvasActive();
+    const cleanId = String(appId || '').trim();
+    check(cleanId, 'appId is required. Call pi_list_webapps to list installed web apps in this room.');
+    const appRow = one(
+      'SELECT id, room, title, description, version, html, updated_at FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',
+      cleanId,
+      room,
+    );
+    check(appRow, 'Installed web app not found in this room. Call pi_list_webapps first.');
+    const filesMap = loadBundleFilesMap(appRow.id);
+    const bundlePaths = [...filesMap.keys()].sort();
+    const allFiles = ['index.html', ...bundlePaths];
+
+    const rawFile = String(file || 'index.html').trim() || 'index.html';
+    let targetFile = 'index.html';
+    let sourceText = '';
+    if (rawFile === 'index.html' || rawFile === '/index.html' || rawFile === './index.html') {
+      sourceText = appRow.html || '';
+    } else {
+      const safePath = normalizeBundlePath(rawFile);
+      check(safePath && filesMap.has(safePath), `File "${rawFile}" not found in web app "${appRow.title}". Available files: ${allFiles.join(', ')}`);
+      const entry = filesMap.get(safePath);
+      check(isTextMime(entry.mime), `File "${safePath}" (${entry.mime}) is binary and cannot be read as UTF-8 text.`);
+      targetFile = safePath;
+      sourceText = entry.content.toString('utf8');
+    }
+
+    const page = paginateTextLines(sourceText, { offset, limit });
+    return {
+      appId: appRow.id,
+      title: appRow.title,
+      version: appRow.version,
+      description: appRow.description || '',
+      files: allFiles,
+      file: targetFile,
+      ...(map ? { codeMap: buildWebAppMap(appRow.html || '', filesMap) } : {}),
+      ...page,
+    };
+  }
+
+  function editRoomWebApp({
+    room,
+    chatId = null,
+    turnId = null,
+    actorName = 'Character',
+    appId,
+    file = 'index.html',
+    oldText,
+    newText,
+    edits,
+    content,
+    deleteFile = false,
+    title = '',
+    summary = '',
+  }) {
+    ensureCanvasActive();
+    const cleanId = String(appId || '').trim();
+    check(cleanId, 'appId is required. Call pi_list_webapps first.');
+    const appRow = one(
+      'SELECT id, room, title, description, version, html FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',
+      cleanId,
+      room,
+    );
+    check(appRow, 'Installed web app not found in this room. Call pi_list_webapps first.');
+
+    const filesMap = loadBundleFilesMap(appRow.id);
+    let nextHtml = appRow.html || '';
+    const rawFile = String(file || 'index.html').trim() || 'index.html';
+    const isEntry = rawFile === 'index.html' || rawFile === '/index.html' || rawFile === './index.html';
+    let targetFile = 'index.html';
+    let patchInfo = null;
+
+    if (isEntry) {
+      check(!deleteFile, 'Cannot delete index.html from a web app.');
+      if (content !== undefined && content !== null) {
+        const candidate = normalizeCandidateHtml(String(content));
+        check(candidate, 'Supply a complete HTML document (<!doctype html><html>...</html>) when replacing index.html.');
+        check(Buffer.byteLength(candidate, 'utf8') <= MAX_VAULT_HTML_BYTES, 'index.html exceeds 512 KB limit.');
+        nextHtml = candidate;
+      } else {
+        const patched = applyTextPatch(nextHtml, { oldText, newText, edits, label: `${appRow.title} (index.html)` });
+        const candidate = normalizeCandidateHtml(patched.content) || (/<html[\s>]/i.test(patched.content) ? patched.content : '');
+        check(candidate, 'Patched index.html is no longer a valid HTML document.');
+        check(Buffer.byteLength(candidate, 'utf8') <= MAX_VAULT_HTML_BYTES, 'Patched index.html exceeds 512 KB limit.');
+        nextHtml = candidate;
+        patchInfo = patched;
+      }
+    } else {
+      const safePath = normalizeBundlePath(rawFile);
+      check(safePath && safePath !== 'index.html', `Invalid bundle file path: ${rawFile}`);
+      targetFile = safePath;
+      if (deleteFile) {
+        check(filesMap.has(safePath), `Bundle file "${safePath}" does not exist in "${appRow.title}".`);
+        filesMap.delete(safePath);
+      } else if (content !== undefined && content !== null) {
+        const mime = resolveBundleMime(safePath);
+        check(mime, `Unsupported bundle file extension for "${safePath}".`);
+        const buf = Buffer.from(String(content), 'utf8');
+        check(buf.length <= MAX_BUNDLE_FILE_BYTES, `Bundle file "${safePath}" exceeds 256 KB limit.`);
+        if (!filesMap.has(safePath)) check(filesMap.size < MAX_BUNDLE_FILES, `Web app cannot exceed ${MAX_BUNDLE_FILES} bundle files.`);
+        filesMap.set(safePath, { mime, content: buf });
+      } else {
+        check(filesMap.has(safePath), `Bundle file "${safePath}" not found in "${appRow.title}".`);
+        const existingEntry = filesMap.get(safePath);
+        check(isTextMime(existingEntry.mime), `Bundle file "${safePath}" is binary and cannot be text-patched.`);
+        const patched = applyTextPatch(existingEntry.content.toString('utf8'), {
+          oldText,
+          newText,
+          edits,
+          label: `${appRow.title} (${safePath})`,
+        });
+        const buf = Buffer.from(patched.content, 'utf8');
+        check(buf.length <= MAX_BUNDLE_FILE_BYTES, `Patched "${safePath}" exceeds 256 KB limit.`);
+        filesMap.set(safePath, { mime: existingEntry.mime, content: buf });
+        patchInfo = patched;
+      }
+    }
+
+    let totalBundleBytes = 0;
+    for (const f of filesMap.values()) totalBundleBytes += f.content.length;
+    check(totalBundleBytes <= MAX_BUNDLE_TOTAL_BYTES, 'Total bundle files exceed 1 MB limit.');
+
+    const nextTitle = String(title || '').trim().slice(0, 80) || extractCanvasTitle(nextHtml) || appRow.title || 'Web App';
+    const cleanSummary =
+      String(summary || '').trim().slice(0, 200) ||
+      (deleteFile ? `Removed ${targetFile}` : `Updated ${targetFile}`);
+    const filesJson = serializeFilesMap(filesMap);
+    const filesList = parseProposalFiles(filesJson);
+    const now = Date.now();
+    const propId = randomUUID();
+
+    const savedApp = transaction(() => {
+      const updated = canvas.saveVaultApp({
+        roomId: room,
+        appId: appRow.id,
+        title: nextTitle,
+        description: appRow.description || '',
+        html: nextHtml,
+        note: `${actorName}: ${cleanSummary}`.slice(0, 160),
+        expectedVersion: appRow.version,
+      });
+      if (filesList) syncBundleFiles(room, updated.id, filesList);
+      if (chatId && turnId) {
+        const sess = findOrCreateRoomSession(actorName);
+        run(
+          `INSERT INTO pi_proposals(id,session_id,job_id,room,app_id,expected_version,title,html,summary,status,kind,description,files_json,source_chat,source_turn,created_at,updated_at)
+           VALUES(?,?,NULL,?,?,?,?,?,?,'applied','edit',?,?,?,?,?,?)`,
+          propId,
+          sess.id,
+          room,
+          updated.id,
+          appRow.version,
+          nextTitle,
+          nextHtml,
+          cleanSummary,
+          appRow.description || '',
+          filesJson,
+          chatId,
+          turnId,
+          now,
+          now,
+        );
+      }
+      return canvas.getVaultApp(updated.id, room) || updated;
+    });
+
+    changed(chatId || '');
+    changed('');
+    return {
+      status: 'installed',
+      appId: savedApp.id,
+      title: savedApp.title,
+      previousVersion: appRow.version,
+      version: savedApp.version,
+      file: targetFile,
+      files: ['index.html', ...[...filesMap.keys()].sort()],
+      summary: cleanSummary,
+      ...(patchInfo
+        ? {
+            edits_applied: patchInfo.edits_applied,
+            first_changed_line: patchInfo.first_changed_line,
+            diff: patchInfo.diff,
+          }
+        : {}),
+    };
+  }
+
   function stop(sessionId) {
     const live = activeRuns.get(sessionId);
     if (live) {
@@ -2344,6 +2534,8 @@ export function createPiAgent({
     send,
     runDelegated,
     runTask,
+    readRoomWebApp,
+    editRoomWebApp,
     stop,
     applyProposal,
     discardProposal,

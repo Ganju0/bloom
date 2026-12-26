@@ -165,6 +165,7 @@ else ready();
         const extraSrc = bundleOrigin ? `; font-src ${bundleOrigin} data: blob:; connect-src ${bundleOrigin}` : '';
         res.writeHead(200, {
           'Content-Type': 'text/html; charset=utf-8',
+          'Origin-Agent-Cluster': '?1',
           'Content-Security-Policy': `sandbox allow-scripts; default-src 'none'; script-src ${scriptSrc}; style-src ${styleSrc}; img-src ${sources}; media-src ${sources}${extraSrc}; form-action 'none'; base-uri 'none'; frame-ancestors 'self'`,
         });
         return res.end(bridge + html);

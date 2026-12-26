@@ -1,5 +1,5 @@
 import { replaceCanvasHtml } from './canvas-html.mjs';
-import { noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, piCharacterTools } from './app-tools.mjs';
+import { noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, canvasTools, piCharacterTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
 import { effectivePath, summarizedPath, evaluateContextRules } from './context.mjs';
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
@@ -40,7 +40,8 @@ function mediaDeclarations(comfy, editing) {
   return list;
 }
 
-function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false,piMode=false,notesWrite=false,filesAll=false) {
+function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=editing,filesMode=null,desktop=false,values=false,piMode=false,notesWrite=false,filesAll=false,canvasEdit=false) {
+  const includeStandaloneCanvas = canvasEdit && (!piMode || piMode === 'hostOnly');
   return [
     ...(memory ? memoryTools : []),
     ...mediaDeclarations(comfy, restrictWallpaper),
@@ -50,6 +51,7 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
     ...(filesMode ? fileTools(filesMode, filesAll) : []),
     ...(desktop ? desktopTools : []),
     ...(values ? valueTools : []),
+    ...(includeStandaloneCanvas ? canvasTools : []),
     ...(piMode ? piCharacterTools(piMode !== 'hostOnly') : []),
   ];
 }
@@ -62,8 +64,9 @@ function declarations(memory,comfy,notes,editing,images,view,restrictWallpaper=e
  * @param {{enabled:boolean}|null} [desktop]
  * @param {{enabled?:boolean,revision?:number,values?:object,bindings?:object}|null} [values]
  * @param {{enabled?:boolean}|null} [piWebApps]
+ * @param {{enabled?:boolean}|null} [canvas]
  */
-export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null, desktop = null, values = null, piWebApps = null) {
+export function promptTools(memory, comfy, supported, notes = null, character = null, view = null, paused = null, files = null, desktop = null, values = null, piWebApps = null, canvas = null) {
   const toolsUnsupported = !!supported && !supported.includes('tools');
   const enabled = (grant, isPaused) => !isPaused && grant?.enabled ? { ...grant, toolsUnsupported } : null;
   const memGrant = enabled(memory, paused?.memory);
@@ -73,6 +76,7 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const viewGrant = enabled(view, paused?.view);
   const fileGrant = enabled(files, paused?.files);
   const desktopGrant = enabled(desktop, paused?.desktop);
+  const canvasGrant = enabled(canvas, paused?.canvas);
   const piWebAppsGrant = piWebApps?.enabled
     ? { ...piWebApps, webApps: !paused?.canvas, toolsUnsupported }
     : null;
@@ -85,8 +89,8 @@ export function promptTools(memory, comfy, supported, notes = null, character = 
   const piMode = piWebAppsGrant?.enabled ? (piWebAppsGrant.webApps ? 'all' : 'hostOnly') : false;
   const tools = toolsUnsupported
     ? []
-    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled, piMode, notesWrite, filesAll);
-  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, desktop: desktopGrant, values: valueGrant, piWebApps: piWebAppsGrant, tools: tools.length ? tools : null };
+    : declarations(memGrant?.enabled, comfyGrant, noteGrant?.enabled, charGrant?.enabled, charGrant?.images, viewGrant?.enabled, character?.enabled, fileGrant?.enabled ? fileGrant.mode : null, desktopGrant?.enabled, valueGrant?.enabled, piMode, notesWrite, filesAll, canvasGrant?.enabled);
+  return { view: viewGrant, character: charGrant, notes: noteGrant, memory: memGrant, comfy: comfyGrant, files: fileGrant, desktop: desktopGrant, values: valueGrant, piWebApps: piWebAppsGrant, canvas: canvasGrant, tools: tools.length ? tools : null };
 }
 
 function schemaCost(tools) {
@@ -193,10 +197,11 @@ export function draftPrompt(
   desktop = null,
   /** @type {any} */ values = null,
   /** @type {any} */ piWebApps = null,
+  /** @type {any} */ canvas = null,
 ) {
   const text = draft.trim() || (image ? 'Describe this image.' : '');
   if (text) path = [...path, { id: 'draft', role: 'user', content: text, picture: !!image }];
-  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, files, group, desktop, values, piWebApps);
+  return assemble(card, chat, path, profile, text ? 'send' : 'context', undefined, memory, comfy, 0, notes, editing, view, files, group, desktop, values, piWebApps, canvas);
 }
 
 export function budgetStatus({ context, input, reserve = 0, trimmed }) {
@@ -420,6 +425,7 @@ export function assemble(
   desktop = null,
   /** @type {any} */ values = null,
   /** @type {any} */ piWebApps = null,
+  /** @type {any} */ canvas = null,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
@@ -492,6 +498,13 @@ export function assemble(
   const hasValuesTools = valuesAvailable && !values.toolsUnsupported;
   const hasFilesTools = !!files?.enabled && !files.toolsUnsupported;
   const hasPiWebAppsTools = !!piWebApps?.enabled && !piWebApps.toolsUnsupported;
+  const hasCanvasTools = (!!canvas?.enabled && !canvas.toolsUnsupported) || (hasPiWebAppsTools && piWebApps.webApps !== false);
+  if (hasCanvasTools && mode !== 'continue') {
+    add(
+      'HTML Canvas & layout editing',
+      'Earlier inline HTML blocks appear in chat history as [Interactive HTML canvas] to save context. Call canvas_read to inspect the HTML of the latest (or any earlier) inline Canvas on this branch, and call canvas_edit with exact oldText/newText replacements to update it cleanly without rewriting unchanged lines (the updated Canvas attaches to your reply automatically). When authoring HTML visualizations, design mobile-first (scrollable body, >=44px touch targets, no hover-only secrets) and always guard 0-width/0-height containers and normalize data units before layout loops so initial mount or resize never freezes.',
+    );
+  }
   if (piWebApps?.enabled && mode !== 'continue') {
     if (piWebApps.toolsUnsupported) omissions.push('Pi Agent & shell omitted · this model does not report tool support.');
     else {
@@ -499,9 +512,9 @@ export function assemble(
         'Pi Agent & host shell',
         'You have full general-purpose bash/terminal and host filesystem access on this machine through pi_bash (run bash commands, foreground or background: true), pi_read (read host files or list directories), pi_write (create/overwrite host files), and pi_edit (exact-text surgical file edits), plus pi_task (delegate multi-step terminal or coding jobs to the Pi subagent).' +
           (piWebApps.webApps !== false
-            ? ' When the user wants an interactive single-file or multi-file HTML Web App built or updated in this room, call pi_list_webapps and pi_build_webapp (which installs directly with rollback history; keep quick theme/wallpaper/value tweaks on desktop_update and values_set).'
+            ? ' For installed room Web Apps, call pi_list_webapps to list them, pi_read_webapp + pi_edit_webapp to directly read and surgically patch their HTML/CSS/JS (saves a new version with rollback history and live reload), or pi_build_webapp to delegate creating a new single- or multi-file Web App. Keep quick theme/wallpaper/value tweaks on desktop_update and values_set.'
             : '') +
-          ' Never claim you lack shell, terminal, or filesystem access while these tools are offered — even if earlier messages in this chat occurred before access was enabled, execute the appropriate tool directly and report real outputs and exit codes.',
+          ' Never claim you lack shell, terminal, filesystem, or HTML editing access while these tools are offered — even if earlier messages in this chat occurred before access was enabled, execute the appropriate tool directly and report real outputs.',
       );
     }
   }
@@ -663,7 +676,7 @@ export function assemble(
   const hasNotesWrite = !!notes?.enabled && !notes.toolsUnsupported && Boolean(notes?.write || notes?.notes?.includes?.('*'));
   const hasFilesAll = hasFilesTools && Boolean(files?.all || files?.files?.includes?.('*'));
   const piDeclMode = hasPiWebAppsTools ? (piWebApps.webApps === false ? 'hostOnly' : 'all') : false;
-  const toolTokens = mode === 'continue' ? 0 : ((comfy?.enabled && !comfy.toolsUnsupported && comfy.horde) || hasDesktopTools || hasFilesTools || hasValuesTools || hasPiWebAppsTools || hasNotesWrite
+  const toolTokens = mode === 'continue' ? 0 : ((comfy?.enabled && !comfy.toolsUnsupported && comfy.horde) || hasDesktopTools || hasFilesTools || hasValuesTools || hasPiWebAppsTools || hasCanvasTools || hasNotesWrite
     ? schemaCost(declarations(
         !!memory?.enabled && !memory.toolsUnsupported,
         comfy?.enabled && !comfy.toolsUnsupported ? comfy : null,
@@ -678,6 +691,7 @@ export function assemble(
         piDeclMode,
         hasNotesWrite,
         hasFilesAll,
+        hasCanvasTools,
       ))
     : schemaCosts[
         Number(!!memory?.enabled && !memory.toolsUnsupported) + 2 * Number(!!comfy?.enabled && !comfy.toolsUnsupported) +
