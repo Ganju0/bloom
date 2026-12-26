@@ -423,7 +423,7 @@ function VisibleApps({ access, roomHidden, roomRevision, chat }: VisibilityProps
         {scope === 'chat' && chat && (
           <button className="quiet" disabled={busy} onClick={() => void save(null)}>Use room default</button>
         )}
-        <button className="quiet" disabled={busy || !hidden.length} onClick={() => void save([])}>Show all apps</button>
+        <button className="quiet" disabled={busy || (!hidden.length && (scope === 'room' || !!chat))} onClick={() => void save([])}>Show all apps</button>
       </div>
       <div className="group">
         {ids.filter(id => id !== 'settings' && id !== 'rooms').map(id => item(id, appList[id][0], appList[id][1]))}

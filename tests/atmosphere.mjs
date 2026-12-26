@@ -5,11 +5,16 @@ import assert from 'node:assert/strict';
 export async function checkAtmosphere(p, shot, core, waitForPage) {
   await core.action('connect', { name: 'Test', url: 'https://desktop.invalid/v1' });
   const { id: chat, room } = core.state().chats[0];
-  await core.action('desktopAppearance', {
-    room, scope: 'room', look: { adaptive: false, scene: 'hearth', sceneStrength: 40 },
-  });
   await p.setViewportSize({ width: 320, height: 640 });
   await p.goto('https://127.0.0.1:3003/');
+  await p.waitForSelector('.composer textarea');
+  await p.evaluate(room => {
+    localStorage.setItem('bloom-a.appearance', JSON.stringify({
+      [room]: { adaptive: false, scene: 'hearth', sceneStrength: 40 },
+    }));
+    localStorage.setItem('bloom-a.surfaces', JSON.stringify({ [room]: { surface: '#191930' } }));
+  }, room);
+  await p.reload();
   const button = name => p.getByRole('button', { name, exact: true }).first();
   const open = async () => {
     await button('Home').tap();
@@ -32,6 +37,7 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   assert.equal(await p.locator('main').getAttribute('data-glass'), 'classic');
   await p.locator('.composer textarea').fill('Draft in progress');
   await open();
+  await p.locator('.window .scopeBar').getByRole('button', { name: 'Reset desktop' }).waitFor();
   await panel.scrollIntoViewIfNeeded();
   assert.equal(await p.locator('.scenePills,.glass-options').count(), 0);
   const color = panel.getByLabel('Color');
@@ -39,6 +45,8 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   await select('settings');
   await color.fill('#172735');
   await stored('settings', 'color', '#172735');
+  assert.equal(await style('main', '--menu-bg'), '#191930');
+  assert.equal(await p.locator('main').getAttribute('data-glass'), 'classic');
   const win = '.window[data-surface=settings]';
   assert.equal(await style(win, '--base'), '#172735');
   assert.equal(await style('nav.mobile', '--base'), presetBar);

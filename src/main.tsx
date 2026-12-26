@@ -569,8 +569,8 @@ function Bloom() {
     original.look &&
     (originals[rid] ??
       (!looks[rid] &&
-        !data?.desktopAppearances?.rooms?.[rid] &&
-        !data?.desktopAppearances?.chats?.[id || ''] &&
+        !data?.desktopAppearances?.rooms?.[rid]?.data.look &&
+        !data?.desktopAppearances?.chats?.[id || '']?.data.look &&
         original.configured));
   const appearanceKey = fromBloom ? 'openbloom:' + rid : rid;
   const view = mobile ? 'mobile' : 'desktop';
@@ -666,26 +666,15 @@ function Bloom() {
     if (scope === 'chat' && !targetChatId) return;
     const key = scopeKeyOf(scope, targetRoomId, targetChatId);
     const serverEntry = serverEntryFor(scope, targetRoomId, targetChatId);
+    // The first room edit migrates any device-only appearance. Keep the local
+    // fallback for failed saves and Undo. Explicit Reset clears both copies.
+    if (scope === 'room' && !serverEntry && !appearPending.current.get(key)) {
+      patch = mergeOpt({ look: looks[appearanceKey], theme: surfaces[targetRoomId] }, patch);
+    }
     setOptimisticAppear((prev) => ({
       ...prev,
       [key]: mergeOpt(prev[key] ?? serverEntry?.data, patch),
     }));
-    if (scope === 'room') {
-      if (looks[appearanceKey]) {
-        setLooks((prev) => {
-          const next = { ...prev };
-          delete next[appearanceKey];
-          return next;
-        });
-      }
-      if (surfaces[targetRoomId]) {
-        saveSurfaces((prev) => {
-          const next = { ...prev };
-          delete next[targetRoomId];
-          return next;
-        });
-      }
-    }
     appearPending.current.set(key, (appearPending.current.get(key) || 0) + 1);
     const prevChain = appearQueue.current.get(key) || Promise.resolve();
     const initialRev = serverEntry?.revision || 'initial';
@@ -786,7 +775,7 @@ function Bloom() {
         return next;
       });
       setOriginals((prev) => {
-        if (!prev[targetRoomId]) return prev;
+        if (!Object.hasOwn(prev, targetRoomId)) return prev;
         const next = { ...prev };
         delete next[targetRoomId];
         return next;

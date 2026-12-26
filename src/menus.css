@@ -824,6 +824,10 @@ main[data-composer] .chat .composer {
   -webkit-backdrop-filter: blur(var(--composer-soften));
   backdrop-filter: blur(var(--composer-soften));
 }
+main[data-composer] .chat .composer textarea::placeholder {
+  color: #dde3ef;
+  opacity: 1;
+}
 .surfaceControls select {
   min-width: 0;
   max-width: 100%;

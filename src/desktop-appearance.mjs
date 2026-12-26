@@ -275,7 +275,8 @@ export function resolveDesktopAppearance({
       scope === 'chat' ? chatWall : scope === 'room' ? roomWall : globalWall,
     scopeDecoration: (scope) => (scope === 'chat' ? chatDeco : scope === 'room' ? roomDeco : undefined),
     hasChatOverride: hasAnyKeys(chatData.look) || hasAnyKeys(chatData.theme) || hasChatWallAny || !!chatDeco,
-    hasRoomOverride: hasAnyKeys(roomData.look) || hasAnyKeys(roomData.theme) || hasRoomWallAny || !!roomDeco,
+    hasRoomOverride: hasAnyKeys(roomData.look) || hasAnyKeys(roomData.theme) || hasAnyKeys(legacyRoomLook) ||
+      hasAnyKeys(legacyRoomTheme) || hasRoomWallAny || !!roomDeco,
     hasGlobalOverride: hasAnyKeys(globalData.look) || hasAnyKeys(globalData.theme) || hasGlobalWallAny,
     revisions: {
       global: globalEntry?.revision || 'initial',
