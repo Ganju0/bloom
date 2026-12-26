@@ -198,3 +198,34 @@ test('Deadline stops an unfinished generation and reports only its timing and er
   assert.equal(result.results[0].details[0].reason, 'timeout');
   assert.doesNotMatch(JSON.stringify(result), /private/);
 });
+
+test('Opt-in same-model comparison checks both persisted answers, shared seed and sampler variants', async t => {
+  const options = parseArgs([...live, '--llama-swap', '--tasks', 'compare', '--effort', 'low']);
+  for (const wrong of [false, true]) {
+    const sent = [];
+    let checks = 0;
+    const result = await runDiagnostics(options, { output: outputDir(t), fetcher: async (url, init) => {
+      if (url.endsWith('/models')) return catalog({ owned_by: 'llama-swap' });
+      if (url.endsWith('/running')) {
+        checks++;
+        return Response.json({ running: [{ model, state: 'ready' }] });
+      }
+      const body = JSON.parse(init.body);
+      sent.push(body);
+      const token = body.messages.find(m => m.role === 'user').content.slice(-8);
+      return respond({ content: wrong && sent.length === 2 ? 'wrong' : token });
+    }});
+    const row = result.results[0].details[0];
+    assert.equal(row.status, wrong ? 'failed' : 'passed', JSON.stringify(row));
+    if (wrong) assert.equal(row.reason, 'answer-mismatch');
+    else assert.equal(row.matchedSeed, true);
+    assert.ok(checks >= 3);
+    assert.equal(sent.length, 2);
+    assert.equal(sent[0].seed, sent[1].seed);
+    assert.ok(Number.isInteger(sent[0].seed));
+    assert.deepEqual(sent.map(s => s.temperature), [0.2, 0.8]);
+    assert.deepEqual(sent[0].messages, sent[1].messages);
+    assert.ok(sent.every(s => !s.tools && s.model === model && s.reasoning_effort === 'low'));
+    assert.doesNotMatch(JSON.stringify(result), /synthetic-id|private-test-key|127\.0\.0\.1|Signal|wrong/);
+  }
+});

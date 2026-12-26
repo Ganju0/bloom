@@ -24,8 +24,9 @@ const usage = `Bloom Diagnostics · ./test-bloom.sh [options]
 
 Optional local endpoints
   --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID
-       [--tasks reply,read,write,canvas] [--repeat 1] [--timeout 120] [--effort low]
+       [--tasks reply,read,write,canvas,compare] [--repeat 1] [--timeout 120] [--effort low]
        [--llama-swap | --confirm-loaded]
+  compare is opt-in. It queues two temperatures for the loaded model and checks their shared seed.
   --comfy http://127.0.0.1:8189  Read ComfyUI system status only
 
 Live requests use a fresh synthetic Bloom installation per case. Use an already
@@ -96,7 +97,7 @@ export function parseArgs(args) {
       case '--confirm-loaded': options.confirmed = true; break;
       case '--endpoint': options.endpoint = localEndpoint(next(), true); break;
       case '--model': options.model = next(); break;
-      case '--tasks': options.tasks = choose(tasks); break;
+      case '--tasks': options.tasks = choose([...tasks, 'compare']); break;
       case '--repeat': options.repeat = Number(next()); break;
       case '--timeout': options.timeout = Number(next()); break;
       case '--effort': options.effort = choose(['minimal', 'low', 'medium', 'high', 'max']).join(','); break;
@@ -249,7 +250,9 @@ async function liveTrial(options, task, fetcher, key) {
   const timeout = AbortSignal.timeout(options.timeout * 1000);
   const headers = key ? { Authorization: 'Bearer ' + key } : {};
   const canvas = '<!doctype html><html><head><title>Signal</title></head><body><p>Waiting</p></body></html>';
-  const allowed = task === 'reply' ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit']
+  const comparison = task === 'compare';
+  const sent = [];
+  const allowed = task === 'reply' || comparison ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit']
     : ['notes_list', 'notes_read', ...(task === 'write' ? ['notes_write'] : [])];
   let problem, requests = 0, httpStatus;
   const transport = async (url, init) => {
@@ -261,7 +264,8 @@ async function liveTrial(options, task, fetcher, key) {
       const body = JSON.parse(init.body);
       if (body.model !== model || body.reasoning_effort !== effort) throw new Problem('profile-mismatch');
       if (body.tools?.some(t => !allowed.includes(t.function.name))) throw new Problem('unexpected-tools');
-      if (task !== 'reply' && !body.tools?.length) throw new Problem('tools-unavailable');
+      if (allowed.length && !body.tools?.length) throw new Problem('tools-unavailable');
+      if (comparison) sent.push({ seed: body.seed, temperature: body.temperature });
       requests++;
       const response = await fetcher(url, {
         ...init, headers: { ...init.headers, ...headers }, signal, redirect: 'error',
@@ -307,6 +311,40 @@ async function liveTrial(options, task, fetcher, key) {
     const prompt = { chat, leaf, contextId, text, profile };
     const preview = await core.action('inspect', prompt);
     if (preview.reasoningEffort !== effort) throw new Problem('effort-mismatch', 'failed');
+    if (comparison) {
+      const variants = [0.2, 0.8];
+      const profiles = variants.map(temperature => ({
+        ...profile, variant: 'test-' + temperature, params: { ...params, temperature },
+      }));
+      const { comparison: id } = await core.action('compare', { chat, leaf, contextId, text, profiles });
+      while (core.thread(chat).comparison?.status === 'running') {
+        if (timeout.aborted) { await core.action('stop', { job: id }); break; }
+        await sleep(35);
+      }
+      const thread = core.thread(chat);
+      const candidates = thread.comparison?.candidates || [];
+      const metrics = { requests, candidates: candidates.length };
+      const fail = reason => ({ ...metrics, status: 'failed', reason });
+      if (timeout.aborted) return fail('timeout');
+      if (problem) return { ...metrics, status: problem.status, reason: problem.message };
+      if (candidates.length !== 2 || sent.length !== 2 || thread.comparison.status !== 'done')
+        return fail('comparison-incomplete');
+      if (sent.every(item => item.seed == null)) return { ...metrics, status: 'blocked', reason: 'seed-unavailable' };
+      if (!Number.isInteger(sent[0].seed) || sent[0].seed !== sent[1].seed) return fail('seed-mismatch');
+      for (const [i, candidate] of candidates.entries()) {
+        const run = thread.runs.find(r => r.id === candidate.job);
+        if (run?.status !== 'done') return fail('generation-failed');
+        const saved = await core.action('inspect', { chat, leaf: thread.chat.leaf, job: candidate.job });
+        if (saved.reasoningEffort !== effort) return fail('effort-mismatch');
+        if (candidate.seed !== sent[0].seed || run.settings.params.seed !== sent[0].seed)
+          return fail('seed-mismatch');
+        if (!sent.some(item => item.temperature === variants[i]) || run.settings.params.temperature !== variants[i])
+          return fail('temperature-mismatch');
+        if (thread.turns.find(turn => turn.id === run.target)?.content?.trim() !== token)
+          return fail('answer-mismatch');
+      }
+      return { ...metrics, status: 'passed', matchedSeed: true };
+    }
     const { job } = await core.action('generate', { ...prompt, mode: 'send' });
     while (core.state().jobs.some(j => j.id === job && j.status === 'running')) {
       if (timeout.aborted) { await core.action('stop', { job }); break; }
