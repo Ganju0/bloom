@@ -54,6 +54,7 @@ CREATE TABLE IF NOT EXISTS vault_app_versions (
   version INTEGER NOT NULL,
   title TEXT NOT NULL,
   html TEXT NOT NULL,
+  files_json TEXT,
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL
 );
@@ -219,7 +220,56 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         run('ALTER TABLE vault_apps ADD COLUMN forked_from TEXT REFERENCES vault_apps(id) ON DELETE SET NULL');
       }
     }
+    const vCols = all('PRAGMA table_info(vault_app_versions)').map((col) => col.name);
+    if (vCols.length && !vCols.includes('files_json')) {
+      run('ALTER TABLE vault_app_versions ADD COLUMN files_json TEXT');
+    }
   } catch {}
+
+  function snapshotVaultAppFiles(appId) {
+    const rows = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', appId);
+    return JSON.stringify(
+      rows.map((r) => ({
+        path: r.path,
+        mime: r.mime,
+        encoding: 'base64',
+        content: (Buffer.isBuffer(r.content) ? r.content : Buffer.from(r.content || '')).toString('base64'),
+      })),
+    );
+  }
+
+  function parseVaultVersionFiles(filesJson) {
+    if (filesJson == null) return null;
+    try {
+      const arr = JSON.parse(filesJson);
+      if (!Array.isArray(arr)) return null;
+      const out = [];
+      for (const item of arr) {
+        const safePath = normalizeBundlePath(item?.path);
+        if (!safePath) continue;
+        const safeMime = resolveBundleMime(safePath, item?.mime);
+        if (!safeMime) continue;
+        const buf =
+          item?.encoding === 'base64'
+            ? Buffer.from(String(item.content || ''), 'base64')
+            : Buffer.from(String(item?.content ?? ''), 'utf8');
+        out.push({ path: safePath, mime: safeMime, content: buf });
+      }
+      return out;
+    } catch {
+      return null;
+    }
+  }
+
+  function syncCurrentVersionFilesSnapshot(appId, version) {
+    const filesJson = snapshotVaultAppFiles(appId);
+    run(
+      'UPDATE vault_app_versions SET files_json=? WHERE app_id=? AND version=?',
+      filesJson,
+      appId,
+      version,
+    );
+  }
   function source(chat, p) {
     checkBranchVersion(chat, p);
     check(typeof p.turn === 'string' && onPath(chat, p.turn), stale);
@@ -591,13 +641,15 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         now,
         existing.id,
       );
+      const filesJson = snapshotVaultAppFiles(existing.id);
       run(
-        `INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,?,?,?,?,?)`,
+        `INSERT INTO vault_app_versions(id,app_id,version,title,html,files_json,note,created_at) VALUES(?,?,?,?,?,?,?,?)`,
         randomUUID(),
         existing.id,
         nextVersion,
         cleanTitle,
         rawHtml,
+        filesJson,
         cleanNote || `Updated to v${nextVersion}`,
         now,
       );
@@ -627,12 +679,13 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
     );
     run(
-      `INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,?,?,?,?,?)`,
+      `INSERT INTO vault_app_versions(id,app_id,version,title,html,files_json,note,created_at) VALUES(?,?,?,?,?,?,?,?)`,
       randomUUID(),
       id,
       1,
       cleanTitle,
       rawHtml,
+      '[]',
       cleanNote || 'Saved from Canvas',
       now,
     );
@@ -738,21 +791,25 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const app = one('SELECT id, version FROM vault_apps WHERE id=?', appId);
     check(app, 'Saved app not found in this room.');
     const rows = all(
-      `SELECT id, version, title, note, length(html) AS chars, created_at
+      `SELECT id, version, title, note, length(html) AS chars, files_json, created_at
        FROM vault_app_versions WHERE app_id=? ORDER BY version DESC`,
       appId,
     );
     return {
       currentVersion: app.version,
-      versions: rows.map((r) => ({
-        id: r.id,
-        version: r.version,
-        title: r.title,
-        note: r.note,
-        chars: r.chars,
-        createdAt: r.created_at,
-        current: r.version === app.version,
-      })),
+      versions: rows.map((r) => {
+        const parsedFiles = parseVaultVersionFiles(r.files_json);
+        return {
+          id: r.id,
+          version: r.version,
+          title: r.title,
+          note: r.note,
+          chars: r.chars,
+          fileCount: parsedFiles ? parsedFiles.length : 0,
+          createdAt: r.created_at,
+          current: r.version === app.version,
+        };
+      }),
     };
   }
 
@@ -767,6 +824,21 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(target, 'Selected app version not found.');
     const nextVersion = app.version + 1;
     const now = Date.now();
+    const targetFiles = parseVaultVersionFiles(target.files_json);
+    if (targetFiles !== null) {
+      run('DELETE FROM vault_app_files WHERE app_id=?', app.id);
+      for (const f of targetFiles) {
+        run(
+          'INSERT INTO vault_app_files(app_id, path, mime, content, updated_at) VALUES(?,?,?,?,?)',
+          app.id,
+          f.path,
+          f.mime,
+          f.content,
+          now,
+        );
+      }
+    }
+    const nextFilesJson = snapshotVaultAppFiles(app.id);
     run(
       'UPDATE vault_apps SET title=?, html=?, version=?, updated_at=? WHERE id=?',
       target.title,
@@ -776,16 +848,17 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       app.id,
     );
     run(
-      'INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,?,?,?,?,?)',
+      'INSERT INTO vault_app_versions(id,app_id,version,title,html,files_json,note,created_at) VALUES(?,?,?,?,?,?,?,?)',
       randomUUID(),
       app.id,
       nextVersion,
       target.title,
       target.html,
+      nextFilesJson,
       `Rolled back to v${target.version}`,
       now,
     );
-    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
+    return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id), roomId);
   }
 
   function saveVaultState(roomId, appId, stateObj, version, expectedWorldRevision) {
@@ -1089,12 +1162,25 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
       src.id,
     );
+    const srcFiles = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', src.id);
+    for (const f of srcFiles) {
+      run(
+        'INSERT INTO vault_app_files(app_id, path, mime, content, updated_at) VALUES(?,?,?,?,?)',
+        newId,
+        f.path,
+        f.mime,
+        f.content,
+        now,
+      );
+    }
+    const forkFilesJson = snapshotVaultAppFiles(newId);
     run(
-      `INSERT INTO vault_app_versions(id,app_id,version,title,html,note,created_at) VALUES(?,?,1,?,?,?,?)`,
+      `INSERT INTO vault_app_versions(id,app_id,version,title,html,files_json,note,created_at) VALUES(?,?,1,?,?,?,?,?)`,
       randomUUID(),
       newId,
       forkTitle,
       src.html,
+      forkFilesJson,
       `Forked from ${src.title} v${src.version}`,
       now,
     );
@@ -1179,7 +1265,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function putVaultAppFile(roomId, appId, { path, mime, content, encoding = 'utf8' }) {
-    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     const safePath = normalizeBundlePath(path);
     check(safePath, 'Invalid bundle file path.');
@@ -1207,16 +1293,18 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
     );
     run('UPDATE vault_apps SET updated_at=? WHERE id=?', now, app.id);
+    syncCurrentVersionFilesSnapshot(app.id, app.version);
     return { path: safePath, mime: safeMime, bytes: buf.length, updatedAt: now };
   }
 
   function deleteVaultAppFile(roomId, appId, rawPath) {
-    const app = one('SELECT id, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
+    const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     const safePath = normalizeBundlePath(rawPath);
     check(safePath, 'Invalid bundle file path.');
     run('DELETE FROM vault_app_files WHERE app_id=? AND path=?', app.id, safePath);
     run('UPDATE vault_apps SET updated_at=? WHERE id=?', Date.now(), app.id);
+    syncCurrentVersionFilesSnapshot(app.id, app.version);
     return { deleted: true, path: safePath };
   }
 

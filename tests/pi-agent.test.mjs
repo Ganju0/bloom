@@ -1791,3 +1791,351 @@ test('Character can directly read and surgically patch both inline HTML Canvases
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Pi Agent multi-step Web App edits with Direct save ON keep pinned target in sync while still rejecting external edits', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-direct-multistep-'));
+  let phase = 'standalone_multistep';
+  let onAfterFirstPatch = null;
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'qwen-local', supported_parameters: ['tools'] }] });
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body || '{}');
+      const msgs = body.messages || [];
+      const toolMsgs = msgs.filter((m) => m.role === 'tool');
+
+      if (phase === 'standalone_multistep') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ms1',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_patch_file',
+                    arguments: JSON.stringify({
+                      path: 'styles.css',
+                      edits: [{ find: 'color:red', replace: 'color:blue' }],
+                      summary: 'Patch 1: styles.css',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ms2',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_patch_file',
+                    arguments: JSON.stringify({
+                      path: 'app.js',
+                      edits: [{ find: 'var x=1;', replace: 'var x=2;' }],
+                      summary: 'Patch 2: app.js',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 2) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ms3',
+                  type: 'function',
+                  function: {
+                    name: 'vault_propose_edit',
+                    arguments: JSON.stringify({
+                      summary: 'Finalize multi-file edit',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Patched styles.css and app.js and finalized.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'delegated_edit') {
+        const isPiSubagent = String(msgs[0]?.content || '').includes(PI_DEFAULT_PERSONA);
+        if (isPiSubagent) {
+          if (toolMsgs.length === 0) {
+            return Response.json({
+              choices: [{
+                message: {
+                  content: null,
+                  tool_calls: [{
+                    id: 'de1',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_patch_file',
+                      arguments: JSON.stringify({
+                        path: 'styles.css',
+                        edits: [{ find: 'color:blue', replace: 'color:green' }],
+                        summary: 'Delegate patch styles.css',
+                      }),
+                    },
+                  }],
+                },
+                finish_reason: 'tool_calls',
+              }],
+            });
+          }
+          if (toolMsgs.length === 1) {
+            return Response.json({
+              choices: [{
+                message: {
+                  content: null,
+                  tool_calls: [{
+                    id: 'de2',
+                    type: 'function',
+                    function: {
+                      name: 'vault_propose_edit',
+                      arguments: JSON.stringify({
+                        summary: 'Delegate polish finalized',
+                        files: [{ path: 'app.js', content: 'var x=3;' }],
+                      }),
+                    },
+                  }],
+                },
+                finish_reason: 'tool_calls',
+              }],
+            });
+          }
+          return Response.json({
+            choices: [{ message: { content: 'Delegated edit completed.' }, finish_reason: 'stop' }],
+          });
+        }
+
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'char_edit',
+                  type: 'function',
+                  function: {
+                    name: 'pi_build_webapp',
+                    arguments: JSON.stringify({
+                      action: 'edit',
+                      appId: delegatedAppId,
+                      goal: 'Turn styles green and bump x to 3.',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        const receipt = JSON.parse(toolMsgs[0].content);
+        assert.equal(receipt.status, 'installed');
+        assert.equal(receipt.summary, 'Delegate polish finalized');
+        return Response.json({
+          choices: [{ message: { content: 'Updated Patch Flow via Pi.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'external_conflict') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ec1',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_patch_file',
+                    arguments: JSON.stringify({
+                      path: 'styles.css',
+                      edits: [{ find: 'color:green', replace: 'color:purple' }],
+                      summary: 'Before external edit',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        if (toolMsgs.length === 1) {
+          if (onAfterFirstPatch) {
+            const fn = onAfterFirstPatch;
+            onAfterFirstPatch = null;
+            await fn();
+          }
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [{
+                  id: 'ec2',
+                  type: 'function',
+                  function: {
+                    name: 'webapp_patch_file',
+                    arguments: JSON.stringify({
+                      path: 'app.js',
+                      edits: [{ find: 'var x=3;', replace: 'var x=99;' }],
+                      summary: 'Should fail after external edit',
+                    }),
+                  },
+                }],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Stopped after external conflict.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  let delegatedAppId = '';
+  const core = createCore(join(dir, 'bloom.db'), { fetcher, directory: dir });
+  try {
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['qwen-local'] });
+    const roomA = core.state().chats[0].room;
+    const chatId = core.state().chats[0].id;
+    const sess = (await core.action('piState', {})).sessions[0].id;
+
+    // Seed Patch Flow v1 with index.html + styles.css + app.js
+    const saved = await core.action('vaultSaveApp', {
+      room: roomA,
+      title: 'Patch Flow',
+      html: '<!doctype html><html><head><title>Patch Flow</title><link rel="stylesheet" href="styles.css"></head><body><script src="app.js"></script></body></html>',
+    });
+    const appId = saved.app.id;
+    delegatedAppId = appId;
+    await core.action('vaultFilePut', {
+      room: roomA,
+      appId,
+      path: 'styles.css',
+      content: 'body{color:red}',
+    });
+    await core.action('vaultFilePut', {
+      room: roomA,
+      appId,
+      path: 'app.js',
+      content: 'var x=1;',
+    });
+
+    // 1. Standalone Pi Agent pinned target + directSave: true runs 3 sequential mutating tool calls cleanly
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Patch styles.css, patch app.js, and finalize.',
+      connection: conn.connection,
+      model: 'qwen-local',
+      target: { room: roomA, appId, version: 1 },
+      directSave: true,
+    });
+    const r1 = await waitForPiJob(core, sess);
+    assert.equal(r1.job.status, 'done');
+    const lastMsg1 = r1.session.messages.at(-1);
+    const completed1 = lastMsg1.toolEvents.filter((ev) => ev.status !== 'running');
+    assert.equal(completed1.length, 3);
+    assert.ok(completed1.every((ev) => ev.status === 'ok'), `expected all toolEvents ok, got: ${JSON.stringify(completed1)}`);
+    assert.equal(core.vaultAppFile(appId, 'styles.css').content.toString('utf8'), 'body{color:blue}');
+    assert.equal(core.vaultAppFile(appId, 'app.js').content.toString('utf8'), 'var x=2;');
+    assert.equal(core.vaultApp(appId).version, 4);
+    const prop1 = r1.state.proposals.find((x) => x.jobId === r1.job.id);
+    assert.equal(prop1?.status, 'applied');
+    assert.equal(prop1?.summary, 'Finalize multi-file edit');
+
+    // 2. Character delegation pi_build_webapp (action="edit", strictTargetOnly + directSave)
+    await core.action('roomToolOptions', { room: roomA, piWebApps: true });
+    phase = 'delegated_edit';
+    const tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Polish Patch Flow',
+      profile: {
+        connection: conn.connection,
+        provider: 'compatible',
+        model: 'qwen-local',
+        context: 16384,
+        reserve: 512,
+        params: {},
+      },
+    });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      if (!core.state().jobs.some((j) => j.chat === chatId && j.status === 'running')) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(core.vaultAppFile(appId, 'styles.css').content.toString('utf8'), 'body{color:green}');
+    assert.equal(core.vaultAppFile(appId, 'app.js').content.toString('utf8'), 'var x=3;');
+    const verAfterDelegate = core.vaultApp(appId).version;
+    assert.equal(verAfterDelegate, 6);
+    const threadAfter = core.thread(chatId);
+    const delegateReceipt = (threadAfter.piProposals || []).find((x) => x.appId === appId && x.summary === 'Delegate polish finalized');
+    assert.ok(delegateReceipt, 'expected finalized delegated edit receipt');
+    assert.equal(delegateReceipt.status, 'applied');
+    assert.equal(delegateReceipt.expectedVersion + 1, verAfterDelegate);
+
+    // 3. External actor modifying the app mid-run still triggers conflict protection
+    phase = 'external_conflict';
+    onAfterFirstPatch = async () => {
+      // Simulate another actor saving a newer version directly without aborting via UI
+      const cur = core.vaultApp(appId);
+      const rawDb = new DatabaseSync(join(dir, 'bloom.db'));
+      try {
+        rawDb.prepare('UPDATE vault_apps SET version = ?, html = ? WHERE id = ?').run(
+          cur.version + 1,
+          '<!doctype html><html><head><title>External Edit</title></head><body>external</body></html>',
+          appId,
+        );
+      } finally {
+        rawDb.close();
+      }
+    };
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Patch styles then app.js while external actor intervenes.',
+      connection: conn.connection,
+      model: 'qwen-local',
+      target: { room: roomA, appId, version: verAfterDelegate },
+      directSave: true,
+    });
+    const r3 = await waitForPiJob(core, sess);
+    assert.equal(r3.job.status, 'done');
+    const lastMsg3 = r3.session.messages.at(-1);
+    const completed3 = lastMsg3.toolEvents.filter((ev) => ev.status !== 'running');
+    assert.equal(completed3[0]?.status, 'ok');
+    assert.equal(completed3[1]?.status, 'error');
+    assert.match(completed3[1]?.summary || '', /changed to a newer version/i);
+    assert.equal(core.vaultAppFile(appId, 'app.js').content.toString('utf8'), 'var x=3;');
+    assert.match(core.vaultApp(appId).html, /External Edit/);
+  } finally {
+    await core.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

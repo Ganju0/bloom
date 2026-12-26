@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { LogitBias, Order, Strings, Templates, RequestPreview, type Preview } from './sampler-controls';
 import { availableFields, maxSeed, minimum, parameters, parseJsonSchema, provider } from '../server/providers.mjs';
 import { profile, defaultsFor, thinkingLevelLabel, tuningFor, usePref, type ThinkingSupport, type Tuning } from './api';
@@ -82,6 +82,16 @@ export function Samplers({
   const [defaults, setDefaults] = usePref<Tuning>('default.' + model, tuningDefaults);
   const [name, rename] = useState('');
   const [notice, notify] = useState('');
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [badInputs, setBadInputs] = useState<Record<string, boolean>>({});
+  useEffect(() => {
+    setDrafts({});
+    setBadInputs({});
+  }, [model, engine]);
+  const clearAllDrafts = () => {
+    setDrafts({});
+    setBadInputs({});
+  };
   const [probingThinking, setProbingThinking] = useState(false);
   const detectedLevels = thinkingSupport?.levels || [];
   const hasNamedLevels = detectedLevels.length > 0;
@@ -159,18 +169,75 @@ export function Samplers({
       const sliderValue = windowSize
         ? Math.log2(Math.max(min, Number(value === '' ? min : value)))
         : Number(value === '' ? min : value);
-      const update = (s: string) => {
-        if (key === 'context' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1)) return;
-        if (key === 'max_tokens' && s !== '' && (!Number.isSafeInteger(Number(s)) || Number(s) < 1))
-          return;
-        const nextVal = s === '' ? '' : Number(s);
+      const hasDraft = Object.hasOwn(drafts, key);
+      const isBadInput = Boolean(badInputs[key]);
+      const inputValue = hasDraft ? drafts[key] : value;
+      const isInvalid = hasDraft || isBadInput;
+      const clearFieldDraft = () => {
+        setDrafts((prev) => {
+          if (!Object.hasOwn(prev, key)) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+        setBadInputs((prev) => {
+          if (!prev[key]) return prev;
+          const next = { ...prev };
+          delete next[key];
+          return next;
+        });
+      };
+      const isValidNumber = (num: number) =>
+        Number.isFinite(num) &&
+        num >= min &&
+        num <= max &&
+        (step !== 1 || Number.isSafeInteger(num));
+      const clampField = (num: number) => {
+        const clamped = Math.min(max, Math.max(min, num));
+        return step === 1 ? Math.round(clamped) : clamped;
+      };
+      const persist = (nextVal: number | '') => {
+        clearFieldDraft();
         save({
           ...tune,
           [key]: nextVal,
-          ...(key === 'max_tokens' && { autoReply: s === '' }),
+          ...(key === 'max_tokens' && { autoReply: nextVal === '' }),
           ...(key === 'reasoning_budget' && typeof nextVal === 'number' && nextVal > 0 && { reasoning_effort: '' }),
         });
         notify('');
+      };
+      const update = (s: string, badInput = false) => {
+        if (badInput) {
+          setDrafts((prev) => (prev[key] === '' ? prev : { ...prev, [key]: '' }));
+          setBadInputs((prev) => (prev[key] ? prev : { ...prev, [key]: true }));
+          return;
+        }
+        if (s === '') {
+          if (key === 'context') {
+            setDrafts((prev) => ({ ...prev, [key]: '' }));
+            setBadInputs((prev) => {
+              if (!prev[key]) return prev;
+              const next = { ...prev };
+              delete next[key];
+              return next;
+            });
+            return;
+          }
+          persist('');
+          return;
+        }
+        const num = Number(s);
+        if (!isValidNumber(num)) {
+          setDrafts((prev) => ({ ...prev, [key]: s }));
+          setBadInputs((prev) => {
+            if (!prev[key]) return prev;
+            const next = { ...prev };
+            delete next[key];
+            return next;
+          });
+          return;
+        }
+        persist(num);
       };
       return (
         <div className="adjust" key={key}>
@@ -191,35 +258,54 @@ export function Samplers({
                   : Number(value).toLocaleString() + ' tokens'
                 : undefined
             }
-            onChange={(e) =>
-              update(windowSize ? String(Math.round(2 ** Number(e.target.value))) : e.target.value)
-            }
+            onChange={(e) => {
+              const raw = windowSize ? Math.round(2 ** Number(e.target.value)) : Number(e.target.value);
+              persist(clampField(raw));
+            }}
           />
           <input
             aria-label={label + ' value'}
+            aria-invalid={isInvalid || undefined}
             type="number"
             placeholder="Auto"
             min={min}
             max={max}
             step={step}
-            value={value}
-            onChange={(e) => update(e.target.value)}
+            value={inputValue}
+            onChange={(e) => update(e.target.value, e.target.validity.badInput)}
             onBlur={(e) => {
-              if (e.target.value && !e.target.validity.valid)
-                update(String(Math.min(max, Math.max(min, +e.target.value))));
+              if (e.target.validity.badInput) {
+                clearFieldDraft();
+                e.target.value = value === '' ? '' : String(value);
+                return;
+              }
+              if (hasDraft) {
+                const raw = drafts[key];
+                if (raw === '' && key === 'context') {
+                  clearFieldDraft();
+                  return;
+                }
+                const num = Number(raw);
+                if (Number.isFinite(num)) persist(clampField(num));
+                else clearFieldDraft();
+              } else if (e.target.value && !e.target.validity.valid) {
+                const num = Number(e.target.value);
+                if (Number.isFinite(num)) persist(clampField(num));
+              }
             }}
           />
           <Btn
             label={'Reset ' + label}
             icon="RotateCcw"
             size={13}
-            run={() =>
+            run={() => {
+              clearFieldDraft();
               save({
                 ...tune,
                 [key]: tuningDefaults[key],
                 ...(key === 'max_tokens' && { autoReply: true }),
-              })
-            }
+              });
+            }}
           />
         </div>
       );
@@ -256,6 +342,7 @@ export function Samplers({
     </>
   );
   const reset = (neutral: boolean) => {
+    clearAllDrafts();
     if (neutral) {
       const next = { ...tune };
       const values: Record<string, number> = {
@@ -501,6 +588,7 @@ export function Samplers({
               aria-label="Preset"
               value=""
               onChange={(e) => {
+                clearAllDrafts();
                 save(tuningFor(engine, presets[e.target.value], capacity));
                 rename(e.target.value);
               }}

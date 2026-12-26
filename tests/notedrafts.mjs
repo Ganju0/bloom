@@ -93,4 +93,39 @@ export async function checkNoteDrafts(p,core,shot) {
   await open();
   assert.equal(await body.inputValue(),'');
   assert.ok(!core.state().notes.some(n=>n.body==='Tab only second'));
+
+  // Deleting a saved room note: stale-edit protection, confirmation cancel/accept, draft cleanup, and room isolation
+  const keepInSecond = await core.action('note',{room:second.id,title:'Second room note',body:'Stay intact'});
+  const doomed = await core.action('note',{room:first.id,title:'Delete me',body:'Original body'});
+  p.removeAllListeners('dialog');
+  await click('Close Notes');
+  await enter(first);
+  await select.selectOption(doomed.id);
+  const deleteBtn = app.getByRole('button',{name:'Delete note',exact:true});
+  assert.equal(await deleteBtn.isDisabled(),false);
+
+  // Stale edit disables Delete note until reopened
+  await core.action('note',{...doomed,base:doomed,body:'Changed elsewhere body'});
+  await app.getByText('Changed elsewhere').waitFor();
+  assert.equal(await deleteBtn.isDisabled(),true);
+  await click('Reopen');
+  assert.equal(await body.inputValue(),'Changed elsewhere body');
+  assert.equal(await deleteBtn.isDisabled(),false);
+
+  // Kept draft for the note is preserved when canceling delete, then cleared when confirming delete
+  await body.fill('Unsaved before delete');
+  await click('Keep draft');
+  await app.getByText(/Kept in this tab/).waitFor();
+  p.once('dialog',dialog=>dialog.dismiss());
+  await deleteBtn.click();
+  assert.ok(core.state().notes.some(n=>n.id===doomed.id));
+  assert.equal(await body.inputValue(),'Unsaved before delete');
+
+  p.once('dialog',dialog=>dialog.accept());
+  await deleteBtn.click();
+  await app.getByText('Deleted note').waitFor();
+  assert.ok(!core.state().notes.some(n=>n.id===doomed.id));
+  assert.doesNotMatch(await select.innerText(),/Delete me/);
+  assert.doesNotMatch(await select.innerText(),/Draft/);
+  assert.ok(core.state().notes.some(n=>n.id===keepInSecond.id && n.room===second.id && n.body==='Stay intact'));
 }
