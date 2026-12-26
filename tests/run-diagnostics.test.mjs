@@ -230,10 +230,18 @@ test('Opt-in same-model comparison checks both persisted answers, shared seed an
   }
 });
 
+test('rendering model HTML requires two explicit opt-ins and a desktop task', () => {
+  assert.throws(() => parseArgs(['--render-desktop']));
+  assert.throws(() => parseArgs([...live, '--render-desktop']));
+  assert.equal(parseArgs([...live, '--tasks', 'desktop']).renderDesktop, undefined);
+  assert.equal(parseArgs([...live, '--tasks', 'desktop', '--render-desktop']).renderDesktop, true);
+});
+
 test('desktop trials require the same bound reading to change across two real generations', async t => {
   assert.equal(parseArgs(live).tasks.includes('desktop'), false);
   assert.deepEqual(parseArgs(['--reconnect', '--browsers', 'webkit']).browsers, ['webkit']);
-  const options = parseArgs([...live, '--tasks', 'desktop']);
+  const render = process.env.BLOOM_TEST_DESKTOP_RENDER === '1';
+  const options = parseArgs([...live, '--tasks', 'desktop', ...(render ? ['--render-desktop'] : [])]);
   for (const stale of [false, true]) {
     const fetcher = async (url, options) => {
       if (url.endsWith('/models')) return catalog({});
@@ -255,7 +263,13 @@ test('desktop trials require the same bound reading to change across two real ge
     assert.equal(row.status, stale ? 'failed' : 'passed', JSON.stringify(row));
     assert.equal(row.turns, 2);
     if (stale) assert.equal(row.reason, 'stale-reading');
-    else assert.equal(row.receipts, 3);
+    else {
+      assert.equal(row.receipts, 3);
+      if (render) {
+        assert.deepEqual(row.renderedWidths, [390, 1366]);
+        assert.equal(row.restored, true);
+      }
+    }
     assert.doesNotMatch(JSON.stringify(result), /weather station|data-bloom|tide|updated your gauge/);
   }
 });

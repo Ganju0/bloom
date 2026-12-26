@@ -27,7 +27,9 @@ Optional local endpoints
   --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID
        [--tasks reply,read,write,canvas,compare,desktop] [--repeat 1] [--timeout 120] [--effort low]
        [--llama-swap | --confirm-loaded]
-  desktop is opt-in. Check a chat-specific display and a follow-up change without running generated HTML.
+  desktop checks saved data and a follow-up change without running generated HTML.
+  --render-desktop    Requires --live and desktop in --tasks. Runs generated HTML in disposable
+                      Chromium pages. Use a trusted local model. Checks text and bounds.
   compare is opt-in. It queues two temperatures for the loaded model and checks their shared seed.
   --comfy http://127.0.0.1:8189  Read ComfyUI system status only
 
@@ -95,6 +97,7 @@ export function parseArgs(args) {
         break;
       case '--browsers': options.browsers = choose(engines); break;
       case '--live': options.live = true; break;
+      case '--render-desktop': options.renderDesktop = true; break;
       case '--llama-swap': options.swap = true; break;
       case '--confirm-loaded': options.confirmed = true; break;
       case '--endpoint': options.endpoint = localEndpoint(next(), true); break;
@@ -113,6 +116,8 @@ export function parseArgs(args) {
     requireOption(options.matrix.every(s => allowed.includes(s)), 'Unknown or private browser scenario.');
     options.matrix = options.matrix.length ? [...new Set(options.matrix)] : allowed;
   }
+  requireOption(!options.renderDesktop || (options.live && options.tasks.includes('desktop')),
+    '--render-desktop requires --live and desktop in --tasks.');
   const liveFlags = ['--model', '--endpoint', '--tasks', '--effort', '--repeat', '--timeout', '--llama-swap', '--confirm-loaded'];
   requireOption(options.live || !args.some(s => liveFlags.includes(s)), 'Model options require explicit --live.');
   if (options.live) {
@@ -247,8 +252,8 @@ async function loadedModel(fetcher, options, headers, signal) {
 }
 
 // Test discovery and a follow-up without naming tools in either prompt.
-// Only inspect inert saved data here. Browser checks cover rendering separately.
-async function desktopTrial(core, chat, room, profile, timeout) {
+// The optional Chromium probe also checks both rendered frames and restores the theme.
+async function desktopTrial(core, chat, room, profile, timeout, probe) {
   const prompts = [
     'Turn the desktop for just this chat into a small coastal weather station. On the wallpaper near the top left add a tide gauge reading 1.2 m. Give it gentle animated waves. Make the reading a separate live value I can change later. Keep normal chat and reply briefly.',
     'The tide rose to 1.8 m. Update just that value in place. Keep the same layout and animation.',
@@ -278,13 +283,24 @@ async function desktopTrial(core, chat, room, profile, timeout) {
     if (!index) {
       original = layer.revision;
       binding = decorationBindings(layer.html).find(key => /(?:^|[^0-9])1[.]2(?:[^0-9]|$)/.test(String(values[key])));
+      // The first reading can be the authored fallback. Accept it only if
+      // both actual frames rendered it on an element with this binding.
+      if (probe) {
+        binding = await probe.reading('1.2',binding);
+        if (!binding || !decorationBindings(layer.html).includes(binding)) return fail('initial-display-mismatch');
+      }
       if (!binding) return fail('missing-bound-reading');
     } else {
       if (original !== layer.revision) return fail('replaced-decoration');
       if (!/(?:^|[^0-9])1[.]8(?:[^0-9]|$)/.test(String(values[binding]))) return fail('stale-reading');
     }
   }
-  return { ...metrics, status: 'passed', updatedInPlace: true };
+  if (probe) {
+    if (!await probe.reading('1.8',binding)) return fail('updated-display-mismatch');
+    if (!await probe.restore(binding).catch(() => null)) return fail('restored-display-mismatch');
+  }
+  return { ...metrics, status: 'passed', updatedInPlace: true,
+    ...(probe && {renderedWidths:[390,1366],restored:true}) };
 }
 
 async function liveTrial(options, task, fetcher, key) {
@@ -324,12 +340,18 @@ async function liveTrial(options, task, fetcher, key) {
     }
   };
   const directory = mkdtempSync(join(tmpdir(), 'bloom-live-'));
-  let core;
+  let core, probe;
   try {
-    core = createCore(':memory:', {
+    const settings = {
       directory, fetcher: transport,
       starters: [{ source: 'synthetic', card: { name: 'Test assistant', first_mes: task === 'canvas' ? canvas : 'Ready.' } }],
-    });
+    };
+    if (desktop && options.renderDesktop) {
+      const { startDesktopProbe } = await import('./desktop-browser.mjs');
+      try { probe = await startDesktopProbe(settings, timeout); }
+      catch { throw new Problem('desktop-browser-unavailable'); }
+      core = probe.core;
+    } else core = createCore(':memory:', settings);
     for (const id of Object.values(BUILTIN_APP_IDS)) {
       if (desktop && [BUILTIN_APP_IDS.desktop, BUILTIN_APP_IDS.view].includes(id)) continue;
       if (task === 'canvas' && id === BUILTIN_APP_IDS.canvas) continue;
@@ -341,7 +363,11 @@ async function liveTrial(options, task, fetcher, key) {
     if (desktop) {
       const profile = { connection, model, context: 16384, reserve: 3072,
         params: { max_tokens: 3072, temperature: 0.3, ...(effort && { reasoning_effort: effort }) } };
-      const result = await desktopTrial(core, chat, room, profile, timeout);
+      if (probe) {
+        try { await probe.open(); }
+        catch { return { requests, status: 'failed', reason: timeout.aborted ? 'timeout' : 'desktop-load-failed' }; }
+      }
+      const result = await desktopTrial(core, chat, room, profile, timeout, probe);
       if (timeout.aborted) return { requests, status: 'failed', reason: 'timeout' };
       if (problem) return { requests, status: problem.status, reason: problem.message };
       return { requests, ...result };
@@ -436,7 +462,7 @@ async function liveTrial(options, task, fetcher, key) {
     } else if (answer !== (task === 'write' ? 'SAVED' : token)) reason = 'answer-mismatch';
     return { ...metrics, status: reason ? 'failed' : 'passed', ...(reason && { reason }) };
   } finally {
-    try { await core?.close(); }
+    try { if (probe) await probe.close(); else await core?.close(); }
     finally { rmSync(directory, { recursive: true, force: true }); }
   }
 }

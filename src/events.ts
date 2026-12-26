@@ -46,6 +46,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   let batch: number | undefined;
   let retry: number | undefined;
   let disposed = false;
+  let suspended = false;
   let sync = false;
   let plan = false;
   let memoryChanged = false;
@@ -58,7 +59,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
 
   // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
   function recover() {
-    if (disposed || retry !== undefined) return;
+    if (disposed || suspended || retry !== undefined) return;
     connected(false);
     stream.close();
     lastId = '';
@@ -77,6 +78,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   }
 
   function open() {
+    if (disposed || suspended) return;
     clearTimeout(retry);
     retry = undefined;
     stream?.close();
@@ -84,21 +86,21 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     const source = new EventSource('/api/events?append=1' + (lastId ? '&since=' + encodeURIComponent(lastId) : ''));
     stream = source;
     source.onerror = () => {
-      if (stream !== source || disposed) return;
+      if (stream !== source || suspended || disposed) return;
       signalDevice('disconnected',0,'shell');
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
     };
     seenMessage = false;
     source.onopen = () => {
-      if (stream !== source || disposed) return;
+      if (stream !== source || suspended || disposed) return;
       preceding = undefined;
       signalDevice('connected',0,'shell');
       lastEventAt = Date.now();
       connected(true);
     };
     source.onmessage = (e) => {
-      if (stream !== source || disposed || retry !== undefined) return;
+      if (stream !== source || suspended || disposed || retry !== undefined) return;
       seenMessage = true;
       idleDelay = 4000;
       lastEventAt = Date.now();
@@ -139,6 +141,24 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
       batch ??= window.setTimeout(flush, 24);
     };
   }
+  // Closing the page is different from a brief change of focus. A page
+  // restored from the back-forward cache may have acknowledged a batch that
+  // never fetched its snapshot. Reopen there without an event cursor.
+  function hidePage() {
+    suspended = true;
+    stream.close();
+    clearTimeout(retry);
+    clearTimeout(batch);
+    batch = retry = undefined;
+    lastId = '';
+    changes.clear();
+    sync = plan = memoryChanged = false;
+  }
+  function showPage() {
+    if (!suspended) return;
+    suspended = false;
+    open();
+  }
   const wake = () => {
     if (!document.hidden) open();
   };
@@ -151,7 +171,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   // initial frame, or misses server keepalive pings (10s) so remote-started
   // generations still appear and settle.
   const watchdog = window.setInterval(() => {
-    if (disposed || polling || document.hidden) return;
+    if (disposed || suspended || polling || document.hidden) return;
     const now = Date.now();
     const quiet = now - lastEventAt;
     const isBusy = !!busy?.();
@@ -167,6 +187,8 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   }, 1000);
   open();
   document.addEventListener('visibilitychange', wake);
+  window.addEventListener('pagehide', hidePage);
+  window.addEventListener('pageshow', showPage);
   window.addEventListener('online', wake);
   window.addEventListener('focus', focus);
   return () => {
@@ -176,6 +198,8 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     clearTimeout(retry);
     clearInterval(watchdog);
     document.removeEventListener('visibilitychange', wake);
+    window.removeEventListener('pagehide', hidePage);
+    window.removeEventListener('pageshow', showPage);
     window.removeEventListener('online', wake);
     window.removeEventListener('focus', focus);
   };

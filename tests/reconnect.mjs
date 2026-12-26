@@ -171,6 +171,22 @@ async function reconnect(t, engine) {
   await button(phone, 'Stop reply').waitFor({ state: 'hidden' });
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
 
+  // Back-forward cache lifecycle. A hidden page can have acknowledged an
+  // invalidation without starting the corresponding GET before it froze.
+  await phone.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted:true })));
+  await laptop.locator('.composer textarea').fill('During navigation');
+  await button(laptop, 'Send').click();
+  await button(laptop,'Stop reply').waitFor();
+  output('Received when the page returns');
+  await laptop.getByText('Received when the page returns',{exact:true}).waitFor();
+  const restored = phone.waitForResponse(r => r.url().includes('/api/thread?'));
+  await phone.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted:true })));
+  await restored;
+  await phone.getByText('Received when the page returns',{exact:true}).waitFor();
+  assert.equal(await draft.inputValue(), 'Unsent on the phone');
+  await button(phone,'Stop reply').tap();
+  await button(laptop,'Stop reply').waitFor({state:'hidden'});
+
   await send('Stop before output');
   await phone.getByText('Stop before output', { exact: true }).waitFor();
   phoneEvents.end();
@@ -179,7 +195,7 @@ async function reconnect(t, engine) {
   await button(phone, 'Stop reply').waitFor({ state: 'hidden' });
   await phone.locator('.stream article.user:last-child').waitFor();
   assert.equal(core.thread(id).turns.at(-1).content, 'Stop before output');
-  assert.equal(core.thread(id).runs.length, 4);
+  assert.equal(core.thread(id).runs.length, 5);
 
   // Restart on the same HTTPS listener. The new server has no replay history.
   await send('Restart mid-reply');
@@ -200,7 +216,7 @@ async function reconnect(t, engine) {
   await phone.getByText('Saved before restart', { exact: true }).waitFor();
   await button(phone, 'Stop reply').waitFor({ state: 'hidden' });
   assert.ok(reads > beforeRestart);
-  assert.equal(service.core.thread(id).runs.length, 5);
+  assert.equal(service.core.thread(id).runs.length, 6);
   assert.equal(service.core.thread(id).runs[0].status, 'interrupted');
   await phone.getByText('Reply interrupted', { exact: true }).waitFor();
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
@@ -250,7 +266,7 @@ async function reconnect(t, engine) {
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
   assert.equal(await second.inputValue(), 'Separate draft');
   const runs = service.core.thread(id).runs;
-  assert.equal(runs.length, 6);
+  assert.equal(runs.length, 7);
   assert.equal(runs[0].status, 'done');
   assert.equal(runs[0].output, 2000);
 
