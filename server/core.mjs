@@ -16,7 +16,8 @@ import { fileAccess, fileAccessSchema } from './file-access.mjs';
 import { installedAppsStore, installedAppsSchema } from './installed-apps.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { createEventRules, eventRulesSchema } from './event-rules.mjs';
-import { answerAssistantQuestion, normalizeAssistantConfig } from './assistant-help.mjs';
+import { answerAssistantQuestion, normalizeAssistantConfig, welcomeAssistant } from './assistant-help.mjs';
+import { createAssistant } from './assistant-model.mjs';
 import { fileSchema, fileStore } from './files.mjs';
 import { bookSchema, bookStore, normalizeBook } from './books.mjs';
 import { awaitBase, orderQueue, createModelQueue } from './swap-queue.mjs';
@@ -436,6 +437,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       ),
       'Message not found in this chat.',
     );
+  const assistant = createAssistant({
+    all, tree, getChat, getTurn, checkBranchVersion, requireActive, live, summaryPreview,
+    transaction, changed, getAssistantConfig, resolveModel, checkConnection, modelQueue, fetcher, probe,
+  });
   const viewer = vaultChat({db,one,run,getChat,getRoom,getTurn,tree,checkBranchVersion,history,installedApps});
   const desktopAppearance = desktopAppearances({ one, all, run, getRoom, getChat, ensure });
   const values = displayValues({
@@ -933,6 +938,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             at: task.startedAt || Date.now(),
           });
         }
+        out.push(...assistant.jobs());
         for (const cj of media.listJobs()) {
           if (!['queued', 'running', 'waiting', 'pending'].includes(cj.status)) continue;
           out.push({
@@ -3589,6 +3595,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   }
 
   async function action(type, p = {}) {
+    if (type === 'assistantReview') return assistant.review(p);
+    if (type === 'assistantAsk' && p.mode === 'model') return assistant.ask(p);
     if (type === 'vaultLinkRead') return links.read(p);
     if (type === 'vaultLinkShare') return links.share(p);
     if (type === 'vaultLinkUndo') return links.undo(p);
@@ -3912,8 +3920,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           allJobs || t.job === p.job || t.queueId === p.job || t.comparison === p.job ||
           t.candidates?.some((c, i) => i >= t.offset && c.job === p.job),
         );
+        const stoppingAsk = assistant.stop(p.job);
         await cancel(matched);
-        stopped += matched.length;
+        stopped += matched.length + await stoppingAsk;
         if (allJobs) {
           const mres = await media.stopJob();
           stopped += mres?.stopped || 0;
@@ -5018,6 +5027,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         branchMeta,
       });
     } else if (type === 'assistantApplyProposal') {
+      if (['correct_message', 'undo_message'].includes(p.proposalKind)) return assistant.apply(p);
       ensure(p.chat, 'Chat required.');
       const chat = getChat(p.chat);
       checkBranchVersion(chat, p);
@@ -5044,8 +5054,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       } else {
         ensure(false, 'Unsupported assistant proposal.');
       }
-    } else if (type === 'assistantConfig') {
-      const next = normalizeAssistantConfig(p);
+    } else if (type === 'assistantConfig' || type === 'assistantWelcome') {
+      if (type === 'assistantWelcome') ensure(!getAssistantConfig().welcomed, 'An assistant was already chosen.');
+      const next = type === 'assistantWelcome' ? welcomeAssistant(p.choice) : normalizeAssistantConfig(p);
       run("INSERT OR REPLACE INTO assistant_settings VALUES('popup_assistant_config',?)", JSON.stringify(next));
       result = next;
     } else {
@@ -5955,7 +5966,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,
     close: async () => {
       clearInterval(timerTick);
-      await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close(),piAgent.close()]);
+      await Promise.all([cancel([...live.values()], shutdown),tasks.close(),appEdits.close(),piAgent.close(),assistant.stop()]);
       await media.close();
       probes.clear();
       refreshes.clear();

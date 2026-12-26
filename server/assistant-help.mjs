@@ -30,6 +30,8 @@ const ACTION_LABELS = {
   canvasResult: 'Offered Canvas result',
   canvasDismiss: 'Dismissed Canvas result',
   assistantConfig: 'Saved Ask preferences',
+  assistantWelcome: 'Chose an assistant',
+  assistantApplyProposal: 'Reviewed an Ask suggestion',
 };
 
 function labelForAction(type) {
@@ -55,38 +57,79 @@ const HELP_TOPICS = [
       'Use Settings → AI Access to change permissions for this character. Room notes lets it read, edit and create notes throughout this room. Shared Files grants the same access to shared .md and .txt files across rooms. Turn off a switch to revoke access. Settings → Apps & Jobs pauses built-in tools across rooms.',
   },
   {
+    apps: ['models', 'llamaswap'],
     keys: ['connection', 'api', 'provider', 'model', 'sampler'],
     jumpTarget: { app: 'models', section: 'connections', label: 'Open Models & Connections' },
     answer:
       'Open Models → APIs to add or edit connections and refresh the model list. Select a model in Models to edit its sampler settings or presets. Use Settings → AI Access for character permissions.',
   },
   {
+    apps: ['settings'],
     keys: ['setting', 'apps & jobs', 'theme', 'chat defaults'],
     jumpTarget: { app: 'settings', label: 'Open Settings' },
     answer:
       'Open Settings → AI Access for character permissions, Apps & Jobs to manage tools and running jobs, Theme for appearance, or Chat defaults for message page size and instructions for all characters on this device.',
   },
   {
+    apps: ['chat', 'chats'],
     keys: ['context', 'inspect', 'token', 'trim', 'summary', 'budget'],
     answer:
       'Open Prompt inspector from the chat menu to preview messages, token estimates, the reply reserve, active lore and conditional rules. From a context warning, you can adjust the context budget or generate a branch summary.',
   },
   {
+    apps: ['canvas'],
     keys: ['canvas', 'live view', 'view', 'html', 'game', 'shared value', 'display value'],
     answer:
       'Live view is a panel that updates with the conversation. Bloom places it automatically. Choices fill your draft. Named shared values can update bound panel blocks and decoration elements together without rewriting the layout or HTML. Canvas runs interactive HTML attached to a reply. Its saved state stays private until you share a result. Both can appear together. Desktop styling changes the background and adds visual effects behind windows.',
   },
   {
+    apps: ['files', 'notes'],
     keys: ['file', 'files', 'note', 'notes', 'markdown', 'trash'],
     answer:
       'Room Notes stay inside the current room. Use Copy to Files or open Home → Files for shared Markdown/text documents with revision history and Trash recovery.',
   },
   {
+    apps: ['rooms', 'lorebooks'],
     keys: ['lore', 'lorebook', 'world info', 'persona', 'character'],
     answer:
       'Open Lorebooks from Home or Apps. Use Characters → Personas to set a default for new chats or apply a persona to the current branch. Character edits keep version history.',
   },
+  {
+    apps: ['media'],
+    keys: ['studio', 'gallery', 'comfy', 'horde'],
+    answer: 'Open Media Studio to create images and review the Queue or Gallery. Choose a provider in Studio. Settings → AI Access controls whether the character can request media.',
+  },
+  {
+    apps: ['pi', 'agents'],
+    keys: ['pi agent', 'agents', 'codex', 'antigravity'],
+    answer: 'Open Agents for Codex or Antigravity sessions. Pi Agent has its own conversations and host access. Ask has no shell or access to agent sessions.',
+  },
+  {
+    apps: ['plan'],
+    keys: ['project plan'],
+    answer: 'Open Project Plan to browse goals, compare current progress with next steps or leave a comment on a topic.',
+  },
+  {
+    apps: ['system', 'diagnostics'],
+    keys: ['diagnostics', 'gpu'],
+    answer: 'Open System for host readings. Diagnostics can record phone and laptop checks when available. Settings → Apps & Jobs lists active jobs.',
+  },
 ];
+
+export function assistantGuide(question, activeApp) {
+  const lower = question.toLowerCase();
+  const topic = HELP_TOPICS.find(t => t.keys.some(key => lower.includes(key)))
+    || HELP_TOPICS.find(t => t.apps?.includes(activeApp));
+  return topic?.answer || 'Open Home for apps or use the chat menu for conversation settings. Alt+K opens Ask from any app.';
+}
+
+export function welcomeAssistant(choice) {
+  if (!['anonymous', 'sakura'].includes(choice)) throw Error('Choose your assistant.');
+  return normalizeAssistantConfig(choice === 'anonymous' ? DEFAULT_CONFIG : {
+    name: 'Sakura',
+    instructions: 'You are Sakura, a gentle guide to Bloom. Give short, warm answers and walk through one step at a time.',
+  });
+}
 
 export function normalizeAssistantConfig(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -98,6 +141,8 @@ export function normalizeAssistantConfig(raw) {
   return {
     name,
     instructions,
+    // Existing saved preferences predate onboarding and must not be reset.
+    welcomed: raw != null,
     operatorPrivileges: false,
   };
 }

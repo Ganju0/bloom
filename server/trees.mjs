@@ -394,7 +394,7 @@ export function trees({ one, all, run, tests }) {
     );
   }
 
-  function revise(chat, turn, content, thought, continuing = false) {
+  function revise(chat, turn, content, thought, preserveEdits = false) {
     function store(previous, body, reasoning, at) {
       const id = uid();
       run(
@@ -412,7 +412,7 @@ export function trees({ one, all, run, tests }) {
     const head = store(previous, content, thought, Date.now());
     const revisions = { ...chat.revisions, [turn.id]: head };
     const edits = { ...chat.edits };
-    if (!continuing && edits[turn.id]) {
+    if (!preserveEdits && edits[turn.id]) {
       const { insert, excluded, pinned, role, order } = edits[turn.id];
       const kept = {
         ...(pinned ? { pinned: true } : {}),
