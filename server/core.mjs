@@ -1,4 +1,10 @@
 // @ts-check
+import { createWorkspaceState } from './workspace-state.mjs';
+import { createThreadState } from './thread-state.mjs';
+import { createCatalogRefresh } from './catalog-refresh.mjs';
+import { createInspector } from './chat-inspection.mjs';
+import { consistencyCommands } from './consistency-commands.mjs';
+import { createChatRevisions } from './chat-revisions.mjs';
 import { createDesktopTool } from './generation-desktop.mjs';
 import { createCanvasTool } from './generation-canvas.mjs';
 import { createPiTool } from './generation-pi.mjs';
@@ -45,39 +51,24 @@ import { bookStore, normalizeBook } from './books.mjs';
 import { createModelQueue } from './swap-queue.mjs';
 import { comparisons } from './comparisons.mjs';
 import { personaStore } from './personas.mjs';
-import { validateEdits, validateContextRules, summarySource, validSummaries } from './context.mjs';
+import { summarySource } from './context.mjs';
 import { createStage } from './stage.mjs';
 import { createMediaSystem } from './media.mjs';
 import { createDiagnosticsSystem } from './diagnostics.mjs';
 import { createMemoryStore } from './memory.mjs';
-import { trees, clampPageSize, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
-import { chatExtensions, prepareTurnRequest } from './extensions.mjs';
-import {
-  createConsistencyStore, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat,
-  normalizeRequestText,
-} from './consistency.mjs';
+import { trees, MAX_MESSAGE_PAGE_SIZE } from './trees.mjs';
+import { chatExtensions } from './extensions.mjs';
+import { createConsistencyStore } from './consistency.mjs';
 import { createGroupStore } from './groups.mjs';
 import { planStorage } from './plan.mjs';
-import { modelStats } from './metrics.mjs';
-import { openDatabase } from './database.mjs';
+import { openDatabase, storedJson } from './database.mjs';
 import { randomUUID as uid } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { modelProvider, parameters } from './providers.mjs';
 import { writeCharx } from './charx.mjs';
 import { character, editedCard } from './cards.mjs';
-import { complete, discover, probeLlamaSwapModel, restrictParameters } from './inference.mjs';
-import {
-  assemble, comparisonReport, promptTools, draftPrompt, promptEffort, providerMessages,
-  recentPrompts,
-} from './prompt.mjs';
+import { probeLlamaSwapModel, restrictParameters } from './inference.mjs';
+import { recentPrompts } from './prompt.mjs';
 import { ensure, clean } from './validation.mjs';
-
-/** @param {import('node:sqlite').SQLOutputValue} value */
-function storedJson(value) {
-  if (value === null) return null;
-  if (typeof value !== 'string') throw Error('Expected stored JSON text.');
-  return JSON.parse(value);
-}
 
 /**
  * @param {string} file
@@ -711,206 +702,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     });
   }
   const trash=chatTrash({one,all,run,transaction,ensure,live,newChat,personas,desktopAppearance,memory,media,prompts});
-  function state() {
-    const wallpapers=all("SELECT room,view,revision,mime='text/html' AS live FROM wallpapers");
-    const launchers = new Map();
-    for (const app of links.decorate(tasks.launchers())) {
-      if (!launchers.has(app.room)) launchers.set(app.room, []);
-      launchers.get(app.room).push(app);
-    }
-    const backgrounds=new Map();
-    for (const {room,view,revision,live} of wallpapers) {
-      if (!backgrounds.has(room)) backgrounds.set(room,{});
-      // Image-only pickers show a Live label instead of requesting an HTML file as an image.
-      backgrounds.get(room)[String(view)]=live ? null : revision;
-    }
-    const noteGrants = access.grantsByRoom();
-    const fileGrants = fileToolsAccess.grantsByRoom();
-    const disclosures = diagnostics.disclosuresByRoom();
-    const memProfiles = memory.profiles();
-    const studioJobs = media.listJobs();
-    const comfyGrants = media.grants();
-    const optionsByRoom = new Map(all('SELECT * FROM room_tool_options').map(x=>[x.room,x]));
-    const remote = media.getHordeConfig();
-    const comfyReady = media.isComfyReady();
-    // Waiting batches have no inference job yet. Advertise a stoppable
-    // handle without creating a fake generation in statistics or history.
-    const waiting = [...live.values()].map(t => t.waiting).filter(Boolean);
-    const desktopState = desktopAppearance.state();
-    return {
-      modelStats: all(modelStats),
-      wallpapers,
-      desktopAppearances: desktopState.desktopAppearances,
-      appVisibility: desktopState.appVisibility,
-      desktopConfigs: desktopAppearance.listConfigs(),
-      scopedWallpapers: desktopState.scopedWallpapers,
-      desktopDecorations: desktopState.desktopDecorations,
-      desktopHistoryVersion: desktopState.desktopHistoryVersion,
-      trashedChats: trash.list(),
-      trashedRooms: all(`SELECT t.room AS id,t.token,t.at,
-        coalesce(json_extract(r.card,'$.data.name'),json_extract(r.card,'$.name')) AS name,
-        (SELECT count(*) FROM chats WHERE room=t.room) AS chats
-        FROM room_trash t JOIN rooms r ON r.id=t.room ORDER BY t.at DESC,t.rowid DESC`),
-      rooms: all(
-        `SELECT rooms.id,rooms.card,rooms.image IS NOT NULL AS art,hex(substr(rooms.image,1,8))='89504E470D0A1A0A' AS png,
-                gr.room AS groupId,openbloom.style,e.revision AS editRevision,g.revision AS grantRevision,g.selection
-         FROM rooms LEFT JOIN openbloom ON rooms.id=openbloom.room
-         LEFT JOIN group_rooms gr ON gr.room=rooms.id
-         LEFT JOIN room_edits e ON e.room=rooms.id
-         LEFT JOIN app_grants g ON g.room=rooms.id AND g.app='character' AND g.chat IS NULL
-         WHERE rooms.id NOT IN (SELECT room FROM room_trash)
-         ORDER BY rooms.rowid`,
-      ).map((r) => ({
-        id: r.id, art: r.art, png: r.png, card: character(storedJson(r.card)),
-        vaultApps: launchers.get(r.id) || [],
-        characterGrant: r.grantRevision ? {enabled:true,revision:r.grantRevision,images:r.selection==='images'} : null,
-        editRevision: r.editRevision || 'initial',
-        backgrounds: backgrounds.get(r.id) || {},
-        noteGrants: noteGrants.get(r.id) || [],
-        fileGrants: fileGrants.get(r.id) || [],
-        memory: memProfiles.get(r.id),
-        unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
-        piWebApps: !!optionsByRoom.get(r.id)?.pi_webapps,
-        comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
-        diagnosticDisclosures: disclosures.get(r.id) || [],
-        original: r.style ? storedJson(r.style) : undefined,
-        group: r.groupId ? groups.infoForRoom(r.id) : undefined,
-      })),
-      comfy: {
-        url: media.getConfig().url,
-        workflows: media.listWorkflows(),
-        jobs: studioJobs,
-        studioDrafts: media.listStudioDrafts(),
-        stabilityMatrix: media.getStabilityMatrix(),
-        horde: {
-          ...media.getHordeConfig(),
-          presets: media.listHordePresets(),
-        },
-      },
-      media: media.listMedia(),
-      reactions: stage.list(),
-      diagnostics: {
-        ...diagnostics.getSettings(),
-        disclosures: diagnostics.listDisclosures(30),
-      },
-      chats: all(`SELECT c.id,c.room,c.title,c.leaf,c.updated,v.id AS contextId,
-        coalesce(json_extract(v.data,'$.persona'),c.persona) AS persona,
-        coalesce(json_extract(v.data,'$.note'),c.note) AS note
-        FROM chats c LEFT JOIN turn_context t ON t.turn=c.leaf LEFT JOIN context_versions v ON v.id=t.revision
-        WHERE c.room NOT IN (SELECT room FROM room_trash) AND c.id NOT IN (SELECT chat FROM chat_trash)
-        ORDER BY c.updated DESC,c.rowid DESC`),
-      connections: all("SELECT id,name,url,models,provider,limits,capabilities,router,runtime,thinking,(key != '') AS hasKey " + connections).map(
-        ({ limits, capabilities, router, runtime, thinking, ...c }) => ({
-          ...modelCatalog({provider: c.provider, runtime, capabilities}),
-          ...(router && { router }),
-          ...c,
-          ...(limits && { limits: storedJson(limits) }),
-          ...(thinking && { thinkingLevels: storedJson(thinking) }),
-          provider: c.provider ?? 'custom',
-          hasKey: !!c.hasKey,
-          models: storedJson(c.models),
-        }),
-      ),
-      favoriteModels: all('SELECT ref FROM model_favorites WHERE starred=1 ORDER BY ref').map((r) => r.ref),
-      customModels: all(
-        'SELECT id,name,connection,model,tuning,updated FROM custom_models ORDER BY updated DESC, name COLLATE NOCASE',
-      ).map((m) => ({
-        id: m.id,
-        name: m.name,
-        connection: m.connection,
-        model: m.model,
-        tuning: storedJson(m.tuning || '{}'),
-        updated: m.updated,
-      })),
-      jobs: waiting.concat(all(
-        "SELECT j.*,m.connection,m.preset FROM jobs j LEFT JOIN job_models m ON m.job=j.id WHERE j.status='running' OR (j.rowid IN (SELECT max(rowid) FROM jobs GROUP BY chat) AND (j.chat IS NULL OR j.chat NOT IN (SELECT chat FROM chat_trash)))",
-      ).filter(job => !live.get(job.chat)?.waiting).map((job) => {
-        const task = live.get(job.chat);
-        const running = task?.job === job.id && job.status === 'running';
-        const queue = running && task.total > 1
-          ? { position: task.position, total: task.total }
-          : task?.waitingForSlot ? { waiting: true, position: 1, total: 1 } : null;
-        return {
-          ...job,
-          ...(queue && { queue }),
-          ...(running && task.progress && { progress: task.progress }),
-        };
-      })),
-      personas: personas.list(),
-      filesRevision,
-      activeJobs: (() => {
-        const out = [];
-        const activeStudio = studioJobs.filter(j => ['queued','running','waiting','pending'].includes(j.status));
-        const activeApps = tasks.listActive();
-        if (!live.size && !activeApps.length && !activeStudio.length) return assistant.jobs().sort((a,b) => b.at-a.at);
-        const roomNames = new Map(all('SELECT id,card FROM rooms').map((r) => { const c = storedJson(r.card); return [r.id, c.data?.name || c.name || 'Room']; }));
-        const chatRows = new Map(all('SELECT id,room,title FROM chats').map((c) => [c.id, c]));
-        for (const [chatId, task] of live.entries()) {
-          const ch = chatRows.get(chatId);
-          const id = task.job || task.comparison || task.queueId || chatId;
-          const kind = task.comparison
-            ? 'compare'
-            : task.mode === 'summary'
-              ? 'summary'
-              : task.mode === 'title'
-                ? 'title'
-                : task.mode === 'helper'
-                  ? 'helper'
-                  : 'chat';
-          const status = task.waiting || task.waitingForSlot ? 'queued' : 'running';
-          out.push({
-            id,
-            kind,
-            status,
-            label: task.label || (kind === 'compare' ? 'Model comparison' : kind === 'summary' ? 'Chat summary' : kind === 'helper' ? 'Live view helper' : ch?.title || 'Chat reply'),
-            room: ch?.room || null,
-            roomName: ch?.room ? roomNames.get(ch.room) || 'Room' : 'Room',
-            chat: chatId,
-            chatTitle: ch?.title || null,
-            model: task.model || '',
-            at: task.startedAt || Date.now(),
-          });
-        }
-        out.push(...assistant.jobs());
-        for (const cj of activeStudio) {
-          out.push({
-            id: cj.id,
-            kind: 'comfy',
-            status: cj.status === 'running' ? 'running' : 'queued',
-            label: cj.workflowName || (cj.source === 'horde' ? 'AI Horde image' : 'Media Studio job'),
-            room: cj.room || null,
-            roomName: cj.room ? roomNames.get(cj.room) || 'Room' : 'Studio',
-            chat: cj.chat || null,
-            chatTitle: cj.chat ? chatRows.get(cj.chat)?.title || null : null,
-            model: cj.source === 'horde' ? 'AI Horde' : 'ComfyUI',
-            at: cj.created || cj.at || Date.now(),
-          });
-        }
-        for (const vt of activeApps) {
-          out.push({
-            id: vt.id,
-            kind: 'vault',
-            status: vt.status === 'running' ? 'running' : 'queued',
-            label: vt.label || 'App model task',
-            room: vt.room || null,
-            roomName: vt.room ? roomNames.get(vt.room) || 'Room' : 'App',
-            chat: null,
-            chatTitle: null,
-            model: vt.label || '',
-            at: vt.at || Date.now(),
-          });
-        }
-        return out.sort((a, b) => b.at - a.at);
-      })(),
-      installedApps: installedApps.list(),
-      lorebooks: books.list(),
-      trashedNotes: all('SELECT token,room,title,at FROM note_trash WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY at DESC,rowid DESC'),
-      notes: all('SELECT * FROM notes WHERE room NOT IN (SELECT room FROM room_trash) ORDER BY title'),
-      eventRules: eventRules.list(),
-      eventRuleRuns: eventRules.listRuns(),
-      assistantConfig: getAssistantConfig(),
-    };
-  }
+  const state = createWorkspaceState({
+    all, links, tasks, access, fileToolsAccess, diagnostics, memory, media, live, desktopAppearance,
+    trash, studioGrant, groups, stage, connections, modelCatalog, personas,
+    getFilesRevision: () => filesRevision, assistant, installedApps, books, eventRules,
+    getAssistantConfig,
+  });
   function summaryPreview(chat) {
     return one(
       'SELECT s.job,s.text,j.model FROM summary_previews s JOIN jobs j ON j.id=s.job WHERE s.leaf=? AND s.contextId IS ?',
@@ -924,70 +721,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
-  function thread(id, opts = {}) {
-    const { leaf, compact = false, pageSize } =
-      typeof opts === 'string' ? { leaf: opts }
-      : typeof opts === 'boolean' ? { compact: opts }
-      : opts;
-    const base = baseline(id);
-    if (leaf && leaf !== base.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', id, leaf))
-      base.leaf = leaf;
-    const chat = tree.context(base);
-    const labels = tree.labels(chat.id);
-    const groups = tests.list(id);
-    const runs = tree.runs(id, { compact });
-    let keepIds;
-    if (compact) {
-      keepIds = new Set();
-      const targets = new Map(runs.map((r) => [r.id, r.target]));
-      for (const g of groups) {
-        if (g.parent) keepIds.add(g.parent);
-        for (const c of g.candidates || []) {
-          const target = c.turn || targets.get(c.job);
-          if (target) keepIds.add(target);
-        }
-      }
-      const activeLive = live.get(id);
-      if (activeLive?.target) keepIds.add(activeLive.target);
-    }
-    const {turns, path} = tree.transcript(chat, {compact, pageSize, keepIds});
-    const liveView = views.access(chat);
-    const preview = summaryPreview(chat);
-    const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
-    const consistencyTrials = consistency.listForBranch(id, chat.leaf, chat.contextId);
-    const recovery = one(
-      'SELECT job FROM reply_recovery WHERE chat=? AND turn=? AND contextId IS ?',
-      id,
-      chat.leaf,
-      chat.contextId,
-    );
-    return {
-      ...(recovery && { recovery: recovery.job }),
-      chat: withBooks(chat),
-      thinking: tree.thinking(chat),
-      canvasVersion: canvas.version(chat),
-      liveView,
-      displayValues: valuesAccess(chat, chat.leaf, liveView.scene),
-      characterEdits: edits.list(chat),
-      fileProposals: fileToolsAccess.pendingProposals(id),
-      piProposals: piAgent.proposalsForChat(id),
-      appActivity: access.activity(id),
-      recentActions: history.recent(id),
-      ...(labels && { labels }),
-      ...(preview && { summaryPreview: preview }),
-      ...(consistencyTrial && { consistencyTrial }),
-      ...(consistencyTrials && { consistencyTrials }),
-      comparisons: groups,
-      comparison: groups.find((g) => g.status === 'running') ?? groups.at(-1),
-      runs,
-      ...(compact && { pagedSettings: true, pagedBodies: true, pageSize: clampPageSize(pageSize) }),
-      backups: tree.list(id),
-      comfyJobs: media.jobsForChat(id),
-      turns,
-      extensions: extensions.list(chat, path),
-    };
-  }
-
+  const thread = createThreadState({
+    baseline, one, tree, tests, live, views, summaryPreview, consistency, withBooks, canvas,
+    valuesAccess, edits, fileToolsAccess, piAgent, access, history, media, extensions,
+  });
   const beginGeneration = createGenerationStart({
     groups, one, resolveGroupMemberProfile, resolveModel, installedApps, extensions, pathTo, memory,
     studioGrant, access, fileToolsAccess, edits, getTurn, views, valuesAccess, desktopAppearance,
@@ -1071,6 +808,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       transaction, tree, changed, run, publish,
     }),
   );
+
+  const refreshCatalog = createCatalogRefresh({
+    all, connections, refreshes, lastAutoRefresh, fetcher, mergeThinking, liveThinkingJson,
+    transaction, run, saveCatalog, changed,
+  });
+  const inspectChat = createInspector({
+    pathTo, one, tests, prompts, studioGrant, groups, resolveGroupMemberProfile, connections,
+    modelCatalog, views, memory, access, edits, installedApps, fileToolsAccess, desktopAppearance,
+    valuesAccess, toolOptions, getRoom, withBooks, extensions,
+  });
+  const consistencyActions = commandRegistry(consistencyCommands({
+    groups, checkBranchVersion, consistency, resolveModel, pathTo, getRoom, fetcher, changed,
+    studioGrant, one, connections, modelCatalog, views, memory, access, edits, installedApps,
+    fileToolsAccess, desktopAppearance, valuesAccess, withBooks, picture, transaction, tree, getChat,
+    run,
+  }));
+  const reviseChat = createChatRevisions({
+    checkBranchVersion, transaction, tree, summaryPreview, run, pathTo, personas, getTurn, select,
+    copyTurn, scopeFor, getRoom, one, append, onPath, tests, prompts, publish,
+  });
 
   async function action(type, p = {}) {
     if (type==='restoreChat' || type==='purgeChat') {
@@ -1156,63 +913,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       const target = one('SELECT room FROM chats WHERE id=?', p.chat);
       if (target) requireActive(target.room);
     }
-    if (type === 'refreshAll') {
-      const minAgeMs = Number.isFinite(Number(p.minAgeMs)) ? Math.max(0, Number(p.minAgeMs)) : 8000;
-      const targetId = typeof p.id === 'string' && p.id ? p.id : '';
-      const rows = targetId
-        ? all('SELECT * ' + connections + ' WHERE id=?', targetId)
-        : all('SELECT * ' + connections);
-      let refreshed = 0;
-      let anyChanged = false;
-      for (const c of rows) {
-        if (refreshes.has(c.id)) continue;
-        const now = Date.now();
-        if (minAgeMs > 0 && now - (lastAutoRefresh.get(c.id) || 0) < minAgeMs) continue;
-        lastAutoRefresh.set(c.id, now);
-        const engine = c.provider;
-        const request = discover(fetcher, { ...c, provider: engine }, true);
-        refreshes.set(c.id, request);
-        try {
-          const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
-          if (refreshes.get(c.id) !== request) continue;
-          refreshed++;
-          const available = new Set(models);
-          const retain = (raw) =>
-            router === 'llama-swap' && raw
-              ? Object.fromEntries(Object.entries(storedJson(raw)).filter(([id]) => available.has(id)))
-              : {};
-          const nextLimits = { ...retain(c.limits), ...limits };
-          const nextRuntime = { ...(engine === 'auto' ? retain(c.runtime) : {}), ...runtime };
-          const nextThinking = mergeThinking(liveThinkingJson(c.id), thinkingLevels, available, true);
-          const nextModelsJson = JSON.stringify(models);
-          const nextLimitsJson = Object.keys(nextLimits).length ? JSON.stringify(nextLimits) : null;
-          const nextCapsJson = Object.keys(capabilities || {}).length ? JSON.stringify(capabilities) : null;
-          const nextRouter = router || null;
-          const nextRuntimeJson = Object.keys(nextRuntime).length ? JSON.stringify(nextRuntime) : null;
-          const nextThinkingJson = Object.keys(nextThinking).length ? JSON.stringify(nextThinking) : null;
-          const same =
-            c.models === nextModelsJson &&
-            (c.limits || null) === nextLimitsJson &&
-            (c.capabilities || null) === nextCapsJson &&
-            (c.router || null) === nextRouter &&
-            (c.runtime || null) === nextRuntimeJson &&
-            (c.thinking || null) === nextThinkingJson;
-          if (!same) {
-            transaction(() => {
-              run('UPDATE connections SET models=? WHERE id=?', nextModelsJson, c.id);
-              saveCatalog(c.id, nextLimits, capabilities, router, nextRuntime, nextThinking);
-            });
-            anyChanged = true;
-          }
-        } catch {
-          // Offline or transient endpoint error — keep existing catalog intact.
-        } finally {
-          if (refreshes.get(c.id) === request) refreshes.delete(c.id);
-        }
-      }
-      if (anyChanged) changed('', 'sync');
-      return { refreshed, changed: anyChanged };
-    }
+    if (type === 'refreshAll') return refreshCatalog(p);
     if (type==='characterAccess') {
       transaction(()=>edits.configure({ room: p.room, expected: p.expected, mode: p.mode }));
       changed('', 'sync');
@@ -1331,348 +1032,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return summarySource(pathTo(chat.id, chat.leaf, chat), chat);
       }
       if (type === 'previewBackup') return tree.previewBackup(chat, p.id);
-      if (type === 'inspect') {
-        ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
-        const path = pathTo(chat.id, chat.leaf, chat);
-        if (p.job) {
-          const gsRow = one('SELECT data FROM generation_settings WHERE job=?', p.job);
-          const restoredRow = !gsRow ? one('SELECT data FROM restored_runs WHERE id=? AND chat=?', p.job, chat.id) : null;
-          const gs = gsRow ? storedJson(gsRow.data) : restoredRow?.data ? storedJson(restoredRow.data) : null;
-          const extEffects = gs?.extensionEffects?.length
-            ? gs.extensionEffects
-            : gs?.settings?.extensionEffects;
-          // Each comparison candidate has its own wire parameters, even when
-          // its prompt uses a shared frozen transcript.
-          const withSettings = (report) => !report || report.unavailable ? report : {
-            ...report,
-            ...promptEffort(gs?.params ?? gs?.settings?.params),
-            ...(extEffects?.length && { extensionEffects: extEffects }),
-          };
-          const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
-            JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
-          if (saved) {
-            const group = tests.get(chat.id, saved.test);
-            return withSettings(comparisonReport(group.frozen, storedJson(saved.data)));
-          }
-          const job = one('SELECT target,mode FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
-          if (job?.mode === 'compare' && job.target) return withSettings(prompts.get(p.job));
-          ensure(
-            path.some((turn) => turn.id === job?.target),
-            'Choose a reply on the selected branch.',
-          );
-          return withSettings(prompts.get(p.job));
-        }
-        if (p.edits !== undefined) {
-          const edits = validateEdits(chat, path, p);
-          chat.summaries = validSummaries(chat, edits, chat.revisions);
-          chat.edits = edits;
-        }
-        if (p.rules !== undefined) {
-          chat.rules = validateContextRules(chat, p);
-        }
-        const cg = studioGrant(chat.room);
-        const isGroupRoom = groups.isGroup(chat.room);
-        let groupContext = null;
-        let inspectProfile = p.profile;
-        let speakerModelFallback = false;
-        if (isGroupRoom) {
-          const allMembers = groups.listMembers(chat.room, { includeInactive: true });
-          const activeMembers = allMembers.filter((m) => m.active);
-          const speaker = (p.speakerId && allMembers.find((m) => m.id === p.speakerId && m.active)) || activeMembers[0] || null;
-          if (speaker) {
-            groupContext = { speaker, members: allMembers };
-            const resolvedMember = resolveGroupMemberProfile(speaker, p.profile);
-            inspectProfile = resolvedMember.selection;
-            speakerModelFallback = resolvedMember.fallback;
-          }
-        }
-        const selected = inspectProfile?.connection && one(
-          'SELECT provider,capabilities,runtime,url,router,models ' + connections + ' WHERE id=?', inspectProfile.connection,
-        );
-        const catalog = selected ? modelCatalog(selected) : {};
-        const caps = catalog.capabilities || {};
-        const supported = Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined;
-        const engine = selected && storedJson(selected.models).includes(inspectProfile.model)
-          ? modelProvider({ ...selected, ...catalog }, inspectProfile.model) : null;
-        const params = engine ? parameters(engine, inspectProfile.params || {}, false, supported) : undefined;
-        const inspectView = views.access(chat);
-        const inspectHasCanvas = path.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
-        const preview = isGroupRoom
-          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
-          : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              supported, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
-        const draftReport = draftPrompt(
-          getRoom(chat.room).card,
-          withBooks(chat),
-          path,
-          inspectProfile,
-          p.text?.trim() ? clean(p.text) : '',
-          !!p.image,
-          preview.memory,
-          preview.comfy,
-          preview.notes,
-          preview.character,
-          preview.view,
-          preview.files,
-          groupContext,
-          preview.desktop,
-          preview.values,
-          preview.piWebApps,
-          preview.canvas,
-        );
-        const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
-        const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));
-        let extensionEffects;
-        if (!extPaused && activeExts.length && inspectProfile) {
-          const previewTurn = prepareTurnRequest({
-            profile: inspectProfile,
-            engine: engine || 'compatible',
-            supported,
-            mode: 'send',
-            activeExtensions: activeExts,
-            paused: false,
-            previewOnly: true,
-          });
-          if (previewTurn.extensionEffects.length) extensionEffects = previewTurn.extensionEffects;
-        }
-        return {
-          ...draftReport,
-          ...(extensionEffects && { extensionEffects }),
-          ...promptEffort(params),
-          ...(speakerModelFallback && { speakerModelFallback: true }),
-        };
-      }
+      if (type === 'inspect') return inspectChat(chat, p);
       if (type === 'chatExtension') {
         const list = transaction(() => extensions.configure(chat, p));
         changed(chat.id);
         return { extensions: list };
       }
-      function resolveConsistencyTarget(allowInactive = false) {
-        if (!groups.isGroup(chat.room)) {
-          return { isGroup: false, targetMember: null, groupContext: null, targetId: '' };
-        }
-        const allMembers = groups.listMembers(chat.room, { includeInactive: true });
-        const requestedId = p.memberId || p.speakerId || '';
-        const targetMember = ensure(
-          requestedId && allMembers.find((m) => m.id === requestedId),
-          'Choose a group member for this trial.',
-        );
-        if (!allowInactive) {
-          ensure(targetMember.active, `${targetMember.name} is no longer active in this group.`);
-        }
-        return {
-          isGroup: true,
-          targetMember,
-          groupContext: { speaker: targetMember, members: allMembers },
-          targetId: targetMember.id,
-        };
-      }
-      if (type === 'consistencySuggest') {
-        checkBranchVersion(chat, p);
-        const { isGroup, targetMember, targetId } = resolveConsistencyTarget(false);
-        const existing = consistency.get(chat.id, chat.leaf, chat.contextId, targetId);
-        const refinement = p.refinement ? normalizeRequestText(p.refinement, 'refinement') : '';
-        if (refinement) ensure(existing, 'No active consistency trial on this branch.');
-        const request = refinement ? existing.request : normalizeRequestText(p.request);
-        const suggestSelection =
-          p.profile && Number.isSafeInteger(p.profile.reserve) && p.profile.reserve > 0 && p.profile.reserve < 1024
-            ? { ...p.profile, reserve: 1024 }
-            : p.profile;
-        const { conn, profile } = resolveModel(suggestSelection, 'summary');
-        let path = pathTo(chat.id, chat.leaf, chat);
-        if (isGroup && targetMember && !targetMember.allowEarlierHistory && (targetMember.arrivalChat || targetMember.arrivalTurn)) {
-          const idx = path.findIndex((t) => t.id === targetMember.arrivalTurn);
-          path = idx >= 0
-            ? path.slice(idx + 1)
-            : path.filter((t) => targetMember.joinedAt > 0 && t.at >= targetMember.joinedAt);
-        }
-        const card = targetMember ? targetMember.card : getRoom(chat.room).card;
-        const messages = buildSuggestionMessages({
-          card,
-          chat,
-          recentTurns: path,
-          request,
-          previousTrial: refinement ? existing : null,
-          refinement,
-          targetMember,
-        });
-        let raw = '';
-        await complete(fetcher, conn, profile, messages, false, new AbortController().signal, (frag) => {
-          if (frag) raw += frag;
-        });
-        const parsed = parseSuggestionResponse(raw, chat, targetMember);
-        const trial = consistency.save(
-          chat.id,
-          chat.leaf,
-          chat.contextId,
-          {
-            request,
-            refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
-            ...parsed,
-            ...(targetMember ? { targetMemberId: targetMember.id, targetMemberName: targetMember.name } : {}),
-            trialText: null,
-            trialThought: null,
-            trialModel: null,
-            trialPrompt: null,
-            comparedTurnId: null,
-            model: profile.model,
-          },
-          targetId,
-        );
-        changed(chat.id);
-        return { trial };
-      }
-      if (type === 'consistencyInspect') {
-        checkBranchVersion(chat, p);
-        const { isGroup, targetMember, groupContext, targetId } = resolveConsistencyTarget(false);
-        const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
-          'No active consistency trial on this branch.',
-        );
-        const path = pathTo(chat.id, chat.leaf, chat);
-        const overlaid = overlayTrialOnChat(chat, trial, targetId);
-        const cg = studioGrant(chat.room);
-        const selected = p.profile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', p.profile.connection);
-        const caps = selected && modelCatalog(selected).capabilities || {};
-        const consistencyView = views.access(chat);
-        const preview = isGroup
-          ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null }
-          : promptTools(
-              memory.profile(chat.room),
-              cg.active ? cg : null,
-              Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
-              access.grant(chat),
-              edits.grant(chat.room),
-              consistencyView,
-              installedApps.pausedBuiltins(),
-              fileToolsAccess.grant(chat),
-              desktopAppearance.promptAccess(chat),
-              valuesAccess(chat, chat.leaf, consistencyView.scene),
-            );
-        return draftPrompt(
-          targetMember ? targetMember.card : getRoom(chat.room).card,
-          withBooks(overlaid),
-          path,
-          p.profile,
-          p.text?.trim() ? clean(p.text) : '',
-          !!p.image,
-          preview.memory,
-          preview.comfy,
-          preview.notes,
-          preview.character,
-          preview.view,
-          preview.files,
-          groupContext,
-          preview.desktop,
-          preview.values,
-        );
-      }
-      if (type === 'consistencyTry') {
-        checkBranchVersion(chat, p);
-        const { isGroup, targetMember, groupContext, targetId } = resolveConsistencyTarget(false);
-        const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
-          'No active consistency trial on this branch.',
-        );
-        const { conn, profile } = resolveModel(p.profile, 'send');
-        const fullPath = pathTo(chat.id, chat.leaf, chat);
-        const lastTurn = fullPath.at(-1);
-        const sameSpeakerLeaf =
-          !isGroup ||
-          (lastTurn && groups.getTurnSpeaker(lastTurn.id)?.speakerId === targetMember?.id);
-        const hasAssistantLeaf = fullPath.length > 1 && lastTurn?.role === 'assistant' && sameSpeakerLeaf;
-        const targetPath = hasAssistantLeaf ? fullPath.slice(0, -1) : fullPath;
-        const mode = hasAssistantLeaf ? 'regen' : 'send';
-        const comparedTurnId = hasAssistantLeaf ? lastTurn.id : null;
-        const overlaid = overlayTrialOnChat(chat, trial, targetId);
-        const report = assemble(
-          targetMember ? targetMember.card : getRoom(chat.room).card,
-          withBooks(overlaid),
-          targetPath,
-          profile,
-          mode,
-          '',
-          null,
-          null,
-          0,
-          null,
-          null,
-          null,
-          null,
-          groupContext,
-        );
-        const wireMessages = providerMessages(report, picture);
-        let text = '';
-        let thought = '';
-        await complete(fetcher, conn, profile, wireMessages, false, new AbortController().signal, (frag, think) => {
-          if (frag) text += frag;
-          if (think) thought += think;
-        });
-        const updated = consistency.save(
-          chat.id,
-          chat.leaf,
-          chat.contextId,
-          {
-            ...trial,
-            trialText: text.trim(),
-            trialThought: thought.trim(),
-            trialModel: profile.model,
-            trialPrompt: report,
-            comparedTurnId,
-          },
-          targetId,
-        );
-        changed(chat.id);
-        return { trial: updated };
-      }
-      if (type === 'consistencyDecide') {
-        checkBranchVersion(chat, p);
-        ensure(p.decision === 'keep' || p.decision === 'discard', 'Choose keep or discard.');
-        const { isGroup, targetId } = resolveConsistencyTarget(p.decision === 'discard');
-        const trial = ensure(
-          consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
-          'No active consistency trial on this branch.',
-        );
-        if (p.decision === 'discard') {
-          consistency.clear(chat.id, chat.leaf, chat.contextId, targetId);
-          changed(chat.id);
-          return { discarded: true };
-        }
-        if (isGroup) {
-          ensure(chat.leaf, 'Send a message before keeping a group member adjustment.');
-        }
-        transaction(() => {
-          const next = overlayTrialOnChat(chat, trial, targetId);
-          if (isGroup) {
-            tree.setContext(chat, {
-              memberContext: next.memberContext,
-            });
-          } else {
-            tree.setContext(chat, {
-              persona: chat.persona,
-              personaSettings: chat.personaSettings,
-              personaBio: String(chat.personaBio || ''),
-              note: String(next.note || ''),
-              system: String(next.system || ''),
-              depth: Number.isInteger(next.depth) ? next.depth : (chat.depth ?? 4),
-            });
-          }
-          consistency.clear(chat.id, chat.leaf, chat.contextId, targetId);
-          const updatedCtx = getChat(chat.id).contextId;
-          if (isGroup && updatedCtx && updatedCtx !== chat.contextId) {
-            run(
-              'UPDATE OR REPLACE consistency_trials SET context_id=? WHERE chat=? AND leaf=? AND context_id=?',
-              updatedCtx,
-              chat.id,
-              chat.leaf || '',
-              chat.contextId || '',
-            );
-          }
-        });
-        const nextContextId = getChat(chat.id).contextId;
-        changed(chat.id);
-        return { kept: true, control: trial.control, contextId: nextContextId };
-      }
+      const trial = consistencyActions.get(type);
+      if (trial) return trial(chat, p);
       if (type==='viewAccess') {
         transaction(()=>views.configure(chat,{ enabled: p.enabled }));
         const task = live.get(chat.id);
@@ -1812,210 +1179,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(deleted.chat || '', 'sync');
         return deleted;
       }
-      if (['applySummary', 'discardSummary', 'undoSummary'].includes(type)) {
-        checkBranchVersion(chat, p);
-        const summaries = chat.summaries || [];
-        if (type === 'undoSummary') {
-          ensure(summaries.length, 'There is no summary to undo.');
-          transaction(() => tree.setContext(chat, { summaries: summaries.slice(0, -1) }));
-        } else {
-          const preview = summaryPreview(chat);
-          ensure(
-            preview && p.job === preview.job,
-            'This summary is no longer available. Review this branch again.',
-          );
-          if (type === 'discardSummary') run('DELETE FROM summary_previews WHERE leaf=?', chat.leaf);
-          else {
-            const ids = summarySource(pathTo(chat.id, chat.leaf, chat), chat).map((row) => row.id);
-            ensure(ids.length, 'No dialogue to summarize.');
-            const summary = { ids, text: clean(p.text) };
-            transaction(() => tree.setContext(chat, { summaries: [...summaries, summary] }));
-          }
-        }
-      } else if (type === 'contextEdits') {
-        const edits = validateEdits(chat, pathTo(chat.id, chat.leaf), p);
-        transaction(() => tree.setContext(chat, { edits }));
-      } else if (type === 'contextRules') {
-        const rules = validateContextRules(chat, p);
-        transaction(() => tree.setContext(chat, { rules }));
-      } else if (type === 'backupTree') result = transaction(() => tree.backup(chat));
-      else if (type === 'restoreTree') result = transaction(() => tree.restore(chat, p.id));
-      else if (type === 'removeBackup') {
-        ensure(
-          run('DELETE FROM tree_backups WHERE chat=? AND id=?', chat.id, p.id).changes,
-          'Backup not found in this conversation.',
-        );
-        personas.prune();
-      } else if (type === 'usePersona') {
-        checkBranchVersion(chat, p);
-        transaction(() => {
-          tree.setContext(chat, personas.choice(p));
-          if (chat.personaSettings?.portrait) personas.prune();
-        });
-      } else if (type === 'renameChat') {
-        ensure(
-          p.previous === undefined || p.previous === chat.title,
-          'The chat was renamed on another device. Check the latest title.',
-        );
-        run('UPDATE chats SET title=? WHERE id=?', clean(p.title, 160), chat.id);
-      } else if (type === 'contextVoiceBudget')
-        transaction(() => {
-          const voiceCue = p.voiceCue === true;
-          const voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
-          let dialogueBudget = null;
-          const rawBudget = typeof p.dialogueBudget === 'string' ? p.dialogueBudget.trim() : p.dialogueBudget;
-          if (rawBudget !== null && rawBudget !== undefined && rawBudget !== '') {
-            const parsed = Number(rawBudget);
-            ensure(
-              Number.isInteger(parsed) && parsed >= 50 && parsed <= 200000,
-              'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
-            );
-            dialogueBudget = parsed;
-          }
-          tree.setContext(chat, { voiceCue, voiceCueText, dialogueBudget });
-          result = { voiceCue, voiceCueText, dialogueBudget };
-        });
-      else if (type === 'context')
-        transaction(() => {
-          const depth = Number(p.depth ?? 4);
-          ensure(
-            Number.isInteger(depth) && depth >= 0 && depth <= 100,
-            'Choose a note depth from 0 to 100.',
-          );
-          const persona = clean(p.persona, 100);
-          const extraVoice = {};
-          if (p.voiceCue !== undefined) extraVoice.voiceCue = p.voiceCue === true || p.voiceCue === 'on' || p.voiceCue === 'true';
-          if (p.voiceCueText !== undefined) extraVoice.voiceCueText = typeof p.voiceCueText === 'string' ? p.voiceCueText.trim().slice(0, 400) : '';
-          if (p.dialogueBudget !== undefined) {
-            const rawB = typeof p.dialogueBudget === 'string' ? p.dialogueBudget.trim() : p.dialogueBudget;
-            if (rawB === null || rawB === '') {
-              extraVoice.dialogueBudget = null;
-            } else {
-              const parsedB = Number(rawB);
-              ensure(
-                Number.isInteger(parsedB) && parsedB >= 50 && parsedB <= 200000,
-                'Choose a dialogue budget between 50 and 200000 tokens, or leave blank.',
-              );
-              extraVoice.dialogueBudget = parsedB;
-            }
-          }
-          tree.setContext(chat, {
-            persona,
-            personaSettings: chat.persona === persona ? chat.personaSettings : null,
-            personaBio: String(p.personaBio ?? (chat.persona === persona ? chat.personaBio || '' : '')),
-            note: String(p.note || ''),
-            system: String(p.system || ''),
-            depth,
-            ...extraVoice,
-          });
-          if (persona !== chat.persona && chat.personaSettings?.portrait) personas.prune();
-        });
-      else {
-        const turn = getTurn(chat.id, p.turn);
-        if (type === 'branchLabel') tree.label(turn.id, { name: p.name, starred: p.starred, previous: p.previous });
-        else if (type === 'select') {
-          const target = p.follow ? tree.descendantLeaf(chat.id, turn.id) : turn.id;
-          if (p.local) tree.rememberDescendant(chat.id, target);
-          else select(chat.id, target);
-          result = { leaf: target };
-        }
-        else if (type === 'branch') {
-          transaction(() => copyTurn(scopeFor(chat, turn.id), turn));
-        } else if (type === 'greeting') {
-          const card = getRoom(chat.room).card;
-          const greeting = [card.first_mes, ...(card.alternate_greetings || [])][p.index];
-          ensure(!turn.parent && greeting, 'Greeting unavailable.');
-          const found = one(
-            'SELECT id FROM turns WHERE chat=? AND parent IS NULL AND content=?',
-            chat.id,
-            greeting,
-          );
-          if (found) select(chat.id, tree.descendantLeaf(chat.id, found.id));
-          else append(chat.id, null, 'assistant', greeting, '', chat.leaf);
-        } else if (['edit', 'messageHistory', 'restoreMessage'].includes(type)) {
-          // A visible comparison sibling can be edited without moving the
-          // reader to it or revising a different descendant's context.
-          if (!onPath(chat, turn.id) && p.comparison) {
-            const group = tests.get(chat.id, p.comparison);
-            ensure(group.parent === turn.parent && onPath(chat, group.parent) &&
-              group.candidates.some((c) => c.job && c.job === p.candidate) &&
-              tree.runs(chat.id).some((r) => r.id === p.candidate && r.target === turn.id),
-              'Choose a reply in this comparison.');
-            const sibling = scopeFor(chat, turn.id);
-            ensure((sibling.revisions?.[turn.id] ?? null) === p.siblingRevision,
-              'This reply changed. Reopen the comparison to edit it.');
-            Object.assign(chat, sibling);
-          }
-          ensure(onPath(chat, turn.id), 'Choose a message on the selected branch.');
-          if (type === 'messageHistory') return tree.history(chat, turn);
-          const current = tree.resolve(chat, turn);
-          const version =
-            type === 'restoreMessage' &&
-            ensure(
-              tree.history(chat, turn).find((v) => v.id === p.revision),
-              'Choose a version of this message.',
-            );
-          const content = version ? version.content : clean(p.text);
-          const thought = version
-            ? version.thought
-            : turn.role === 'assistant'
-              ? (p.thought ?? current.thought)
-              : '';
-          ensure(
-            typeof thought === 'string' && (version || thought.length <= 200000),
-            'Invalid thinking text.',
-          );
-          const override = chat.edits?.[turn.id];
-          if (
-            content !== current.content ||
-            thought !== current.thought ||
-            override?.text ||
-            override?.excluded
-          )
-            transaction(() => {
-              tree.revise(chat, turn, content, thought);
-              if (!p.comparison) select(chat.id, chat.leaf);
-            });
-          result = { id: turn.id };
-        } else if (type === 'remove') {
-          ensure(turn.parent, 'Keep the opening message.');
-          ensure(
-            !one('SELECT id FROM turns WHERE parent=?', turn.id),
-            'This message has branches. Select a leaf to delete.',
-          );
-          transaction(() => {
-            if (chat.leaf === turn.id) {
-              // If the path now ends at the parent, retain edits to surviving messages.
-              if (
-                (chat.revisions || chat.summaries?.length) &&
-                !one('SELECT 1 FROM turns WHERE parent=? AND id<>?', turn.parent, turn.id)
-              ) {
-                const revisions = { ...chat.revisions },
-                  edits = { ...chat.edits };
-                delete revisions[turn.id];
-                delete edits[turn.id];
-                tree.setContext(
-                  { ...chat, leaf: turn.parent },
-                  {
-                    revisions,
-                    edits,
-                    summaries: chat.summaries?.filter((s) => !s.ids.includes(turn.id)),
-                  },
-                );
-              }
-              select(chat.id, turn.parent);
-            }
-            tree.moveLabel(turn.parent, turn.id, true);
-            run('UPDATE jobs SET target=NULL WHERE target=?', turn.id);
-            run('DELETE FROM games WHERE turn=?', turn.id);
-            run('DELETE FROM turns WHERE id=?', turn.id);
-            tree.prune(chat.id);
-            personas.prune();
-            tree.collect(chat.id);
-          });
-          prompts.forget(turn.id);
-        } else throw Error('Unknown action.');
-      }
+      return reviseChat(type, chat, p);
     }
     return publish(p, result);
   }

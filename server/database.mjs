@@ -318,3 +318,10 @@ export function openDatabase(file) {
     throw error;
   }
 }
+
+/** @param {import('node:sqlite').SQLOutputValue} value */
+export function storedJson(value) {
+  if (value === null) return null;
+  if (typeof value !== 'string') throw Error('Expected stored JSON text.');
+  return JSON.parse(value);
+}
