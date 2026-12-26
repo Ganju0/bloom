@@ -400,6 +400,11 @@ else ready();
         if (!preview) return json({ error: 'Edit preview unavailable.' }, 404);
         return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
       }
+      if (path === '/pi-canvas') {
+        const preview = core.piCanvasPreview(id, Number(url.searchParams.get('revision')));
+        if (!preview) return json({ error: 'Canvas unavailable.' }, 404);
+        return renderCanvas('', preview.html, canvasBridge(null, preview.lastResult));
+      }
       if (path === '/pi-proposal-preview') {
         const preview = core.piProposalPreview(id);
         if (!preview) return json({ error: 'Proposal preview unavailable.' }, 404);

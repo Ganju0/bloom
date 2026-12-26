@@ -75,6 +75,8 @@ export async function runPiAgentTurn({
   onText,
   onUsage,
   onToolEvent,
+  onReady,
+  onDelivered,
   maxToolRounds = 6,
 }) {
   let toolRounds = 0;
@@ -258,7 +260,17 @@ export async function runPiAgentTurn({
   const onAbort = () => agent.abort();
   signal?.addEventListener('abort', onAbort, { once: true });
 
+  // Core drains steering at the next model boundary and follow-ups only
+  // after a finished answer. Keep undelivered input out of prompt history.
+  let previousAnswer = '';
   const unsubscribe = agent.subscribe((ev) => {
+    if (ev.type === 'message_end' && ev.message.role === 'assistant' && ev.message.stopReason === 'stop') {
+      previousAnswer = ev.message.content.filter(c => c.type === 'text').map(c => c.text).join('').trim();
+    }
+    if (ev.type === 'message_end' && ev.message.role === 'user' && ev.message.queueId) {
+      onDelivered?.(ev.message, previousAnswer);
+      previousAnswer = '';
+    }
     if (ev.type === 'tool_execution_start') {
       const entry = { tool: ev.toolName, status: 'running', at: Date.now() };
       toolLog.push(entry);
@@ -279,6 +291,7 @@ export async function runPiAgentTurn({
   });
 
   try {
+    onReady?.((mode, message) => mode === 'steer' ? agent.steer(message) : agent.followUp(message));
     await agent.prompt(prompt);
     signal?.throwIfAborted();
     if (agent.state.errorMessage) {
@@ -296,6 +309,7 @@ export async function runPiAgentTurn({
       outputTokens: totalOutputTokens || null,
     };
   } finally {
+    onReady?.(null);
     unsubscribe();
     signal?.removeEventListener('abort', onAbort);
   }

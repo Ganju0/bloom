@@ -4864,7 +4864,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       changed();
       return imported;
     } else if (type === 'piState') {
-      return piAgent.state();
+      return piAgent.state(p);
+    } else if (type === 'piConfigure') {
+      return piAgent.workspace.configure(p);
+    } else if (type === 'piFork') {
+      return piAgent.workspace.fork(p);
+    } else if (type === 'piSteer') {
+      return piAgent.workspace.steer(p);
+    } else if (type === 'piCanvasResult') {
+      return piAgent.canvases.stage(p);
+    } else if (type === 'piCanvasDismiss') {
+      return piAgent.canvases.dismiss(p);
+    } else if (type === 'piCanvasRestore') {
+      return piAgent.canvases.restore(p);
+    } else if (type === 'piCanvasPromote') {
+      return piAgent.canvases.promote(p);
     } else if (type === 'piCreateSession') {
       return piAgent.createSession(p.title);
     } else if (type === 'piDeleteSession') {
@@ -5971,6 +5985,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
       return { room: appRow.room, html: st.html, state: appRow.state };
     },
+    piCanvasPreview: piAgent.canvases.preview,
     piProposalPreview: (proposalId) => piAgent.previewProposal(proposalId),
     piProposalAsset: (proposalId, filePath) => piAgent.previewProposalAsset(proposalId, filePath),
     exportCard: (id) => one('SELECT card FROM rooms WHERE id=?', id)?.card,

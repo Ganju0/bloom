@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { createPiCanvases, piCanvasSchema } from './pi-canvases.mjs';
+import { createPiWorkspace, piWorkspaceSchema } from './pi-workspace.mjs';
 import { awaitBase } from './swap-queue.mjs';
 import { extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
@@ -86,6 +88,8 @@ CREATE TABLE IF NOT EXISTS pi_proposals (
   updated_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS pi_proposals_session ON pi_proposals(session_id, created_at DESC);
+${piCanvasSchema}
+${piWorkspaceSchema}
 `;
 
 function check(ok, message) {
@@ -550,7 +554,13 @@ export function createPiAgent({
     return { deleted: true };
   }
 
-  function state() {
+  const workspace = createPiWorkspace({ one, all, run, changed, transaction, activeRuns, ensureSession });
+  const canvases = createPiCanvases({
+    one, all, run, changed, transaction, canvas, validateRoom, applyLiteralEdits, ensureCanvasActive, isCanvasPaused,
+    recordRun: () => installedApps?.recordRun?.(builtinCanvasId),
+  });
+
+  function state({ logSessionId } = {}) {
     let sessions = all('SELECT id, title, created_at AS createdAt, updated_at AS updatedAt FROM pi_sessions ORDER BY updated_at DESC, rowid DESC');
     if (!sessions.length) {
       const first = createSession('Workspace Session');
@@ -569,6 +579,8 @@ export function createPiAgent({
       });
     }
     const jobsBySession = {};
+    const runLog = [];
+    const items = canvases.list();
     for (const j of all(
       `SELECT id, session_id AS sessionId, status, model_label AS label,
               target_room AS targetRoom, target_app_id AS targetAppId, target_version AS targetVersion,
@@ -576,16 +588,22 @@ export function createPiAgent({
               created_at AS createdAt, finished_at AS finishedAt
        FROM pi_jobs ORDER BY created_at DESC, rowid DESC`,
     )) {
-      if (!jobsBySession[j.sessionId]) jobsBySession[j.sessionId] = j;
+      if (!jobsBySession[j.sessionId]) jobsBySession[j.sessionId] = workspace.progress(j);
+      if (logSessionId === j.sessionId && runLog.length < 50)
+        runLog.push(jobsBySession[j.sessionId].id === j.id ? jobsBySession[j.sessionId] : workspace.progress(j));
     }
 
     return {
       sdkAvailable: isPiSdkAvailable(),
       sdkVersion: PI_SDK_VERSION,
       persona: PI_DEFAULT_PERSONA,
+      canvasPaused: isCanvasPaused(),
+      runLog,
       sessions: sessions.map((s) => ({
         ...s,
         messages: messagesBySession[s.id] || [],
+        context: workspace.context(s.id),
+        canvases: items.get(s.id) || [],
         latestJob: jobsBySession[s.id] || null,
       })),
       proposals: queryProposals(),
@@ -1657,7 +1675,8 @@ export function createPiAgent({
   function send(p) {
     check(isPiSdkAvailable(), 'Pi SDK runtime is unavailable on this server.');
     const session = p.sessionId ? ensureSession(p.sessionId) : createSession();
-    const promptText = String(p.text || '').trim();
+    if (p.resultId) check(!p.target && p.sessionId, 'Unpin the Web App before sending a Canvas result.');
+    const promptText = p.resultId ? canvases.resultText(p) : String(p.text || '').trim();
     check(promptText.length > 0 && promptText.length <= 12000, 'Enter a message for Pi (up to 12,000 characters).');
     check(!activeRuns.has(session.id), 'Pi is already working in this session. Wait or click Stop.');
 
@@ -1694,12 +1713,10 @@ export function createPiAgent({
     const jobId = randomUUID();
 
     // Load prior messages in this Pi session ONLY (never room chat, card instructions, or memories)
-    const history = all(
-      'SELECT role, content, created_at AS createdAt FROM pi_messages WHERE session_id=? ORDER BY created_at ASC, rowid ASC',
-      session.id,
-    );
+    const { history, systemPrompt } = workspace.prompt(session.id, PI_SYSTEM_PROMPT);
 
     transaction(() => {
+      if (p.resultId) canvases.claim(p.resultId);
       run(
         'INSERT INTO pi_messages(id,session_id,role,content,tool_events,created_at) VALUES(?,?,?,?,NULL,?)',
         userMsgId,
@@ -1738,6 +1755,7 @@ export function createPiAgent({
       transaction(() => {
         run("UPDATE pi_jobs SET status='failed', error=?, finished_at=? WHERE id=?", msg, Date.now(), jobId);
         run('DELETE FROM pi_messages WHERE id=?', userMsgId);
+        if (p.resultId) run("UPDATE pi_canvas_results SET status='pending' WHERE id=?", p.resultId);
       });
       changed();
       throw err;
@@ -1763,6 +1781,10 @@ export function createPiAgent({
             cwd: p.cwd || defaultCwd,
             signal,
           });
+
+    if (!targetSpec && p.toolsMode !== 'none' && !isCanvasPaused()) {
+      tools.push(...canvases.tools(session.id, signal));
+    }
 
     const userPromptForAgent = target
       ? target.kind === 'create'
@@ -1790,7 +1812,7 @@ export function createPiAgent({
         changed();
 
         const result = await runPiAgentTurn({
-          systemPrompt: PI_SYSTEM_PROMPT,
+          systemPrompt,
           history,
           prompt: userPromptForAgent,
           tools,
@@ -1799,7 +1821,17 @@ export function createPiAgent({
           profile,
           signal,
           maxToolRounds: 8,
+          onReady: (enqueue) => { entry.enqueue = enqueue; },
+          onDelivered: (message, previousAnswer) => {
+            signal.throwIfAborted();
+            entry.liveText = '';
+            workspace.delivered(session.id, message, previousAnswer);
+          },
+          onToolEvent: (event) => {
+            if (!signal.aborted) workspace.log(jobId, event);
+          },
           onText: (_chunk, full) => {
+            entry.liveText = full;
             run('UPDATE pi_jobs SET chars=? WHERE id=?', full.length, jobId);
             changed();
           },
@@ -2535,6 +2567,8 @@ export function createPiAgent({
 
   return {
     state,
+    workspace,
+    canvases,
     proposalsForChat,
     createSession,
     deleteSession,
