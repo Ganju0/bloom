@@ -34,6 +34,8 @@ export function createAgents(directory,options={}) {
   }
   const libraryEpoch=randomUUID();
   const entries=new Map(), tickets=new Map(), clients=new Set(), observers=new Set();
+  // Text checkpoints and usage updates do not change the session picker.
+  let listRevision=randomUUID(), nextDraftSweep=0;
   let db, closed=false, version=randomUUID(), timer;
   function start() {
     valid(!closed,'Agents is shutting down.');
@@ -81,6 +83,7 @@ export function createAgents(directory,options={}) {
   function save(data) {
     if (data.blank) return;
     db.prepare('INSERT OR REPLACE INTO sessions VALUES (?,?)').run(data.id,JSON.stringify(data));
+    listRevision=randomUUID();
   }
   function append(id,role,parts,request=null) {
     return db.prepare('INSERT INTO messages(session,role,parts,request,ts) VALUES (?,?,?,?,?)')
@@ -91,7 +94,11 @@ export function createAgents(directory,options={}) {
     if (job?.dirty && !entry.data.blank) {
       // A reader one revision behind needs only the changed suffix. A
       // slower or newly connected reader still gets the complete saved row.
-      job.patch=job.seq?{cursor:entry.cursor,from:job.first}:null;
+      // Freeze the published suffix. Output can arrive again before every
+      // reader has fetched this cursor, even with a single provider session.
+      job.patch=job.seq ? {
+        cursor: entry.cursor, from: job.first, parts: job.parts.slice(job.first), prefix: job.prefix,
+      } : null;
       entry.cursor=randomUUID();
       job.first=Infinity;
       if (!job.seq) job.seq=append(entry.data.id,'assistant',job.parts);
@@ -176,8 +183,13 @@ export function createAgents(directory,options={}) {
         }
         if (!job.keys.has(key)) job.keys.set(key,job.parts.length);
         const i=job.keys.get(key);
-        if (appendText && job.parts[i]) job.parts[i].text+=part.text;
-        else job.parts[i]=part;
+        const previous = job.parts[i];
+        const append = appendText && previous?.kind === 'text' && part.kind === 'text';
+        // Only the first changed part can reuse text from the previous
+        // checkpoint. A replacement invalidates that prefix immediately.
+        if (!job.dirty || i < job.first) job.prefix = append ? previous.text.length : 0;
+        else if (i === job.first && !append) job.prefix = 0;
+        job.parts[i] = append ? { ...previous, text: previous.text + part.text } : part;
         job.first=Math.min(job.first??Infinity,i);
         job.dirty=true;
         changed();
@@ -486,8 +498,8 @@ export function createAgents(directory,options={}) {
       .all(id,before);
     return {turns:readRows(rows.slice(0,40)),older:rows.length>40};
   }
-  /** @param {{id?: string, since?: string, after?: number, before?: number, cursor?: string}} request */
-  async function sync({id,since,after,before,cursor}={},res=undefined) {
+  /** @param {{id?: string, since?: string, after?: number|string, before?: number|string, cursor?: string, textDelta?: string, list?: string}} request */
+  async function sync({id,since,after,before,cursor,textDelta,list}={},res=undefined) {
     start();
     if (before) return earlier(id,Number(before));
     if (since===version) {
@@ -504,22 +516,29 @@ export function createAgents(directory,options={}) {
       });
       if (!updated || closed) return {unchanged:true};
     }
-    const sessions=[];
-    for (const entry of entries.values()) {
-      const {id:session,provider,title,folder,state,updated,nativeId,blank}=entry.data;
-      if (blank) {
-        if (session===id) entry.seen=Date.now();
-        if (!entry.job && Date.now()-(entry.seen||updated)>30*60_000) {
-          release(entry);
+    const entry=entries.get(id);
+    const now=Date.now();
+    if (entry?.data.blank) entry.seen=now;
+    if (now>=nextDraftSweep) {
+      nextDraftSweep=now+60_000;
+      for (const [session,draft] of entries) {
+        if (draft.data.blank && !draft.job && now-(draft.seen||draft.data.updated)>30*60_000) {
+          release(draft);
           entries.delete(session);
         }
-        continue;
       }
-      sessions.push({id:session,provider,title,folder,state,updated,link:linkFor(provider,nativeId)});
     }
-    sessions.sort((a,b)=>b.updated-a.updated);
-    const base={version,libraryEpoch,sessions,allHistory,usageRevision:{...usage.revision},root:basename(root)||root,...installed()};
-    const entry=entries.get(id);
+    let sessions;
+    if (list!==listRevision) {
+      sessions=[];
+      for (const {data} of entries.values()) {
+        if (data.blank) continue;
+        const {id,provider,title,folder,state,updated,nativeId}=data;
+        sessions.push({id,provider,title,folder,state,updated,link:linkFor(provider,nativeId)});
+      }
+      sessions.sort((a,b)=>b.updated-a.updated);
+    }
+    const base={version,libraryEpoch,listRevision,sessions,allHistory,usageRevision:{...usage.revision},root:basename(root)||root,...installed()};
     if (!entry) return base;
     const {nativeId,path,original,importing,blank,...detail}=entry.data;
     const questions=Array.from(entry.job?.asks.values()||[],ask=>ask.question);
@@ -529,7 +548,12 @@ export function createAgents(directory,options={}) {
     const delta=Number(after);
     const job=entry.job;
     if (job?.patch && cursor===job.patch.cursor && delta===job.seq) {
-      return {...selected,patch:{from:job.patch.from,parts:job.parts.slice(job.patch.from)}};
+      const { from, parts, prefix } = job.patch;
+      if (textDelta === '1' && prefix && parts[0]?.kind === 'text') {
+        const first = { ...parts[0], text: parts[0].text.slice(prefix) };
+        return { ...selected, patch: { from, prefix, parts: [first, ...parts.slice(1)] } };
+      }
+      return { ...selected, patch: { from, parts } };
     }
     const rows=delta>0 && Number.isSafeInteger(delta) ?
       db.prepare('SELECT seq,role,ts,parts FROM messages WHERE session=? AND seq>=? ORDER BY seq DESC LIMIT 41').all(id,delta) : null;

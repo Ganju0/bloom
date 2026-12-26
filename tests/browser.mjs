@@ -418,7 +418,7 @@ const ovisBridge = createOvisBridge({
     return { ok: true };
   },
 });
-const agents = process.env.CHECK_AGENTS ? (await import('./agent-fixture.mjs')).agentFixture(directory) : null;
+const agents = process.env.CHECK_AGENTS || process.env.CHECK_AGENTS_TYPING ? (await import('./agent-fixture.mjs')).agentFixture(directory) : null;
 const service = app({
   readSystem: () => ({cpu:'Fixture CPU', load:0.1, free:4e9, total:8e9, uptime:3600, gpu:[]}),
   diagnostics: process.env.CHECK_DEVICE ? directory + '/device-runs' : false,
@@ -3047,6 +3047,7 @@ try {
   else if (process.env.CHECK_TRASH) await (await import('./trash.mjs')).checkTrash(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_CHARX) await (await import('./charx.mjs')).checkCharx(p,service.core,shot,waitForPage,fixture);
   else if (process.env.CHECK_PAGES) await (await import('./pages.mjs')).checkPages(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_AGENTS_TYPING) await (await import('./agents-typing.mjs')).checkAgentTyping(p,shot,agents);
   else if (process.env.CHECK_AGENTS) await (await import('./agents-browser.mjs')).checkAgents(p,shot,agents);
   else if (process.env.CHECK_OVIS_TOOLS) await (await import('./ovis-tools.mjs')).checkOvisTools(p,shot,ovisSnapshot,ovisConversations);
   else if (process.env.CHECK_OVIS_STATUS) await (await import('./ovis-status.mjs')).checkOvisStatus(p,shot,ovisSnapshot,ovisConversations);

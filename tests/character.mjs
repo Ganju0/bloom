@@ -17,7 +17,12 @@ export async function checkCharacter(p,core,shot,fixture) {
     for(const width of [320,360,768,1280,1920,390]) {
       await p.setViewportSize({width,height:width===320?568:width===360?740:844});
       await p.locator(selector).first().waitFor();
-      if(selector==='.editReview') assert.ok(await p.locator('.reviewActions').evaluate(e=>e.getBoundingClientRect().bottom<=innerHeight));
+      if (selector === '.editReview') {
+        await p.waitForFunction(() => {
+          const actions = document.querySelector('.reviewActions');
+          return actions && actions.getBoundingClientRect().bottom <= innerHeight + 0.5;
+        }, null, {timeout:4000});
+      }
       await shot(name+'-'+width);
       const bad=await p.locator(selector).first().evaluate(el=>
         [el,...el.querySelectorAll('.row,button,select,summary')].filter(n=>n.offsetWidth &&

@@ -43,8 +43,9 @@ async function run(browser, name) {
   if (code !== 0) process.exitCode = 1;
   return code === 0;
 }
+const measurements = new Set(['STREAM_PERF','OVIS_TYPING','AGENTS_TYPING']);
 for (const engine of engines) {
-  const pending = cases.filter(name => !['STREAM_PERF','OVIS_TYPING'].includes(name));
+  const pending = cases.filter(name => !measurements.has(name));
   const first = pending.shift();
   if (first && !(await run(engine, first))) {
     const log = readFileSync(join(root, engine, first, 'log'), 'utf8');
@@ -57,6 +58,6 @@ for (const engine of engines) {
     while (pending.length) await run(engine, pending.shift());
   }));
   // Keep measurements independent of other scenarios.
-  for (const name of cases) if (name === 'STREAM_PERF' || name === 'OVIS_TYPING') await run(engine, name);
+  for (const name of cases) if (measurements.has(name)) await run(engine, name);
 }
 console.log(results.filter(r => r.code === 0).length, 'passed of', results.length, 'attempted');

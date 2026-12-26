@@ -60,6 +60,7 @@ export function agentFixture(root) {
           case 'account/rateLimits/read':return {rateLimits:{primary:{windowDurationMins:300,usedPercent:12},
             secondary:{windowDurationMins:10080,usedPercent:25}}};
           case 'turn/start':
+            library.active = { text, finish };
             for (let i=0;i<4;i++) emit('item/completed',{item:{id:'tool'+i,type:'commandExecution',
               status:'completed',command:'Check view '+(i+1),aggregatedOutput:'Passed'}});
             text('The phone layout fits at 360 px. ');

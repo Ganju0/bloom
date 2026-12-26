@@ -14,13 +14,14 @@ export type Detail=Session & {
 };
 export type Message=ConversationTurn & {seq:number};
 type Snapshot={
-  usageRevision?:Record<Provider,number>;
+  listRevision?:string;usageRevision?:Record<Provider,number>;
   requested?:string;libraryEpoch:string;sessions:Session[];allHistory?:boolean;root:string;codex:boolean;agy:boolean;version:string;
-  cursor?:string;sameTurns?:boolean;patch?:{from:number;parts:Message['parts']};
+  cursor?:string;sameTurns?:boolean;patch?:{from:number;prefix?:number;parts:Message['parts']};
   detail?:Detail;turns?:Message[];older?:boolean;delta?:number;unchanged?:boolean;
 };
 
-export async function getAgentState(query:Record<string,string>,signal?:AbortSignal):Promise<Snapshot> {
+type WireSnapshot = Omit<Snapshot,'sessions'> & {sessions?: Session[]};
+export async function getAgentState(query:Record<string,string>,signal?:AbortSignal):Promise<WireSnapshot> {
   const response=await fetch('/api/agents/sync?'+new URLSearchParams(query),{headers:{'X-Bloom':'1'},signal});
   if (response.status===404) throw Error('Agents is unavailable on this host.');
   if (!response.ok) throw Error('Reconnecting to Bloom…');
@@ -36,6 +37,8 @@ export function useAgentSessions(id:string) {
     let controller:AbortController;
     let retry:number;
     let since='',after='',cursor='';
+    let tail: Message | undefined;
+    let list='', sessions:Session[]=[];
     function pause(){controller?.abort();window.clearTimeout(retry);}
     function resume(){
       pause();
@@ -45,10 +48,35 @@ export function useAgentSessions(id:string) {
       async function read(){
         if (signal.aborted) return;
         try {
-          const next=await getAgentState({id,since,after,cursor},signal);
+          const response=await getAgentState({id,since,after,cursor,list,textDelta:'1'},signal);
           if (signal.aborted) return;
           setOffline('');
-          if (!next.unchanged) {
+          if (!response.unchanged) {
+            if (response.sessions) {
+              list=response.listRevision || '';
+              sessions=response.sessions;
+            }
+            const next:Snapshot={...response,sessions};
+            // Resolve append-only patches against exactly the cursor we
+            // requested. React may still be processing the previous update.
+            if (next.patch) {
+              const {from, prefix, parts} = next.patch;
+              const prior = tail?.parts[from];
+              const first = parts[0];
+              if (!tail || from > tail.parts.length || (prefix &&
+                  (prior?.kind !== 'text' || first?.kind !== 'text' || prior.text.length !== prefix))) {
+                since = after = cursor = '';
+                tail = undefined;
+                return void read();
+              }
+              const suffix = prefix && prior?.kind === 'text' && first?.kind === 'text'
+                ? [{ ...first, text: prior.text + first.text }, ...parts.slice(1)]
+                : parts;
+              tail = { ...tail, parts: [...tail.parts.slice(0,from), ...suffix] };
+            } else if (next.turns) {
+              tail = next.turns.at(-1);
+            }
+            const patched = next.patch && tail;
             next.requested=id;
             since=next.version;
             cursor=next.cursor||'';
@@ -56,11 +84,7 @@ export function useAgentSessions(id:string) {
             setSnapshot(last=>{
               if (!last?.turns || last.detail?.id!==id) return next;
               if (next.sameTurns) return {...next,older:last.older,turns:last.turns};
-              if (next.patch) {
-                const tail=last.turns.at(-1)!;
-                const parts=[...tail.parts.slice(0,next.patch.from),...next.patch.parts];
-                return {...next,older:last.older,turns:[...last.turns.slice(0,-1),{...tail,parts}]};
-              }
+              if (patched) return {...next,older:last.older,turns:[...last.turns.slice(0,-1),patched]};
               if (!next.delta) return next;
               return {...next,older:last.older,turns:[...last.turns.slice(0,-1),...next.turns!]};
             });

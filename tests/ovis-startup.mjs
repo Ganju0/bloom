@@ -24,6 +24,9 @@ export async function checkOvisStartup(p, shot, snapshot, conversations) {
   const button=name=>p.getByRole('button',{name,exact:true}).first();
   const chat=p.locator('.ovisChat');
   const open=async width=>{
+    // Keep same-tab storage while leaving the old layout before the resize.
+    // Switching it to desktop would start a new system fetch during unload.
+    await p.goto('about:blank');
     await p.setViewportSize({width,height:width<500?844:790});
     await p.goto('/');
     await p.locator('.composer textarea').last().waitFor({state:'attached'});
