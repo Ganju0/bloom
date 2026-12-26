@@ -10,6 +10,7 @@ type Proposal = {
   description: string;
   chat: string;
   leaf: string | null;
+  contextId: string | null;
   params?: Record<string, unknown>;
   autoApplied: false;
 };
@@ -161,6 +162,7 @@ export function PopupAssistant({
         proposalKind: prop.kind,
         chat: prop.chat,
         leaf: prop.leaf,
+        contextId: prop.contextId,
         params: prop.params,
       })) as { applied?: boolean; action?: string; jumpTarget?: JumpTarget };
       if (res?.action === 'open_summary') {

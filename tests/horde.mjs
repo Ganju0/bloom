@@ -619,6 +619,21 @@ export async function checkHorde(p, core, shot, waitForPage) {
   await assertNoOverflow(p, 'desktop-1280');
   await shot('horde-desktop');
 
+  // A long desktop form can scroll while the output and Generate stay in view.
+  await createPage.evaluate((page) => { page.scrollTop = 200; });
+  await shot('horde-result-desktop');
+  const desktop = await createPage.evaluate((page) => {
+    const bounds = page.getBoundingClientRect();
+    const output = page.querySelector('.mediaPreviewGrid .mediaTile').getBoundingClientRect();
+    const generate = page.querySelector('.mediaGenerate').getBoundingClientRect();
+    return {
+      scrolled: page.scrollTop > 0,
+      fits: page.scrollWidth <= page.clientWidth + 1 && output.left >= generate.right,
+      visible: [output, generate].every((box) => box.top >= bounds.top && box.bottom <= bounds.bottom + 1),
+    };
+  });
+  assert.ok(desktop.scrolled && desktop.fits && desktop.visible, 'Desktop output: ' + JSON.stringify(desktop));
+
   // 11. Fresh load with all status/catalog requests rejected still shows Connection failed, not Key saved.
   await p.setViewportSize({ width: 390, height: 844 });
   await p.route('**/api/horde-status', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));

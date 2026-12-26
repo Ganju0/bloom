@@ -76,4 +76,32 @@ export async function checkFavorites(p,core,shot) {
     assert.equal(await first(),'Model 44');
     assert.ok(await models.first().evaluate(el => el.getBoundingClientRect().right<=innerWidth));
   }
+
+  const search = p.getByRole('searchbox',{ name:'Search models' });
+  const results = p.locator('.modelListWrap .results');
+  const inspect = async name => {
+    await models.filter({hasText:new RegExp('^' + name + '$')}).click();
+    await p.locator('.modelDetail .pageNames').getByRole('button',{name:'Stats', exact:true}).click();
+    await p.locator('.modelStatsPane').waitFor();
+    await click('Back to models');
+    await search.waitFor();
+  };
+  await search.fill('Model');
+  await results.evaluate(el => {el.scrollTop = 760;});
+  const visible = await models.evaluateAll(rows => {
+    const pane = rows[0].closest('.results');
+    const row = rows.find(el => Math.abs(el.getBoundingClientRect().top - pane.getBoundingClientRect().top - 100) < 32);
+    return {name:row.innerText, scroll:pane.scrollTop};
+  });
+  assert.ok(visible.scroll > 0);
+  await inspect(visible.name);
+  assert.equal(await search.inputValue(),'Model');
+  assert.equal(await results.evaluate(el=>el.scrollTop),visible.scroll);
+  await p.setViewportSize({width:320,height:568});
+  await click('Favorites');
+  await search.fill('44');
+  await inspect('Model 44');
+  assert.equal(await search.inputValue(),'44');
+  assert.equal(await p.locator('.modelFilterChips [aria-pressed=true]').innerText(),'Favorites');
+  await shot('favorites-return-320');
 }

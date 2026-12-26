@@ -49,19 +49,27 @@ const HELP_TOPICS = [
       'Keyboard shortcuts: press Alt+K to open or close Ask from any app, Escape to close dialogs or popups, and use the composer controls to send, stop, or inspect prompts.',
   },
   {
-    keys: ['setting', 'settings', 'connection', 'api', 'provider', 'model', 'sampler'],
+    keys: ['permission', 'access', 'revoke', 'memory', 'activity'],
+    jumpTarget: { app: 'settings', label: 'Open Settings' },
     answer:
-      'Open Settings to configure API connections, discover models, tune samplers, manage app permissions, and adjust appearance. Changes stay scoped to your chosen connection, preset, or branch.',
+      'Use Settings → AI Access to change permissions for this character. Room notes lets it read, edit and create notes throughout this room. Shared Files grants the same access to shared .md and .txt files across rooms. Turn off a switch to revoke access. Settings → Apps & Jobs pauses built-in tools across rooms.',
+  },
+  {
+    keys: ['connection', 'api', 'provider', 'model', 'sampler'],
+    jumpTarget: { app: 'models', section: 'connections', label: 'Open Models & Connections' },
+    answer:
+      'Open Models → APIs to add or edit connections and refresh the model list. Select a model in Models to edit its sampler settings or presets. Use Settings → AI Access for character permissions.',
+  },
+  {
+    keys: ['setting', 'apps & jobs', 'theme', 'chat defaults'],
+    jumpTarget: { app: 'settings', label: 'Open Settings' },
+    answer:
+      'Open Settings → AI Access for character permissions, Apps & Jobs to manage tools and running jobs, Theme for appearance, or Chat defaults for message page size and instructions for all characters on this device.',
   },
   {
     keys: ['context', 'inspect', 'token', 'trim', 'summary', 'budget'],
     answer:
-      'Use Inspect from the chat menu to preview the exact messages, token count, reply reserve, active lore, and conditional rules before sending. From a context warning, you can adjust the context budget or generate a branch summary.',
-  },
-  {
-    keys: ['permission', 'permissions', 'access', 'notes', 'memory', 'revoke', 'activity'],
-    answer:
-      'App and Notes access start off by default. Manage grants in Settings → Apps or the chat menu; every grant can be scoped (next reply, this chat, or all chats with a character) and revoked at any time.',
+      'Open Prompt inspector from the chat menu to preview messages, token estimates, the reply reserve, active lore and conditional rules. From a context warning, you can adjust the context budget or generate a branch summary.',
   },
   {
     keys: ['canvas', 'live view', 'view', 'html', 'game', 'shared value', 'display value'],
@@ -76,7 +84,7 @@ const HELP_TOPICS = [
   {
     keys: ['lore', 'lorebook', 'world info', 'persona', 'character'],
     answer:
-      'Manage Lorebooks and Personas from Home or the chat menu. Default personas copy into new chats without altering older branches, and character edits keep version history.',
+      'Open Lorebooks from Home or Apps. Use Characters → Personas to set a default for new chats or apply a persona to the current branch. Character edits keep version history.',
   },
 ];
 
@@ -200,7 +208,7 @@ export function answerAssistantQuestion({
   if (wantsContextHelp) {
     answer =
       'Long-chat and context warnings appear when your branch approaches the model context limit or reply reserve. ' +
-      'Use Inspect to check exact token usage, or approve a branch-scoped proposal below (nothing is applied automatically).';
+      'Use Prompt inspector to check estimated token usage. You can review changes below before applying them.';
     if (branchMeta?.chatId) {
       answer += ` Current branch metadata: ${branchMeta.turnCount} turns, ${branchMeta.summaryCount} ${branchMeta.summaryCount === 1 ? 'summary' : 'summaries'}.`;
       proposals = [
@@ -211,6 +219,7 @@ export function answerAssistantQuestion({
           description: 'Summarize older turns on this branch without changing sibling branches.',
           chat: branchMeta.chatId,
           leaf: branchMeta.leaf || null,
+          contextId: branchMeta.contextId,
           autoApplied: false,
         },
         {
@@ -220,7 +229,8 @@ export function answerAssistantQuestion({
           description: 'Sets this branch’s Author’s note depth to 2 so key reminders stay inside the active window.',
           chat: branchMeta.chatId,
           leaf: branchMeta.leaf || null,
-          params: { depth: 2 },
+          contextId: branchMeta.contextId,
+          params: { depth: 2, ...(!branchMeta.leaf && { expectedDepth: branchMeta.initialDepth }) },
           autoApplied: false,
         },
       ];
@@ -228,12 +238,9 @@ export function answerAssistantQuestion({
     jumpTarget = { app: 'limits', section: 'context', label: 'Open Context Limits' };
   } else if (matchedTopic) {
     answer = matchedTopic.answer;
-    if (lower.includes('setting') || lower.includes('connection') || lower.includes('model')) {
+    jumpTarget = matchedTopic.jumpTarget;
+    if (jumpTarget?.app === 'models') {
       answer += ` Currently configured: ${connCount} ${connCount === 1 ? 'connection' : 'connections'} across ${roomCount} ${roomCount === 1 ? 'room' : 'rooms'}.`;
-      jumpTarget =
-        lower.includes('connection') || lower.includes('model')
-          ? { app: 'models', section: 'connections', label: 'Open Models & Connections' }
-          : { app: 'settings', label: 'Open Settings' };
     }
   } else {
     answer =

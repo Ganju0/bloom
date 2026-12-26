@@ -567,14 +567,20 @@ test('audit regressions: group-clone preserves newcomer cutoff, stale chat rejec
     );
 
     // P3-1: clone with conversation:false must not copy source chat title
+    const originalApp = await app.action('vaultSaveApp', {
+      room: created.room, title: 'Private app', html: '<title>Private app</title><body>Saved</body>',
+    });
     const emptyClone = await app.action('groupClone', {
       sourceRoom: created.room,
       sourceChat: created.chat,
       name: 'Fresh Empty Clone',
-      options: { conversation: false, memories: false, appearance: false, apps: false },
+      options: { conversation: false, memories: false, appearance: false, apps: true },
     });
     const emptyChat = app.state().chats.find((c) => c.id === emptyClone.chat);
     assert.equal(emptyChat.title, 'Fresh Empty Clone');
+    const hasApp = (id) => app.state().rooms.find(r => r.id === id).vaultApps.some(a => a.id === originalApp.app.id);
+    assert.ok(hasApp(created.room));
+    assert.ok(!hasApp(emptyClone.room), 'a disabled app selection must not expose the original app to a new group');
 
     // Integrated comparisons support groups, but cannot use an unknown speaker.
     const beforeCompareTurns = app.thread(created.chat).turns.length;

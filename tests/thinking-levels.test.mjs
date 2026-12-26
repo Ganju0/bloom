@@ -77,7 +77,7 @@ test('passive /models discovery captures explicit levels and supported_parameter
   assert.deepEqual(state.thinkingLevels['gemini-pro'].levels, ['minimal', 'low', 'medium', 'high', 'max']);
   assert.equal(state.thinkingLevels['gemini-pro'].source, 'discovered');
   assert.deepEqual(state.thinkingLevels['claude-sonnet'].levels, ['low', 'medium', 'high', 'max']);
-  assert.deepEqual(state.thinkingLevels['router-model'].levels, ['minimal', 'low', 'medium', 'high', 'max']);
+  assert.equal(state.thinkingLevels['router-model'], undefined, 'parameter names do not establish valid values');
   assert.equal(state.thinkingLevels['plain-model'], undefined);
   assert.equal(calls.filter((u) => u.includes('/chat/completions')).length, 0);
 });
@@ -139,7 +139,7 @@ test('probed and fallback thinking levels persist across restart and refresh, an
   let mode = 'accept';
   const fetcher = async (url, init) => {
     if (url.endsWith('/models')) {
-      return Response.json({ data: [{ id: 'model-a' }, { id: 'model-b' }] });
+      return Response.json({ data: [{ id: 'model-a', supported_parameters: ['reasoning_effort'] }, { id: 'model-b', supported_parameters: ['reasoning'] }] });
     }
     const body = JSON.parse(init.body);
     if (mode === 'accept' && body.model === 'model-a' && ['low', 'high'].includes(body.reasoning_effort)) {
@@ -228,7 +228,7 @@ test('Ollama budget precedence, xhigh wire alias, JSON-escaped/rejected enum par
   assert.equal(fb.source, 'fallback');
 });
 
-test('discover resolves auto provider on openrouter.ai to 5 thinking levels', async () => {
+test('a reasoning parameter alone never claims named levels even when auto resolves OpenRouter', async () => {
   const fetcher = async (url) => {
     if (String(url).endsWith('/models')) {
       return new Response(
@@ -245,13 +245,7 @@ test('discover resolves auto provider on openrouter.ai to 5 thinking levels', as
     provider: 'auto',
     key: '',
   });
-  assert.deepEqual(out.thinkingLevels['anthropic/claude-sonnet-4']?.levels, [
-    'minimal',
-    'low',
-    'medium',
-    'high',
-    'max',
-  ]);
+  assert.equal(out.thinkingLevels['anthropic/claude-sonnet-4'], undefined);
 });
 
 test('stale probeThinkingLevels does not overwrite concurrent URL or provider edit', async () => {

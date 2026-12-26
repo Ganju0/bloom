@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -169,46 +170,46 @@ function herdrStatus(code) {
   return 502;
 }
 
+// Pane numbers can be reused after a Herdr restart. Give the browser an
+// opaque continuity marker, never a raw agent session path or identifier.
+function codexScope(snapshot, pane) {
+  const lifetime = snapshot.herdr_lifetime || snapshot.finish_epoch;
+  if (!lifetime || !pane.terminal_id || (pane.agent && pane.agent !== 'codex')) return null;
+  const session = pane.agent_session;
+  if (session?.agent && session.agent !== 'codex') return null;
+  return createHash('sha256').update(JSON.stringify([
+    lifetime, pane.terminal_id, session?.kind, session?.value,
+  ])).digest('hex');
+}
+
 export function createOvisBridge(options = {}) {
   const doFetch = options.fetch || ((input, init) => fetch(input, init));
   const callHerdr = options.herdrCall || herdrCall;
   const settings = options.settings || ovisSettings;
   const readAgyUsage = options.agyUsage || fetchAgyUsage;
   const readCodexUsage = options.codexUsage || fetchCodexUsage;
-  let agyCache = null;
-  let agyInflight = null;
-  let codexCache = null;
-  let codexInflight = null;
-
-  async function agyUsage(force = false) {
-    if (!force && agyCache && Date.now() - agyCache.at < 120000) return agyCache.value;
-    if (!agyInflight) {
-      agyInflight = Promise.resolve(readAgyUsage())
-        .then((value) => {
-          if (value?.available) agyCache = { at: Date.now(), value };
-          return value;
-        })
-        .finally(() => {
-          agyInflight = null;
-        });
-    }
-    return await agyInflight;
+  function cachedUsage(read) {
+    let cache = null;
+    let inflight = null;
+    return async (force = false) => {
+      if (!force && cache && Date.now() - cache.at < 120000) return cache.value;
+      if (!inflight) {
+        // A failed refresh must not resurrect a stale percentage on the next tab change.
+        cache = null;
+        inflight = Promise.resolve().then(read)
+          .then((value) => {
+            if (value?.available) cache = { at: Date.now(), value };
+            return value;
+          })
+          .finally(() => {
+            inflight = null;
+          });
+      }
+      return await inflight;
+    };
   }
-
-  async function codexUsage(force = false) {
-    if (!force && codexCache) return codexCache;
-    if (!codexInflight) {
-      codexInflight = Promise.resolve(readCodexUsage())
-        .then((value) => {
-          if (value?.available) codexCache = value;
-          return value;
-        })
-        .finally(() => {
-          codexInflight = null;
-        });
-    }
-    return await codexInflight;
-  }
+  const agyUsage = cachedUsage(readAgyUsage);
+  const codexUsage = cachedUsage(readCodexUsage);
 
   async function request(path, init = {}, allow304 = false) {
     const { url, token } = settings();
@@ -288,6 +289,7 @@ export function createOvisBridge(options = {}) {
       })),
       panes: (snapshot.panes || []).map((pane) => ({
         id: pane.pane_id,
+        codexScope: codexScope(snapshot, pane),
         workspaceId: pane.workspace_id,
         tabId: pane.tab_id,
         agent: pane.agent ?? null,

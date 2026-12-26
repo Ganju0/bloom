@@ -1,3 +1,4 @@
+import { quotaTone, formatReset, QuotaBar } from './usage-bar';
 import {
   DEFAULT_OVIS_QUICK_ACTIONS,
   addQuickAction,
@@ -8,9 +9,13 @@ import {
   type OvisRunLogCategory,
 } from './ovis-dashboard';
 import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { signalDevice, timeRequest } from './device-probe';
 import { usePref } from './api';
-import { prose } from './prose';
-import { Btn, Icon, Pop } from './ui';
+import { previewDialogue, rememberDialogue, pruneDialogue } from './ovis-preview';
+import { Transcript, type ConversationTurn } from './ovis-transcript';
+import { Btn, Icon } from './ui';
+import { OvisComposer, createDraft } from './ovis-composer';
+import './ovis.css';
 
 type OvisWorkspace = {
   id: string;
@@ -31,6 +36,7 @@ type OvisTab = {
 };
 type OvisPane = {
   id: string;
+  codexScope?: string | null;
   workspaceId: string;
   tabId: string;
   agent: string | null;
@@ -55,29 +61,10 @@ type OvisMachine = {
   workspaces: number;
   focusedWorkspace: string | null;
 };
-type ConversationPart =
-  | { kind: 'text'; text: string; phase?: string }
-  | { kind: 'thinking'; text: string }
-  | {
-      kind: 'tool';
-      name: string;
-      summary?: string;
-      input?: string;
-      output?: string;
-      error?: boolean;
-      state?: string;
-    }
-  | { kind: 'image'; media_type: string; ref: string }
-  | { kind: 'compact'; text: string }
-  | { kind: 'notice'; text: string; source?: string }
-  | { kind: 'shell'; command: string; stdout?: string; stderr?: string }
-  | { kind: 'task_result';
-      tasks: { id: string; title: string; status: string; result?: string }[];
-    }
-  | { kind: 'skill'; skill: { name: string; status: string } };
-type ConversationTurn = { role: 'user' | 'assistant'; ts: string | null; parts: ConversationPart[] };
 type Conversation = {
   source: string;
+  history_id?: string;
+  preview?: boolean;
   turns: ConversationTurn[];
   activity?: string;
   screen?: boolean;
@@ -87,6 +74,14 @@ type Conversation = {
     context?: { used: number; window: number | null };
   };
 };
+type CodexHistory = {
+  machineId: string;
+  transcript?: Conversation;
+  marked?: ConversationTurn[];
+};
+const historyKey = (machineId: string, pane: OvisPane) =>
+  JSON.stringify([machineId, pane.workspaceId, pane.tabId, pane.id, pane.codexScope]);
+
 // Ovis sometimes has only the visible Codex pane. Recover marked dialogue,
 // never the command box at the bottom, tool logs, shortcuts or the status bar.
 // This is display-only and never feeds an agent prompt or a saved transcript.
@@ -120,6 +115,31 @@ function codexScreenTurns(screen: string): ConversationTurn[] {
   if (role === 'assistant') finish();
   while (turns.at(-1)?.role === 'user') turns.pop();
   return turns;
+}
+
+// A terminal read is a moving excerpt. Join excerpts only when they share a
+// complete, identical prompt and answer. Never infer a session from one line.
+function retainDialogue(previous: ConversationTurn[] | undefined, next: ConversationTurn[]) {
+  if (!previous?.length) return next;
+  const key = (turn: ConversationTurn) => JSON.stringify([turn.role,turn.parts]);
+  const a = previous.map(key), b = next.map(key);
+  const contains = (larger:string[],smaller:string[]) => larger.length >= smaller.length &&
+    larger.some((value,i)=>value===smaller[0] && smaller.every((v,j)=>v===larger[i+j]));
+  if (contains(a,b)) return previous;
+  if (contains(b,a)) return next;
+  function overlap(left:string[],right:string[],source:ConversationTurn[]) {
+    for (let size = Math.min(left.length,right.length); size >= 2; size--) {
+      const start = left.length-size;
+      if (source[start].role !== 'user' || source[start+1].role !== 'assistant' || left[start] !== right[0]) continue;
+      if (left.slice(start).every((value,i)=>value===right[i])) return size;
+    }
+    return 0;
+  }
+  const forward = overlap(a,b,previous);
+  if (forward) return [...previous,...next.slice(forward)].slice(-200);
+  const back = overlap(b,a,next);
+  if (back) return [...next,...previous.slice(back)].slice(-200);
+  return next;
 }
 
 type PromptOption = { label: string; description: string | null };
@@ -211,56 +231,6 @@ async function postJson<T>(url: string, body: unknown): Promise<T> {
   });
   if (!res.ok) throw Error(await readError(res));
   return (await res.json()) as T;
-}
-
-function quotaTone(percent: number): 'ok' | 'warn' | 'low' {
-  if (percent >= 50) return 'ok';
-  if (percent >= 20) return 'warn';
-  return 'low';
-}
-
-function formatReset(value: string | number | null | undefined) {
-  if (value == null || value === '') return '';
-  const target = typeof value === 'number' ? value : Date.parse(value);
-  if (!Number.isFinite(target)) return '';
-  const mins = Math.max(0, Math.round((target - Date.now()) / 60000));
-  if (mins <= 1) return 'Resets soon';
-  const days = Math.floor(mins / 1440);
-  const hours = Math.floor((mins % 1440) / 60);
-  const remMins = mins % 60;
-  if (days > 0) return `Resets in ${days}d ${hours}h`;
-  if (hours > 0) return `Resets in ${hours}h ${remMins}m`;
-  return `Resets in ${remMins}m`;
-}
-
-function QuotaBar({
-  label,
-  percent,
-  valueText,
-  detail,
-}: {
-  label: string;
-  percent: number;
-  valueText?: string;
-  detail?: string;
-}) {
-  const clamped = Math.max(0, Math.min(100, Math.round(percent)));
-  return (
-    <div className="ovisQuotaRow">
-      <div className="ovisQuotaLabels">
-        <span>{label}</span>
-        <span className="ovisQuotaValue">{valueText ?? `${clamped}%`}</span>
-      </div>
-      <div className="ovisBarTrack full">
-        <div
-          className="ovisBarFill"
-          data-tone={quotaTone(clamped)}
-          style={{ width: `${clamped}%` }}
-        />
-      </div>
-      {detail && <small className="ovisQuotaReset">{detail}</small>}
-    </div>
-  );
 }
 
 function pathFolder(path: string) {
@@ -377,96 +347,12 @@ function OvisPages({
   );
 }
 
-function PartView({
-  part,
-  paneId,
-  machineId,
-}: {
-  part: ConversationPart;
-  paneId: string;
-  machineId: string;
-}) {
-  if (part.kind === 'text')
-    return (
-      <div className="ovisText prose">
-        {prose(String(part.text ?? ''), { allowHtmlCode: true })}
-      </div>
-    );
-  if (part.kind === 'thinking')
-    return (
-      <details className="ovisPart">
-        <summary>Thinking</summary>
-        <pre>{String(part.text ?? '')}</pre>
-      </details>
-    );
-  if (part.kind === 'tool') {
-    const summary = [part.name, part.summary, part.error ? 'error' : part.state]
-      .filter(Boolean)
-      .join(' · ');
-    return (
-      <details className="ovisPart">
-        <summary>{summary || 'Tool call'}</summary>
-        {part.input ? <pre>{String(part.input)}</pre> : null}
-        {part.output ? <pre>{String(part.output)}</pre> : null}
-      </details>
-    );
-  }
-  if (part.kind === 'image')
-    return (
-      <img
-        className="ovisImage"
-        alt="Conversation image"
-        src={
-          '/api/ovis/image?pane_id=' +
-          encodeURIComponent(paneId) +
-          '&machine_id=' +
-          encodeURIComponent(machineId) +
-          '&ref=' +
-          encodeURIComponent(String(part.ref ?? ''))
-        }
-      />
-    );
-  if (part.kind === 'compact')
-    return <div className="ovisNotice">Compacted: {String(part.text ?? '')}</div>;
-  if (part.kind === 'notice')
-    return <div className="ovisNotice">{String(part.text ?? '')}</div>;
-  if (part.kind === 'shell')
-    return (
-      <details className="ovisPart">
-        <summary>$ {String(part.command ?? '')}</summary>
-        <pre>{`${part.stdout ?? ''}${part.stderr ?? ''}`}</pre>
-      </details>
-    );
-  if (part.kind === 'task_result') {
-    const tasks = Array.isArray(part.tasks) ? part.tasks : [];
-    return (
-      <div className="ovisNotice">
-        {tasks.map((task) => (
-          <div key={task.id}>
-            {task.title || task.id} · {task.status}
-            {task.result ? ` — ${task.result}` : ''}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (part.kind === 'skill') {
-    const skill = part.skill;
-    return (
-      <div className="ovisNotice">
-        Skill {skill?.name || 'unknown'} · {skill?.status || ''}
-      </div>
-    );
-  }
-  return null;
-}
-
 export function Ovis({
   onClose,
   onQuota,
 }: {
   onClose?: () => void;
-  onQuota?: (summary: AgySummary | null) => void;
+  onQuota?: (summary: string | null) => void;
 }) {
   const [session, setSession] = useState<OvisSession>();
   const [sessionError, setSessionError] = useState('');
@@ -499,18 +385,23 @@ export function Ovis({
   const [conversation, setConversation] = useState<Conversation>();
   const [promptState, setPromptState] = useState<PromptState>();
   const [read, setRead] = useState('');
+  const [identified, setIdentified] = useState('');
   const [screenOnly, setScreenOnly] = useState(false);
-  const [codexPane, identifyCodex] = useState('');
-  const [draft, setDraft] = useState('');
+  const [markedTurns, setMarkedTurns] = useState<ConversationTurn[]>();
+  const histories = useRef(new Map<string, CodexHistory>());
+  const [draftStore] = useState(createDraft);
   const [expandedDraft, setExpandedDraft] = useState(false);
-  const [promptHeight, setPromptHeight] = usePref('ovisPromptHeight', 52);
-  const promptDrag = useRef<{ pointer: number; y: number; height: number } | null>(null);
-  const promptSize = (height: number) => setPromptHeight(Math.max(42, Math.min(280, height)));
   const [customAnswer, setCustomAnswer] = useState('');
   const [picked, setPicked] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState('');
   const [refresh, setRefresh] = useState(0);
+  const [refreshStatus, setRefreshStatus] = useState('');
+  useEffect(() => {
+    if (!refreshStatus || refreshStatus === 'Refreshing…') return;
+    const timer = setTimeout(() => setRefreshStatus(''), 2800);
+    return () => clearTimeout(timer);
+  }, [refreshStatus]);
   const [agyUsage, setAgyUsage] = useState<AgyUsage>();
   const [agyOpen, setAgyOpen] = useState(false);
   const [agyBusy, setAgyBusy] = useState(false);
@@ -518,21 +409,20 @@ export function Ovis({
   const [codexOpen, setCodexOpen] = useState(false);
   const [codexBusy, setCodexBusy] = useState(false);
   const etag = useRef('');
-  const tickRef = useRef<(fresh?: boolean) => void>(() => {});
+  const terminalOpen = useRef(false);
+  const checkAfterSend = useRef(()=>{});
+  const tickRef = useRef<(fresh?: boolean, manual?: boolean) => void>(() => {});
   const chatRef = useRef<HTMLDivElement>(null);
   const termRef = useRef<HTMLPreElement>(null);
-  const popDraftRef = useRef<HTMLTextAreaElement>(null);
   const chatStick = useRef(true);
   const termStick = useRef(true);
   const trackRef = useRef<HTMLDivElement>(null);
   const expandedInit = useRef(false);
   const chatExpandedInit = useRef(false);
   const pendingPane = useRef('');
-  const selectedPane = session?.panes.find((item) => item.id === paneId);
-  // Local agent.prompt checks the foreground process. Never infer a remote
-  // input destination from terminal contents.
-  const localCodex = machineId === 'local' && !selectedPane?.agent && codexPane === paneId;
-  const pane = selectedPane && localCodex ? { ...selectedPane, agent: 'codex' } : selectedPane;
+  const pane = session?.panes.find((item) => item.id === paneId);
+  const paneKey = pane ? historyKey(machineId, pane) : '';
+  const agent = pane?.agent?.toLowerCase();
   const tab = session?.tabs.find((item) => item.id === pane?.tabId);
   const workspace = session?.workspaces.find((item) => item.id === pane?.workspaceId);
   const selectedMachine = machines.find((item) => item.id === machineId);
@@ -546,7 +436,6 @@ export function Ovis({
     setPromptState(undefined);
     setRead('');
     setScreenOnly(false);
-    identifyCodex('');
     setNotice('');
     setMode('chat');
     setExpandedDraft(false);
@@ -590,32 +479,50 @@ export function Ovis({
 
   useEffect(() => {
     let active = true;
+    let sequence = 0;
     const load = async () => {
+      const request = ++sequence;
       try {
         const data = await getJson<OvisSession>(
           '/api/ovis/session?machine_id=' + encodeURIComponent(machineId),
         );
-        if (!active) return;
+        if (!active || request !== sequence) return;
         // Herdr can briefly drop Codex metadata at the end of a turn.
         // Keep local replies on agent.prompt, which checks the foreground
         // process and can refuse a send. Never fall back to typing in a shell.
         setSession((previous) => {
           if (!previous || machineId !== 'local') return data;
           const codex = new Set(previous.panes.filter((p) => p.agent === 'codex')
-            .map((p) => JSON.stringify([p.id, p.tabId, p.workspaceId])));
+            .map((p) => historyKey(machineId,p)));
           return { ...data, panes: data.panes.map((p) =>
-            !p.agent && codex.has(JSON.stringify([p.id, p.tabId, p.workspaceId]))
+            !p.agent && codex.has(historyKey(machineId,p))
               ? { ...p, agent: 'codex' } : p) };
         });
         setSessionError('');
+        if (!paneKey) setRefreshStatus(s=>s==='Refreshing…' ? 'Workspaces refreshed' : s);
       } catch (error) {
-        if (active) setSessionError((error as Error).message);
+        if (active && request === sequence) {
+          setSessionError((error as Error).message);
+          if (!paneKey) setRefreshStatus(s=>s==='Refreshing…' ? 'Refresh failed' : s);
+        }
       }
     };
     void load();
-    const timer = setInterval(load, 5000);
+    const poll=()=>{ if (!document.hidden) void load(); };
+    // Give the harness time to report a new turn without waiting a whole
+    // polling interval. An acknowledged send by itself never means working.
+    let afterSend=0;
+    checkAfterSend.current=()=>{
+      clearTimeout(afterSend);
+      afterSend=window.setTimeout(poll,650);
+    };
+    const timer = setInterval(poll, 5000);
+    document.addEventListener('visibilitychange',poll);
     return () => {
       active = false;
+      checkAfterSend.current=()=>{};
+      clearTimeout(afterSend);
+      document.removeEventListener('visibilitychange',poll);
       clearInterval(timer);
     };
   }, [refresh, machineId]);
@@ -629,7 +536,7 @@ export function Ovis({
       } catch {}
     };
     void load();
-    const timer = setInterval(load, 10000);
+    const timer = setInterval(()=>{ if (!document.hidden) void load(); }, 10000);
     return () => {
       active = false;
       clearInterval(timer);
@@ -644,7 +551,6 @@ export function Ovis({
           '/api/ovis/agy-usage' + (force ? '?refresh=1' : ''),
         );
         setAgyUsage(data);
-        onQuota?.(data.available ? data.summary : null);
       } catch (error) {
         setAgyUsage({
           available: false,
@@ -652,12 +558,11 @@ export function Ovis({
           summary: null,
           groups: [],
         });
-        onQuota?.(null);
       } finally {
         setAgyBusy(false);
       }
     },
-    [onQuota],
+    [],
   );
 
   const loadCodexUsage = useCallback(async (force = false) => {
@@ -678,14 +583,48 @@ export function Ovis({
     }
   }, []);
 
+  const harness = agent === 'codex' ? 'Codex' :
+    agent === 'agy' || agent === 'antigravity' ? 'Antigravity' : null;
+  const activeUsage = machineId !== 'local' ? null :
+    harness === 'Codex' ? loadCodexUsage : harness === 'Antigravity' ? loadAgyUsage : null;
+  const agySummary = agyUsage?.available ? agyUsage.summary : null;
+  const limits = codexUsage?.available ? codexUsage.limits : [];
+  const model = conversation?.metadata?.model;
+  const codexPrimary = (model && limits.find((limit) => limit.model === model)) ||
+    limits.find((limit) => limit.id === 'codex');
+  const codexBrief = codexPrimary?.windows
+    .filter((window) => Number.isFinite(window.remainingPercent))
+    .map((window) => `${window.label} ${window.remainingPercent}%`).join(' · ');
+  const agyBrief = [
+    Number.isFinite(agySummary?.fiveHour) && `5h ${agySummary?.fiveHour}%`,
+    Number.isFinite(agySummary?.weekly) && `Weekly ${agySummary?.weekly}%`,
+  ].filter(Boolean).join(' · ');
+  const brief = activeUsage && (harness === 'Codex' ? codexBrief : agyBrief);
+  const checking = activeUsage && !(harness === 'Codex' ? codexUsage : agyUsage);
+  const quota = harness && `${harness} · ${brief ? brief + ' left' :
+    checking ? 'Checking limits…' : 'Limits unavailable'}`;
+
+  useLayoutEffect(() => {
+    onQuota?.(quota);
+  }, [quota, onQuota]);
+  useLayoutEffect(() => () => onQuota?.(null), [onQuota]);
+
   useEffect(() => {
-    void loadAgyUsage(false);
-    const timer = setInterval(() => void loadAgyUsage(false), 120000);
+    if (!activeUsage) return;
+    const check = () => { if (!document.hidden) void activeUsage(); };
+    check();
+    const timer = setInterval(check, 120000);
+    document.addEventListener('visibilitychange', check);
     return () => {
       clearInterval(timer);
-      onQuota?.(null);
+      document.removeEventListener('visibilitychange', check);
     };
-  }, [loadAgyUsage, onQuota]);
+  }, [activeUsage]);
+
+  // Keep the separate local account panels in Chats available on demand.
+  useEffect(() => {
+    if (page === 2 && activeUsage !== loadAgyUsage) void loadAgyUsage();
+  }, [page, activeUsage, loadAgyUsage]);
 
   useEffect(() => {
     if (!session || expandedInit.current) return;
@@ -733,24 +672,72 @@ export function Ovis({
     setCustomAnswer('');
   }, [promptState?.prompt?.id]);
 
-  useEffect(() => {
-    if (!paneId) return;
+  // Prune both the full in-memory view and the tab's short text preview.
+  useLayoutEffect(() => {
+    if (!session) return;
+    const live = new Set(session.panes
+      .filter((item) => !item.agent || item.agent.toLowerCase() === 'codex')
+      .map((item) => historyKey(machineId, item)));
+    pruneDialogue(machineId,live);
+    for (const [key, entry] of histories.current) {
+      if (entry.machineId === machineId && !live.has(key)) histories.current.delete(key);
+    }
+  }, [session, machineId]);
+
+  useLayoutEffect(() => {
+    setRefreshStatus('');
+    setIdentified('');
+    if (!paneKey) return;
     let active = true;
     let running = false;
+    let queued = false, queuedManual = false;
+    let lastScreen = '';
+    let fallback = false;
+    let needsExcerpt = true;
+    let firstRead = true;
+    let codex = agent === 'codex';
+    // Remember a live identification in the session so the chat remains selectable
+    // even when Herdr omits the agent. Never infer a remote input destination.
+    const confirmLocalCodex = () => {
+      if (machineId !== 'local' || agent || codex) return;
+      codex = true;
+      setSession((current) => current && { ...current, panes: current.panes.map((item) =>
+        !item.agent && historyKey(machineId, item) === paneKey ? { ...item, agent: 'codex' } : item) });
+    };
+    const cache = histories.current;
+    const scope = pane?.codexScope;
+    const history: CodexHistory = cache.get(paneKey) || { machineId };
+    if (codex && scope && !history.transcript) {
+      history.transcript = previewDialogue(paneKey);
+    }
+    const remember = () => {
+      cache.delete(paneKey);
+      cache.set(paneKey, history);
+      if (cache.size > 8) cache.delete(cache.keys().next().value!);
+    };
     etag.current = '';
-    setConversation(undefined);
+    const restored = Boolean(history.transcript || history.marked?.length);
+    if (restored) signalDevice('restored',0,'ovis');
+    setConversation(history.transcript);
+    setMarkedTurns(history.marked);
     setPromptState(undefined);
     setRead('');
-    setScreenOnly(false);
-    identifyCodex('');
+    setScreenOnly(restored);
     setNotice('');
     setMode('chat');
     setExpandedDraft(false);
     chatStick.current = true;
     termStick.current = true;
-    const tick = async (fresh = false) => {
-      if (running) return;
+    const tick = async (fresh = false, manual = false) => {
+      if (document.hidden && !manual) return;
+      if (running) {
+        queued ||= fresh;
+        queuedManual ||= manual;
+        return;
+      }
       running = true;
+      const finish = timeRequest('ovis/conversation');
+      let received = false;
       try {
         const headers: Record<string, string> = {};
         if (!fresh && etag.current) headers['if-none-match'] = etag.current;
@@ -761,65 +748,120 @@ export function Ovis({
             encodeURIComponent(machineId),
           { headers, cache: 'no-store' },
         );
+        received = res.ok || res.status === 304;
         if (res.status !== 304) {
           if (!res.ok && res.status !== 503) throw Error(await readError(res));
           const data: Conversation = res.ok ? await res.json() : { source: 'scrollback', turns: [] };
           if (!active) return;
-          if (machineId === 'local' && data.source === 'codex-transcript') identifyCodex(paneId);
-          setScreenOnly(data.source === 'scrollback');
-          setConversation((prior) =>
-            data.source === 'scrollback' && prior?.turns.length ? prior : data,
-          );
-          etag.current = res.headers.get('etag') || '';
+          const native = data.source === 'codex-transcript';
+          if (native) confirmLocalCodex();
+          // A confirmed fresh session has an identity even before its first
+          // reply. An unavailable transcript has no such reset authority.
+          const emptySession = native && !data.turns.length && !!data.history_id &&
+            (!history.transcript?.turns.length || data.history_id !== history.transcript.history_id);
+          fallback = data.source === 'scrollback' || (native && !data.turns.length && !emptySession);
+          signalDevice(fallback ? 'fallback' : 'transcript',data.turns?.length ?? 0,'ovis');
+          if (!fallback) {
+            history.marked = undefined;
+            setMarkedTurns(undefined);
+            lastScreen = '';
+            if (native && codex) {
+              history.transcript = data;
+              if (scope) rememberDialogue(machineId,paneKey,data.turns,data.history_id);
+              remember();
+            } else {
+              history.transcript = undefined;
+              if (scope) rememberDialogue(machineId,paneKey,[]);
+              cache.delete(paneKey);
+            }
+          }
+          setScreenOnly(fallback);
+          if (fallback) setConversation((prior) =>
+            prior?.source !== 'scrollback' && prior?.turns.length ? prior : data);
+          else setConversation(data);
+          etag.current = fallback ? '' : res.headers.get('etag') || '';
         }
-        const prompt = await getJson<PromptState>(
-          '/api/ovis/prompt?pane_id=' +
-            encodeURIComponent(paneId) +
-            '&machine_id=' +
-            encodeURIComponent(machineId),
-        );
+        const query = 'pane_id='+encodeURIComponent(paneId)+'&machine_id='+encodeURIComponent(machineId);
+        const lines = (manual || needsExcerpt) && fallback && (codex || !agent) ? 1000 : 200;
+        const needScreen = firstRead || manual || fallback || !agent || terminalOpen.current;
+        // A missing prompt widget must not discard the terminal excerpt.
+        const [prompt,terminal] = await Promise.all([
+          getJson<PromptState>('/api/ovis/prompt?'+query).catch((error:Error)=>{
+            if (active) setNotice(error.message);
+            return undefined;
+          }),
+          needScreen ? getJson<{text?:string}>('/api/ovis/read?'+query+'&lines='+lines) : null,
+        ]);
         if (!active) return;
         setPromptState(prompt);
-        const terminal = await getJson<{ text?: string }>(
-          '/api/ovis/read?pane_id=' +
-            encodeURIComponent(paneId) +
-            '&lines=200&machine_id=' +
-            encodeURIComponent(machineId),
-        );
-        if (!active) return;
+        needsExcerpt = !fallback;
+        if (!terminal) return;
+        firstRead = false;
         const screen = terminal.text || '';
-        if (machineId === 'local' && /^[│ ]*OpenAI Codex \(v[0-9]/m.test(screen) && /^›/m.test(screen))
-          identifyCodex(paneId);
+        if (/^[│ ]*OpenAI Codex \(v[0-9]/m.test(screen) && /^›/m.test(screen))
+          confirmLocalCodex();
+        if (fallback && codex && screen !== lastScreen) {
+          lastScreen = screen;
+          const marked = codexScreenTurns(screen);
+          if (marked.length) {
+            history.marked = retainDialogue(history.marked, marked);
+            setMarkedTurns(history.marked);
+            remember();
+          }
+        }
+        if (!agent) setIdentified(paneKey);
         setRead(screen);
+        if (manual) setRefreshStatus(fallback && codex
+          ? (history.marked?.length ? 'Recent pane text refreshed' : 'Full history unavailable')
+          : 'Pane refreshed');
       } catch (error) {
-        if (active) setNotice((error as Error).message);
+        if (active) {
+          if (manual) setRefreshStatus('Refresh failed');
+          setNotice((error as Error).message);
+        }
       } finally {
+        finish?.(received);
         running = false;
+        if (active && queued) {
+          const manualNext = queuedManual;
+          queued = queuedManual = false;
+          void tick(true, manualNext);
+        }
       }
     };
-    tickRef.current = (fresh) => void tick(fresh);
+    tickRef.current = (fresh, manual) => void tick(fresh, manual);
+    const resume = () => { if (!document.hidden) void tick(true); };
+    document.addEventListener('visibilitychange', resume);
     void tick(true);
     const timer = setInterval(() => void tick(), 2000);
     return () => {
       active = false;
       clearInterval(timer);
+      document.removeEventListener('visibilitychange', resume);
       tickRef.current = () => {};
     };
-  }, [paneId, machineId]);
+  }, [paneKey, paneId, machineId, agent]);
 
   // Transcript availability controls the rendering, never the input transport.
-  const showTerminal = !pane?.agent || mode === 'terminal';
+  const identifying = !!paneKey && !pane?.agent && identified !== paneKey;
+  const showTerminal = !identifying && (!pane?.agent || mode === 'terminal');
+  useLayoutEffect(()=>{
+    terminalOpen.current = mode==='terminal';
+    if (terminalOpen.current) tickRef.current(true);
+  },[mode]);
   const showRunLog = !!pane?.agent && mode === 'runlog';
   const runLogEntries = useMemo(
-    () => buildOvisRunLog(conversation?.turns, runLogFilter),
-    [conversation?.turns, runLogFilter],
+    () => showRunLog ? buildOvisRunLog(conversation?.turns, runLogFilter) : [],
+    [showRunLog, conversation?.turns, runLogFilter],
   );
   const codexFallback = screenOnly && pane?.agent?.toLowerCase() === 'codex';
   const visibleTurns = useMemo(() => {
     const native = conversation?.turns || [];
     if (!codexFallback) return native;
-    const screen = codexScreenTurns(read);
-    if (!native.length) return screen;
+    const screen = markedTurns || [];
+    // A non-empty scrollback response can be a single terminal dump. It
+    // must never outrank parsed dialogue or a retained native transcript.
+    if (conversation?.source === 'scrollback' || !native.length) return screen;
     // Retain verified history when a poll falls back. Join only at a matching
     // prompt in this pane so a new reply can still appear before Ovis recovers.
     const latest = native.map(t => t.role).lastIndexOf('user');
@@ -835,29 +877,34 @@ export function Ovis({
     if (next >= 0) return [...native, ...rest.slice(next)];
     if (latest === native.length-1) return [...native, ...rest];
     return native;
-  }, [conversation, codexFallback, read]);
+  }, [conversation, codexFallback, markedTurns]);
   const chatPanes = (session?.panes || []).filter((item) => item.agent);
 
   useLayoutEffect(() => {
     const element = chatRef.current;
-    if (element && chatStick.current) element.scrollTop = element.scrollHeight;
-  }, [visibleTurns, showTerminal]);
+    if (element && element.clientHeight && chatStick.current) element.scrollTop = element.scrollHeight;
+  }, [visibleTurns, showTerminal, showRunLog]);
+
+  // A hidden or resized window can reveal the same cached transcript without
+  // new turns. Keep the end visible only if the reader was already there.
+  useLayoutEffect(() => {
+    const element = chatRef.current;
+    if (!element) return;
+    const observer = new ResizeObserver(() => {
+      if (element.clientHeight && chatStick.current) element.scrollTop = element.scrollHeight;
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [showTerminal, showRunLog, paneKey]);
 
   useLayoutEffect(() => {
     const element = termRef.current;
     if (element && termStick.current) element.scrollTop = element.scrollHeight;
   }, [read, showTerminal, paneId]);
 
-  useEffect(() => {
-    if (!expandedDraft) return;
-    const element = popDraftRef.current;
-    if (!element) return;
-    element.focus({ preventScroll: true });
-    element.setSelectionRange(element.value.length, element.value.length);
-  }, [expandedDraft]);
-
   const send = async () => {
-    if (!pane || !draft.trim() || busy) return;
+    const draft = draftStore.get();
+    if (!pane || identifying || !draft.trim() || busy) return;
     setBusy(true);
     setNotice('');
     try {
@@ -875,8 +922,11 @@ export function Ovis({
           agent: pane.agent,
           machine_id: machineId,
         });
-      setDraft('');
-      setExpandedDraft(false);
+      if (!showTerminal) checkAfterSend.current();
+      if (draftStore.get() === draft) {
+        draftStore.set('');
+        setExpandedDraft(false);
+      }
       tickRef.current(true);
     } catch (error) {
       setNotice((error as Error).message);
@@ -967,6 +1017,11 @@ export function Ovis({
   };
 
   const prompt = promptState?.prompt || null;
+  const activity = !screenOnly && conversation?.source==='agy-transcript' ? conversation.activity : undefined;
+  const runState = !pane?.agent || sessionError ? null :
+    prompt || pane.status==='blocked' ? 'Needs input' :
+    activity==='thinking' ? 'Thinking' :
+    (activity==='working' || pane.status==='working') ? 'Working' : null;
   const canCustom = prompt?.custom_option_index !== null && prompt?.custom_option_index !== undefined;
 
   const workspacesPage = (
@@ -1215,26 +1270,23 @@ export function Ovis({
       {session && !session.panes.length && (
         <p>No Herdr panes found. Start an agent in Herdr or check the Ovis plugin bridge.</p>
       )}
-      {pane && (
+      {identifying && <p role="status">{notice || 'Identifying pane…'}</p>}
+      {pane && !identifying && (
         <>
           <div className="ovisStatus">
-            <span className="ovisStatusText">
+            {runState && <span className="ovisAgentState" role="status" data-waiting={runState==='Needs input'}>
+              <i aria-hidden="true"/><span>{runState}</span>
+            </span>}
+            {refreshStatus ? <span className="ovisStatusText ovisRefreshInline" role="status" title={refreshStatus}>
+              {refreshStatus==='Recent pane text refreshed' ? 'Refreshed' : refreshStatus}
+            </span> : <span className="ovisStatusText">
               {workspace?.label || pane.workspaceId} / {tab?.label || pane.tabId} ·{' '}
-              {pane.agent || 'shell'} · {pane.status}
+              {pane.agent || 'shell'}{!runState && ' · '+pane.status}
               {pane.cwd ? ` · ${pathFolder(pane.cwd)}` : ''}
               {pane.plan ? ` · plan ${pane.plan.done}/${pane.plan.total}` : ''}
               {pane.backgroundTasks ? ` · ${pane.backgroundTasks} background` : ''}
-            </span>
-            {agyUsage?.available &&
-              agyUsage.summary &&
-              (agyUsage.summary.weekly !== null || agyUsage.summary.fiveHour !== null) && (
-                <span className="ovisStatusQuota" aria-label="Antigravity usage">
-                  {agyUsage.summary.weekly !== null && <span>w: {agyUsage.summary.weekly}%</span>}
-                  {agyUsage.summary.fiveHour !== null && (
-                    <span>5h: {agyUsage.summary.fiveHour}%</span>
-                  )}
-                </span>
-              )}
+            </span>}
+            {quota && <span className="ovisStatusQuota">{quota}</span>}
           </div>
           {notice && (
             <div className="ovisNotice" role="alert">
@@ -1364,51 +1416,31 @@ export function Ovis({
             <div
               ref={chatRef}
               className="ovisChat"
+              onLoadCapture={e=>{
+                if (chatStick.current && e.target instanceof HTMLImageElement) {
+                  e.currentTarget.scrollTop = e.currentTarget.scrollHeight;
+                }
+              }}
               onScroll={(event) => {
                 const element = event.currentTarget;
                 chatStick.current =
                   element.scrollHeight - element.scrollTop - element.clientHeight < 40;
               }}
             >
-              {!conversation && <p>Reading conversation…</p>}
+              {!conversation && !markedTurns?.length && <p>Reading conversation…</p>}
               {codexFallback && (
                 <small className="ovisNotice" role="status">
-                  {visibleTurns.length ? 'Recent Codex messages · Waiting for full history'
+                  {visibleTurns.length ? (conversation?.source === 'codex-transcript'
+                    ? (conversation.preview ? 'Saved dialogue in this tab · Waiting for full history' : 'Last known dialogue · Waiting for full history') : 'Recent terminal text · Waiting for full history')
                     : 'Waiting for Codex history. You can still send a message or open the terminal.'}
                 </small>
               )}
               {!codexFallback && conversation && !visibleTurns.length && (
-                conversation.source === 'scrollback' && read
-                  ? <pre className="ovisNotice">{read}</pre>
+                conversation.source === 'scrollback'
+                  ? <p className="ovisNotice">Waiting for chat history. Show terminal opens the raw pane.</p>
                   : <p className="ovisNotice">No messages in this conversation yet.</p>
               )}
-              {visibleTurns.map((turn, turnIndex) => (
-                <div
-                  key={turnIndex}
-                  className={turn.role === 'user' ? 'ovisTurn user' : 'ovisTurn assistant'}
-                >
-                  {turn.role === 'user' ? (
-                    <div className="ovisBubble">
-                      {turn.parts.map((part, index) =>
-                        part.kind === 'text' ? (
-                          <div className="ovisText prose" key={index}>
-                            {prose(String(part.text ?? ''), { allowHtmlCode: true })}
-                          </div>
-                        ) : null,
-                      )}
-                    </div>
-                  ) : (
-                    turn.parts.map((part, index) => (
-                      <PartView
-                        key={index}
-                        part={part}
-                        paneId={paneId}
-                        machineId={machineId}
-                      />
-                    ))
-                  )}
-                </div>
-              ))}
+              <Transcript key={paneKey} panelRef={chatRef} turns={visibleTurns} paneId={paneId} machineId={machineId} />
             </div>
           )}
           {!showTerminal && (
@@ -1421,7 +1453,7 @@ export function Ovis({
                       className="ovisQuickChip"
                       title="Prefill draft (never auto-runs shell commands)"
                       onClick={() => {
-                        setDraft(qa.prompt);
+                        draftStore.set(qa.prompt);
                         if (mode === 'runlog') setMode('chat');
                       }}
                     >
@@ -1503,133 +1535,15 @@ export function Ovis({
               ))}
             </div>
           )}
-          <form
-            className="ovisComposer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void send();
-            }}
-          >
-            <div className="ovisDraftWrap">
-              {!onClose && (
-                <div
-                  className="ovisResize"
-                  role="separator"
-                  tabIndex={0}
-                  aria-label="Resize prompt"
-                  aria-orientation="horizontal"
-                  aria-valuemin={42} aria-valuemax={280} aria-valuenow={promptHeight}
-                  onPointerDown={(e) => {
-                    if (e.button !== 0) return;
-                    e.preventDefault();
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    promptDrag.current = { pointer: e.pointerId, y: e.clientY, height: e.currentTarget.parentElement!.clientHeight };
-                  }}
-                  onPointerMove={(e) => {
-                    const start = promptDrag.current;
-                    if (start?.pointer === e.pointerId) promptSize(start.height + start.y - e.clientY);
-                  }}
-                  onLostPointerCapture={() => { promptDrag.current = null; }}
-                  onDoubleClick={() => promptSize(52)}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
-                    e.preventDefault();
-                    promptSize(promptHeight + (e.key === 'ArrowUp' ? 16 : -16));
-                  }}
-                />
-              )}
-              <textarea
-                style={onClose ? undefined : { height: promptHeight }}
-                value={draft}
-                onChange={(event) => setDraft(event.target.value)}
-                placeholder={
-                  showTerminal
-                    ? 'Type a command and press Send…'
-                    : `Reply to ${pane.agent || 'agent'}…`
-                }
-                rows={2}
-              />
-              <Btn
-                label="Expand prompt"
-                icon="Maximize2"
-                size={13}
-                cls="ovisDraftExpand"
-                run={() => setExpandedDraft(true)}
-              />
-            </div>
-            <button
-              type="submit"
-              className="primary"
-              aria-label={busy ? 'Sending…' : 'Send'}
-              title={busy ? 'Sending…' : 'Send'}
-              disabled={busy || !draft.trim()}
-            >
-              <Icon name="Send" />
-            </button>
-          </form>
-          {expandedDraft && (
-            <Pop
-              title={`${workspace?.label || pane.workspaceId} / ${tab?.label || pane.tabId}`}
-              position="ovisDraftPop"
-              close={() => setExpandedDraft(false)}
-            >
-              <form
-                className="ovisExpandedComposer"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void send();
-                }}
-              >
-                {notice && (
-                  <div className="ovisNotice" role="alert">
-                    {notice}
-                  </div>
-                )}
-                <textarea
-                  ref={popDraftRef}
-                  aria-label="Prompt editor"
-                  value={draft}
-                  onChange={(event) => setDraft(event.target.value)}
-                  onKeyDown={(event) => {
-                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
-                      event.preventDefault();
-                      void send();
-                    }
-                  }}
-                  placeholder={
-                    showTerminal
-                      ? 'Type a command and press Send…'
-                      : `Reply to ${pane.agent || 'agent'}…`
-                  }
-                />
-                <div className="row ovisExpandedFooter">
-                  <small>{draft.length ? `${draft.length.toLocaleString()} chars` : ''}</small>
-                  <i />
-                  <button
-                    type="submit"
-                    className="primary"
-                    aria-label={busy ? 'Sending…' : 'Send'}
-                    title={busy ? 'Sending…' : 'Send'}
-                    disabled={busy || !draft.trim()}
-                  >
-                    <Icon name="Send" />
-                  </button>
-                </div>
-              </form>
-            </Pop>
-          )}
+          <OvisComposer store={draftStore} mobile={!!onClose} busy={busy}
+            title={`${workspace?.label || pane.workspaceId} / ${tab?.label || pane.tabId}`}
+            placeholder={showTerminal ? 'Type a command and press Send…' : `Reply to ${pane.agent || 'agent'}…`}
+            expandedDraft={expandedDraft} setExpandedDraft={setExpandedDraft}
+            notice={notice} send={send} />
         </>
       )}
     </div>
   );
-
-  const agySummary = agyUsage?.available ? agyUsage.summary : null;
-  const codexPrimary = codexUsage?.available ? codexUsage.limits[0] : null;
-  const codexBrief = codexPrimary
-    ? codexPrimary.windows
-        .map((w) => `${w.label === 'Weekly' ? 'w' : w.label.toLowerCase()} ${w.remainingPercent}%`)
-        .join(' · ')
-    : '';
 
   const chatGroups = (() => {
     const knownIds = new Set<string>();
@@ -1907,12 +1821,16 @@ export function Ovis({
           <Btn
             label="Refresh Ovis"
             icon="RefreshCw"
+            disabled={refreshStatus === 'Refreshing…'}
             run={() => {
+              setRefreshStatus('Refreshing…');
+              setNotice('');
               setRefresh((value) => value + 1);
-              tickRef.current(true);
-              void loadAgyUsage(true);
+              tickRef.current(true, true);
+              void activeUsage?.(true);
             }}
           />
+          {refreshStatus && (page!==1 || !pane || identifying) && <div className="ovisRefreshStatus" role="status"><span>{refreshStatus}</span></div>}
           {pane?.agent && (
             <Btn
               label={mode === 'runlog' ? 'Show chat' : 'Run log'}

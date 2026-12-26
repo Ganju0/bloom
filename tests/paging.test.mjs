@@ -1,4 +1,4 @@
-import { createServer as createHttpServer } from 'node:http';
+import { httpGet } from './http-get.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { app as createServer } from '../server/index.mjs';
 
-test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor), compact thread, search, and prompt integrity', async () => {
+test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor), compact thread, search, and prompt integrity', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-paging-'));
   let seq = 0;
   const fetcher = async (url) => {
@@ -21,11 +21,7 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
   };
   const service = createServer({ directory: dir, fetcher });
   const { core } = service;
-  const httpServer = createHttpServer(service.handle);
-  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-  const { port } = httpServer.address();
-  const baseUrl = `http://127.0.0.1:${port}`;
-
+  const {get} = await httpGet(t, service);
   try {
     const conn = await core.action('connect', {
       name: 'Local',
@@ -46,7 +42,7 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
     }
 
     // 1. Compact thread with pageSize=10 defers older turn bodies
-    const compactRes = await fetch(`${baseUrl}/api/thread?id=${encodeURIComponent(chatId)}&compact=1&pageSize=10`);
+    const compactRes = await get(`/api/thread?id=${encodeURIComponent(chatId)}&compact=1&pageSize=10`);
     assert.equal(compactRes.status, 200);
     const compact = await compactRes.json();
     assert.equal(compact.turns.length, 25);
@@ -59,8 +55,8 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
 
     // 2. Hydrate specific deferred IDs via GET /api/turn-bodies?chat=...&ids=...
     const sampleIds = deferred.slice(0, 3).map((t) => t.id);
-    const idsRes = await fetch(
-      `${baseUrl}/api/turn-bodies?chat=${encodeURIComponent(chatId)}&ids=${encodeURIComponent(sampleIds.join(','))}`,
+    const idsRes = await get(
+      `/api/turn-bodies?chat=${encodeURIComponent(chatId)}&ids=${encodeURIComponent(sampleIds.join(','))}`,
     );
     assert.equal(idsRes.status, 200);
     const idsBody = await idsRes.json();
@@ -70,8 +66,8 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
 
     // 3. Cursor-based backward paging via GET /api/turn-bodies?chat=...&before=...&limit=8
     const firstHydrated = hydrated[0];
-    const page1Res = await fetch(
-      `${baseUrl}/api/turn-bodies?chat=${encodeURIComponent(chatId)}&before=${encodeURIComponent(firstHydrated.id)}&limit=8`,
+    const page1Res = await get(
+      `/api/turn-bodies?chat=${encodeURIComponent(chatId)}&before=${encodeURIComponent(firstHydrated.id)}&limit=8`,
     );
     assert.equal(page1Res.status, 200);
     const page1 = await page1Res.json();
@@ -81,8 +77,8 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
     assert.ok(page1.turns.every((t) => t.content.length > 0));
 
     // Second page reaches root with hasMore=false
-    const page2Res = await fetch(
-      `${baseUrl}/api/turn-bodies?chat=${encodeURIComponent(chatId)}&before=${encodeURIComponent(page1.nextBefore)}&limit=10`,
+    const page2Res = await get(
+      `/api/turn-bodies?chat=${encodeURIComponent(chatId)}&before=${encodeURIComponent(page1.nextBefore)}&limit=10`,
     );
     assert.equal(page2Res.status, 200);
     const page2 = await page2Res.json();
@@ -90,9 +86,9 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
     assert.equal(page2.nextBefore, null);
 
     // Unknown chat and invalid leaf return clean 404 instead of 500
-    assert.equal((await fetch(`${baseUrl}/api/turn-bodies?chat=no-such-chat&before=x`)).status, 404);
+    assert.equal((await get(`/api/turn-bodies?chat=no-such-chat&before=x`)).status, 404);
     assert.equal(
-      (await fetch(`${baseUrl}/api/turn-bodies?chat=${encodeURIComponent(chatId)}&leaf=no-such-leaf&before=x`)).status,
+      (await get(`/api/turn-bodies?chat=${encodeURIComponent(chatId)}&leaf=no-such-leaf&before=x`)).status,
       404,
     );
     assert.ok(page2.turns.some((t) => t.content.includes('ZERO_ROOT')));
@@ -113,7 +109,6 @@ test('server-side message-body paging: GET /api/turn-bodies (ids & before cursor
       'Prompt assembly must still include early turns that were deferred in compact thread payload',
     );
   } finally {
-    await new Promise((r) => httpServer.close(r));
     core.close();
     rmSync(dir, { recursive: true, force: true });
   }

@@ -46,6 +46,18 @@ while IFS=$'\t' read -r n base base_sha head_sha; do
   git diff --no-ext-diff --no-textconv "$base_sha...$head_sha" >"$out/$n.diff"
 done <"$out/refs.tsv"
 
+# Issues often carry device bug reports without a corresponding pull request.
+# Their text stays in ignored data. A repository with issues disabled can still fetch PRs.
+if gh api --paginate 'repos/{owner}/{repo}/issues?state=open&per_page=100' >"$out/issue-pages.json" &&
+   jq -s '[.[][] | select(has("pull_request") | not) | {number,title,url:.html_url,body,updated_at}] | sort_by(.number)' \
+     "$out/issue-pages.json" >"$out/issues.json"; then
+  jq -r '"\(length) open issue(s)"' "$out/issues.json"
+else
+  rm -f -- "$out/issues.json"
+  echo 'Issue metadata unavailable. Continuing the PR review.' >&2
+fi
+rm -f -- "$out/issue-pages.json"
+
 printf '%s\n' "$out" >"$out/latest.txt"
 mv -- "$out/latest.txt" data/pr-review/latest.txt
 trap - EXIT

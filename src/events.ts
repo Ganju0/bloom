@@ -1,3 +1,4 @@
+import { signalDevice } from './device-probe';
 import type { Thread } from './api';
 
 export type Checkpoint = { id: string; job: string; content: string; thought: string };
@@ -82,11 +83,13 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     stream?.close();
     stream = new EventSource('/api/events' + (lastId ? '?since=' + encodeURIComponent(lastId) : ''));
     stream.onerror = () => {
+      signalDevice('disconnected',0,'shell');
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
     };
     seenMessage = false;
     stream.onopen = () => {
+      signalDevice('connected',0,'shell');
       lastEventAt = Date.now();
       connected(true);
     };

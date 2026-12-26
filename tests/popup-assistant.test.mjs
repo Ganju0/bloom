@@ -163,6 +163,7 @@ test('scoped settings lookup and branch-specific context-change proposals requir
         f.act('assistantApplyProposal', {
           proposalKind: depthProp.kind,
           chat: depthProp.chat,
+          contextId: depthProp.contextId,
           ...(badLeaf !== undefined ? { leaf: badLeaf } : {}),
           params: depthProp.params,
         }),
@@ -177,6 +178,7 @@ test('scoped settings lookup and branch-specific context-change proposals requir
     proposalKind: summaryProp.kind,
     chat: summaryProp.chat,
     leaf: summaryProp.leaf,
+    contextId: summaryProp.contextId,
   });
   assert.equal(openRes.applied, false);
   assert.equal(openRes.action, 'open_summary');
@@ -205,8 +207,78 @@ test('scoped settings lookup and branch-specific context-change proposals requir
     proposalKind: depthProp.kind,
     chat: depthProp.chat,
     leaf: depthProp.leaf,
+    contextId: depthProp.contextId,
     params: depthProp.params,
   });
   assert.equal(applied.applied, true);
   assert.equal(f.thread().chat.depth, 2);
+});
+
+test('Ask rejects an older proposal after another client edits context at the same turn', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+  const ask = async () => (await f.act('assistantAsk', { question: 'Context warning', chat: f.chat })).proposals;
+  const apply = (p) => f.act('assistantApplyProposal', {
+    proposalKind: p.kind, chat: p.chat, leaf: p.leaf, contextId: p.contextId, params: p.params,
+  });
+  const proposals = await ask();
+  const before = f.thread().chat;
+  await f.act('context', { chat: f.chat, persona: 'You', depth: 7, note: 'private note' });
+  const changed = f.thread().chat;
+  assert.equal(changed.leaf, before.leaf);
+  assert.notEqual(changed.contextId, before.contextId);
+  for (const p of proposals) await assert.rejects(apply(p), /branch changed/i);
+  assert.equal(f.thread().chat.depth, 7);
+
+  const fresh = (await ask()).find((p) => p.kind === 'set_note_depth');
+  assert.equal(fresh.contextId, changed.contextId);
+  assert.doesNotMatch(JSON.stringify(fresh), /private note/);
+  await assert.rejects(apply({ ...fresh, contextId: undefined }), /branch changed/i);
+  assert.ok((await apply(fresh)).applied);
+  assert.equal(f.thread().chat.depth, 2);
+  assert.equal(f.thread().chat.note, 'private note');
+  await assert.rejects(apply(fresh), /branch changed/i);
+  assert.equal(f.requests.length, 0);
+});
+
+test('Ask protects note depth in blank chats without a turn revision', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+  const group = await f.act('groupCreate', { name: 'Test', members: [f.room, f.other] });
+  const { chat } = await f.act('new', { room: group.room });
+  const ask = async () => {
+    const res = await f.act('assistantAsk', { chat, question: 'Note depth' });
+    const p = res.proposals.find((p) => p.kind === 'set_note_depth');
+    return { chat, proposalKind: p.kind, leaf: p.leaf, contextId: p.contextId, params: p.params };
+  };
+  const proposal = await ask();
+  assert.equal(proposal.leaf, null);
+  await f.act('context', { chat, persona: 'You', depth: 0 });
+  await assert.rejects(f.act('assistantApplyProposal', proposal), /branch changed/i);
+  assert.equal(f.thread(chat).chat.depth, 0);
+  await f.act('assistantApplyProposal', await ask());
+  assert.equal(f.thread(chat).chat.depth, 2);
+});
+
+test('Ask explains the current Settings tabs, model connections and character access separately', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const f = await fixture(t);
+  const ask = (question) => f.act('assistantAsk', { chat: f.chat, question });
+  const settings = await ask('How do Settings work?');
+  assert.equal(settings.jumpTarget.app, 'settings');
+  for (const tab of ['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults'])
+    assert.ok(settings.answer.includes(tab), tab);
+  const models = await ask('Where do I add an API?');
+  assert.equal(models.jumpTarget.app, 'models');
+  assert.match(models.answer, /Models → APIs/);
+  for (const q of ['How do Settings permissions work?', 'How do I revoke access to Shared Files?']) {
+    const access = await ask(q);
+    assert.equal(access.jumpTarget.app, 'settings');
+    assert.match(access.answer, /Settings → AI Access/);
+    assert.match(access.answer, /Room notes/);
+    assert.match(access.answer, /Shared Files/);
+    assert.match(access.answer, /create/i);
+    assert.doesNotMatch(access.answer, /next reply|every grant can be scoped|Settings → Apps(?! & Jobs)/);
+  }
+  assert.equal(f.requests.length, 0);
 });

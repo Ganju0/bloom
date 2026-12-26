@@ -319,7 +319,7 @@ export function BranchTree({
   const flat = leaves || stars;
   const currentIndex = rows.findIndex((n) => n.t.id === thread.chat.leaf);
   return (
-    <div className="stack">
+    <div className="stack branchBrowser">
       {editing && (
         <Pop title={'Name branch #' + ids.get(editing.turn)} close={() => rename(undefined)}>
           <form

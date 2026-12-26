@@ -170,6 +170,55 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Generate', exact: true }).tap();
   await p.locator('.mediaPreviewGrid .mediaTile').first().waitFor();
 
+  // A tiled desktop window should behave like a narrow phone on the same viewport.
+  const previewLayout = async (name, beside) => {
+    await shot(name);
+    const layout = await createPage.evaluate((page) => {
+      const box = (selector) => page.querySelector(selector).getBoundingClientRect();
+      const form = box('.mediaFields');
+      const tile = box('.mediaPreviewGrid .mediaTile');
+      const bar = box('.hordeActionBar');
+      const bounds = page.getBoundingClientRect();
+      return {
+        beside: tile.left >= form.right && tile.top < bar.top,
+        below: tile.top >= bar.bottom,
+        fits: page.scrollWidth <= page.clientWidth + 1 && tile.right <= bounds.right + 1,
+        visible: tile.top >= bounds.top && tile.bottom <= bounds.bottom + 1,
+        width: bounds.width,
+      };
+    });
+    assert.ok(layout.fits && (beside ? layout.beside && layout.visible : layout.below),
+      name + ' output placement: ' + JSON.stringify(layout));
+  };
+  const widthInput = createPage.getByLabel('Width', { exact: true });
+  await widthInput.fill('768');
+  await previewLayout('comfy-result-phone', false);
+  await p.setViewportSize({ width: 1280, height: 800 });
+  await previewLayout('comfy-result-desktop', true);
+  await p.getByRole('button', { name: 'Tile windows' }).click();
+  await p.getByRole('button', { name: '2 columns' }).click();
+  await previewLayout('comfy-result-tiled', false);
+  await p.getByRole('button', { name: 'Restore Media Studio' }).click();
+  await p.setViewportSize({ width: 1920, height: 1080 });
+  await p.getByRole('button', { name: 'Maximize Media Studio' }).click();
+  await previewLayout('comfy-result-wide', true);
+  await p.getByRole('button', { name: 'Gallery', exact: true }).click();
+  await waitForPage('Gallery');
+  const galleryItem = p.locator('.mediaMasonry .mediaTile').first();
+  await galleryItem.waitFor();
+  await shot('comfy-gallery-wide');
+  assert.ok((await galleryItem.boundingBox()).width < 300, 'Wide Gallery should keep thumbnail-sized columns');
+  await p.getByRole('button', { name: 'Queue', exact: true }).click();
+  await waitForPage('Queue');
+  const queueTile = p.getByRole('region', { name: 'Queue' }).locator('.mediaTile').first();
+  await queueTile.waitFor();
+  assert.ok((await queueTile.boundingBox()).width < 240, 'Queue output should leave room for more jobs');
+  await p.getByRole('button', { name: 'Create', exact: true }).click();
+  await waitForPage('Create');
+  assert.equal(await widthInput.inputValue(), '768');
+  await p.getByRole('button', { name: 'Restore Media Studio' }).click();
+  await p.setViewportSize({ width: 390, height: 844 });
+
   await p.getByRole('button', { name: 'Gallery', exact: true }).tap();
   await waitForPage('Gallery');
   await p.locator('.mediaMasonry .mediaTile').first().waitFor();

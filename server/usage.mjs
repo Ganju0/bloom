@@ -1,10 +1,9 @@
 import { execFile as execFileCb, spawn as spawnCb } from 'node:child_process';
 
-const clampPct = (fraction) => {
-  const n = Number(fraction);
-  if (!Number.isFinite(n)) return 0;
-  return Math.round(Math.max(0, Math.min(1, n)) * 100);
-};
+function validUsage(value, max) {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return false;
+  return Number.isFinite(Number(value)) && Number(value) >= 0 && Number(value) <= max;
+}
 
 export function parseAgyUsage(raw) {
   const data = typeof raw === 'string' ? JSON.parse(raw) : raw;
@@ -21,20 +20,22 @@ export function parseAgyUsage(raw) {
   const groups = groupsRaw.map((group) => ({
     name: String(group?.name || 'Models'),
     description: group?.description ? String(group.description) : undefined,
-    buckets: (Array.isArray(group?.buckets) ? group.buckets : []).map((bucket) => ({
-      id: String(bucket?.id || ''),
-      name: String(bucket?.name || bucket?.window || 'Limit'),
-      window: String(bucket?.window || ''),
-      percent: clampPct(bucket?.remaining_fraction),
-      resetTime: bucket?.reset_time ? String(bucket.reset_time) : null,
-      description: bucket?.description ? String(bucket.description) : undefined,
-    })),
+    buckets: (Array.isArray(group?.buckets) ? group.buckets : [])
+      .filter((bucket) => validUsage(bucket?.remaining_fraction, 1))
+      .map((bucket) => ({
+        id: String(bucket?.id || ''),
+        name: String(bucket?.name || bucket?.window || 'Limit'),
+        window: String(bucket?.window || ''),
+        percent: Math.round(Number(bucket.remaining_fraction) * 100),
+        resetTime: bucket?.reset_time ? String(bucket.reset_time) : null,
+        description: bucket?.description ? String(bucket.description) : undefined,
+      })),
   }));
   const primary = groups.find((group) => /gemini/i.test(group.name)) || groups[0];
   const weekly = primary?.buckets.find((bucket) => bucket.window === 'weekly')?.percent;
   const fiveHour = primary?.buckets.find((bucket) => bucket.window === '5h')?.percent;
   return {
-    available: true,
+    available: groups.some((group) => group.buckets.length > 0),
     fetchedAt: Date.now(),
     summary:
       typeof weekly === 'number' || typeof fiveHour === 'number'
@@ -60,9 +61,9 @@ function formatCodexWindowLabel(windowMins, fallback) {
 }
 
 function parseCodexBucket(bucket, fallbackLabel) {
-  if (!bucket || typeof bucket !== 'object') return null;
-  const used = Math.round(Math.max(0, Math.min(100, Number(bucket.usedPercent ?? 0))));
-  const remaining = Math.max(0, Math.min(100, 100 - used));
+  if (!validUsage(bucket?.usedPercent, 100)) return null;
+  const used = Math.round(Number(bucket.usedPercent));
+  const remaining = 100 - used;
   const resetsAt = Number(bucket.resetsAt);
   return {
     label: formatCodexWindowLabel(bucket.windowDurationMins, fallbackLabel),
@@ -79,11 +80,15 @@ export function parseCodexRateLimits(result) {
   if (!result || typeof result !== 'object') {
     return { available: false, fetchedAt: Date.now(), error: 'Codex usage unavailable.', limits: [] };
   }
-  const byId =
+  const entries =
     result.rateLimitsByLimitId && typeof result.rateLimitsByLimitId === 'object'
-      ? Object.values(result.rateLimitsByLimitId)
+      ? Object.entries(result.rateLimitsByLimitId).map(([id, value]) => ({
+          ...value, limitId: value?.limitId || id,
+        }))
       : [];
-  const entries = byId.length ? byId : result.rateLimits ? [result.rateLimits] : [];
+  const primary = result.rateLimits;
+  if (primary && !entries.some((entry) => entry.limitId === (primary.limitId || 'codex')))
+    entries.push(primary);
   const limits = entries
     .map((entry) => {
       const windows = [
@@ -143,7 +148,7 @@ export function fetchCodexUsage(spawn = spawnCb) {
   return new Promise((resolve) => {
     let child;
     try {
-      child = spawn('codex', ['app-server', '--stdio'], { stdio: ['pipe', 'pipe', 'pipe'] });
+      child = spawn('codex', ['app-server'], { stdio: ['pipe', 'pipe', 'pipe'] });
     } catch (error) {
       resolve({
         available: false,
@@ -181,6 +186,9 @@ export function fetchCodexUsage(spawn = spawnCb) {
         limits: [],
       });
     });
+    child.stdin?.on('error', () => {
+      finish({ available: false, fetchedAt: Date.now(), error: 'Codex connection closed.', limits: [] });
+    });
     child.stderr?.on('data', (chunk) => {
       if (stderr.length < 2000) stderr += chunk.toString();
     });
@@ -207,6 +215,7 @@ export function fetchCodexUsage(spawn = spawnCb) {
             return;
           }
           try {
+            child.stdin?.write(JSON.stringify({ method: 'initialized', params: {} }) + '\n');
             child.stdin?.write(
               JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'account/rateLimits/read' }) + '\n',
             );

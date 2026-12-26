@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, usePref, type Connection, type ModelChoice, type PiProposal, type Room, type Tuning } from './api';
 import { Icon } from './ui';
+import './pi-agent.css';
+
+const workspaceLabel = 'Host shell + all rooms, apps, files & notes';
+const newAppLabel = (room: Room) => 'New web app in ' + room.card.name;
 
 type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
 
@@ -93,13 +97,13 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const scrollAreaRef = useRef<HTMLDivElement>(null);
 
   const webAppChoices = useMemo(() => {
-    const list: { key: string; room: string; roomName: string; appId: string; title: string; version: number }[] = [];
+    const list: { key: string; room: string; label: string; appId: string; title: string; version: number }[] = [];
     for (const r of rooms) {
       for (const app of r.vaultApps || []) {
         list.push({
           key: `${r.id}:${app.id}`,
           room: r.id,
-          roomName: r.card.name,
+          label: `${r.card.name} · ${app.title} (v${app.version})`,
           appId: app.id,
           title: app.title,
           version: app.version,
@@ -117,6 +121,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
 
   const attached = useMemo(() => webAppChoices.find((v) => v.key === attachedKey) || null, [webAppChoices, attachedKey]);
 
+  const targetLabel = attached?.label ?? (createRoom ? newAppLabel(createRoom) : workspaceLabel);
   const choice = useMemo(
     () => choices.find((c) => c.id === selectedModelId) || choices.find((c) => c.id === preferred) || choices[0],
     [choices, selectedModelId, preferred],
@@ -341,30 +346,32 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
       </div>
 
       <div className="row piToolbarRow" style={{ flexWrap: 'nowrap', gap: 6 }}>
-        <select
-          aria-label="Target web app or room"
-          value={attachedKey}
-          onChange={(e) => setAttachedKey(e.target.value)}
-          style={{ flex: '1 1 90px', minWidth: 0 }}
-        >
-          <option value="">Host shell + all rooms, apps, files &amp; notes</option>
-          <optgroup label="Focus: create new web app">
-            {orderedRooms.map((r) => (
-              <option key={`create:${r.id}`} value={`create:${r.id}`}>
-                New web app in {r.card.name}
-              </option>
-            ))}
-          </optgroup>
-          {webAppChoices.length > 0 && (
-            <optgroup label="Focus: edit installed web app">
-              {webAppChoices.map((v) => (
-                <option key={v.key} value={v.key}>
-                  {v.roomName} · {v.title} (v{v.version})
-                </option>
+        <div className="piTarget">
+          <div className="piTargetDisplay" aria-hidden="true">
+            <span className="piTargetText">{targetLabel}</span>
+            <Icon name="ChevronDown" size={14} />
+          </div>
+          <select
+            aria-label="Target web app or room"
+            title={targetLabel}
+            value={attachedKey}
+            onChange={(e) => setAttachedKey(e.target.value)}
+          >
+            <option value="">{workspaceLabel}</option>
+            <optgroup label="Focus: create new web app">
+              {orderedRooms.map((r) => (
+                <option key={r.id} value={`create:${r.id}`}>{newAppLabel(r)}</option>
               ))}
             </optgroup>
-          )}
-        </select>
+            {webAppChoices.length > 0 && (
+              <optgroup label="Focus: edit installed web app">
+                {webAppChoices.map((v) => (
+                  <option key={v.key} value={v.key}>{v.label}</option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+        </div>
         {(attached || createRoom) && (
           <button
             type="button"

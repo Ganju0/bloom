@@ -230,23 +230,15 @@ async function runtimeLimits(fetcher, connection, ids, limits, runtime, llamaSwa
   }
 }
 
-function entryThinkingLevels(entry, supported, providerId) {
-  const explicit = normalizeThinkingLevels(
+// A supported parameter name does not establish which values a specific model accepts.
+function entryThinkingLevels(entry) {
+  return normalizeThinkingLevels(
     entry?.reasoning_efforts ||
       entry?.supported_reasoning_efforts ||
       entry?.thinking_levels ||
       entry?.capabilities?.reasoning_efforts ||
       entry?.capabilities?.thinking_levels,
   );
-  if (explicit.length) return explicit;
-  if (Array.isArray(supported)) {
-    if (supported.includes('reasoning_effort') || supported.includes('reasoning')) {
-      return providerId === 'openrouter'
-        ? ['minimal', 'low', 'medium', 'high', 'max']
-        : ['low', 'medium', 'high'];
-    }
-  }
-  return [];
 }
 
 function parseLevelsFromError(text) {
@@ -296,13 +288,7 @@ export async function probeThinkingLevels(fetcher, connection, model) {
       if (Array.isArray(data)) {
         const entry = data.find((e) => e?.id === model);
         if (entry) {
-          const explicit = normalizeThinkingLevels(
-            entry?.reasoning_efforts ||
-              entry?.supported_reasoning_efforts ||
-              entry?.thinking_levels ||
-              entry?.capabilities?.reasoning_efforts ||
-              entry?.capabilities?.thinking_levels,
-          );
+          const explicit = entryThinkingLevels(entry);
           if (explicit.length) {
             return { levels: explicit, source: 'discovered', checkedAt };
           }
@@ -391,7 +377,7 @@ export async function discover(fetcher, connection, allowEmpty = false) {
     const supported = parameterList(entry.supported_parameters);
     if (supported)
       capabilities.set(entry.id, restrictParameters(capabilities.get(entry.id), supported));
-    const levels = entryThinkingLevels(entry, supported, modelProvider(connection, entry.id));
+    const levels = entryThinkingLevels(entry);
     if (levels.length) {
       thinkingLevels.set(entry.id, { levels, source: 'discovered', checkedAt: now });
     }

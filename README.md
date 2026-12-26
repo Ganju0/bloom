@@ -28,7 +28,7 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
 3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
 4. Use **Characters** to load a PNG or JSON card. Use **Chats** to select a branch. Change the persona name or author’s note from the composer menu.
-5. If you have the Ovis bridge running, open **Ovis** to browse Herdr workspaces, read agent chats and respond to prompts. The terminal is available separately. See the LAN access notes below.
+5. Open **Agents** for Codex or Antigravity. Open **Pi Agent** for Bloom's own assistant.
 
 ## Switching models and providers
 
@@ -92,7 +92,28 @@ For a device outside the LAN, open `https://<tailscale-ip>:3003`. To print the t
 
 If the host has several interfaces, select the address printed in the URL and used on the certificate with `BLOOM_LAN_IP=192.168.1.194 ./start.sh`. The bind address stays `0.0.0.0`.
 
-The native Ovis app talks to the local Ovis bridge from Bloom's server and uses Herdr's unix socket for `agent.prompt`. It does not expose Herdr directly to the network beyond Bloom's existing LAN listener, but it does give every Bloom client on the trusted LAN the ability to operate Ovis panes through the host's Ovis token. Keep Bloom on private networks until owner authentication is added.
+## Agents
+
+Sign in to `codex` or `agy` on the host under the same account that runs Bloom. **Agents** runs them on that host. The phone and laptop share the same sessions.
+
+- **Open a conversation.** Open Agents or tap the title of the current conversation. Active work comes first, followed by recent sessions and saved conversations from both providers. Pick a title or opening line. Each row identifies the provider and project. The host can include saved conversations from other project folders. You can browse without a thread ID or typing a folder. In longer lists, filter by title, provider or folder, choose **Saved** to skip Bloom sessions, or tap **Show more conversations**. The sidebar button keeps the list open in a wide window. Selecting a row closes the switcher and opens the conversation in the main pane. Use **‹ Sessions** at the top left (the back arrow on phones) to return to the main list. Switching leaves other jobs running and keeps unsent text in the open window.
+- **Check remaining usage.** The sessions list shows each installed provider’s limits. The open conversation shows its own provider, preferring the selected model’s limits when available. Tap the percentage for the remaining allowance in each window, local reset times and **Refresh**. The list refresh also updates usage. A check needs no prompt. **Limits unavailable** means the account did not return a reading. Context used is separate.
+- **Resume from a terminal.** Finish the turn and exit the original client first. Select the conversation under **Saved conversations**. Refresh the list if you just closed the client. A saved thread can look idle while it is open elsewhere. Bloom cannot attach to a live terminal, transfer its unsent draft or adopt a running external turn.
+- **Start fresh.** Choose **New session**, select the provider and press **Start Codex** or **Start Antigravity**. A blank subfolder uses the displayed project root. Only sending the first message creates a new provider thread and saves the session in Bloom. A draft can load model choices where supported. Antigravity reports its session options after the first send. Unsent drafts are temporary and do not appear on other devices. Agents has no delete action.
+- **Read across projects.** Codex saves history in its host profile, normally `~/.codex`. The original folder is a property of a conversation. On a host with all history enabled, tap a Codex conversation marked **Read only** for a paged view of saved dialogue. Reading leaves the original thread alone. To switch its working folder, exit the original terminal session first and choose **Continue in** with the named project. This resumes the same thread without sending a prompt. Antigravity lists other folders but requires its original folder to be in scope before it can load a session.
+
+Use **Session settings** to rename the conversation or choose a model and reasoning effort when available. Desktop Enter sends, Shift+Enter adds a line. The expanded editor supports Ctrl+Enter or Command+Enter. Stop is next to the title. Retrying means Codex is trying again. Interrupted means work ended without a confirmed outcome, so check the last action before sending anything again. Requests appear above the prompt. Anyone connected to the installation can answer them.
+
+Closing the window leaves the host turn running. Reopen the same session on either device. Unsent drafts stay in the open window. The host retains text, bounded tool previews and session settings in `agents.sqlite` in the Bloom data directory. Back up that file along with the provider’s own session data. Only the provider can resume the underlying run context. If the host restarts, review the last action before continuing. Bloom does not replay a prompt or approval.
+
+**Trusted LAN only.** Agents can operate files and run commands with the provider's host privileges. The working directory selector limits where sessions start. It cannot confine a provider's commands. The installation is shared and password-free. Do not expose it to the public internet. Set `BLOOM_AGENTS=0` to disable these endpoints. Pi host tools have their own controls.
+
+- `BLOOM_AGENT_HISTORY=all` includes saved conversations across folders. To remember that on one host, put the single word `all` in `data/agent-history` in the checkout. The file stays local. Use `BLOOM_AGENT_HISTORY=project` to override it. A clean checkout defaults to project-only history. All connected clients can see the enabled history. Codex lists interactive, unarchived threads across model providers. Internal helper runs stay out of the list.
+- `BLOOM_AGENT_ROOT` selects the working directory for new sessions. It defaults to the checkout with the supplied launchers. To resume work in the parent project itself, use `BLOOM_AGENT_ROOT=.. ./test-bloom.sh --devices`. That also permits starting sessions in its subfolders. Previously imported sessions keep their original absolute working directory. If that directory falls outside the configured root, the saved transcript remains readable.
+- `BLOOM_CODEX_BIN` and `BLOOM_AGY_BIN` override program discovery with absolute executable paths. Bloom checks the host PATH, the user's local bin and the managed Codex installation.
+- `BLOOM_OVIS=1 ./start.sh` temporarily restores the legacy launcher and bridge for existing Herdr panes and remote workspaces. Those controls share the host's Ovis credentials with every permitted Bloom client. By default the Ovis routes return 404 and its pin becomes Agents.
+
+Run `npm run test:matrix -- AGENTS` for the two-window test with scripted providers. No signed-in account is used.
 
 ## Live views
 
@@ -114,6 +135,7 @@ A widget can offer a result with `window.bloom.result(actionId, value)`, using a
 
 - Default database: `~/.bloom-a/bloom.db`. Override the directory with `BLOOM_A_DATA`. Stop the server before copying the entire directory for backup.
 - SQLite stores card originals and edits, chat trees, job checkpoints, notes, game saves and API connections. API keys are stored in plaintext in the local database and excluded from client state. Only connect models you trust with character and chat text.
+- When explicitly enabled, legacy Ovis can keep recent Codex dialogue in this tab’s session storage. When Herdr identifies the terminal and its lifetime, Bloom saves up to 32 text turns or 32,000 characters per pane across eight recent panes. The preview excludes tool records, images, thinking, terminal excerpts and drafts. It can contain private chat text. Reloading the same tab can restore the preview while waiting for live history. Changing the reported session or terminal invalidates it. Clear site data to remove it explicitly. The preview never goes into Diagnostics.
 - Look, pins, tabs, preset selection and the selected Ovis pane are local browser preferences. This browser keeps unsent text and one attached image per chat in IndexedDB for this Bloom address. Branches share the draft. Reloading restores it without sending it. Clear the text and remove the attachment to discard it. Clearing site data also removes saved drafts. Minimized applications stay mounted within the room.
 - A running generation belongs to the server. Closing the browser leaves it running. A page that reconnects can replay missed updates. The server keeps up to 256 events or 2 MiB in memory. Opening a fresh page, missing more than that or reconnecting after a restart loads current state from SQLite.
 - Stop reply cancels one generation. Hard Stop cancels all current generations, including title and summary requests. Bloom releases the chat and ignores late data even if a provider keeps computing.
@@ -176,6 +198,37 @@ For a fresh development machine run `npm install` and `npx playwright install fi
 
 `npm run test:reconnect` uses two Firefox sessions, a temporary LAN HTTPS port, a disposable database and a simulated model. It exercises native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Test screen lock and wake on the physical phone separately.
 
+Use `npm run test:matrix` for the public browser suite, or `npm run test:matrix -- SETTINGS PI SAFE_AREA` for selected cases. Each gets a fresh process and a separate log and screenshot folder. Set `BLOOM_TEST_BROWSER=firefox,chromium,webkit` for multiple installed engines and `BLOOM_TEST_WORKERS=3` for concurrent functional checks. Typing and streaming benchmarks run alone. See the [cleanup checkpoint](docs/CLEANUP-SPRINT.md) for current results, limits and device checks.
+
+### Test on a phone, tablet or laptop
+
+Use `./test-bloom.sh --devices` **in place of** the normal server command. From Herdr you can use `BLOOM_DIAGNOSTICS=1 ./start-herdr.sh`. Open the usual HTTPS address, reload and choose **Home → Diagnostics** on a phone or **Apps → Diagnostics** on desktop. This uses your existing data and the usual private LAN access. This launch automatically saves completed checks, keyboard measurements, feedback and finished recordings to the host. A normal restart disables uploads. For a download-only check on a normal launch, add `?diagnostics=1` to the URL. That shortcut has no host results or timed stream.
+
+1. **Run checks** with the app visible. Check bar height, space below, reachable controls, overflow and scroll with and without blur. A phone should show a 34 px bar and five reachable controls. Report any visible gap separately. Three small updates leave the server over 400 ms. Arrival together can indicate buffering. No model runs.
+2. Type a short sample, then dismiss the keyboard. Check for a hidden input or a jump. Input p95 is the delay to the next animation frame for 95% of samples. It does not measure physical screen response.
+3. **Start recording** and reproduce the problem. Try Agents session changes, background and return, or reading during a long reply. Finish within a minute of the incident from **Recents** on phone, **Apps** on desktop or Diagnostics. A normal refresh finishes the recording and restores the last report in this tab. Abrupt browser termination can lose an active recording.
+4. **Saved** and a short code confirm the report arrived in `data/diagnostic-runs/devices/`. **View report** lets you label a symptom and review measurements. Changes update the same receipt. Another run or a second recording starts a new report. During **Retrying**, keep this tab open. Pending reports survive refresh while tab storage is available and retry automatically. **Download JSON** keeps a copy on the device. **Clear results** drops the current local report and cancels pending retries for it. Previously saved host files remain.
+5. **Only on this device** appears in download-only mode. These measurements stay separate even if the host later enables uploads. The recorder reports input handler time separately from time to the next frame callback. Browsers with long task support also report the count and longest duration.
+
+The trace is opt-in and holds the last minute, capped at 1,024 events. It records timings and categories such as app switches, Ovis fallback, input, reply changes, focus, viewport size, connectivity and errors. It excludes typed text, messages, file and pane names, URLs, keys, screenshots and error text. For Ovis, the last value on a transcript event counts received turns. A reply frame event indicates an observed UI mutation and counts the stream’s direct child elements. It cannot prove the content was correct or visible. On the private LAN any connected Bloom client can submit measurements while the host option is enabled. The browser has no command to run the host suite.
+
+### Run checks on the host
+
+```sh
+./test-bloom.sh --checks
+./test-bloom.sh --matrix DEVICE SAFE_AREA CODEX --browsers firefox
+./test-bloom.sh --all
+```
+
+The first command builds, type-checks and runs unit tests in a temporary copy. The last adds the public Firefox, Chromium and WebKit scenarios and a disposable native HTTPS reconnect test. Install the desired browsers and their system dependencies on that host. Exit 0 means passed, 1 means failed and 2 means blocked or invalid options. Diagnostics → Host tests shows the latest summary. Read `data/diagnostic-runs/latest.json` for individual reasons. Use `npm run test:matrix` directly when you want to keep screenshots and logs.
+
+Live checks require separate flags even with `--all`. Replace both example values with the private endpoint and exact loaded model ID. The model receives synthetic requests for a reply, Notes read and write, and a Canvas edit in disposable rooms. The runner verifies saved results. It does not run generated HTML. `--llama-swap` checks residency before each request. Use `--confirm-loaded` only for a direct server whose load status you already checked. `--comfy` only reads system status. See `./test-bloom.sh --help` for filtering, timeouts and optional credentials.
+
+```sh
+./test-bloom.sh --live --endpoint http://127.0.0.1:5000/v1 --model EXACT_ID --llama-swap --repeat 3
+./test-bloom.sh --comfy http://127.0.0.1:8189
+```
+
 ### Environment variables and browser test flags
 
 Optional runtime environment variables:
@@ -209,4 +262,4 @@ See [the build plan](docs/ROADMAP.md) and [menu map](docs/MENU-PARITY.md).
 
 ## Review pull requests
 
-Run `./fetch-prs.sh` from this checkout. It uses Git, GitHub CLI and jq to fetch open pull requests, including drafts, without switching branches or merging. Review `origin/pr/NUMBER` locally. The latest successful review directory is listed in `data/pr-review/latest.txt`. Its `open.json` contains descriptions and exact revisions. Each numbered diff compares a PR with its own base from their common ancestor. With Node available, a successful metadata fetch also updates **Pull requests.html** in Project Plan. The report marks shared paths for review. It does not check merge conflicts or run PR code. If metadata is unavailable, the script falls back to Git alone, which can also return closed PRs.
+Run `./fetch-prs.sh` from this checkout. It uses Git, GitHub CLI and jq to fetch open pull requests, including drafts, without switching branches or merging. Review `origin/pr/NUMBER` locally. The latest successful review directory is listed in `data/pr-review/latest.txt`. Its `open.json` contains descriptions and exact revisions. When issue lookup succeeds, `issues.json` includes open issue reports with PRs filtered out. Project Plan lists their numbers and titles. An unavailable issue list is marked separately. Each numbered diff compares a PR with its own base from their common ancestor. With Node available, a successful metadata fetch also updates **Pull requests.html** in Project Plan. The report marks shared paths for review. It does not check merge conflicts or run PR code. If metadata is unavailable, the script falls back to Git alone, which can also return closed PRs.

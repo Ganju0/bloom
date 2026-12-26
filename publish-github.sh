@@ -37,7 +37,7 @@ command -v node >/dev/null && node -e 'const [M,m]=process.versions.node.split("
 # First release and later updates share the same release paths.
 files=(
   .gitignore AGENTS.md README.md package.json tsconfig.json build.mjs build-manifest.json plan-html.mjs
-  start.sh start-herdr.sh publish-github.sh fetch-prs.sh
+  start.sh start-herdr.sh test-bloom.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
   src/*.{ts,tsx,css,mjs} server/*.mjs server/starters.json scripts/*.mjs
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}

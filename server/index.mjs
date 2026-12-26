@@ -1,6 +1,7 @@
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
 import { canvasBridge, extractCanvasHtml } from './canvas.mjs';
+import { deviceDiagnostics, devicePulse } from './device-diagnostics.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
 import { encodeCardPng } from './cards.mjs';
@@ -14,6 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
 import { eventStream } from './events.mjs';
+import { createAgents } from './agents.mjs';
 import { createOvisBridge } from './ovis.mjs';
 import { createLlamaSwapBridge } from './llamaswap.mjs';
 
@@ -51,7 +53,8 @@ export function app({
   starters,
   fetcher,
   reports,
-  ovis,
+  diagnostics = false,
+  ovis, agentOptions,
 } = {}) {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const events = eventStream();
@@ -61,9 +64,11 @@ export function app({
     changed: events.changed,
     directory,
   });
+  const devices = diagnostics ? deviceDiagnostics(typeof diagnostics === 'string' ? diagnostics : undefined) : null;
   const documents = planDocuments(directory, events.changed, reports);
   const fonts = fontLibrary(directory, events.changed);
-  const ovisBridge = ovis || createOvisBridge();
+  const ovisBridge = ovis || (process.env.BLOOM_OVIS==='1' ? createOvisBridge() : null);
+  const agents = process.env.BLOOM_AGENTS==='0' ? null : createAgents(directory,agentOptions);
   const llamaSwap = createLlamaSwapBridge({
     getConnections: core.llamaSwapConnections,
     onModelReady: core.probeLlamaSwap,
@@ -175,6 +180,48 @@ else ready();
         const media = await core.openMedia(embedded[2],embedded[1]);
         if (!media) return json({error:'Media unavailable.'},404);
         return await sendMedia(req,res,media,{cache:false});
+      }
+      if (path.startsWith('/api/ovis/') && !ovisBridge) return json({error:'Ovis is retired.'},404);
+      if (path.startsWith('/api/agents/')) {
+        if (!agents) return json({error:'Agents disabled by the host.'},404);
+        const {origin,host}=req.headers;
+        if (req.headers['x-bloom']!=='1' || (origin && origin!=='https://'+host) ||
+            (req.headers['sec-fetch-site'] && req.headers['sec-fetch-site']!=='same-origin'))
+          return json({error:'Use the Bloom client.'},403);
+        if (req.method==='GET' && path==='/api/agents/sync') {
+          const snapshot=await agents.sync(Object.fromEntries(url.searchParams),res);
+          if (!res.destroyed) return json(snapshot);
+          return;
+        }
+        if (req.method!=='POST') return json({error:'Method not allowed.'},405);
+        const chunks=[];
+        let size=0;
+        for await (const chunk of req) {
+          if ((size+=chunk.length)>512000) return json({error:'Prompt too long.'},413);
+          chunks.push(chunk);
+        }
+        return json(await agents.action(path.slice('/api/agents/'.length),JSON.parse(Buffer.concat(chunks).toString())));
+      }
+      if (path === '/api/device-checks') {
+        if (!devices) return json({error:'Device reports disabled.'},404);
+        if (req.method === 'GET') {
+          if (url.search === '?pulse') return devicePulse(res);
+          if (url.search === '?ping') return json({ok:true});
+          return json({host: devices.host()});
+        }
+        if (req.method !== 'POST') return json({error:'Method not allowed'},405);
+        if (req.headers['x-bloom'] !== '1') return json({error:'Use the Bloom client.'},403);
+        const parts = [];
+        let size = 0;
+        for await (const chunk of req) {
+          if ((size += chunk.length) > 65536) return json({error:'Report too large.'},413);
+          parts.push(chunk);
+        }
+        let body;
+        try { body = JSON.parse(Buffer.concat(parts).toString('utf8')); }
+        catch { return json({error:'Invalid report.'},400); }
+        const result = devices.save(body);
+        return result.retry ? json({error:'Try again shortly.'},429) : json(result);
       }
       if (req.method === 'POST' && path.startsWith('/api/')) {
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
@@ -493,7 +540,13 @@ else ready();
         '.txt': 'text/plain',
       }[extname(name)];
       if (!mime || !/^[\w.-]+$/.test(name)) return json({ error: 'Not found' }, 404);
-      const bytes = readFileSync(new URL('../public/' + name, import.meta.url));
+      let bytes = readFileSync(new URL('../public/' + name, import.meta.url));
+      if (ovisBridge && name === 'index.html') {
+        bytes = Buffer.from(injectHead(bytes,'<meta name="bloom-legacy-ovis" content="enabled">'));
+      }
+      if (devices && name === 'index.html') {
+        bytes = Buffer.from(bytes.toString('utf8').replace('<head>', '<head><meta name="bloom-diagnostics" content="enabled">'));
+      }
       res.writeHead(200, {
         'Content-Type': mime,
         'Content-Security-Policy':
@@ -503,7 +556,7 @@ else ready();
     } catch (e) {
       json(
         { error: e.code === 'ENOENT' ? 'Not found' : e.message },
-        e.code === 'ENOENT' ? 404 : (e.code === 'FILE_CONFLICT' || e.code === 'WORLD_SAVE_CONFLICT') ? 409 : 400,
+        e.code === 'ENOENT' ? 404 : (e.code === 'AGENT_CONFLICT' || e.code === 'FILE_CONFLICT' || e.code === 'WORLD_SAVE_CONFLICT') ? 409 : 400,
       );
     }
   }
@@ -511,6 +564,7 @@ else ready();
     handle,
     core,
     close: async () => {
+      agents?.close();
       llamaSwap.close();
       events.close();
       await core.close();
@@ -524,7 +578,9 @@ export async function start({
 } = {}) {
   const port = Number(process.env.PORT || 3003);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const service = app({ directory });
+  const historyFile=new URL('../data/agent-history',import.meta.url);
+  const history=process.env.BLOOM_AGENT_HISTORY??(existsSync(historyFile)?readFileSync(historyFile,'utf8').trim():'project');
+  const service = app({ directory, diagnostics: process.env.BLOOM_DIAGNOSTICS === '1',agentOptions:{history} });
   let server;
   let bootRefreshTimer;
   let catalogTimer;
@@ -555,6 +611,8 @@ export async function start({
     catalogTimer = setInterval(autoSync, 30000);
     catalogTimer.unref();
     lan.describe(server.address().port);
+    if (history==='all' && process.env.BLOOM_AGENTS!=='0') console.log('Agents • Saved history across folders is visible to connected devices.');
+    if (process.env.BLOOM_DIAGNOSTICS === '1') console.log('Device reports enabled. Open Home or Apps → Diagnostics.');
     for (const name of ['SIGTERM', 'SIGINT']) process.once(name, shutdown);
   } catch (e) {
     await shutdown();

@@ -56,6 +56,7 @@ import {
   titlePrompt,
   suggestedTitle,
   draftPrompt,
+  promptEffort,
   fallbackContext,
   providerMessages,
   recentPrompts,
@@ -3994,7 +3995,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         conversation: p.options?.conversation !== false,
         memories: p.options?.memories !== false,
         appearance: p.options?.appearance !== false,
-        apps: p.options?.apps !== false,
+        apps: p.options?.conversation !== false && p.options?.apps !== false,
       };
       const extraIds = Array.isArray(p.extraMembers)
         ? [...new Set(p.extraMembers.filter((x) => typeof x === 'string' && x.trim() && x !== sourceRoomId))]
@@ -4925,7 +4926,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'eventRuleTick') {
       result = eventRules.tickTimers(p.now);
     } else if (type === 'assistantAsk') {
-      const chatRow = p.chat ? one('SELECT id, leaf FROM chats WHERE id=?', p.chat) : null;
+      const chatRow = p.chat ? one(
+        `SELECT c.id, c.leaf, v.id AS contextId, i.depth,
+          CASE WHEN json_valid(v.data) THEN json_array_length(v.data, '$.summaries') END AS summaryCount
+         FROM chats c LEFT JOIN instructions i ON i.chat=c.id
+         LEFT JOIN turn_context t ON t.turn=c.leaf
+         LEFT JOIN context_versions v ON v.id=t.revision AND v.chat=c.id
+         WHERE c.id=?`,
+        p.chat,
+      ) : null;
       let branchMeta = null;
       if (chatRow) {
         let turnCount = 0;
@@ -4942,25 +4951,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           );
           turnCount = Number(cntRow?.n || 0);
         }
-        const ctxRow = chatRow.leaf
-          ? one(
-              'SELECT v.data FROM turn_context t JOIN context_versions v ON v.id=t.revision WHERE t.turn=? AND v.chat=?',
-              chatRow.leaf,
-              chatRow.id,
-            )
-          : null;
-        let summaryCount = 0;
-        if (ctxRow?.data) {
-          try {
-            const parsed = JSON.parse(ctxRow.data);
-            if (Array.isArray(parsed.summaries)) summaryCount = parsed.summaries.length;
-          } catch {}
-        }
         branchMeta = {
           chatId: chatRow.id,
-          leaf: chatRow.leaf || null,
+          leaf: chatRow.leaf,
+          contextId: chatRow.contextId,
+          initialDepth: chatRow.depth ?? 4,
           turnCount,
-          summaryCount,
+          summaryCount: chatRow.summaryCount ?? 0,
         };
       }
       result = answerAssistantQuestion({
@@ -4978,14 +4975,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     } else if (type === 'assistantApplyProposal') {
       ensure(p.chat, 'Chat required.');
       const chat = getChat(p.chat);
-      ensure(chat, 'Chat not found.');
-      const currentLeaf = chat.leaf || null;
-      ensure(
-        p.leaf === currentLeaf,
-        'This branch changed since the proposal was made. Ask again on the current branch.',
-      );
+      checkBranchVersion(chat, p);
       const kind = clean(p.proposalKind, 60);
       if (kind === 'set_note_depth') {
+        // Before the first turn, setContext updates the baseline without creating a revision.
+        if (!chat.leaf) ensure(p.params?.expectedDepth === (chat.depth ?? 4),
+          'This branch changed since the proposal was made. Ask again on the current branch.');
         const depth = p.params?.depth;
         ensure(
           typeof depth === 'number' && Number.isInteger(depth) && depth >= 0 && depth <= 100,
@@ -5025,21 +5020,26 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           const extEffects = gs?.extensionEffects?.length
             ? gs.extensionEffects
             : gs?.settings?.extensionEffects;
-          const withExt = (rep) =>
-            rep && extEffects?.length ? { ...rep, extensionEffects: extEffects } : rep;
+          // Each comparison candidate has its own wire parameters, even when
+          // its prompt uses a shared frozen transcript.
+          const withSettings = (report) => !report || report.unavailable ? report : {
+            ...report,
+            ...promptEffort(gs?.params ?? gs?.settings?.params),
+            ...(extEffects?.length && { extensionEffects: extEffects }),
+          };
           const saved = one(`SELECT i.test,i.data FROM comparison_inputs i
             JOIN comparison_sets s ON s.id=i.test WHERE i.job=? AND s.chat=?`, p.job, chat.id);
           if (saved) {
             const group = tests.get(chat.id, saved.test);
-            return withExt(comparisonReport(group.frozen, JSON.parse(saved.data)));
+            return withSettings(comparisonReport(group.frozen, JSON.parse(saved.data)));
           }
           const job = one('SELECT target,mode FROM jobs WHERE id=? AND chat=?', p.job, chat.id);
-          if (job?.mode === 'compare' && job.target) return withExt(prompts.get(p.job));
+          if (job?.mode === 'compare' && job.target) return withSettings(prompts.get(p.job));
           ensure(
             path.some((turn) => turn.id === job?.target),
             'Choose a reply on the selected branch.',
           );
-          return withExt(prompts.get(p.job));
+          return withSettings(prompts.get(p.job));
         }
         if (p.edits !== undefined) {
           const edits = validateEdits(chat, path, p);
@@ -5065,14 +5065,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             speakerModelFallback = resolvedMember.fallback;
           }
         }
-        const selected = inspectProfile?.connection && one('SELECT provider,capabilities,runtime ' + connections + ' WHERE id=?', inspectProfile.connection);
-        const caps = selected && modelCatalog(selected).capabilities || {};
+        const selected = inspectProfile?.connection && one(
+          'SELECT provider,capabilities,runtime,url,router,models ' + connections + ' WHERE id=?', inspectProfile.connection,
+        );
+        const catalog = selected ? modelCatalog(selected) : {};
+        const caps = catalog.capabilities || {};
+        const supported = Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined;
+        const engine = selected && JSON.parse(selected.models).includes(inspectProfile.model)
+          ? modelProvider({ ...selected, ...catalog }, inspectProfile.model) : null;
+        const params = engine ? parameters(engine, inspectProfile.params || {}, false, supported) : undefined;
         const inspectView = views.access(chat);
         const inspectHasCanvas = path.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
         const preview = isGroupRoom
           ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
           : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-              Object.hasOwn(caps, inspectProfile?.model) ? caps[inspectProfile.model] : undefined, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
+              supported, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
         const draftReport = draftPrompt(
           getRoom(chat.room).card,
           withBooks(chat),
@@ -5097,8 +5104,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         if (!extPaused && activeExts.length && inspectProfile) {
           const previewTurn = prepareTurnRequest({
             profile: inspectProfile,
-            engine: inspectProfile.provider || selected?.provider || 'compatible',
-            supported: Object.hasOwn(caps, p.profile?.model) ? caps[p.profile.model] : undefined,
+            engine: engine || 'compatible',
+            supported,
             mode: 'send',
             activeExtensions: activeExts,
             paused: false,
@@ -5106,7 +5113,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
           });
           if (previewTurn.extensionEffects.length) draftReport.extensionEffects = previewTurn.extensionEffects;
         }
-        return speakerModelFallback ? { ...draftReport, speakerModelFallback: true } : draftReport;
+        return {
+          ...draftReport,
+          ...promptEffort(params),
+          ...(speakerModelFallback && { speakerModelFallback: true }),
+        };
       }
       if (type === 'chatExtension') {
         const list = transaction(() => extensions.configure(chat, p));

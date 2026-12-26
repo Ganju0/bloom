@@ -28,7 +28,6 @@
   flex-direction: column;
   gap: 6px;
   padding: 8px;
-  padding-bottom: max(8px, env(safe-area-inset-bottom, 0px));
   border-radius: 12px;
   background: var(--paper, #17141d);
   border: 1px solid var(--line);
@@ -133,7 +132,6 @@
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
-.mediaMasonry { column-width: 150px; }
 .mediaSlot {
   padding: calc(10px * var(--ui, 1));
   border-radius: 10px;
@@ -501,11 +499,37 @@
   padding-bottom: 0;
   scroll-padding-bottom: 76px;
 }
-.mediaStudio .page[aria-label='Create'] > .stack {
-  padding-bottom: 0;
-}
-.mediaStudio .page[aria-label='Create'] > .stack > .hordePreview {
-  padding-bottom: 10px;
+/* Keep one continuous form and one scrollport for phone and tiled windows. */
+.mediaCreate > .mediaControls { display: contents; }
+.mediaCreate > .hordePreview { padding-bottom: 10px; }
+.desktop .mediaStudio .page { container: studio / inline-size; }
+.desktop .mediaStudio .page[aria-label='Create'] { container-type: size; }
+@container studio (min-width: 640px) {
+  .desktop .mediaStudio .mediaCreate:has(> .hordePreview) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    gap: 16px;
+  }
+  .mediaCreate > .mediaControls {
+    display: flex;
+    gap: 6px;
+  }
+  .mediaCreate > .hordePreview {
+    position: sticky;
+    top: 0;
+    align-self: start;
+    max-height: 100cqh;
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+  .mediaCreate .mediaTile :is(img, video) {
+    max-height: calc(100cqh - 44px);
+    object-fit: contain;
+  }
+  .mediaMasonry { columns: auto 192px; }
+  .mediaStudio .page[aria-label='Queue'] .mediaPreviewGrid {
+    grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
+  }
 }
 .phone .mediaStudio .page .libraryActions button {
   min-width: 36px;

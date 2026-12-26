@@ -1,0 +1,57 @@
+.piAgentRoot { container: pi / inline-size; }
+.piTarget {
+  flex: 1 1 90px;
+  min-width: 0;
+}
+.piTargetDisplay { display: none; }
+
+@container pi (max-width: 480px) {
+  /* A closed select cannot wrap. Keep the native control over its visible value
+     so touch, keyboard and assistive technology still use the same picker. */
+  .piTarget {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    max-height: calc(6lh + 10px);
+    overflow-y: auto;
+    border-radius: 8px;
+  }
+  .piTargetDisplay,
+  .piTarget select {
+    grid-area: 1 / 1;
+    min-height: 44px;
+  }
+  .piTargetDisplay {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    padding: 4px 8px;
+    background: #090b124a;
+    border: 1px solid var(--line);
+    border-radius: inherit;
+    overflow-wrap: anywhere;
+  }
+  .piTargetDisplay svg {
+    position: sticky;
+    top: 12px;
+    bottom: 12px;
+  }
+  .piTarget select {
+    opacity: 0;
+    align-self: stretch;
+    cursor: pointer;
+  }
+  .piTarget:focus-within {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .piAgentRoot .piModeSwitch {
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 6px;
+  }
+}
+
+@media (max-height: 520px) {
+  .piTarget { max-height: max(44px, calc(2lh + 10px)); }
+}

@@ -5,6 +5,7 @@ import { effectivePath, summarizedPath, evaluateContextRules } from './context.m
 import { effectiveMemoryPrompt, memoryTools } from './memory.mjs';
 import { comfyTools } from './comfy.mjs';
 import { hordeTools } from './horde.mjs';
+import { THINKING_LEVELS } from './providers.mjs';
 
 // Per model and per explicit regeneration request, never a multiplier on Send.
 export const maxRegens = 100;
@@ -179,6 +180,13 @@ export function expand(text, name, user, options = {}) {
 }
 
 export const fallbackContext = 16384;
+
+// Read only provider-shaped parameters. A budget or an absent setting does
+// not imply a named effort. Ollama uses the literal "none" to turn it off.
+export function promptEffort(params) {
+  const value = params?.reasoning_effort ?? params?.reasoning?.effort;
+  return THINKING_LEVELS.includes(value) || value === 'none' ? { reasoningEffort: value } : {};
+}
 
 export function draftPrompt(
   card,

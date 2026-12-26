@@ -155,3 +155,37 @@ test('Canvas save mutations reject off-path sibling turns when leaf is omitted a
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('Codex pane continuity tracks instance and session changes without passing raw handles to Bloom', async () => {
+  const pane={pane_id:'p1',agent:'codex',terminal_id:'terminal-id',
+    agent_session:{agent:'codex',kind:'path',value:'/private/thread.jsonl'}};
+  const snapshot={panes:[pane],herdr_lifetime:'private-lifetime'};
+  const bridge=createOvisBridge({
+    settings:()=>({url:'https://ovis.invalid',token:'example'}),
+    fetch:async()=>Response.json({snapshot}),
+  });
+  async function marker() {
+    const read=mockReqRes('GET','/api/ovis/session');
+    await bridge.handle(read.req,read.res,new URL('https://example.invalid/api/ovis/session'));
+    const {json}=read.result();
+    assert.doesNotMatch(JSON.stringify(json),/private|terminal-id/);
+    return json.panes[0].codexScope;
+  }
+  const first=await marker();
+  assert.ok(first);
+  pane.revision=100;
+  assert.equal(await marker(),first);
+  pane.agent_session.value='/private/other.jsonl';
+  assert.notEqual(await marker(),first);
+  pane.agent_session.value='/private/thread.jsonl';
+  snapshot.herdr_lifetime='other-lifetime';
+  assert.notEqual(await marker(),first);
+  snapshot.herdr_lifetime='private-lifetime';
+  pane.terminal_id='replacement';
+  assert.notEqual(await marker(),first);
+  pane.agent='omp';
+  assert.equal(await marker(),null);
+  pane.agent='codex';
+  delete snapshot.herdr_lifetime;
+  assert.equal(await marker(),null);
+});

@@ -98,6 +98,7 @@ export function Switch({
   icon,
   detail,
   nested,
+  disabled,
 }: {
   label: string;
   checked: boolean;
@@ -105,12 +106,14 @@ export function Switch({
   icon?: string;
   detail?: string;
   nested?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <button
       className={nested ? 'settingRow nested' : 'settingRow'}
       type="button"
       role="switch"
+      disabled={disabled}
       aria-checked={checked}
       aria-label={label}
       onClick={() => change(!checked)}
@@ -182,6 +185,7 @@ export function FindList<T>({
   extract,
   row,
   continuous = false,
+  position,
   onQuery,
   matchAction,
   current,
@@ -191,11 +195,12 @@ export function FindList<T>({
   extract: (t: T, i: number) => string;
   row: (t: T, i: number) => ReactNode;
   continuous?: boolean;
+  position?: React.RefObject<{query: string; scroll: number}>;
   onQuery?: (query: string) => void;
   matchAction?: (matches: T[], query: string) => ReactNode;
   current?: { index: number; number: number; reveal?: () => void };
 }) {
-  const [query, set] = useState('');
+  const [query, set] = useState(() => position?.current.query ?? '');
   const first = current?.index;
   const matches = items
     .map((item, i) => ({ item, i }))
@@ -206,14 +211,17 @@ export function FindList<T>({
     query ? 0 : first,
   );
   const results = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    if (!position) return;
+    const list = results.current!;
+    list.scrollTop = position.current.scroll;
+    return () => { position.current.scroll = list.scrollTop; };
+  }, [position]);
   const focusCurrent = useRef(false);
   useLayoutEffect(() => {
     if (first == null) return;
     const list = results.current!;
-    if (query) {
-      list.scrollTop = 0;
-      return;
-    }
+    if (query) return;
     const selected = list.querySelector<HTMLElement>('button[aria-pressed=true]');
     if (!selected) return;
     if (focusCurrent.current) {
@@ -249,8 +257,10 @@ export function FindList<T>({
             value={query}
             onChange={(e) => {
               const value = e.target.value;
+              if (results.current) results.current.scrollTop = 0;
               reset();
               if (!value) current?.reveal?.();
+              if (position) position.current.query = value;
               onQuery?.(value);
               set(value);
             }}
@@ -409,7 +419,7 @@ export function Settings({
     access.character.diagnosticDisclosures ??
     (access.diagnostics?.disclosures || []).filter((d) => d.room === access.character.id);
   return (
-    <Pages labels={['AI Access', 'Apps & Jobs', 'Theme', 'System & Media']}>
+    <Pages labels={['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults']}>
       <AppPermissions key={access.chat.id} access={access} />
       <div className="stack">
         <InstalledAppsManager
@@ -516,6 +526,7 @@ export function Settings({
             checked={prefs.reduced}
             change={(reduced) => save({ ...prefs, reduced })}
           />
+          <LinkRow icon="Image" label="Wallpaper" run={() => open('wallpaper')} />
           <LinkRow
             icon="Palette"
             label="Chat appearance"
@@ -524,12 +535,8 @@ export function Settings({
           />
         </div>
       </div>
-      <div className="stack">
-        <div className="group">
-          <LinkRow icon="Cpu" label="Model manager" run={() => open('models')} />
-          <LinkRow icon="Image" label="Wallpaper" run={() => open('wallpaper')} />
-          <LinkRow icon="Activity" label="System monitor" run={() => open('system')} />
-        </div>
+      <div className="stack chatDefaults">
+        <h3>All characters on this device</h3>
         <div className="stack compact pageSizeSetting">
           <label>
             Message page size
@@ -545,7 +552,7 @@ export function Settings({
               <option value={200}>200 messages</option>
             </select>
           </label>
-          <small>Messages loaded per page from the server. Lower values use less memory on long chats.</small>
+          <small>Smaller pages use less memory in long chats.</small>
         </div>
         <form
           className="stack"
@@ -561,7 +568,6 @@ export function Settings({
             setSaved(true);
           }}
         >
-          <h3>All characters on this device</h3>
           <label>
             System instructions
             <textarea name="instructions" rows={4} defaultValue={prefs.instructions} />

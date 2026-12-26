@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -8,6 +8,10 @@ const escape = (text) =>
 export function prReport(folder) {
   const read = (name) => readFileSync(join(folder, name), 'utf8');
   const pulls = JSON.parse(read('open.json'));
+  const issues = existsSync(join(folder, 'issues.json')) ? JSON.parse(read('issues.json')) : null;
+  const issueSummary = issues ? `<details open><summary>Open issues · ${issues.length}</summary>
+    <ul>${issues.map(issue => '<li>#' + escape(issue.number) + ' · ' + escape(issue.title) + '</li>').join('')}</ul>
+    </details>` : '<p>Issue list unavailable for this fetch.</p>';
   const paths = new Map();
   const sections = pulls.map((pr) => {
     const n = pr.number;
@@ -38,6 +42,7 @@ export function prReport(folder) {
   summary{cursor:pointer;padding:10px 0}pre,.body{white-space:pre-wrap}ul{padding-left:20px}
   </style><body><small>Automated summary · ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC</small>
   <h1>${pulls.length} open pull request${pulls.length === 1 ? '' : 's'}</h1>
+  ${issueSummary}
   <p>${shared.length ? 'Several requests touch the same files. Review those changes together before deciding merge order.' : 'No overlapping file paths in this snapshot.'} Merge conflicts and behavior still need review.</p>
   ${
     shared.length

@@ -92,12 +92,12 @@ select,
   overflow: hidden;
 }
 main.phone .popupAssistantDialog {
-  top: 30px;
+  top: calc(30px + var(--safe-top));
   bottom: auto;
-  left: 8px;
-  right: 8px;
+  left: calc(8px + var(--safe-left));
+  right: calc(8px + var(--safe-right));
   width: auto;
-  max-height: min(420px, calc(var(--phone-height, 100dvh) - 72px));
+  max-height: min(420px, calc(var(--usable-height) - 72px - var(--safe-top)));
 }
 .popupAssistantHead {
   display: flex;
@@ -1875,10 +1875,20 @@ article.card.user,
   overflow-wrap: anywhere;
 }
 @media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
+  main.phone {
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-right: env(safe-area-inset-right, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+    --safe-left: env(safe-area-inset-left, 0px);
+    /* The browser fits the bottom edge. Subtracting the inset again exposes
+       the root below navigation. --phone-height already accounts for the keyboard. */
+    --usable-height: var(--phone-height, 100dvh);
+    height: var(--usable-height);
+  }
   nav.mobile {
     display: grid;
     grid-template-columns: repeat(5, 1fr);
-    padding: 0 4px;
+    padding: 0 max(4px, var(--safe-right)) 0 max(4px, var(--safe-left));
   }
   .mobile button {
     height: 28px;
@@ -1890,7 +1900,6 @@ article.card.user,
     height: 17px;
   }
   .windows {
-    height: calc(100dvh - 34px);
     z-index: 1;
   }
   .window {
@@ -1902,10 +1911,8 @@ article.card.user,
     transition: height 0.18s;
   }
   .panes {
-    inset: auto 0 34px;
-    width: 100%;
+    width: auto;
     max-width: none;
-    height: calc(100dvh - 34px);
     align-items: end;
     z-index: 2;
     pointer-events: none;
@@ -1976,8 +1983,8 @@ article.card.user,
     place-items: center;
   }
   .homegrid {
-    inset: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-      calc(34px + var(--sheet-height, 100%)) max(10px, env(safe-area-inset-left));
+    inset: max(10px, var(--safe-top)) max(10px, var(--safe-right))
+      calc(var(--taskbar-h) + var(--sheet-height, 100%)) max(10px, var(--safe-left));
     display: flex;
     flex-direction: column;
     width: auto;
@@ -2016,7 +2023,7 @@ article.card.user,
       inset 0 1px 0 #fff2;
   }
   .phone .launcher {
-    inset: 0 0 34px;
+    inset: var(--safe-top) var(--safe-right) var(--taskbar-h) var(--safe-left);
     align-items: end;
     padding-bottom: 10px;
   }
@@ -2138,24 +2145,25 @@ main[data-game-fullscreen='true'] :is(.panes, .windows, .homegrid, nav) {
   min-width: 0;
 }
 @media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
-  main.phone {
-    height: var(--phone-height, 100dvh);
-  }
   .phone .windows,
   .phone .panes {
-    height: calc(var(--phone-height, 100dvh) - 34px);
+    inset: var(--safe-top) var(--safe-right) var(--taskbar-h) var(--safe-left);
+    height: auto;
   }
   .phone .shade {
     position: absolute;
   }
+  .phone .shade:not(.launcher) {
+    inset: var(--safe-top) var(--safe-right) 0 var(--safe-left);
+  }
   .phone .pop {
-    max-height: calc(var(--phone-height, 100dvh) - 70px);
+    max-height: calc(var(--usable-height) - 70px - var(--safe-top));
   }
   .phone .top {
     padding-top: 30px;
   }
   .phone .top .pop {
-    max-height: min(46dvh, calc(var(--phone-height, 100dvh) - 96px));
+    max-height: min(46dvh, calc(var(--usable-height) - 96px));
   }
   .phone .window:has(> .interior > .ovisPages) > header {
     display: none;
@@ -2166,8 +2174,12 @@ main[data-game-fullscreen='true'] :is(.panes, .windows, .homegrid, nav) {
     font-size: calc(12.5px * var(--ui, 1));
     padding: 0 4px;
   }
-  .phone .interior .ovisPages .pageNames > button:first-child {
-    flex: 1.35;
+  .phone .interior .ovisPages .pageNames {
+    flex-wrap: wrap;
+  }
+  .phone .interior .ovisPages .ovisTopActions {
+    flex-grow: 1;
+    justify-content: space-evenly;
   }
   .phone .interior .ovisPages .ovisTopActions button,
   .phone .interior .ovisPages .ovisTopActions button[aria-pressed] {
@@ -2185,7 +2197,7 @@ main[data-game-fullscreen='true'] :is(.panes, .windows, .homegrid, nav) {
     font-size: 11px;
     line-height: 1.25;
   }
-  .phone .ovisBarTrack {
+  .phone .ovisBarTrack:not(.full) {
     width: 20px;
   }
   .phone .ovisQuotaPills {
@@ -2297,6 +2309,7 @@ main[data-glass='room'] .chat:after {
 .phone[data-glass='room'] .chat:after {
   right: 0;
   bottom: -34px;
+  height: var(--usable-height);
   filter: blur(calc(var(--blur) * 0.14 / var(--zoom))) saturate(110%);
 }
 main[data-glass='room'] .chat:before {

@@ -21,6 +21,14 @@ export async function checkSettingsApps(p, shot) {
   await win.getByRole('button', { name: 'Pause', exact: true }).click();
   await win.getByRole('button', { name: 'Resume', exact: true }).waitFor();
   await shot('settings-apps-detail-1280');
+  await win.getByRole('button', { name: 'AI Access', exact: true }).click();
+  await win.getByText('Paused in Apps & Jobs · Room notes', {exact: true}).waitFor();
+  assert.ok(await win.getByRole('switch',{name:'Room notes'}).isDisabled());
+  assert.ok(await win.getByRole('button', {name:'Enable tools and shell'}).isDisabled());
+  const globalAccess = win.locator('.accessScope');
+  await globalAccess.getByRole('heading', {name:'All characters'}).waitFor();
+  assert.equal(await globalAccess.getByRole('switch').count(), 2);
+  await win.getByRole('button', { name: 'Apps & Jobs', exact: true }).click();
   await win.getByRole('button', { name: 'Resume', exact: true }).click();
   await win.getByRole('button', { name: 'Pause', exact: true }).waitFor();
   await win.getByRole('button', { name: 'Back to installed tools', exact: true }).click();

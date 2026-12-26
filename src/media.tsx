@@ -1168,15 +1168,6 @@ export function MediaStudio({
     }
   };
 
-  const hordeJobs = useMemo(
-    () => jobs.filter((j) => (j.backend || 'comfy') === 'horde'),
-    [jobs],
-  );
-  const lastHordeJob = hordeJobs[0];
-  const hordeLatestDone = useMemo(
-    () => hordeJobs.find((j) => j.status === 'done' && j.mediaIds.length > 0),
-    [hordeJobs],
-  );
   const backendJobs = useMemo(
     () => jobs.filter((j) => (j.backend || 'comfy') === backend),
     [jobs, backend],
@@ -1201,10 +1192,12 @@ export function MediaStudio({
   const advBindings = workflow?.bindings.filter((b) => b.section === 'advanced') || [];
   const inspectMeta = inspectAsset ? assetMetadataItems(inspectAsset) : [];
 
-  return (
-    <div className="mediaStudio">
-      <Pages key={createView} labels={['Create', 'Gallery', backend === 'horde' ? 'Models' : 'Workflows', 'Queue']}>
-        <div className="stack">
+  function renderCreate() {
+    const ready = backend === 'horde' ? horde.enabled : comfy.url && workflow;
+    const previous = backend === 'horde' && backendJobs[0]?.id !== latestDone?.id;
+    return (
+      <div className="stack mediaCreate">
+        <div className="stack mediaControls">
           <div className="backendToggle" role="group" aria-label="Image generation backend">
             <button
               type="button"
@@ -1240,13 +1233,7 @@ export function MediaStudio({
               onUpload={uploadToGallery}
               uploadError={uploadError}
               activeJob={activeJob}
-              lastJob={lastHordeJob}
-              latestDone={hordeLatestDone}
-              latestAssets={latestAssets}
-              onInspectAsset={(a) => {
-                setInspectAsset(a);
-                setConfirmDeleteMedia(false);
-              }}
+              lastJob={backendJobs[0]}
               appliedDraft={appliedDraft}
               onDismissDraft={() => {
                 if (appliedDraft?.id === studioDraft?.id)
@@ -1470,34 +1457,44 @@ export function MediaStudio({
                   </button>
                 )}
               </div>
-
-              {!!latestAssets.length && (
-                <div className="stack compact hordePreview">
-                  <small>Latest output · {latestDone?.workflowName}</small>
-                  <div className="mediaPreviewGrid">
-                    {latestAssets.map((a) => (
-                      <button
-                        type="button"
-                        key={a.id}
-                        className="mediaTile"
-                        onClick={() => {
-                          setInspectAsset(a);
-                          setConfirmDeleteMedia(false);
-                        }}
-                      >
-                        {a.kind === 'video' ? (
-                          <video src={mediaUrl(a.id)} muted playsInline loop autoPlay />
-                        ) : (
-                          <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
             </>
           )}
         </div>
+        {ready && !!latestAssets.length && (
+          <div className="stack compact hordePreview">
+            <small>
+              {previous ? 'Previous output' : 'Latest output'}
+              {latestDone?.workflowName ? ' · ' + latestDone.workflowName : ''}
+            </small>
+            <div className="mediaPreviewGrid">
+              {latestAssets.map((a) => (
+                <button
+                  type="button"
+                  key={a.id}
+                  className="mediaTile"
+                  onClick={() => {
+                    setInspectAsset(a);
+                    setConfirmDeleteMedia(false);
+                  }}
+                >
+                  {a.kind === 'video' ? (
+                    <video src={mediaUrl(a.id)} muted playsInline loop autoPlay />
+                  ) : (
+                    <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
+                  )}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="mediaStudio">
+      <Pages key={createView} labels={['Create', 'Gallery', backend === 'horde' ? 'Models' : 'Workflows', 'Queue']}>
+        {renderCreate()}
 
         <div className="stack">
           <div className="row libraryActions">

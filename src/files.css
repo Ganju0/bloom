@@ -1,0 +1,5 @@
+/* Give text previews a readable line length even in maximized windows. */
+.fileApp > article.fileText {
+  max-width: 78ch;
+  align-self: center;
+}

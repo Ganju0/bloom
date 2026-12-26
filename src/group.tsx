@@ -69,7 +69,7 @@ export function GroupCreator({
             conversation: copyConversation,
             memories: copyMemories,
             appearance: copyAppearance,
-            apps: copyApps,
+            apps: copyConversation && copyApps,
           },
         });
         if (res?.room) {
@@ -164,7 +164,7 @@ export function GroupCreator({
             </label>
             <label className="row groupCheckRow">
               <input type="checkbox" disabled={!copyConversation} checked={copyConversation && copyApps} onChange={(e) => setCopyApps(e.target.checked)} />
-              <span>Canvas game saves &amp; Live views on copied turns</span>
+              <span>Canvas saves, Live views and installed apps (shared code, copied state)</span>
             </label>
           </div>
           <strong>Add newcomers (optional)</strong>

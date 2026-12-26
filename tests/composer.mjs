@@ -25,8 +25,8 @@ export function storyProvider() {
         }),
       );
     },
-    write(content) {
-      const data = JSON.stringify({ choices: [{ delta: { content } }] });
+    write(content, reasoning_content) {
+      const data = JSON.stringify({ choices: [{ delta: { content, reasoning_content } }] });
       controller.enqueue(encoder.encode('data: ' + data + '\n\n'));
     },
     end() {

@@ -27,7 +27,11 @@ import { checkDiagnostics, diagnosticsFetch } from './diagnostics.mjs';
 import { checkSettingsApps } from './settings-apps.mjs';
 import { checkLlamaSwap, llamaSwapFetch } from './llamaswap.mjs';
 const require = createRequire(import.meta.url);
-const { firefox } = require('playwright');
+const browserName = process.env.BLOOM_TEST_BROWSER || 'firefox';
+if (!['firefox', 'chromium', 'webkit'].includes(browserName)) {
+  throw new Error('BLOOM_TEST_BROWSER must be firefox, chromium or webkit');
+}
+const browserType = require('playwright')[browserName];
 // The interrupted batch scenario uses the Studio provider, touch setup and approval flow.
 if (process.env.CHECK_OUTPUTS) process.env.CHECK_COMFY = '1';
 const directory = mkdtempSync(tmpdir() + '/bloom-a-');
@@ -412,9 +416,12 @@ const ovisBridge = createOvisBridge({
     return { ok: true };
   },
 });
+const agents = process.env.CHECK_AGENTS ? (await import('./agent-fixture.mjs')).agentFixture(directory) : null;
 const service = app({
+  diagnostics: process.env.CHECK_DEVICE ? directory + '/device-runs' : false,
   reports,
-  ovis: ovisBridge,
+  ovis: agents ? undefined : ovisBridge,
+  agentOptions: agents?{...agents.options,history:'all'}:undefined,
   starters: process.env.CHECK_OPENBLOOM
     ? JSON.parse(readFileSync(snapshot)).sort((a, b) => a.source.localeCompare(b.source))
     : [
@@ -437,10 +444,12 @@ const service = app({
       return llamaSwapFetch(url, options);
     if (process.env.CHECK_SAMPLERS && url.endsWith('/models'))
       return Response.json({
-        data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported }],
+        data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported, reasoning_efforts: tuningCatalog.efforts }],
       });
+    if (process.env.CHECK_PROMPT && url.endsWith('/models'))
+      return Response.json({ data: [{ id: 'Qwen-27B', reasoning_efforts: ['low', 'high'] }] });
     if (process.env.CHECK_SUMMARY && url.endsWith('/models'))
-      return Response.json({ data: [{ id: 'Qwen-27B', context_length: 4096 }] });
+      return Response.json({ data: [{ id: 'Qwen-27B', context_length: 8192 }] });
     if (process.env.CHECK_LIMITS && url.endsWith('/models'))
       return Response.json({
         data: [
@@ -618,6 +627,7 @@ const service = app({
       if (requests.length === 3) return Response.json({ choices: [{ text: ' above the lake.' }] });
       return new Response('data: {"choices":[{"delta":{"content":"The owl turned"}}]}\n\n');
     }
+    if (process.env.CHECK_STREAM_PERF) return story.response(options.signal);
     if (process.env.CHECK_COMPOSER && requests.length === 1) return story.response(options.signal);
     if (process.env.CHECK_SSE) {
       await new Promise((resolve, reject) => {
@@ -670,7 +680,8 @@ const service = app({
     );
   },
 });
-const browser = await firefox.launch();
+const browser = await browserType.launch();
+console.log('Testing', browserName, browser.version());
 const browserContext = await browser.newContext({
   viewport: { width: 1366, height: 820 },
   ...(videoDir ? { recordVideo: { dir: videoDir, size: { width: 1280, height: 720 } } } : {}),
@@ -773,7 +784,8 @@ await p.context().route('**/*', async (route) => {
       this.body = body;
     },
   };
-  if (url.pathname === '/api/media' || url.pathname.startsWith('/api/media/room/')) {
+  if (url.pathname === '/api/media' || url.pathname.startsWith('/api/media/room/') ||
+    (url.pathname === '/api/device-checks' && url.search === '?pulse')) {
     const chunks = [];
     const stream = new Writable({
       write(chunk, encoding, done) { chunks.push(chunk); done(); },
@@ -781,6 +793,7 @@ await p.context().route('**/*', async (route) => {
     stream.setHeader = res.setHeader.bind(res);
     stream.writeHead = res.writeHead.bind(res);
     await service.handle(req, stream);
+    if (url.search === '?pulse') await new Promise(resolve => stream.once('finish',resolve));
     res.body = Buffer.concat(chunks);
   } else await service.handle(req, res);
   if (process.env.CHECK_COMPOSER && url.pathname === '/api/generate') await story.acknowledge();
@@ -811,7 +824,7 @@ async function shot(name) {
         ),
       ),
     );
-  if (process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
+  if (process.env.CHECK_AGENTS || process.env.CHECK_VIEWS || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS || process.env.CHECK_FILES || process.env.CHECK_LORE || process.env.CHECK_PERSONAS || process.env.CHECK_COMPARE || process.env.CHECK_REGEN || process.env.CHECK_LLAMASWAP || process.env.CHECK_COMFY || process.env.CHECK_HORDE || process.env.CHECK_DIAGNOSTICS || process.env.CHECK_APPS) {
     const boxes = await p.evaluate(() => [...document.querySelectorAll(':is(.window,.pop,.comparison,.composer,.game,.canvasResult,.liveView) :is(button, input, label, select, textarea, summary, strong, h3)')].filter(el => {
       const r = el.getBoundingClientRect();
       return r.width && r.height && !el.closest('[inert]') && r.left < innerWidth && r.right > 0 && r.top < innerHeight && r.bottom > 0;
@@ -905,7 +918,7 @@ async function checkSummary() {
     await core.action('generate', {
       chat: chatId,
       mode: 'send',
-      profile: { ...c, context: 4096, reserve: 2048, params: {} },
+      profile: { ...c, context: 8192, reserve: 2048, params: {} },
       leaf: read().chat.leaf,
       text,
     });
@@ -919,7 +932,7 @@ async function checkSummary() {
   const input = dialog.getByRole('textbox', { name: 'Summary for this branch' });
   const draft =
     'Private draft ' +
-    'scene '.repeat(1650) +
+    'scene '.repeat(1800) +
     'The conductor waves from the window. Keep the blue notebook sealed until Sakura meets the stationmaster.';
   await chat.fill(draft);
   const summarize = p.getByRole('button', { name: 'Summarize first half', exact: true });
@@ -1075,7 +1088,8 @@ async function checkLimits() {
   await click('Dismiss');
   const draft =
     'How does this story end? ' +
-    'scene '.repeat(1700) +
+    // Leave room for the current default desktop and view tool definitions.
+    'scene '.repeat(200) +
     'The train pulls away, leaving a single envelope on the bench. Sakura recognizes the handwriting. Tell me what she does next, and leave the letter sealed for now.';
   const posted = [];
   p.on('request', (req) => {
@@ -1090,7 +1104,7 @@ async function checkLimits() {
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.equal(requests.length, 1);
   assert.equal(requests[0].max_tokens, undefined);
-  const question = 'What happened next? ' + 'story '.repeat(500);
+  const question = 'What happened next? ' + 'story '.repeat(200);
   await chat.fill(question);
   await p.locator('[data-level=trim]').waitFor();
   await shot('context-trim');
@@ -1423,9 +1437,12 @@ async function checkPrompt() {
   await chat.fill(draft);
   await shot('draft');
   await hamburger.tap();
+  await dialog.getByLabel('Thinking level', { exact: true }).selectOption('level:high');
   await inspect.tap();
   await dialog.getByText('Draft preview').waitFor();
   await dialog.getByText('Qwen-27B').waitFor();
+  const effort = dialog.getByText('Reasoning effort · High', { exact: true });
+  await effort.waitFor();
   await dialog.locator('summary').last().tap();
   await dialog.getByText(draft, { exact: true }).waitFor();
   await shot('preview');
@@ -1454,9 +1471,11 @@ async function checkPrompt() {
   await click('Send');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.deepEqual(preview, requests[0].messages);
+  assert.equal(requests[0].reasoning_effort, 'high');
   await updateNote('');
   await p.getByRole('button', { name: 'Message details #3' }).tap();
   await dialog.getByText('Sent prompt').waitFor();
+  await effort.waitFor();
   await dialog.locator('.promptMessage summary').last().tap();
   await dialog.getByText(draft, { exact: true }).waitFor();
   await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
@@ -1466,9 +1485,12 @@ async function checkPrompt() {
   await p.getByText('Another cup?', { exact: false }).waitFor();
   await p.getByRole('button', { name: 'Message details #3' }).tap();
   await dialog.getByText(/Text continuation/).waitFor();
+  assert.equal(requests[1].reasoning_effort, undefined);
+  assert.equal(await effort.count(), 0);
   assert.equal(await dialog.locator('.promptMessage').count(), 4);
   await dialog.getByLabel('Generation').selectOption({ index: 1 });
   await dialog.getByText('Sent prompt').waitFor();
+  await effort.waitFor();
   assert.equal(await dialog.locator('.promptMessage').count(), 4);
   await click('Dismiss');
   await p.route(
@@ -1512,6 +1534,9 @@ async function checkPrompt() {
     const memBtn = dialog.getByRole('button', { name: /^Memory ·/ });
     assert.equal(await memBtn.count(), 1);
     assert.ok(await memBtn.evaluate((el) => el === document.activeElement));
+    await p.keyboard.press('Tab');
+    const voice = dialog.getByRole('button', { name: 'Voice & continuity' });
+    assert.ok(await voice.evaluate((el) => el === document.activeElement));
     await p.keyboard.press('Tab');
     assert.ok(
       await dialog
@@ -1637,13 +1662,12 @@ async function checkMenus() {
   await click('Home');
   await click('Settings');
   await shot('apps-settings');
-  const track = p.locator('.window:visible .pageTrack');
-  await track.evaluate((el) => (el.scrollLeft = el.clientWidth));
+  await click('Theme');
   await p.waitForTimeout(400);
   await shot('theme-settings');
-  await click('System & Media');
+  await click('Chat defaults');
   await p.waitForTimeout(350);
-  await shot('system-settings');
+  await shot('chat-defaults');
   await click('Close Settings');
   await click('Home');
   await click('Characters');
@@ -1748,7 +1772,8 @@ async function checkOpenBloom() {
 }
 async function checkCodex() {
   const pane = ovisSnapshot.panes[0];
-  pane.agent = 'codex';
+  // Herdr may have no agent label until after the initial pane read.
+  pane.agent = null;
   pane.agent_status = 'working';
   const native = {...ovisConversations.p1, source: 'codex-transcript'};
   agentScreen = [
@@ -1756,16 +1781,44 @@ async function checkCodex() {
     '─ Worked for 3s ─────────', '• The **local model** is ready.', '  You can send a prompt.',
     '', '› Write tests for @filename', '  gpt · 42% left',
   ].join('\n');
-  ovisConversations.p1 = {source:'scrollback',turns:[]};
+  ovisConversations.p1 = {source:'scrollback',turns:[
+    {role:'assistant',ts:null,parts:[{kind:'text',text:'Unstructured terminal dump'}]},
+  ]};
+  let resume;
+  const gate = new Promise(resolve=>{resume=resolve;});
+  await p.route('**/api/ovis/read?pane_id=p1*',async route=>{await gate; await route.fulfill({json:{text:agentScreen}});},{times:1});
   await p.setViewportSize({width:390,height:844});
   await p.goto('https://127.0.0.1:3003/');
   await chat.waitFor();
   await click('Home');
   await click('Ovis');
+  try {
+    await p.getByText('Identifying pane…').waitFor();
+    assert.equal(await p.locator('.ovisTerminal, .ovisComposer textarea').count(),0);
+  } finally { resume(); }
   await p.locator('.ovisBubble').getByText('Which model is ready?').waitFor();
+  assert.doesNotMatch(await p.locator('.ovisChat').textContent(),/Unstructured terminal dump/);
+  pane.agent = 'codex';
   await p.locator('.ovisTurn.assistant strong').getByText('local model').waitFor();
   assert.doesNotMatch(await p.locator('.ovisChat').textContent(), /OpenAI Codex|Ran ls|hidden-tool|Write tests|42%|Worked for/);
+  await p.locator('.ovisStatusQuota').getByText('Codex · 5h 100% · Weekly 5% left').waitFor();
   await shot('codex-phone');
+  // The same reply can remain in a smaller recent-text snapshot after scrolling.
+  // Refresh should visibly confirm which source returned, even for the same data.
+  const deeper = p.waitForRequest(req=>req.url().includes('/ovis/read?') &&
+    new URL(req.url()).searchParams.get('lines')==='1000',{timeout:5000});
+  await click('Refresh Ovis');
+  await Promise.all([deeper,p.locator('.ovisRefreshInline').getByText('Refreshed').waitFor()]);
+  assert.ok(await p.locator('.ovisStatusQuota').isVisible());
+  await shot('codex-refresh');
+  agentScreen = '› Which model is ready?\n• The **local model** is ready.\n  You can send a prompt.\n› Where?\n• Here.';
+  await click('Refresh Ovis');
+  await p.locator('.ovisTurn.assistant').getByText('Here.').waitFor();
+  agentScreen = '› Where?\n• Here.\n› Another test?\n• Done.';
+  await click('Refresh Ovis');
+  await p.locator('.ovisTurn.assistant').getByText('Done.',{exact:true}).waitFor();
+  assert.equal(await p.locator('.ovisBubble').getByText('Which model is ready?').count(),1);
+  assert.equal(await p.locator('.ovisBubble').getByText('Where?').count(),1);
   // After the header scrolls away, missing agent metadata still can't put
   // the follow-up in a shell. Keep the agent route bound to this pane.
   agentScreen = '› Which model is ready?\n• The local model is ready.';
@@ -1804,6 +1857,9 @@ async function checkCodex() {
   await click('Show chat');
   await p.getByText('Working on it.').waitFor();
   await shot('after');
+  const { checkOvisHistory } = await import('./ovis-history.mjs');
+  agentScreen = '› Draft suggestion';
+  await checkOvisHistory(p, click, shot, ovisSnapshot, ovisRemoteSnapshot, ovisConversations);
 }
 
 async function checkSseFallback() {
@@ -1845,8 +1901,7 @@ async function checkDefault() {
   assert.equal(await p.locator('.ovisPaneBar').count(), 0);
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Refresh Ovis' }).waitFor();
   await p.locator('.ovisTopActions').getByRole('button', { name: 'Show terminal' }).waitFor();
-  await p.locator('.ovisHeaderQuota').getByText('w: 42%').waitFor();
-  await p.locator('.ovisHeaderQuota').getByText('5h: 80%').waitFor();
+  assert.equal(await p.locator('.ovisHeaderQuota').count(), 0, 'OMP has no local quota provider');
   assert.equal(ovisCodexCalls, 0);
   assert.ok(
     await p.locator('.ovisChat').evaluate(
@@ -2028,7 +2083,7 @@ async function checkDefault() {
   );
   await shot('ovis');
   await p.setViewportSize({ width: 390, height: 844 });
-  await click('Chat');
+  await p.locator('main.phone[data-sheet="peek"]').waitFor();
   await p.locator('.ovisPages .pageNames').waitFor();
   assert.equal(await p.locator('.window:has(.ovisPages) > header').isVisible(), false);
   const mobileOvisBar = await p.locator('.ovisPages .pageNames').boundingBox();
@@ -2037,8 +2092,7 @@ async function checkDefault() {
   await settled(2);
   await p.locator('.ovisChatRow').first().click();
   await settled(1);
-  await p.locator('.ovisStatusQuota').getByText('w: 42%').waitFor();
-  await p.locator('.ovisStatusQuota').getByText('5h: 80%').waitFor();
+  assert.equal(await p.locator('.ovisStatusQuota').count(), 0, 'OMP cannot use a different harness quota');
   await shot('ovis-mobile');
   await ovisTabs.filter({ hasText: 'Chats' }).click();
   await settled(2);
@@ -2980,10 +3034,21 @@ try {
   else if (process.env.CHECK_MEMGUARD) await (await import('./memguard.mjs')).checkMemoryConflict(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_TRANSCRIPT) await (await import('./transcript.mjs')).checkTranscript(p, service.core, shot);
   else if (process.env.CHECK_ASSETS) await (await import('./assets.mjs')).checkAssets(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_STREAM_PERF) await (await import('./stream-perf.mjs')).checkStreamPerf(p, service.core, story, shots);
   else if (process.env.CHECK_POPUP) await (await import('./popup-assistant.mjs')).checkPopupAssistant(p);
   else if (process.env.CHECK_TRASH) await (await import('./trash.mjs')).checkTrash(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_CHARX) await (await import('./charx.mjs')).checkCharx(p,service.core,shot,waitForPage,fixture);
   else if (process.env.CHECK_PAGES) await (await import('./pages.mjs')).checkPages(p, service.core, shot, waitForPage);
+  else if (process.env.CHECK_AGENTS) await (await import('./agents-browser.mjs')).checkAgents(p,shot,agents);
+  else if (process.env.CHECK_OVIS_TOOLS) await (await import('./ovis-tools.mjs')).checkOvisTools(p,shot,ovisSnapshot,ovisConversations);
+  else if (process.env.CHECK_OVIS_STATUS) await (await import('./ovis-status.mjs')).checkOvisStatus(p,shot,ovisSnapshot,ovisConversations);
+  else if (process.env.CHECK_OVIS_STARTUP) await (await import('./ovis-startup.mjs')).checkOvisStartup(p,shot,ovisSnapshot,ovisConversations);
+  else if (process.env.CHECK_OVIS_ARRIVAL) await (await import('./ovis-arrival.mjs')).checkOvisArrival(p,shot,ovisSnapshot);
+  else if (process.env.CHECK_OVIS_TYPING) await (await import('./ovis-typing.mjs')).checkOvisTyping(p);
+  else if (process.env.CHECK_DESKTOP_CLEANUP) await (await import("./desktop-cleanup.mjs")).checkDesktopCleanup(p, service.core, shot);
+  else if (process.env.CHECK_DEVICE) await (await import('./device-checks.mjs')).checkDevice(p, service.core, shot, directory, shots);
+  else if (process.env.CHECK_SAFE_AREA) await (await import('./safe-area.mjs')).checkSafeArea(p, shot);
+  else if (process.env.CHECK_SETTINGS) await (await import('./settings-layout.mjs')).checkSettings(p, shot);
   else if (process.env.CHECK_CODEX) await checkCodex();
   else if (process.env.CHECK_PLAN) await checkPlan();
   else if (process.env.CHECK_REGEN) await checkRegens(p,service.core,requests,shot,story);

@@ -306,6 +306,7 @@ export function Window({
       <section
         className={'glass window' + (win.fullscreen && !win.hidden ? ' fullscreen' : '')}
         ref={frame}
+        data-surface={win.id.startsWith('vault-') ? 'app' : win.id.startsWith('canvas-') ? 'canvas' : win.id}
         aria-label={title}
         style={{
           display: win.hidden ? 'none' : 'flex',

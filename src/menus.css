@@ -2280,3 +2280,67 @@ label.groupCheckRow > span {
     min-width: 44px;
   }
 }
+
+/* Use the window's available width. Desktop apps can be narrower than a phone. */
+.interior:has(> .cardSwitcher),
+.interior:has(> .pages > .pageTrack > .page > :is(.accessPanel, .branchBrowser, .library)) {
+  container-type: inline-size;
+}
+.interior:has(> .cardSwitcher) {
+  flex-direction: row;
+  gap: 0;
+}
+.interior > .cardSwitcher { display: none; }
+.cardSwitcher .results { min-height: 0; overflow: auto; }
+.cardSwitcher :is(img, b) {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  object-fit: cover;
+  border-radius: 50%;
+  background: var(--soft);
+  display: grid;
+  place-items: center;
+}
+.cardSwitcher [aria-pressed="true"] { color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
+.interior .branchBrowser {
+  width: min(100%, 920px);
+  margin-inline: auto;
+}
+.desktop .interior .treeRow > button:not(.settingRow) {
+  min-width: 34px;
+  min-height: 34px;
+}
+.accessPanel, .chatDefaults {
+  width: min(100%, 980px);
+  margin-inline: auto;
+}
+@container (min-width: 680px) {
+  .gallery.list {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+    column-gap: 16px;
+  }
+  .accessPanel {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+    align-items: start;
+  }
+  .accessPanel > * { grid-column: 1 / -1; }
+  .accessPanel > .accessScope { grid-column: 2; }
+  .accessPanel > .characterGrants { grid-column: 1; }
+  .chatDefaults form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chatDefaults form textarea { min-height: 180px; }
+  .chatDefaults form button { grid-column: 2; justify-self: end; }
+}
+@container (min-width: 810px) {
+  .interior > .cardSwitcher {
+    display: flex;
+    flex: 0 0 clamp(244px, 28%, 340px);
+    padding: 12px;
+    border-right: 1px solid var(--line);
+  }
+}

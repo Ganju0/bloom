@@ -65,7 +65,11 @@ test('PR summary reports shared paths and quotes GitHub text as plain content', 
     };
   });
   writeFileSync(join(folder, 'open.json'), JSON.stringify(pulls));
+  assert.match(prReport(folder), /Issue list unavailable/);
+  writeFileSync(join(folder, 'issues.json'), JSON.stringify([{number: 8, title:'<image> issue', body:'Private report'}]));
   const html = prReport(folder);
+  assert.match(html, /#8 · &lt;image&gt; issue/);
+  assert.doesNotMatch(html, /<image>|Private report/);
   assert.match(html, /a&amp;b.ts<\/code> · #3, #7/);
   assert.match(html, /Shared paths · 1/);
   assert.match(html, /Draft/);

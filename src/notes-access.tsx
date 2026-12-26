@@ -78,14 +78,18 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         ).tools
       : null;
 
+  // Pausing an installed app is global. Per-character switches must never resume it.
+  const pausedNames = [
+    paused.canvas && 'Web Apps', paused.files && 'Shared Files', paused.notes && 'Room notes',
+    paused.memory && 'Memory', paused.character && 'Character editing', paused.comfy && 'Media Studio',
+  ].filter(Boolean);
   const allOptionalOn =
     piWebAppsOn &&
     filesOn &&
     notesOn &&
     memoryOn &&
     cardMode === 'images' &&
-    liveViewsOn &&
-    desktopOn &&
+    comfyOn &&
     Boolean(room.unlimitedTools);
 
   async function runChange(fn: () => Promise<void>) {
@@ -104,7 +108,6 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   function toggleNotes(next: boolean) {
     return runChange(async () => {
-      if (next && paused.notes) await api('appPause', { id: BUILTIN_APP_IDS.notes, paused: false });
       await api('notesAccess', {
         room: room.id,
         chat: access.chat.id,
@@ -116,7 +119,6 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   function toggleFiles(next: boolean) {
     return runChange(async () => {
-      if (next && paused.files) await api('appPause', { id: BUILTIN_APP_IDS.files, paused: false });
       await api('fileAccess', {
         room: room.id,
         chat: access.chat.id,
@@ -129,21 +131,18 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   function toggleMemory(next: boolean) {
     return runChange(async () => {
-      if (next && paused.memory) await api('appPause', { id: BUILTIN_APP_IDS.memory, paused: false });
       await api('memoryProfile', { room: room.id, enabled: next });
     });
   }
 
   function togglePiWebApps(next: boolean) {
     return runChange(async () => {
-      if (next && paused.canvas) await api('appPause', { id: BUILTIN_APP_IDS.canvas, paused: false });
       await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: next });
     });
   }
 
   function toggleComfy(patch: { enabled?: boolean; confirm?: boolean; horde?: boolean; unlimited?: boolean }) {
     return runChange(async () => {
-      if (patch.enabled && paused.comfy) await api('appPause', { id: BUILTIN_APP_IDS.comfy, paused: false });
       if ('horde' in patch || 'unlimited' in patch) {
         await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, ...patch });
       } else {
@@ -154,7 +153,6 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   function changeCardMode(next: string) {
     return runChange(async () => {
-      if (next !== 'off' && paused.character) await api('appPause', { id: BUILTIN_APP_IDS.character, paused: false });
       await api('characterAccess', {
         room: room.id,
         mode: next,
@@ -172,18 +170,6 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   function toggleAllTools(enable: boolean) {
     return runChange(async () => {
       if (enable) {
-        for (const [isPausedFlag, id] of [
-          [paused.canvas, BUILTIN_APP_IDS.canvas],
-          [paused.files, BUILTIN_APP_IDS.files],
-          [paused.notes, BUILTIN_APP_IDS.notes],
-          [paused.memory, BUILTIN_APP_IDS.memory],
-          [paused.character, BUILTIN_APP_IDS.character],
-          [paused.view, BUILTIN_APP_IDS.view],
-          [paused.desktop, BUILTIN_APP_IDS.desktop],
-          [paused.comfy, BUILTIN_APP_IDS.comfy],
-        ] as const) {
-          if (isPausedFlag) await api('appPause', { id, paused: false });
-        }
         await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: true, unlimited: true });
         await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'room', mode: 'direct', allFiles: true });
         await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'room', allNotes: true });
@@ -204,23 +190,26 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   }
 
   return (
-    <div className="stack">
+    <div className="stack accessPanel">
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
         <h3 style={{ margin: 0 }}>{room.card.name}</h3>
         <i />
         <button
           type="button"
           className="quiet"
-          disabled={busy}
+          disabled={busy || pausedNames.length > 0}
           onClick={() => void toggleAllTools(!allOptionalOn)}
         >
-          {allOptionalOn ? 'Reset to defaults' : 'Enable all tools'}
+          {allOptionalOn ? 'Restrict access' : 'Enable tools and shell'}
         </button>
       </div>
 
       {error && <small role="alert">{error}</small>}
 
-      <div className="group toolGrants">
+      {!!pausedNames.length && (
+        <small role="status">Paused in Apps &amp; Jobs · {pausedNames.join(', ')}</small>
+      )}
+      <div className="group toolGrants characterGrants">
         <Switch
           label="Pi Agent & shell"
           icon="Terminal"
@@ -230,6 +219,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         />
         <Switch
           label="Shared Files"
+          disabled={busy || paused.files}
           icon="Folder"
           detail="Read, edit and create .md and .txt files (previous versions saved in History)"
           checked={filesOn}
@@ -237,6 +227,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         />
         <Switch
           label="Room notes"
+          disabled={busy || paused.notes}
           icon="FileText"
           detail="Read, edit and create notes in this room"
           checked={notesOn}
@@ -244,6 +235,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         />
         <Switch
           label="Memory"
+          disabled={busy || paused.memory}
           icon="Brain"
           detail="Search and save memories across chats with this character"
           checked={memoryOn}
@@ -258,7 +250,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           <select
             aria-label="Character card editing"
             value={cardMode}
-            disabled={busy}
+            disabled={busy || paused.character}
             onChange={(e) => void changeCardMode(e.target.value)}
             style={{ width: 'auto', minWidth: 120 }}
           >
@@ -269,6 +261,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         </div>
         <Switch
           label="ComfyUI tools"
+          disabled={busy || paused.comfy}
           icon="Images"
           detail="Manage workflows and generate media"
           checked={comfyOn}
@@ -286,26 +279,13 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         {comfy.hordeReady && (
           <Switch
             label="AI Horde tools"
+            disabled={busy || paused.comfy}
             icon="Sparkles"
             detail="Send image prompts to external community workers (asks each time)"
             checked={!!comfy.horde}
             change={(horde) => void toggleComfy({ horde })}
           />
         )}
-        <Switch
-          label="Live views"
-          icon="PanelsTopLeft"
-          detail="Allow branch stats, meters, maps and choice panels"
-          checked={liveViewsOn}
-          change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.view, next)}
-        />
-        <Switch
-          label="Desktop styling"
-          icon="Palette"
-          detail="Allow AI themes, wallpapers and ambient overlays (with Undo)"
-          checked={desktopOn}
-          change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.desktop, next)}
-        />
         <Switch
           label="Unlimited tool calls"
           icon="RefreshCw"
@@ -315,21 +295,41 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         />
       </div>
 
-      <div className="group">
-        <LinkRow
-          label="Chat activity"
-          icon="Activity"
-          detail={`Recent tool actions in ${access.chat.title}`}
-          run={() => setInspecting(true)}
-        />
-      </div>
+      <div className="stack accessScope">
+        <h3>All characters</h3>
+        <div className="group toolGrants">
+          <Switch
+            label="Live views"
+            icon="PanelsTopLeft"
+            detail="Allow branch stats, meters, maps and choice panels"
+            checked={liveViewsOn}
+            change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.view, next)}
+          />
+          <Switch
+            label="Desktop styling"
+            icon="Palette"
+            detail="Allow AI themes, wallpapers and ambient overlays (with Undo)"
+            checked={desktopOn}
+            change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.desktop, next)}
+          />
+        </div>
+        <h3>This chat</h3>
+        <div className="group">
+          <LinkRow
+            label="Chat activity"
+            icon="Activity"
+            detail={`Recent tool actions in ${access.chat.title}`}
+            run={() => setInspecting(true)}
+          />
+        </div>
 
-      {tools && tools.length > 0 && (
-        <details className="toolNames">
-          <summary>Tools active for next reply ({tools.length})</summary>
-          <code>{tools.map((t) => t.function.name).join(', ')}</code>
-        </details>
-      )}
+        {tools && tools.length > 0 && (
+          <details className="toolNames">
+            <summary>Tools active for next reply ({tools.length})</summary>
+            <code>{tools.map((t) => t.function.name).join(', ')}</code>
+          </details>
+        )}
+      </div>
     </div>
   );
 }

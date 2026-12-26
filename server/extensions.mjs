@@ -118,6 +118,20 @@ export function prepareTurnRequest({
     return { profile, extensionEffects: [], promptAdditions: {} };
   }
 
+  // resolveModel has already translated the settings into provider fields.
+  // Restore the generic reasoning controls on our local copy for validation.
+  function validate(nextParams) {
+    if (engine === 'openrouter' && nextParams.reasoning) {
+      const { effort, max_tokens, enabled } = nextParams.reasoning;
+      nextParams.reasoning_effort = effort;
+      nextParams.reasoning_budget = max_tokens;
+      nextParams.chat_template_kwargs = { enable_thinking: enabled };
+    } else if (engine === 'ollama' && nextParams.reasoning_effort === 'none') {
+      nextParams.chat_template_kwargs = { enable_thinking: false };
+    }
+    return parameters(engine, nextParams, mode === 'continue', supported);
+  }
+
   // Replaying an already-drawn run (e.g., staged comparison execution or Inspect)
   if (Array.isArray(precomputedEffects) && precomputedEffects.length > 0) {
     const nextParams = { ...(profile.params || {}) };
@@ -141,7 +155,7 @@ export function prepareTurnRequest({
         promptAdditions.dialogueExample = eff.value;
       }
     }
-    const validated = parameters(engine, nextParams, mode === 'continue', supported);
+    const validated = validate(nextParams);
     return {
       profile: { ...profile, params: validated },
       extensionEffects: precomputedEffects,
@@ -211,9 +225,7 @@ export function prepareTurnRequest({
     }
   }
 
-  const validated = previewOnly
-    ? profile.params
-    : parameters(engine, nextParams, mode === 'continue', supported);
+  const validated = previewOnly ? profile.params : validate(nextParams);
 
   return {
     profile: previewOnly ? profile : { ...profile, params: validated },

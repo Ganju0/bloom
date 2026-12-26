@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ContextEditor } from './context-editor';
 import {
   api,
+  thinkingLevelLabel,
   type Action,
   type AppCall,
   type ComfyCall,
@@ -36,6 +37,7 @@ export type PromptProfile = {
 };
 export type Prompt = {
   mode: string;
+  reasoningEffort?: string;
   model: string;
   context: number;
   contextSource?: string;
@@ -182,6 +184,7 @@ export function PromptInspector({
     model,
     context,
     contextSource,
+    paramsKey,
     reserve,
     pre,
     system,
@@ -298,6 +301,9 @@ function PromptView({
           Context window · {result.context.toLocaleString()} tokens
           {result.contextSource && ' · ' + result.contextSource}
         </small>
+        {result.reasoningEffort && (
+          <div><small>Reasoning effort · {thinkingLevelLabel(result.reasoningEffort)}</small></div>
+        )}
         <div className="budgetBar" aria-hidden="true">
           <span style={{ flexGrow: input }} />
           <span style={result.reserve ? { flexGrow: result.reserve } : { display: 'none' }} />

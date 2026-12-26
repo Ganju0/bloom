@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 export async function checkNoteDrafts(p,core,shot) {
   const [first] = core.state().rooms;
   const note = await core.action('note',{room:first.id,title:'Map',body:'Saved text'});
+  const secondNote = await core.action('note',{room:first.id,title:'River',body:'Saved text B'});
   const click = name => p.getByRole('button',{name,exact:true}).first().click();
   const app = p.locator('.fileApp:visible');
   const body = app.getByLabel('Note text');
@@ -27,6 +28,45 @@ export async function checkNoteDrafts(p,core,shot) {
   await p.goto('https://127.0.0.1:3003/');
   await open();
   await select.selectOption(note.id);
+  const settle = () => p.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const position = () => body.evaluate(el => [el.selectionStart,el.selectionEnd,el.selectionDirection,el.scrollTop]);
+  const firstDraft = 'Tab only draft. '.repeat(1400);
+  await body.fill(firstDraft);
+  await click('Keep draft');
+  // Scroll independently of the caret after Firefox has revealed the selection.
+  await body.evaluate(el => { el.focus(); el.setSelectionRange(230,250,'backward'); });
+  await settle();
+  await body.evaluate(el => { el.scrollTop=780; });
+  await settle();
+  const firstPosition = [230,250,'backward',780];
+  assert.deepEqual(await position(),firstPosition);
+  await select.selectOption(secondNote.id);
+  await body.fill('Tab only draft B. '.repeat(1400));
+  await click('Keep draft');
+  await body.evaluate(el => el.setSelectionRange(12,19,'forward'));
+  await settle();
+  await body.evaluate(el => { el.scrollTop=320; });
+  await select.selectOption(note.id);
+  await settle();
+  assert.equal(await body.inputValue(),firstDraft);
+  assert.deepEqual(await position(),firstPosition);
+  await click('Preview');
+  await click('Edit');
+  await settle();
+  assert.deepEqual(await position(),firstPosition);
+  await select.selectOption(secondNote.id);
+  await settle();
+  assert.deepEqual(await position(),[12,19,'forward',320]);
+  await click('Close Notes');
+  await open();
+  await settle();
+  assert.deepEqual(await position(),[12,19,'forward',320]);
+  for(const id of [secondNote.id,note.id]){
+    await select.selectOption(id);
+    p.once('dialog',dialog=>dialog.accept());
+    await click('Discard');
+  }
   await body.fill('Tab only draft');
   await click('Keep draft');
   await app.getByText(/Kept in this tab/).waitFor();

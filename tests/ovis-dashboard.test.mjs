@@ -94,7 +94,7 @@ test('Ovis UI wires Quick Actions strictly to draft prefill (never auto-executes
   const idx = src.indexOf('className="ovisQuickBar"');
   assert.ok(idx > 0, 'ovisQuickBar must be rendered in src/ovis.tsx');
   const snippet = src.slice(idx, idx + 1500);
-  assert.ok(snippet.includes('setDraft(qa.prompt)'), 'Clicking a quick action must prefill the draft');
+  assert.ok(snippet.includes('draftStore.set(qa.prompt)'), 'Clicking a quick action must prefill the draft');
   assert.equal(snippet.includes('send('), false, 'Quick action click must never auto-send or execute shell commands');
 });
 

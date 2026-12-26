@@ -72,4 +72,30 @@ export async function checkPopupAssistant(page) {
   assert.ok(menuBox.y + menuBox.height <= 390.5, 'Landscape Chat menu must stay inside viewport');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.pop', { state: 'detached' });
+
+  // A second client can change the context without appending a turn.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.locator('.gripAsk').click();
+  const dialog = page.locator('.popupAssistantDialog');
+  const ask = dialog.getByRole('button', { name: 'How do context limits and Inspect work?' });
+  const apply = dialog.getByRole('button', { name: 'Approve & apply' });
+  const first = page.waitForResponse('**/api/assistantAsk');
+  await ask.click();
+  const { proposals } = await (await first).json();
+  const { chat, leaf, contextId } = proposals.find((p) => p.kind === 'set_note_depth');
+  const ok = await page.evaluate(async (branch) => {
+    const response = await fetch('/api/context', {
+      method: 'POST',
+      headers: { 'X-Bloom': '1' },
+      body: JSON.stringify({ ...branch, persona: 'You', depth: 7 }),
+    });
+    return response.ok;
+  }, { chat, leaf, contextId });
+  assert.equal(ok, true);
+  await apply.click();
+  await dialog.getByRole('alert').filter({ hasText: /branch changed/i }).waitFor();
+  await ask.click();
+  await apply.nth(1).click();
+  await dialog.getByRole('button', { name: 'Applied' }).waitFor();
+  assert.equal(await dialog.getByRole('alert').count(), 0);
 }

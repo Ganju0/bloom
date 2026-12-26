@@ -203,6 +203,15 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await branches.getByRole('button', { name: /At sunrise/ }).tap();
   const next = p.locator('.alternates').last().getByRole('button', { name: '97/221' });
   await next.waitFor();
+  // Choosing a branch dismisses the manager. A return to this chat keeps its search.
+  await tap('Chat menu');
+  await tap('Chats & branches');
+  await tap('Open chat manager');
+  await waitForPage('Branches');
+  assert.equal(await filter.inputValue(), 'At sunrise');
+  assert.equal(await tree.getByRole('switch', { name: 'Endings only' }).getAttribute('aria-checked'), 'true');
+  await branches.getByRole('button', { name: /At sunrise/ }).tap();
+  await tree.waitFor({state:'hidden'});
   assert.equal(await draft.inputValue(), 'Keep the lantern lit');
   await next.tap();
   await visibleChoice(results);

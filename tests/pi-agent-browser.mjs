@@ -190,6 +190,26 @@ export async function checkPiAgent(p, core, shot) {
     });
   }
 
+  const checkTarget = async () => {
+    const target = await attachSelect.evaluate((el) => {
+      const option = el.selectedOptions[0].textContent;
+      const box = el.getBoundingClientRect();
+      const label = el.parentElement.querySelector('.piTargetText');
+      const rect = label?.getBoundingClientRect();
+      return {
+        option,
+        visible: label?.innerText,
+        fits: rect && label.clientHeight > 0 && rect.height <= el.parentElement.clientHeight &&
+          rect.left >= box.left && rect.right <= box.right &&
+          rect.top >= box.top && rect.bottom <= box.bottom &&
+          label.scrollWidth <= label.clientWidth + 1 && label.scrollHeight <= label.clientHeight + 1,
+        reachable: box.height >= 44 && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === el,
+      };
+    });
+    assert.ok(target.visible === target.option && target.fits && target.reachable,
+      'Show the full selected destination and keep the native picker tappable: ' + JSON.stringify(target));
+  };
+
   // Phone portrait 390x844
   await p.setViewportSize({ width: 390, height: 844 });
   await ensurePiForegroundOnMobile();
@@ -197,12 +217,22 @@ export async function checkPiAgent(p, core, shot) {
   const touchHeight390 = await piRoot.getByRole('button', { name: /Apply v2/i }).evaluate((el) => el.getBoundingClientRect().height);
   assert.ok(touchHeight390 >= 44, `phone 390 Apply button height ${touchHeight390} < 44`);
   await shot('pi-phone-390');
+  await checkTarget();
 
   // Phone narrow 320x660
   await p.setViewportSize({ width: 320, height: 660 });
   await ensurePiForegroundOnMobile();
   await checkNoProposalOverlap(p, 'phone-320x660');
   await shot('pi-phone-320');
+  await checkTarget();
+  await piRoot.getByRole('button', { name: 'Unpin target' }).click();
+  await checkTarget();
+  await shot('pi-workspace-320');
+  await attachSelect.selectOption(`create:${roomA}`);
+  await checkTarget();
+  await attachSelect.selectOption(`${roomA}:${appId}`);
+  await checkTarget();
+  assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
 
   // Phone landscape 844x390
   await p.setViewportSize({ width: 844, height: 390 });

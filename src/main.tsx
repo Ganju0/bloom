@@ -1,3 +1,6 @@
+import { DeviceChecks } from './device-checks';
+import { finishDevice, recordDevice, signalDevice } from './device-probe';
+import { completeRecording } from './device-reports';
 import { visibleReply } from './history';
 import { Files, Notes, useNoteDrafts } from './files';
 import { Lorebooks } from './books';
@@ -17,7 +20,7 @@ import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindo
 import { Theme, Wallpaper, chromeDefaults, type Chrome, type ScopeInfo } from './theme';
 import { resolveDesktopAppearance } from './desktop-appearance.mjs';
 import { DecorationFrame } from './decoration-frame';
-import { useEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
 import { createRoot } from 'react-dom/client';
 import { availableFields } from '../server/providers.mjs';
 import {
@@ -46,6 +49,7 @@ import {
 import { Appearance, Characters, History, Models, Monitor, ModelList } from './apps';
 import { MediaStudio } from './media';
 import { LlamaSwapApp } from './llamaswap';
+import { Agents } from './agents';
 import { Ovis } from './ovis';
 import { PiAgent } from './pi-agent';
 import { ChatPane, Canvas, type Sheet } from './chat';
@@ -114,14 +118,17 @@ function Bloom() {
     {},
   );
   const [arrangementChat, setArrangementChat] = useState('');
-  const [pins, pin] = usePref<AppId[]>('pins', [
+  const [savedPins, pin] = usePref<AppId[]>('pins', [
     'rooms',
     'models',
     'chats',
     'canvas',
     'notes',
-    'ovis',
+    'agents',
+    ...(builtinIds.includes('ovis') ? ['ovis' as const] : []),
   ]);
+  const pins = builtinIds.includes('ovis') ? savedPins :
+    [...new Set(savedPins.map(id => id === 'ovis' ? 'agents' : id))];
   const [width] = usePref('width', 436);
   const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
   const [sheetHeight, setSheetHeight] = useState<string | null>(null);
@@ -155,6 +162,17 @@ function Bloom() {
   const [mobile, setMobile] = useState(() => isPhoneViewport());
   const [, setViewportRev] = useState(0);
   const [allWindows, windows] = useState<Win[]>([]);
+  const [recording, setRecording] = useState(false);
+  const stopRecording = () => {
+    if (!recording) return;
+    completeRecording(finishDevice());
+    setRecording(false);
+  };
+  useEffect(() => {
+    if (!recording) return;
+    window.addEventListener('pagehide',stopRecording);
+    return () => window.removeEventListener('pagehide',stopRecording);
+  },[recording]);
   const [appMenus, setAppMenus] = useState<Record<string, boolean>>({});
   const [appAlerts, setAppAlerts] = useState<Record<string, boolean>>({});
   const [pop, popup] = useState(''),
@@ -165,7 +183,10 @@ function Bloom() {
   const shotInput = useRef<HTMLInputElement>(null);
   const [shooting, setShooting] = useState(false);
   const [toast, notify] = useState<{ id?: string; app?: AppId; text: string }>();
-  const [info, system] = useState<SystemInfo>();
+  const [lastReadings, system] = useState<SystemInfo>();
+  const [readingsFailed, setReadingsFailed] = useState(false);
+  // Only the monitor can label stale readings. Keep those out of live resource indicators.
+  const info = readingsFailed ? undefined : lastReadings;
   const [swapSummary, setSwapSummary] = useState<LlamaSwapSummary>({
     configured: false,
     connections: [],
@@ -178,16 +199,14 @@ function Bloom() {
     Record<string, { chatId: string; leaf?: string; title?: string }>
   >('canvasOrigins', {});
   const [canvasOriginThreads, setCanvasOriginThreads] = useState<Record<string, Thread>>({});
-  const [ovisQuota, setOvisQuota] = useState<{
-    weekly: number | null;
-    fiveHour: number | null;
-  } | null>(null);
+  const [ovisQuota, setOvisQuota] = useState<string | null>(null);
   const [online, connected] = useState(true);
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
   const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
-  const installed = (id: AppId) => Object.hasOwn(builtins, id) || vault.has(id) || isCanvasWindowId(id);
+  const installed = (id: AppId) =>
+    builtinIds.includes(id as keyof typeof builtins) || vault.has(id) || isCanvasWindowId(id);
   const resolveCanvasThread = (winId: AppId, turnId: string): Thread | undefined => {
     const origin = canvasOriginMeta[winId];
     const snap = canvasOriginThreads[winId];
@@ -906,6 +925,15 @@ function Bloom() {
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
   const stateRequest = useRef(Promise.resolve());
   const active = mobile ? wins.filter((w) => !w.hidden).at(-1) : undefined;
+  // On entering phone layout the old desktop chat otherwise covers the foreground app.
+  // Only collapse on the transition, so the user can still raise chat above an app.
+  const desktopAppFocused = useRef(!mobile);
+  useLayoutEffect(() => {
+    if (!mobile) return;
+    if (desktopAppFocused.current && active) setSheet('peek');
+    // A temporary excursion to landscape must preserve a deliberately raised phone chat.
+    desktopAppFocused.current = false;
+  }, [mobile, active, setSheet]);
   const visibleApps = useRef<AppId[]>([]);
   visibleApps.current = mobile
     ? active
@@ -1388,6 +1416,7 @@ function Bloom() {
         const read = reads.current.get(chat);
         if (read) read.patch = patch;
         if (views.current.id !== chat && views.current.other !== chat) return;
+        signalDevice('checkpoint',0,'chat');
         setThreads((prev) => {
           const thread = prev[chat];
           if (!thread) return prev;
@@ -1452,10 +1481,13 @@ function Bloom() {
       if (!document.hidden)
         void api<SystemInfo>('system')
           .then((v) => {
-            if (alive) system(v);
+            if (alive) {
+              system(v);
+              setReadingsFailed(false);
+            }
           })
           .catch(() => {
-            if (alive) system(undefined);
+            if (alive) setReadingsFailed(true);
           });
     };
     monitor();
@@ -1484,6 +1516,7 @@ function Bloom() {
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const focusWindow = (key: AppId) => {
+    if (!mobile) desktopAppFocused.current = true;
     if (mobile) {
       if (sheet === 'full') {
         mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
@@ -1564,6 +1597,7 @@ function Bloom() {
     const [name, selected] = value.split(':');
     const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
+    if (!mobile) desktopAppFocused.current = true;
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (isCanvasWindowId(key) && selected) {
@@ -1597,13 +1631,13 @@ function Bloom() {
         key === 'models'
           ? 530
           : key === 'settings'
-            ? 410
+            ? 620
             : key === 'plan'
               ? 880
               : key === 'media'
                 ? 700
                 : 640;
-      const defaultH = key === 'plan' ? 740 : key === 'media' ? 720 : 540;
+      const defaultH = key === 'plan' ? 740 : key === 'media' ? 720 : key === 'settings' ? 650 : 540;
       const w = mobile ? defaultW : Math.min(wide - 24, defaultW);
       const h = mobile ? defaultH : Math.min(innerHeight - 68, defaultH);
       const offset = (prev.length % 6) * 24;
@@ -1882,10 +1916,14 @@ function Bloom() {
             act={act}
           />
         );
+      case 'diagnostics':
+        return <DeviceChecks recording={recording} start={()=>{recordDevice();setRecording(true);}} stop={stopRecording}/>;
       case 'system':
-        return <Monitor info={info} jobs={data.jobs} />;
+        return <Monitor info={lastReadings} failed={readingsFailed} jobs={data.jobs} />;
       case 'plan':
         return <ProjectPlan />;
+      case 'agents':
+        return <Agents mobile={mobile}/>;
       case 'ovis':
         return (
           <Ovis
@@ -2617,7 +2655,16 @@ function Bloom() {
       style={vars}
       className={mobile ? 'phone' : 'desktop'}
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
+      data-recording={recording || undefined}
       data-sheet={mobile ? sheet : undefined}
+      onPointerDownCapture={(e) => {
+        if (mobile) return;
+        const pane = (e.target as Element).closest('.window, .chat');
+        if (pane) desktopAppFocused.current = pane.classList.contains('window');
+      }}
+      onFocusCapture={(e) => {
+        if (!mobile && e.target.closest('.chat')) desktopAppFocused.current = false;
+      }}
       data-live={live || undefined}
       data-no-blur={look.blur <= 0 ? 'true' : undefined}
       data-panel-blurred={look.blur >= 4 ? 'true' : undefined}
@@ -2711,13 +2758,8 @@ function Bloom() {
               ) : undefined
             }
             headerExtra={
-              w.id === 'ovis' &&
-              ovisQuota &&
-              (ovisQuota.weekly !== null || ovisQuota.fiveHour !== null) ? (
-                <span className="ovisHeaderQuota" aria-label="Antigravity usage">
-                  {ovisQuota.weekly !== null && <span>w: {ovisQuota.weekly}%</span>}
-                  {ovisQuota.fiveHour !== null && <span>5h: {ovisQuota.fiveHour}%</span>}
-                </span>
+              w.id === 'ovis' && ovisQuota ? (
+                <span className="ovisHeaderQuota" title={ovisQuota}>{ovisQuota}</span>
               ) : undefined
             }
           >
@@ -2878,6 +2920,10 @@ function Bloom() {
           )}
           {!mobile && grid(true)}
           <div className="recents">
+            {recording && <button className="line" onClick={()=>{
+              stopRecording();
+              open('diagnostics');
+            }}>Finish recording</button>}
             {!mobile && <small>Recent apps</small>}
             {!wins.length && <small>No open apps</small>}
             {wins

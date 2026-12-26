@@ -8,7 +8,7 @@ import { builtInFonts, type CustomFont } from './fonts';
 import { ScopeBar, type ScopeInfo } from './theme';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { ModelDetail } from './model-detail';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { modelProvider, providers, providerName } from '../server/providers.mjs';
 import {
   art,
@@ -93,6 +93,10 @@ export function Characters({
   );
   const { rows, controls, reset, page } = usePage(matches);
   const room = rooms.find((r) => r.id === edit);
+  const filter = (
+    <input type="search" placeholder="Search characters or tags" aria-label="Search characters or tags"
+      value={query} onChange={e=>{reset();setQuery(e.target.value);}} />
+  );
   const historyRoom = hasDraft === undefined ? undefined : room?.id;
   useEffect(() => {
     if (!historyRoom) return;
@@ -157,6 +161,27 @@ export function Characters({
       close={() => setEdit('')}
       act={act}
       versions={openHistory}
+      library={room && hasDraft === undefined ? (dirty, saving) => (
+        <aside className="cardSwitcher library" aria-label="Edit another character">
+          <strong>{onlyStars ? 'Favorites' : 'Characters'} · {matches.length}</strong>
+          {filter}
+          {controls}
+          <div className="results" key={page}>
+            {!rows.length && <p>No matches</p>}
+            {rows.map(r => (
+              <button className="settingRow" key={r.id} disabled={saving}
+                aria-pressed={r.id === edit} aria-label={'Edit ' + r.card.name}
+                onClick={() => {
+                  if (edit === r.id || (dirty && !confirm('Discard unsaved changes to ' + room.card.name + '?'))) return;
+                  setEdit(r.id);
+                }}>
+                {r.art ? <img src={art(r)} alt="" loading="lazy"/> : <b>{r.card.name.slice(0,1)}</b>}
+                <span>{r.card.name}</span>
+              </button>
+            ))}
+          </div>
+        </aside>
+      ) : undefined}
     />
   </>;
   if (showTrash)
@@ -190,15 +215,7 @@ export function Characters({
     <Pages labels={['Characters', 'Personas']}>
       <div className="library">
         <div className="row">
-          <input
-            type="search"
-            placeholder="Search characters or tags"
-            value={query}
-            onChange={(e) => {
-              reset();
-              setQuery(e.target.value);
-            }}
-          />
+          {filter}
           <label className="button">
             <Icon name="Upload" />
             Import
@@ -322,6 +339,9 @@ function connectionInfo(connection: Connection) {
 
 type ModelStars = { ids: ReadonlySet<string>; toggle: (id: string) => void };
 type SwapModelMap = Record<string, { state: string; since?: number | null }>;
+type ModelFilter = 'all' | 'loaded' | 'favorites' | 'custom';
+type ModelPosition = {filter: ModelFilter; query: string; scroll: number};
+
 export function Models({
   preview,
   stars,
@@ -357,6 +377,8 @@ export function Models({
     [busy, setBusy] = useState(false),
     [newProvider, setNewProvider] = useState('auto'),
     [inspecting, setInspecting] = useState('');
+  // The detail view replaces this list. Keep its place only for this Models window.
+  const position = useRef<ModelPosition>({filter:'all', query:'', scroll:0});
   const allChoices = modelChoices(connections, customModels);
   const inspectedChoice = inspecting ? allChoices.find((c) => c.id === inspecting) : undefined;
   if (inspectedChoice) {
@@ -520,6 +542,7 @@ export function Models({
             </Btn>
           </div>
           <ModelList
+            position={position}
             manage
             stars={stars}
             connections={connections}
@@ -627,6 +650,7 @@ export function Models({
   );
 }
 export function ModelList({
+  position,
   manage = false,
   connections,
   customModels = [],
@@ -637,6 +661,7 @@ export function ModelList({
   onSwapLoad,
   onSwapUnload,
 }: {
+  position?: React.RefObject<ModelPosition>;
   manage?: boolean;
   connections: Connection[];
   customModels?: CustomModel[];
@@ -647,7 +672,7 @@ export function ModelList({
   onSwapLoad?: (connId: string, modelId: string, selectRef?: string) => void;
   onSwapUnload?: (connId: string, modelId: string) => void;
 }) {
-  const [filter, setFilter] = useState<'all' | 'loaded' | 'favorites' | 'custom'>('all');
+  const [filter, setFilter] = useState<ModelFilter>(() => position?.current.filter ?? 'all');
   const allModels = modelChoices(connections, customModels);
   const multiServer = connections.length > 1;
   // Keep loaded models in reach, favorites next, and the rest in predictable numeric order.
@@ -695,7 +720,10 @@ export function ModelList({
               key={key}
               type="button"
               aria-pressed={activeFilter === key}
-              onClick={() => setFilter(key)}
+              onClick={() => {
+                if (position) position.current.filter = key;
+                setFilter(key);
+              }}
             >
               {label}
             </button>
@@ -704,6 +732,7 @@ export function ModelList({
       )}
       <FindList
         continuous
+        position={position}
         items={models}
         search="Search models"
         extract={(m) =>
@@ -1029,10 +1058,11 @@ export function Appearance({
     </Pages>
   );
 }
-export function Monitor({ info, jobs }: { info?: SystemInfo; jobs: Data['jobs'] }) {
-  if (!info) return <p>Reading system information…</p>;
+export function Monitor({ info, jobs, failed }: { info?: SystemInfo; jobs: Data['jobs']; failed: boolean }) {
+  if (!info) return <p role="status">{failed ? 'System readings unavailable. Retrying…' : 'Reading system information…'}</p>;
   return (
     <div className="stack">
+      {failed && <small role="status">Showing the last available readings. Retrying…</small>}
       <strong>{info.cpu}</strong>
       <span>
         Memory · {((info.total - info.free) / 2 ** 30).toFixed(1)} / {(info.total / 2 ** 30).toFixed(1)}{' '}
@@ -1366,7 +1396,6 @@ export function History({
       </div>
       <BranchTree
         act={act}
-        key={c.leaf}
         thread={thread}
         select={async (turn) => {
           if (await act('select', { chat: c.id, turn })) close();

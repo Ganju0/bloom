@@ -1,4 +1,4 @@
-import { createServer as createHttpServer } from 'node:http';
+import { httpGet } from './http-get.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -269,31 +269,7 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     await core.action('vaultRestoreApp', { room: roomA, appId: savedV1.id });
     assert.ok(core.vaultApp(savedV1.id, roomA));
 
-    // Exercise the same routes in restricted test environments where Node cannot listen.
-    const server = createHttpServer(service.handle);
-    let get;
-    try {
-      await new Promise((resolve, reject) => server.once('error',reject).listen(0,'127.0.0.1',resolve));
-      t.after(() => server.close());
-      const base = 'http://127.0.0.1:' + server.address().port;
-      get = path => fetch(base + path);
-    } catch (err) {
-      if (err.code !== 'EPERM') throw err;
-      t.diagnostic('Loopback socket denied. Exercising the HTTP handler in process.');
-      get = async url => {
-        const headers = new Headers();
-        let status, body;
-        await service.handle({method:'GET',url}, {
-          setHeader: (name,value) => headers.set(name,value),
-          writeHead(code, fields) {
-            status = code;
-            for (const [key,val] of Object.entries(fields)) headers.set(key,val);
-          },
-          end(data) { body = data; },
-        });
-        return new Response(body, {headers,status});
-      };
-    }
+    const {get} = await httpGet(t, service);
 
     await core.action('htmlWallpaper', {
       room:roomA, chat:chat1, turn:turn1.id, view:'mobile', reviewedHtml:diceHtmlV1+'\n',
@@ -701,14 +677,11 @@ test('shared world saves with room authorization, strict revision guard, 409 con
   }
 });
 
-test('multi-file HTML Vault bundles, path validation, bundle import/export, and sandboxed /vault-app-asset', async () => {
+test('multi-file HTML Vault bundles, path validation, bundle import/export, and sandboxed /vault-app-asset', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-vault-bundle-'));
   const service = createServer({ directory: dir });
   const { core } = service;
-  const httpServer = createHttpServer(service.handle);
-  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
-  const { port } = httpServer.address();
-  const srv = { url: `http://127.0.0.1:${port}`, close: () => new Promise((r) => httpServer.close(r)) };
+  const {get, origin} = await httpGet(t, service);
   try {
     const r1 = await core.action('room', { name: 'Builder' });
     const r2 = await core.action('room', { name: 'Player' });
@@ -765,10 +738,10 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
 
     // Rendered /vault-app rewrites relative bundle URLs to path-scoped /vault-app-asset/<id>/<path>
     // and CSP allowlists that app's asset prefix for scripts, styles, media, fonts, and connect.
-    const renderedRes = await fetch(`${srv.url}/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`);
+    const renderedRes = await get(`/vault-app?id=${encodeURIComponent(appId)}&room=${encodeURIComponent(r1.room)}`);
     assert.equal(renderedRes.status, 200);
     const csp = renderedRes.headers.get('content-security-policy') || '';
-    const expectedPrefix = `${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/`;
+    const expectedPrefix = `${origin}/vault-app-asset/${encodeURIComponent(appId)}/`;
     assert.match(csp, /sandbox allow-scripts; default-src 'none'/);
     assert.ok(csp.includes(`script-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing script-src prefix: ${csp}`);
     assert.ok(csp.includes(`style-src 'unsafe-inline' ${expectedPrefix}`), `CSP missing style-src prefix: ${csp}`);
@@ -779,7 +752,7 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
     assert.ok(renderedHtml.includes(`/vault-app-asset/${encodeURIComponent(appId)}/app.js`));
 
     // Live HTTP path-scoped /vault-app-asset/<id>/<path> check with sandbox headers
-    const assetRes = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`);
+    const assetRes = await get(`/vault-app-asset/${encodeURIComponent(appId)}/styles/main.css`);
     assert.equal(assetRes.status, 200);
     assert.match(assetRes.headers.get('content-type') || '', /text\/css/i);
     assert.equal(assetRes.headers.get('x-content-type-options'), 'nosniff');
@@ -787,12 +760,12 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
     assert.equal(await assetRes.text(), 'body { color: #fabd2f; }');
 
     // Legacy query-string /vault-app-asset?id=&path= remains supported
-    const legacyRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    const legacyRes = await get(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
     assert.equal(legacyRes.status, 200);
     assert.equal(await legacyRes.text(), 'body { color: #fabd2f; }');
 
     // Traversal over HTTP returns 404
-    const badRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=../secret.css`);
+    const badRes = await get(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=../secret.css`);
     assert.equal(badRes.status, 404);
 
     // Export bundle and import into room 2
@@ -806,7 +779,7 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
     assert.equal(imported.app.room, r2.room);
     assert.equal(imported.app.fileCount, 3);
 
-    const impAsset = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(imported.app.id)}&path=data/config.json`);
+    const impAsset = await get(`/vault-app-asset?id=${encodeURIComponent(imported.app.id)}&path=data/config.json`);
     assert.equal(impAsset.status, 200);
     assert.deepEqual(await impAsset.json(), { theme: 'retro' });
 
@@ -822,21 +795,20 @@ test('multi-file HTML Vault bundles, path validation, bundle import/export, and 
     const clonedApp = clonedLib.vaultApps[0];
     assert.equal(clonedApp.id, appId);
     assert.equal(clonedApp.fileCount, 3);
-    const clonedAsset = await fetch(`${srv.url}/vault-app-asset/${encodeURIComponent(clonedApp.id)}/styles/main.css`);
+    const clonedAsset = await get(`/vault-app-asset/${encodeURIComponent(clonedApp.id)}/styles/main.css`);
     assert.equal(clonedAsset.status, 200);
     assert.equal(await clonedAsset.text(), 'body { color: #fabd2f; }');
 
     // Delete a file & verify 404
     await core.action('vaultFileDelete', { room: r1.room, appId, path: 'app.js' });
-    const afterDel = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`);
+    const afterDel = await get(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=app.js`);
     assert.equal(afterDel.status, 404);
 
     // Trashing the app hides its assets over HTTP
     await core.action('vaultDeleteApp', { room: r1.room, appId });
-    const trashedRes = await fetch(`${srv.url}/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
+    const trashedRes = await get(`/vault-app-asset?id=${encodeURIComponent(appId)}&path=styles/main.css`);
     assert.equal(trashedRes.status, 404);
   } finally {
-    await srv.close();
     core.close();
     rmSync(dir, { recursive: true, force: true });
   }

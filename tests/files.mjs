@@ -72,7 +72,8 @@ export async function checkFiles(p,core,shot) {
   const files=laptop.getByRole('button',{name:'Files',exact:true}).first();
   await laptop.getByRole('button',{name:'Apps',exact:true}).waitFor();
   if(!await files.isVisible()) await laptop.getByRole('button',{name:'Apps',exact:true}).click();
-  await files.click();
+  // Desktop arrangement restore can open Files already. Its taskbar button then minimizes it.
+  if(!await laptop.locator('.fileApp').isVisible()) await files.click();
   await laptop.locator('.fileApp .results button').filter({hasText:doc.name}).click();
   await laptop.getByLabel('File contents',{exact:true}).fill('From laptop');
   await laptop.locator('.fileApp').getByRole('button',{name:'Save',exact:true}).click();
@@ -120,6 +121,17 @@ export async function checkFiles(p,core,shot) {
   await app.getByText(/bytes verified on the server/).waitFor();
   await tap('Preview');
   await capture('long');
+  await p.setViewportSize({width:1920,height:1080});
+  await button('Maximize Files').click();
+  await p.waitForFunction(() => document.querySelector('.fileApp').clientWidth > 1000);
+  await shot('maximized-preview');
+  const preview = await app.locator('article.fileText').evaluate(el => ({
+    width: el.clientWidth, scrollWidth: el.scrollWidth, parent: el.parentElement.clientWidth,
+  }));
+  assert.ok(preview.width < 800 && preview.width < preview.parent, 'Limit wide preview lines');
+  assert.equal(preview.width,preview.scrollWidth);
+  await button('Restore Files').click();
+  await p.setViewportSize({width:390,height:844});
   assert.ok(await app.locator('article').evaluate(el=>el.scrollHeight>el.clientHeight));
   await button('Close Files').tap();
   await button('Home').tap();

@@ -85,7 +85,16 @@ export function Samplers({
   const [probingThinking, setProbingThinking] = useState(false);
   const detectedLevels = thinkingSupport?.levels || [];
   const hasNamedLevels = detectedLevels.length > 0;
-  const activeEffort = hasNamedLevels && detectedLevels.includes(tune.reasoning_effort) ? tune.reasoning_effort : '';
+  // A saved preset may outlive its catalog. Show the actual saved value until the user clears it.
+  const activeEffort = tune.reasoning_effort || '';
+  const unverifiedEffort = activeEffort && !detectedLevels.includes(activeEffort);
+  const thinkingStatus = hasNamedLevels
+    ? thinkingSupport?.source === 'probed'
+      ? 'Detected by endpoint probe'
+      : 'Saved catalog levels'
+    : thinkingSupport?.source === 'fallback'
+      ? 'No levels confirmed · Auto / On / Off'
+      : 'Ask endpoint for named thinking levels';
   const budgetVisible = tune.thinking !== 'off' && !activeEffort;
   const dryFields = penalties.filter(([key]) => key.startsWith('dry_'));
   const basePenalties = penalties.filter(([key]) => !key.startsWith('dry_'));
@@ -410,7 +419,7 @@ export function Samplers({
                 </select>
               </label>
             )}
-            {!!sheetMode && hasNamedLevels && tune.thinking !== 'off' && (
+            {!!sheetMode && (hasNamedLevels || activeEffort) && tune.thinking !== 'off' && (
               <label className="tuneSelect">
                 <span>Thinking level</span>
                 <select
@@ -419,6 +428,7 @@ export function Samplers({
                   onChange={(e) => setThinkingLevel(e.target.value)}
                 >
                   <option value="">Model default</option>
+                  {unverifiedEffort && <option value={activeEffort} disabled>{thinkingLevelLabel(activeEffort)} · Unverified</option>}
                   {detectedLevels.map((lvl) => (
                     <option key={lvl} value={lvl}>
                       {thinkingLevelLabel(lvl)}
@@ -430,13 +440,7 @@ export function Samplers({
             {!!sheetMode && onProbeThinking && (
               <div className="row thinkingDetectRow">
                 <small>
-                  {hasNamedLevels
-                    ? thinkingSupport?.source === 'probed'
-                      ? 'Detected by endpoint probe'
-                      : 'Reported by endpoint'
-                    : thinkingSupport?.source === 'fallback'
-                      ? 'Not supported — using Auto / On / Off'
-                      : 'Ask endpoint for named thinking levels'}
+                  {thinkingStatus}
                 </small>
                 <i />
                 <button type="button" disabled={probingThinking} onClick={() => void runProbeThinking()}>
@@ -562,7 +566,7 @@ export function Samplers({
             </select>
           </label>
         )}
-        {hasNamedLevels && tune.thinking !== 'off' && (
+        {(hasNamedLevels || activeEffort) && tune.thinking !== 'off' && (
           <label className="tuneSelect">
             <span>Thinking level</span>
             <select
@@ -571,6 +575,7 @@ export function Samplers({
               onChange={(e) => setThinkingLevel(e.target.value)}
             >
               <option value="">Model default</option>
+              {unverifiedEffort && <option value={activeEffort} disabled>{thinkingLevelLabel(activeEffort)} · Unverified</option>}
               {detectedLevels.map((lvl) => (
                 <option key={lvl} value={lvl}>
                   {thinkingLevelLabel(lvl)}
@@ -582,13 +587,7 @@ export function Samplers({
         {onProbeThinking && (
           <div className="row thinkingDetectRow">
             <small>
-              {hasNamedLevels
-                ? thinkingSupport?.source === 'probed'
-                  ? 'Detected by endpoint probe'
-                  : 'Reported by endpoint'
-                : thinkingSupport?.source === 'fallback'
-                  ? 'Not supported — using Auto / On / Off'
-                  : 'Ask endpoint for named thinking levels'}
+              {thinkingStatus}
             </small>
             <i />
             <button type="button" disabled={probingThinking} onClick={() => void runProbeThinking()}>

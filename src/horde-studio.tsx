@@ -360,9 +360,6 @@ export function HordeCreatePanel({
   uploadError,
   activeJob,
   lastJob,
-  latestDone,
-  latestAssets,
-  onInspectAsset,
   appliedDraft,
   onDismissDraft,
   onRunSuccess,
@@ -383,9 +380,6 @@ export function HordeCreatePanel({
   uploadError?: string;
   activeJob?: ComfyJob;
   lastJob?: ComfyJob;
-  latestDone?: ComfyJob;
-  latestAssets: MediaAsset[];
-  onInspectAsset: (a: MediaAsset) => void;
   appliedDraft?: ComfyStudioDraft;
   onDismissDraft: () => void;
   onRunSuccess?: () => void;
@@ -511,7 +505,6 @@ export function HordeCreatePanel({
     !activeJob && lastJob && (lastJob.status === 'failed' || lastJob.status === 'interrupted')
       ? lastJob
       : null;
-  const stalePreview = Boolean(latestDone && lastJob && lastJob.id !== latestDone.id);
 
   return (
     <>
@@ -1170,27 +1163,6 @@ export function HordeCreatePanel({
           </button>
         )}
       </div>
-
-      {!!latestAssets.length && (
-        <div className="stack compact hordePreview">
-          <small>
-            {stalePreview ? 'Previous output' : 'Latest output'}
-            {latestDone?.workflowName ? ' · ' + latestDone.workflowName : ''}
-          </small>
-          <div className="mediaPreviewGrid">
-            {latestAssets.map((a) => (
-              <button
-                type="button"
-                key={a.id}
-                className="mediaTile"
-                onClick={() => onInspectAsset(a)}
-              >
-                <img src={thumbUrl(a.id)} alt={a.prompt || 'Generated image'} loading="lazy" />
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </>
   );
 }

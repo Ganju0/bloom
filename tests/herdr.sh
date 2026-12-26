@@ -22,8 +22,9 @@ if OFFLINE=1 ./start-herdr.sh; then exit 1; fi
 ! grep -q 'pane split' "$TRACE" || exit 1
 if RESULT=wMock:p1 ./start-herdr.sh 2>/dev/null; then exit 1; fi
 ! grep -q 'pane run' "$TRACE" || exit 1
-output=$(PORT=3010 ./start-herdr.sh)
+output=$(PORT=3010 BLOOM_DIAGNOSTICS=1 ./start-herdr.sh)
 grep -q 'pane split --current .*--no-focus --env PORT=3010' "$TRACE"
+grep -q -- "--env BLOOM_DIAGNOSTICS=1" "$TRACE"
 grep -Fxq 'pane run wMock:p2 ./start.sh' "$TRACE"
 [[ "$output" == *'is listening'* && "$output" != *'private output'* ]]
 if WAIT_FAIL=1 ./start-herdr.sh >/dev/null 2>&1; then exit 1; fi

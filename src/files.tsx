@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { api, type Note } from './api';
 import { Btn, Icon } from './ui';
+import './files.css';
 
 type Entry = { name: string; bytes: number; at: number; id?: string; editable?: boolean; mime?: string };
 type Document = Entry & { body: string; revision?: string };
@@ -318,7 +319,9 @@ export function Files({revision}:{revision:string}) {
 }
 
 type NoteDraft = { base: Note; draft: Note };
+type NotePosition = Pick<HTMLTextAreaElement, 'selectionStart' | 'selectionEnd' | 'selectionDirection' | 'scrollTop'>;
 type RoomDrafts = {
+  positions: WeakMap<Note, NotePosition>;
   items?: ReadonlyMap<string, NoteDraft>;
   store(id: string, value?: NoteDraft): void;
 };
@@ -327,6 +330,9 @@ type RoomDrafts = {
 // the original saved value for conflict detection when the editor reopens.
 export function useNoteDrafts() {
   const [rooms, setRooms] = useState(new Map<string, Map<string, NoteDraft>>());
+  // A kept draft holds its exact Note object. Later edits get a new object, so
+  // they cannot move the saved cursor. Discarded drafts release their positions.
+  const positions = useRef(new WeakMap<Note, NotePosition>()).current;
   useEffect(() => {
     if (!rooms.size) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -346,7 +352,7 @@ export function useNoteDrafts() {
         return next;
       });
     }
-    return { items, store };
+    return { items, store, positions };
   }
   return { forRoom };
 }
@@ -370,10 +376,29 @@ export function Notes({room,notes,refresh,drafts}:{
   useExitGuard('Notes',unsaved,busy);
   const current=notes.find(n=>n.id===base.id);
   const stale=current && (current.title!==base.title||current.body!==base.body);
+  const editor = useRef<HTMLTextAreaElement>(null);
+  function rememberPosition() {
+    const el = editor.current;
+    if (!el || el.value !== draft.body) return;
+    const { selectionStart, selectionEnd, selectionDirection, scrollTop } = el;
+    drafts.positions.set(draft, { selectionStart, selectionEnd, selectionDirection, scrollTop });
+  }
+  useLayoutEffect(() => {
+    const el = editor.current;
+    const saved = drafts.positions.get(draft);
+    if (!el || !saved) return;
+    el.setSelectionRange(saved.selectionStart, saved.selectionEnd, saved.selectionDirection);
+    el.scrollTop = saved.scrollTop;
+    // Firefox can scroll back to the caret asynchronously after selection.
+    const frame = requestAnimationFrame(() => { el.scrollTop = saved.scrollTop; });
+    return () => cancelAnimationFrame(frame);
+  }, [draft, preview, drafts.positions]);
+
   function open(note:Note,discard=false){
     if (discard && kept) {
       if (!confirm('Discard the kept draft and any later changes?')) return;
     } else if (unsaved && !confirm('Discard unsaved note changes?')) return;
+    if (!discard) rememberPosition();
     if(discard) drafts.store(base.id);
     const saved=discard ? undefined : drafts.items?.get(note.id);
     select(saved?.base || note);set(saved?.draft || note);
@@ -412,7 +437,7 @@ export function Notes({room,notes,refresh,drafts}:{
     <input aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
       disabled={busy} onChange={e=>update({title:e.target.value})}/>
     {target===undefined ? <div className="row">
-      <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
+      <button onClick={()=>{rememberPosition();show(!preview);}}>{preview?'Edit':'Preview'}</button>
       <i/><Btn label="Copy to Files" icon="Folder" disabled={busy||!draft.body} run={()=>{
         error('');tell('');copy(filename(draft.title.replace(/[\\/:]/g,'-').replace(/^\.+/,'') || 'Note'));
       }}>Copy to Files</Btn>
@@ -431,6 +456,7 @@ export function Notes({room,notes,refresh,drafts}:{
     </div>}
     {target===undefined && (dirty || kept) && <div className="row noteDraft">
       {unsaved && dirty && <button disabled={busy} onClick={()=>{
+        rememberPosition();
         drafts.store(base.id,{base,draft});tell('');error('');
       }}>{kept?'Update draft':'Keep draft'}</button>}
       <small>{matches?'Kept in this tab':kept?'Earlier draft kept':'This tab only'} · Lost on reload</small>
@@ -439,7 +465,8 @@ export function Notes({room,notes,refresh,drafts}:{
     {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
       <small role="status">{busy?'Saving…':status|| (unsaved?'Unsaved note · This room':'This room only')}</small>}
     {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
-      <textarea className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={busy}
+      <textarea ref={editor} onBlur={rememberPosition} onScroll={rememberPosition}
+        className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={busy}
         value={draft.body} onChange={e=>update({body:e.target.value})}/>}
   </div>;
 }

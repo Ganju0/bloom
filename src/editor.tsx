@@ -373,12 +373,14 @@ export function CardEditor({
   close,
   act,
   versions,
+  library,
 }: {
   canTrash: boolean;
   room?: Room;
   close: () => void;
   act: Action;
   versions: (dirty: boolean) => void;
+  library?: (dirty: boolean, saving: boolean) => React.ReactNode;
 }) {
   const [format, setFormat] = useState(0),
     [initialFormat, setInitialFormat] = useState(0),
@@ -490,6 +492,8 @@ export function CardEditor({
     save(false);
   };
   return (
+    <>
+    {library?.(dirty, saving)}
     <div className="cardEditor">
       <div className="row">
         <Btn label="Back" icon="ArrowLeft" run={close} />
@@ -600,5 +604,6 @@ export function CardEditor({
         </div>
       </Pages>
     </div>
+    </>
   );
 }

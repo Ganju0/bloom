@@ -438,7 +438,8 @@ function Message({
     else void change('select', { turn: choice.id, follow: true });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
-  const html = !user && !pending ? htmlProposal(turn.content) : undefined;
+  const html = useMemo(() => !user && !pending ? htmlProposal(turn.content) : undefined,
+    [user, pending, turn.content]);
   const recovery = turn.id === chat.leaf && job && thread.recovery === job.id ? job : undefined;
   const edit = chat.edits?.[turn.id];
   const annotation = [
@@ -453,10 +454,13 @@ function Message({
     .join(' · ');
   const counts = totals(runs);
   const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
-  const visible = visibleReply(turn.content);
-  const text = user
-    ? turn.content
-    : visible.replace(/{{char}}/gi, () => author).replace(/{{user}}/gi, () => chat.persona);
+  // Streaming updates replace the thread. Reuse unchanged prose while keeping message actions current.
+  const body = useMemo(() => {
+    const text = user ? turn.content : visibleReply(turn.content)
+      .replace(/{{char}}/gi, () => author)
+      .replace(/{{user}}/gi, () => chat.persona);
+    return text && <div className="prose">{prose(text)}</div>;
+  }, [user, turn.content, author, chat.persona]);
   const actions = (
     <div className="actions">
       <Btn label="Edit message" icon="Pencil" run={() => show('Edit message')} />
@@ -603,8 +607,8 @@ function Message({
             />
           </a>
         )}
-        {text && <div className="prose">{prose(text)}</div>}
-        {pending && !text && !thought && <small>Waiting for the model…</small>}
+        {body}
+        {pending && !body && !thought && <small>Waiting for the model…</small>}
         {html && (
           <div className="game">
             <div className="row">
@@ -875,6 +879,7 @@ export function ChatPane(p: ChatProps) {
   const viewLayout=useViewLayout(thread.chat.id,mobile);
   const scene=thread.liveView?.scene;
   const modelAction = p.canSwitch ? 'switch' : 'models';
+  const effort = p.thinking !== 'off' ? p.reasoningEffort : '';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
   const path = useMemo(() => branch(thread), [thread]);
   const pageSize = Math.max(10, p.pageSize || thread.pageSize || 50);
@@ -1101,7 +1106,6 @@ export function ChatPane(p: ChatProps) {
       prepend.current = null;
     } else if (el && stick.current) {
       el.scrollTop = el.scrollHeight;
-      setStuck(true);
     } else if (el && el.clientHeight > 60 && el.scrollHeight - el.clientHeight <= 70) {
       stick.current = true;
       setStuck(true);
@@ -1152,7 +1156,7 @@ export function ChatPane(p: ChatProps) {
         anchorY: e.touches[0].clientY,
         scrollTop: el.scrollTop,
         startHeight: panel.offsetHeight,
-        available: innerHeight - 34,
+        available: panel.parentElement!.clientHeight,
         time: performance.now(),
         mode: 'pending',
         raf: 0,
@@ -1414,7 +1418,7 @@ export function ChatPane(p: ChatProps) {
     gripPointer.current = true;
     const el = e.currentTarget.parentElement!;
     const start = el.offsetHeight,
-      available = innerHeight - 34;
+      available = el.parentElement!.clientHeight;
     const from = e.clientY,
       time = performance.now();
     let started = false;
@@ -1700,8 +1704,11 @@ export function ChatPane(p: ChatProps) {
             ) {
               readingTop.current = el.scrollTop;
               const nextStick = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
-              stick.current = nextStick;
-              setStuck((prev) => (prev === nextStick ? prev : nextStick));
+              // Following a checkpoint fires scroll too. Only update the button when its state changes.
+              if (stick.current !== nextStick) {
+                stick.current = nextStick;
+                setStuck(nextStick);
+              }
             }
           }}
         >
@@ -2119,17 +2126,11 @@ export function ChatPane(p: ChatProps) {
                 <div className="settingRow thinkingRow" role="group" aria-label="Thinking">
                   <Icon name="Brain" size={18} />
                   <span>Thinking</span>
-                  {p.thinkingLevels && p.thinkingLevels.length > 0 ? (
+                  {p.thinkingLevels?.length || effort ? (
                     <select
                       className="thinkingSelect"
                       aria-label="Thinking level"
-                      value={
-                        p.thinking !== 'off' &&
-                        p.reasoningEffort &&
-                        p.thinkingLevels.includes(p.reasoningEffort)
-                          ? 'level:' + p.reasoningEffort
-                          : p.thinking
-                      }
+                      value={effort ? 'level:' + effort : p.thinking}
                       onChange={(e) => {
                         const v = e.target.value;
                         if (v.startsWith('level:')) p.changeThinking('auto', v.slice(6));
@@ -2139,7 +2140,10 @@ export function ChatPane(p: ChatProps) {
                       <option value="auto">Auto</option>
                       <option value="on">On</option>
                       <option value="off">Off</option>
-                      {p.thinkingLevels.map((lvl) => (
+                      {effort && !p.thinkingLevels?.includes(effort) && (
+                        <option value={'level:' + effort} disabled>{thinkingLevelLabel(effort)} · Unverified</option>
+                      )}
+                      {p.thinkingLevels?.map((lvl) => (
                         <option key={lvl} value={'level:' + lvl}>
                           {thinkingLevelLabel(lvl)}
                         </option>

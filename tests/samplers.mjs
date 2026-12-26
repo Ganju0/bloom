@@ -245,7 +245,11 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   catalog.supported = ['temperature', 'reasoning'];
   await core.action('refresh', { id: choice.connection });
   await field('Thinking', 'Inference thinking').selectOption('on');
+  assert.equal(await field('Thinking', 'Reasoning effort').count(), 0, 'No guessed levels for a parameter alone');
+  catalog.efforts = ['low', 'high'];
+  await core.action('refresh', { id: choice.connection });
   await field('Thinking', 'Reasoning effort').waitFor();
+  assert.deepEqual(await field('Thinking', 'Reasoning effort').locator('option').allTextContents(), ['Model default','Low','High']);
   await field('Thinking', 'Reasoning effort').selectOption('low');
   await tab('Extras');
   await field('Extras', 'Provider order').fill('example');

@@ -1,3 +1,4 @@
+import { showDiagnostics, timeRequest } from './device-probe.ts';
 import { modelProvider } from '../server/providers.mjs';
 import { fallbackContext } from '../server/prompt.mjs';
 import type { CustomFont } from './fonts';
@@ -997,6 +998,18 @@ export type Result = {
 };
 export type Action = (type: string, input?: object) => Promise<Result | undefined>;
 export async function api<T = Result>(type: string, input?: object): Promise<T> {
+  const finish = timeRequest(type);
+  if (!finish) return requestApi<T>(type, input);
+  try {
+    const response = await requestApi<T>(type, input);
+    finish(true);
+    return response;
+  } catch (error) {
+    finish(false);
+    throw error;
+  }
+}
+async function requestApi<T>(type: string, input?: object): Promise<T> {
   const res = await fetch(
     '/api/' + type,
     input === undefined
@@ -1154,13 +1167,17 @@ export const appList = {
   files: ['Files', 'Folder', '#f1c073'],
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],
+  agents: ['Agents', 'Terminal', '#ff9874'],
   ovis: ['Ovis', 'Terminal', '#ff9874'],
   pi: ['Pi Agent', 'Sparkles', '#9ce6ff'],
   plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
   settings: ['Settings', 'Settings', '#ff9aba'],
+  diagnostics: ['Diagnostics', 'Activity', '#80dbd1'],
 } as const;
 export type AppId = keyof typeof appList | `vault-${string}` | `canvas-${string}`;
-export const ids = Object.keys(appList) as (keyof typeof appList)[];
+export const ids = (Object.keys(appList) as (keyof typeof appList)[])
+  .filter(id => id !== 'ovis' || (typeof document!=='undefined' && document.querySelector('meta[name=bloom-legacy-ovis]')))
+  .filter(id => id !== 'diagnostics' || showDiagnostics);
 export type WallFit = '' | 'cover' | 'contain';
 export type WallFrame = {
   x: number;
