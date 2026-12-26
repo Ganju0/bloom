@@ -3228,9 +3228,13 @@ function Bloom() {
       )}
       <PopupAssistant
         key={chat?.id}
-        activeApp={view || 'home'}
-        chatId={chat?.id}
+        activeApp={wins.filter(w => !w.hidden).at(-1)?.id || (visible ? 'chat' : 'home')}
+        chat={chat}
+        model={choice && selectedApi ? { connection: choice.connectionId, model: choice.baseModel,
+          url: selectedApi.url, server: choice.server, provider: choice.provider } : undefined}
+        jobs={data.activeJobs}
         config={data.assistantConfig}
+        onConfigSaved={assistantConfig => setData(prev => prev && { ...prev, assistantConfig })}
         open={askOpen}
         onOpenChange={setAskOpen}
         onJumpToApp={(targetApp, section) => {
@@ -3251,7 +3255,6 @@ function Bloom() {
           }
           open(targetApp);
         }}
-        hideTrigger
       />
     </main>
   );

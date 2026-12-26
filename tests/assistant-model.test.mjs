@@ -70,7 +70,10 @@ test('explicit model Ask uses the saved voice and relevant guide alone, with no 
   assert.match(f.requests.at(-1).messages[0].content, /Trash/);
   assert.deepEqual(f.thread().turns, before.turns);
   assert.equal(f.thread().chat.contextId, before.chat.contextId);
-  assert.equal(f.requests.length, 3);
+  await ask(f, { question: 'Review my reaction loop prompt for this model.', activeApp: 'media' });
+  assert.match(f.requests.at(-1).messages[0].content, /Gallery → Reactions/);
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1)), /At the station|Meet at dawn|Private |Moon gate/);
+  assert.equal(f.requests.length, 4);
 });
 
 test('history stays local through review, requires one-use approval for this model and branch, and never trusts client rows', async t => {
@@ -275,4 +278,21 @@ test('Ask leaves pending and applied summaries intact, including their independe
   assert.deepEqual((await review(f, 'context')).rows.map(r => r.text), ['At the station.']);
   await f.act('undoSummary', branch(f));
   assert.deepEqual((await review(f, 'context')).rows.map(r => r.text), ['Meet at dawn.', 'At the station.']);
+});
+
+test('review and correction tickets expire, and a context correction cannot turn into a Canvas', async t => {
+  const f = await fixture(t);
+  await conversation(f);
+  const turn = branch(f).leaf;
+  const preview = await review(f, 'context');
+  f.script(() => ({content: 'Change the meeting place.'}));
+  const [proposal] = (await share(f, await review(f, 'context'), turn)).proposals;
+  f.script(() => ({ content: '```html\n<button>Try this</button>\n```' }));
+  await assert.rejects(share(f, await review(f), turn), /text answer|plain text/i);
+  const previewTime = Date.now();
+  const clock = t.mock.method(Date, 'now', () => previewTime + 16 * 60 * 1000);
+  await assert.rejects(share(f, preview), /review/i);
+  await assert.rejects(apply(f, proposal), /review/i);
+  clock.mock.restore();
+  assert.equal(f.thread().chat.edits?.[turn], undefined);
 });

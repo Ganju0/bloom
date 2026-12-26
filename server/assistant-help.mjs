@@ -46,6 +46,10 @@ function labelForAction(type) {
 
 const HELP_TOPICS = [
   {
+    keys: ['reaction', 'loop prompt', 'video loop'],
+    answer: 'Open Media Studio → Gallery → Reactions. Choose a Gallery video and Use as reaction. Review or draft a loop prompt with Ask. Preview the muted loop, choose Idle, While replying or Reply contains, then Save to stage. Reactions belong to one room. Hide pauses playback without deleting a saved reaction. Reduced motion prevents autoplay. Ask receives no media. For a loop prompt, describe smooth motion returning to the starting pose without claiming to have seen the video.',
+  },
+  {
     keys: ['shortcut', 'shortcuts', 'hotkey', 'keyboard', 'alt+k'],
     answer:
       'Keyboard shortcuts: press Alt+K to open or close Ask from any app, Escape to close dialogs or popups, and use the composer controls to send, stop, or inspect prompts.',
@@ -71,7 +75,12 @@ const HELP_TOPICS = [
       'Open Settings → AI Access for character permissions, Apps & Jobs to manage tools and running jobs, Theme for appearance, or Chat defaults for message page size and instructions for all characters on this device.',
   },
   {
-    apps: ['chat', 'chats'],
+    apps: ['chats'],
+    keys: ['branch', 'fork', 'new chat', 'chat history'],
+    answer: 'Open Chats to find a conversation. In Chats → Branches, select a path to continue it or star it to find it later. Visible edits and context changes apply to the selected branch.',
+  },
+  {
+    apps: ['chat'],
     keys: ['context', 'inspect', 'token', 'trim', 'summary', 'budget'],
     answer:
       'Open Prompt inspector from the chat menu to preview messages, token estimates, the reply reserve, active lore and conditional rules. From a context warning, you can adjust the context budget or generate a branch summary.',

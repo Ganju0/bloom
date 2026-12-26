@@ -611,6 +611,8 @@ const service = app({
     requests.push(body);
     if (process.env.CHECK_STAGE)
       return Response.json({choices:[{message:{content:'The lantern sways in a loop.'},finish_reason:'stop'}]});
+    if (process.env.CHECK_POPUP && body.messages?.[0].content.startsWith('You are the Bloom help assistant.'))
+      return (await import('./popup-assistant.mjs')).popupReply(body, options.signal);
     if (process.env.CHECK_REGEN) {
       if (requests.length === 16) return story.response(options.signal);
       await new Promise(resolve => setTimeout(resolve, requests.length === 10 ? 700 : 95));
@@ -698,6 +700,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_LIMITS ||
     process.env.CHECK_CONTEXT ||
     process.env.CHECK_PROMPT ||
+    process.env.CHECK_POPUP ||
     process.env.CHECK_PROVIDERS ||
     process.env.CHECK_BRANCHES ||
     (process.env.CHECK_VIEWS && !process.env.VIEW_MOUSE) || process.env.CHECK_VALUES || process.env.CHECK_CANVAS || process.env.CHECK_CANVAS_VAULT || process.env.CHECK_LINKS || process.env.CHECK_CHARACTER || process.env.CHECK_ACCESS ||
@@ -3045,7 +3048,7 @@ try {
   else if (process.env.CHECK_TRANSCRIPT) await (await import('./transcript.mjs')).checkTranscript(p, service.core, shot);
   else if (process.env.CHECK_ASSETS) await (await import('./assets.mjs')).checkAssets(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_STREAM_PERF) await (await import('./stream-perf.mjs')).checkStreamPerf(p, service.core, story, shots);
-  else if (process.env.CHECK_POPUP) await (await import('./popup-assistant.mjs')).checkPopupAssistant(p);
+  else if (process.env.CHECK_POPUP) await (await import('./popup-assistant.mjs')).checkPopupAssistant(p, service.core, requests, shot);
   else if (process.env.CHECK_TRASH) await (await import('./trash.mjs')).checkTrash(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_CHARX) await (await import('./charx.mjs')).checkCharx(p,service.core,shot,waitForPage,fixture);
   else if (process.env.CHECK_PAGES) await (await import('./pages.mjs')).checkPages(p, service.core, shot, waitForPage);

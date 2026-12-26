@@ -881,7 +881,7 @@ export type DesktopHistoryEntry = {
   created: number;
 };
 export type Data = {
-  assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean };
+  assistantConfig?: { name: string; instructions: string; operatorPrivileges: boolean; welcomed: boolean };
   fonts?: CustomFont[];
   wallpapers?: { room: string; view: string; revision: string; live?: number }[];
   desktopAppearances?: DesktopAppearancesState;

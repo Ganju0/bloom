@@ -174,6 +174,7 @@ export function createAssistant({
       requireValue(JSON.stringify(config) === JSON.stringify(getAssistantConfig()),
         'The assistant settings changed. Ask again.');
       if (history) {
+        requireValue(history.expires > Date.now(), reviewAgain);
         const chat = currentBranch(history);
         // A continuation can change a message in place at the same leaf.
         for (const row of history.rows) {
