@@ -514,6 +514,10 @@ async function receive(
       if (typeof tc.function?.name === 'string') entry.function.name += tc.function.name;
       if (typeof tc.function?.arguments === 'string')
         entry.function.arguments += tc.function.arguments;
+      // Some compatible providers return a native object in a complete
+      // response. Keep the replayed assistant message in wire format.
+      else if (tc.function?.arguments !== undefined && tc.function.arguments !== null)
+        entry.function.arguments += JSON.stringify(tc.function.arguments);
       calls.set(idx, entry);
     }
   }

@@ -1,4 +1,5 @@
 // @ts-check
+import { decodeArguments, argumentHint } from './tool-arguments.mjs';
 import { saveMetrics, mergeUsage } from './metrics.mjs';
 import { viewBindings, augmentViewRead } from './values.mjs';
 import { awaitBase } from './swap-queue.mjs';
@@ -396,19 +397,14 @@ export function createGenerator({
             for (const call of calls) {
               controller.signal.throwIfAborted();
               const fn = call.function?.name || '';
-              let args = {};
-              let parseError = '';
-              try {
-                args = call.function?.arguments ? JSON.parse(call.function.arguments) : {};
-              } catch {
-                parseError = 'Invalid JSON tool arguments.';
-              }
+              const { args, parseError } = decodeArguments(call.function?.arguments);
               const isComfyTool = fn.startsWith('comfy_') || fn.startsWith('horde_');
               const isNotesTool = fn.startsWith('notes_');
               if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
               totalCalls++;
               const overBudget = !unlimited && (totalCalls>MAX_CALLS || rounds>MAX_ROUNDS);
-              const offered = !overBudget && roundTools.some(tool=>tool.function.name===fn);
+              const definition = !overBudget && roundTools.find(tool => tool.function.name === fn);
+              const offered = Boolean(definition);
               const liveProfile = memory.profile(chat.room);
               const liveComfy = isComfyTool ? studioGrant(chat.room) : null;
               const request = {fn, args, parseError, overBudget, offered};
@@ -420,7 +416,12 @@ export function createGenerator({
               const isValuesTool=fn.startsWith('values_');
               const isPiTool=fn.startsWith('pi_');
               const isCanvasTool=fn==='canvas_read' || fn==='canvas_edit';
-              if (isValuesTool) {
+              if (parseError && offered) {
+                payload = { error: parseError, code: 'invalid_arguments' };
+                entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
+                if (isNotesTool || isCharacterTool || isViewTool || isDesktopTool || isValuesTool ||
+                    isPiTool || isCanvasTool || fn.startsWith('files_')) apps.log.push(entryLog);
+              } else if (isValuesTool) {
                 payload=valuesSession.execute(call,parseError ? null : args,offered);
               } else if (isViewTool) {
                 payload=viewSession.execute(call,parseError ? null : args,offered);
@@ -509,6 +510,8 @@ export function createGenerator({
                   if (stagedActions.length > 8) stagedActions.shift();
                 }
                 if (payload.error) {
+                  const hint = argumentHint(definition, args, parseError);
+                  if (hint) payload = { ...payload, argumentHint: hint };
                   failedActions.push({ tool: fn, code: typeof payload.code === 'string' ? payload.code : 'blocked' });
                   if (failedActions.length > 8) failedActions.shift();
                 }

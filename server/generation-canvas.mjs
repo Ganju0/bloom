@@ -57,18 +57,27 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
             : 'No inline HTML canvas exists on this chat branch yet.',
         );
 
+        // The branch holds the original HTML even if the installed copy has
+        // since changed. Never imply that staging a reply edits that copy.
+        const linkedApp = one(
+          'SELECT id, title, version FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1',
+          chat.room, targetCanvas.turnId,
+        );
+        const installedWebApp = linkedApp
+          ? { appId: linkedApp.id, title: linkedApp.title, version: linkedApp.version }
+          : null;
+
         if (fn === 'canvas_read') {
           const page = paginateTextLines(targetCanvas.html, { offset: args.offset, limit: args.limit });
-          const linkedApp = one(
-            'SELECT id, title, version FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL',
-            chat.room,
-            targetCanvas.turnId,
-          );
           payload = {
             turnId: targetCanvas.turnId,
             title: targetCanvas.title,
             stagedInThisReply: useStaged,
-            ...(linkedApp ? { installedWebApp: { appId: linkedApp.id, title: linkedApp.title, version: linkedApp.version } } : {}),
+            installedWebApp,
+            source: useStaged ? 'staged reply preview' : 'chat preview',
+            note: installedWebApp
+              ? 'This is the chat source. The linked installation can differ. Use Edit app in its menu or an offered app editing tool.'
+              : 'No installed copy linked to this turn. The user can choose Install app on the preview.',
             canvases: branchCanvases.map(({ html: _h, ...meta }) => meta),
             ...page,
           };
@@ -95,7 +104,9 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
             edits_applied: patched.edits_applied,
             first_changed_line: patched.first_changed_line,
             diff: patched.diff,
-            note: 'The updated interactive HTML canvas will be attached to your reply automatically — do not paste the full HTML block again.',
+            installedWebApp,
+            installedAppChanged: false,
+            note: 'A new preview attaches to your reply automatically. Do not paste it again. No app was installed or updated. Existing installations and saved state are unchanged.',
           };
           entryLog = { tool: fn, status: 'ok', summary: `Edited inline HTML canvas · ${targetCanvas.title}`, at: Date.now() };
         }

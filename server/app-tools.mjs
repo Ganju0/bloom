@@ -313,7 +313,7 @@ export const piHostCharacterTools = [
 export const canvasTools = [
   definition(
     'canvas_read',
-    'Read the HTML source (with 1-indexed line numbers and offset/limit paging) of an inline [Interactive HTML canvas] from this chat branch, plus a list of all inline canvases on the branch. Omit turnId to read the latest inline HTML canvas.',
+    'Read the HTML source (with 1-indexed line numbers and offset/limit paging) of an inline [Interactive HTML canvas] from this chat branch, plus other branch canvases. installedWebApp identifies a saved copy linked to this turn, or null. Omit turnId to read the latest inline HTML canvas.',
     {
       turnId: { ...text, maxLength: 120, description: 'Optional turnId of a specific inline Canvas on this branch (defaults to the latest Canvas).' },
       offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
@@ -322,7 +322,7 @@ export const canvasTools = [
   ),
   definition(
     'canvas_edit',
-    'Apply exact text replacements (oldText/newText or edits array) to an inline [Interactive HTML canvas] from this chat branch. The updated interactive HTML canvas is attached to your reply automatically without needing to rewrite or paste unchanged HTML.',
+    'Apply exact text replacements (oldText/newText or edits array) to an inline [Interactive HTML canvas] from this chat branch. This attaches a new preview to your reply automatically. Installed apps and their state stay unchanged.',
     {
       turnId: { ...text, maxLength: 120, description: 'Optional turnId of the inline Canvas to patch (defaults to the latest Canvas on this branch).' },
       oldText: { ...text, maxLength: 65536, description: 'Exact text to find (for a single edit).' },
