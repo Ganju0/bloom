@@ -434,3 +434,62 @@ test('a queued app whose version changes cannot dispatch or disturb a running ch
   assert.equal(calls.length,1);
   assert.equal(core.state().jobs.find(j=>j.chat===chat).status,'done');
 });
+
+test('a consistency trial waits for the local model and a queued Stop never loads it', {timeout: 8000}, async t => {
+  const started = Promise.withResolvers(), hold = Promise.withResolvers();
+  const {core, chat, calls, variant} = await router(t, ready, async ({model}, signal) => {
+    if (model === 'hot') {
+      started.resolve();
+      signal.addEventListener('abort', () => hold.resolve(), {once: true});
+      await hold.promise;
+      return 'Normal answer';
+    }
+    return JSON.stringify({ control:'note', depth:2, text:'Stay brief.', explanation:'Prefer shorter replies.' });
+  });
+  const {chat: other} = await core.action('new', {room:core.thread(chat).chat.room});
+  const profile = await variant('cold', 0.3);
+  const suggest = () => core.action('consistencySuggest', {
+    ...branch(core,other), profile, request:'Give briefer answers.',
+  });
+  await core.action('generate', {...branch(core,chat), profile:await variant('hot',0.2), text:'A regular chat'});
+  await started.promise;
+  const first = assert.rejects(suggest(), /stopped/);
+  const queued = core.state().activeJobs.find(job => job.chat === other);
+  assert.equal(queued.status, 'queued');
+  assert.equal(queued.kind, 'helper');
+  assert.equal((await core.action('stop', {job:queued.id})).stopped, 1);
+  await first;
+  assert.equal(core.thread(other).consistencyTrial, undefined);
+  assert.equal(calls.length, 1);
+  const pending = suggest();
+  assert.equal(core.state().activeJobs.find(job => job.chat === other).status, 'queued');
+  hold.resolve();
+  assert.equal((await pending).trial.control, 'note');
+  assert.deepEqual(calls.map(c => c.slice(0, c[0] === 'load' ? 2 : 1)), [['hot'], ['load','cold'], ['cold']]);
+  assert.equal(core.state().activeJobs.length, 0);
+});
+
+test('Hard Stop interrupts a running consistency reply and preserves the previous suggestion', {timeout:8000}, async t => {
+  const started = Promise.withResolvers();
+  let blocking = false;
+  const {core, chat, variant} = await router(t, ready, async (_, signal) => {
+    if (!blocking) return JSON.stringify({ control:'note', depth:2, text:'Stay brief.', explanation:'Prefer shorter replies.' });
+    started.resolve();
+    await new Promise(resolve => signal.addEventListener('abort', resolve, {once:true}));
+    return 'Must never be saved';
+  });
+  const options = {...branch(core, chat), profile:await variant('hot',0.2)};
+  const {trial} = await core.action('consistencySuggest', {...options, request:'Prefer short answers.'});
+  const before = core.thread(chat).turns;
+  blocking = true;
+  const attempt = assert.rejects(core.action('consistencyTry', options), /stopped/);
+  await started.promise;
+  assert.equal(core.state().activeJobs[0].status, 'running');
+  await assert.rejects(core.action('consistencyDecide', {...options,decision:'discard'}), /Stop/);
+  await assert.rejects(core.action('consistencySuggest', {...options, request:'Be terse.'}), /Stop/);
+  assert.equal((await core.action('stop')).stopped, 1);
+  await attempt;
+  assert.deepEqual(core.thread(chat).consistencyTrial,trial);
+  assert.deepEqual(core.thread(chat).turns,before);
+  assert.equal(core.state().activeJobs.length, 0);
+});

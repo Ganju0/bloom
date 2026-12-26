@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+import { awaitBase } from './swap-queue.mjs';
 import { ensure, clean } from './validation.mjs';
 import { normalizeRequestText, buildSuggestionMessages, parseSuggestionResponse, overlayTrialOnChat } from './consistency.mjs';
 import { complete } from './inference.mjs';
@@ -7,7 +9,7 @@ export function consistencyCommands({
   groups, checkBranchVersion, consistency, resolveModel, pathTo, getRoom, fetcher, changed,
   studioGrant, one, connections, modelCatalog, views, memory, access, edits, installedApps,
   fileToolsAccess, desktopAppearance, valuesAccess, withBooks, picture, transaction, tree, getChat,
-  run,
+  run, modelQueue, live, checkConnection,
 }) {
   function resolveConsistencyTarget(chat, p, allowInactive = false) {
     if (!groups.isGroup(chat.room)) {
@@ -29,6 +31,61 @@ export function consistencyCommands({
       targetId: targetMember.id,
     };
   }
+  // Trials are transient helpers. Reserve the chat and model, but never add a
+  // reply placeholder, spend a tool grant or replace the user's selection.
+  function runTrial(chat, p, resolved, messages, label, commit) {
+    ensure(!live.has(chat.id), 'Stop the current reply before starting a trial.');
+    const { conn, profile } = resolved;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const slot = modelQueue.acquire([{ resolved }], signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    const task = {
+      controller, job: randomUUID(), mode: 'helper', label, consistency: true,
+      waitingForSlot: !!slot.ready, model: profile.model, startedAt: Date.now(),
+    };
+    function recheck() {
+      signal.throwIfAborted();
+      checkBranchVersion(getChat(chat.id), p);
+      checkConnection(conn, profile.model);
+      resolveConsistencyTarget(chat, p);
+    }
+    async function runModel() {
+      try {
+        changed(chat.id);
+        if (slot.ready) {
+          await slot.ready;
+          signal.throwIfAborted();
+          task.waitingForSlot = false;
+          changed(chat.id);
+        }
+        recheck();
+        if (conn.router === 'llama-swap') {
+          await awaitBase(fetcher, conn, profile.model, signal);
+          recheck();
+        }
+        let text = '', thought = '';
+        await complete(fetcher, conn, profile, messages, false, signal, (fragment, reasoning) => {
+          if (fragment) text += fragment;
+          if (reasoning) thought += reasoning;
+        });
+        recheck();
+        return commit(text, thought);
+      } catch (error) {
+        if (signal.aborted) throw Error('Consistency trial stopped. No changes saved.');
+        throw error;
+      } finally {
+        if (slot.entry) slot.release();
+        live.delete(chat.id);
+        changed(chat.id);
+      }
+    }
+    live.set(chat.id, task);
+    const result = runModel();
+    // The requester gets the original error. Stop and shutdown await cleanup.
+    task.done = result.then(() => {}, () => {});
+    return result;
+  }
+
   return {
     async consistencySuggest(chat, p) {
       checkBranchVersion(chat, p);
@@ -41,7 +98,8 @@ export function consistencyCommands({
         p.profile && Number.isSafeInteger(p.profile.reserve) && p.profile.reserve > 0 && p.profile.reserve < 1024
           ? { ...p.profile, reserve: 1024 }
           : p.profile;
-      const { conn, profile } = resolveModel(suggestSelection, 'summary');
+      const resolved = resolveModel(suggestSelection, 'summary');
+      const { profile } = resolved;
       let path = pathTo(chat.id, chat.leaf, chat);
       if (isGroup && targetMember && !targetMember.allowEarlierHistory && (targetMember.arrivalChat || targetMember.arrivalTurn)) {
         const idx = path.findIndex((t) => t.id === targetMember.arrivalTurn);
@@ -59,31 +117,28 @@ export function consistencyCommands({
         refinement,
         targetMember,
       });
-      let raw = '';
-      await complete(fetcher, conn, profile, messages, false, new AbortController().signal, (frag) => {
-        if (frag) raw += frag;
+      return runTrial(chat, p, resolved, messages, 'Consistency suggestion', raw => {
+        const parsed = parseSuggestionResponse(raw, chat, targetMember);
+        const trial = consistency.save(
+          chat.id,
+          chat.leaf,
+          chat.contextId,
+          {
+            request,
+            refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
+            ...parsed,
+            ...(targetMember ? { targetMemberId: targetMember.id, targetMemberName: targetMember.name } : {}),
+            trialText: null,
+            trialThought: null,
+            trialModel: null,
+            trialPrompt: null,
+            comparedTurnId: null,
+            model: profile.model,
+          },
+          targetId,
+        );
+        return { trial };
       });
-      const parsed = parseSuggestionResponse(raw, chat, targetMember);
-      const trial = consistency.save(
-        chat.id,
-        chat.leaf,
-        chat.contextId,
-        {
-          request,
-          refinements: refinement ? [...(existing?.refinements || []), refinement] : [],
-          ...parsed,
-          ...(targetMember ? { targetMemberId: targetMember.id, targetMemberName: targetMember.name } : {}),
-          trialText: null,
-          trialThought: null,
-          trialModel: null,
-          trialPrompt: null,
-          comparedTurnId: null,
-          model: profile.model,
-        },
-        targetId,
-      );
-      changed(chat.id);
-      return { trial };
     },
     consistencyInspect(chat, p) {
       checkBranchVersion(chat, p);
@@ -137,7 +192,8 @@ export function consistencyCommands({
         consistency.get(chat.id, chat.leaf, chat.contextId, targetId),
         'No active consistency trial on this branch.',
       );
-      const { conn, profile } = resolveModel(p.profile, 'send');
+      const resolved = resolveModel(p.profile, 'send');
+      const { profile } = resolved;
       const fullPath = pathTo(chat.id, chat.leaf, chat);
       const lastTurn = fullPath.at(-1);
       const sameSpeakerLeaf =
@@ -165,30 +221,26 @@ export function consistencyCommands({
         groupContext,
       );
       const wireMessages = providerMessages(report, picture);
-      let text = '';
-      let thought = '';
-      await complete(fetcher, conn, profile, wireMessages, false, new AbortController().signal, (frag, think) => {
-        if (frag) text += frag;
-        if (think) thought += think;
+      return runTrial(chat, p, resolved, wireMessages, 'Consistency trial reply', (text, thought) => {
+        const updated = consistency.save(
+          chat.id,
+          chat.leaf,
+          chat.contextId,
+          {
+            ...trial,
+            trialText: text.trim(),
+            trialThought: thought.trim(),
+            trialModel: profile.model,
+            trialPrompt: report,
+            comparedTurnId,
+          },
+          targetId,
+        );
+        return { trial: updated };
       });
-      const updated = consistency.save(
-        chat.id,
-        chat.leaf,
-        chat.contextId,
-        {
-          ...trial,
-          trialText: text.trim(),
-          trialThought: thought.trim(),
-          trialModel: profile.model,
-          trialPrompt: report,
-          comparedTurnId,
-        },
-        targetId,
-      );
-      changed(chat.id);
-      return { trial: updated };
     },
     consistencyDecide(chat, p) {
+      ensure(!live.get(chat.id)?.consistency, 'Stop the current trial before changing it.');
       checkBranchVersion(chat, p);
       ensure(p.decision === 'keep' || p.decision === 'discard', 'Choose keep or discard.');
       const { isGroup, targetId } = resolveConsistencyTarget(chat, p, p.decision === 'discard');

@@ -822,7 +822,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     groups, checkBranchVersion, consistency, resolveModel, pathTo, getRoom, fetcher, changed,
     studioGrant, one, connections, modelCatalog, views, memory, access, edits, installedApps,
     fileToolsAccess, desktopAppearance, valuesAccess, withBooks, picture, transaction, tree, getChat,
-    run,
+    run, modelQueue, live, checkConnection,
   }));
   const reviseChat = createChatRevisions({
     checkBranchVersion, transaction, tree, summaryPreview, run, pathTo, personas, getTurn, select,
