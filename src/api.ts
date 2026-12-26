@@ -1,4 +1,4 @@
-import { modelProvider } from '../server/providers.mjs';
+import { clampSamplerValue, modelProvider, samplerBounds } from '../server/providers.mjs';
 import { fallbackContext } from '../server/prompt.mjs';
 import type { CustomFont } from './fonts';
 import { useState, useEffect } from 'react';
@@ -1092,7 +1092,8 @@ export function defaultsFor(engine: string): Tuning {
   return engine === 'openai' ? { ...tuningDefaults, temperature: '', top_p: '' } : tuningDefaults;
 }
 export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tuning {
-  const tune = { ...defaultsFor(engine), ...saved };
+  const baseDefaults = defaultsFor(engine);
+  const tune = { ...baseDefaults, ...saved };
   if (capacity && (!saved || (saved.autoContext == null && saved.context === fallbackContext)))
     tune.context = capacity;
   // Preserve a deliberate manual window from before the Auto checkbox.
@@ -1109,10 +1110,26 @@ export function tuningFor(engine: string, saved?: Tuning, capacity?: number): Tu
   }
   // Older presets may pair Thinking On with a zero OpenRouter budget.
   // Consume the zero so the next explicit On starts without a conflicting limit.
-  if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0)
-    return { ...tune, thinking: 'off', reasoning_budget: '' };
-  if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) > 0)
+  if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) === 0) {
+    tune.thinking = 'off';
+    tune.reasoning_budget = '';
+  } else if (engine === 'openrouter' && tune.reasoning_budget !== '' && Number(tune.reasoning_budget) > 0) {
     tune.reasoning_effort = '';
+  }
+  const record = tune as Record<string, unknown>;
+  const fallbackRecord = baseDefaults as Record<string, unknown>;
+  for (const key of Object.keys(samplerBounds)) {
+    const raw = record[key];
+    if (raw === '' || raw == null) continue;
+    const clamped = clampSamplerValue(engine, key, raw);
+    record[key] = clamped === undefined ? fallbackRecord[key] : clamped;
+  }
+  const minContext = capacity && capacity < 512 ? Math.max(1, Math.round(capacity)) : 512;
+  const maxContext = Math.max(2097152, capacity ?? 0);
+  const ctxNum = Number(tune.context);
+  tune.context = Number.isFinite(ctxNum)
+    ? Math.min(maxContext, Math.max(minContext, Math.round(ctxNum)))
+    : (capacity ?? fallbackContext);
   return tune;
 }
 export function profile(ref: string, t: Tuning, capacity?: number) {
@@ -1128,17 +1145,30 @@ export function profile(ref: string, t: Tuning, capacity?: number) {
       ['reasoning_budget_message', 'reasoning_effort', 'grammar', 'json_schema', 'chat_template'].includes(key)
     )
       params[key] = v;
-    else params[key] = Number(v);
+    else if (Object.hasOwn(samplerBounds, key)) {
+      const clamped = clampSamplerValue('', key, v);
+      if (clamped !== undefined) params[key] = clamped;
+    } else {
+      const num = Number(v);
+      if (Number.isFinite(num)) params[key] = num;
+    }
   }
   if (thinking !== 'auto') params.chat_template_kwargs = { enable_thinking: thinking === 'on' };
+  const maxContext = Math.max(2097152, capacity ?? 0);
+  const ctxNum = Number(context);
+  const manualContext = Number.isFinite(ctxNum)
+    ? Math.min(maxContext, Math.max(512, Math.round(ctxNum)))
+    : fallbackContext;
+  const reserve =
+    t.max_tokens === '' ? 0 : (clampSamplerValue('', 'max_tokens', t.max_tokens) ?? 0);
   return {
     connection,
     model: rest.join(':'),
     params,
-    context: autoContext ? (capacity ?? fallbackContext) : Number(context),
+    context: autoContext ? (capacity ?? fallbackContext) : manualContext,
     autoContext,
     contextSource: autoContext ? (capacity ? 'reported' : 'fallback') : 'manual',
-    reserve: t.max_tokens === '' ? 0 : Number(t.max_tokens),
+    reserve,
     system,
     authorNote: authorNote || '',
   };
