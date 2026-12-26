@@ -2,17 +2,13 @@
 
 **25 December · Owner direction** · [Full Pi assignment](PI-AGENT.md) supersedes the Vault-only milestone and earlier proposals. Deliver the full coding agent with native Bloom actions, interactive Canvas, sessions and project tools. Privileged execution remains restricted to the authenticated operator. PR #77 is the starting point.
 
-## Pi Agent · Web App builder & character delegation (25 December)
+## Pi Agent, simplified Settings (`AI Access` | `Apps & Jobs`), and direct Notes/Files toggles (25 December)
 
-Pi has its own sessions. Opening it grants no access to the foreground room. A general message with no target selected offers no tools. Selecting a target room lets Pi build and propose a new single- or multi-file **Web App** (`index.html` plus bundle `.js`, `.mjs`, `.css`, `.json`, `.svg` and image assets in `vault_app_files`); attaching an existing Web App lets Pi inspect its structural code map (`webapp_map`), read/write/patch files (`webapp_patch_file`), and stage a reviewed update. The owner can preview (including multi-file bundle assets), apply or discard the proposal.
+Standalone **Pi Agent** has its own sessions and workspace-wide Bloom tools enabled by default (no dropdown pre-attachment required): it can list active rooms (`rooms_list`), create/inspect/map/read/write/patch multi-file **Web Apps** across active rooms, and read/create/edit **Shared Files** (`.md`/`.txt` with automatic File History) and **Room Notes**, subject to global Pause switches. A **Direct save** toggle inside Pi Agent chooses between saving Web App versions immediately (with 1-tap rollback in `Versions`) or staging reviewed proposals. Room transcripts, character prompts, Ovis, Herdr and host shell execution remain unavailable to Pi.
 
-In **Settings → Apps → Pi web app builder** (off by default per character, blocked when Canvas is paused), an enabled character in ordinary chat receives `pi_list_webapps` and `pi_build_webapp`. Calls delegate to an isolated `0.2`-temperature Pi subagent turn sharing the active turn's held endpoint slot (avoiding `llama-swap` deadlocks and honoring chat Stop), record the full coding session in Pi Agent, stage a reviewed proposal for owner approval in chat or Pi Agent, and return a compact metadata receipt to the character. Cosmetic theming (`desktop_update`, `values_set`) stays direct on the character. Existing Files, Notes, Ovis, Herdr and host execution remain unavailable to Pi unless separately authorized in a future authenticated stage. See [Pi scope and tests](PI-AGENT.md).
-
-## Files and active jobs · 23 December
-
-Settings → Apps → Permissions & activity → Files access lets the owner select text files and grant one use, this chat or this room. Read only omits edit tools. Reviewed proposals require the owner to apply the change against the expected revision. Direct edits archive the prior text in History. Pause and revocation apply on the server. This permission covers Bloom Files and gives no terminal access. A group clone never inherits it.
-
-Settings → Apps → Active jobs shows jobs across chats. Cancel targets a job by ID and kind. Verify that a different job continues when one is stopped.
+**Settings** splits into four tabs (**AI Access**, **Apps & Jobs**, **Theme**, **System & Media**), retiring the circular read-only `Permissions & activity` summary page and per-file checkbox subpages:
+- **Settings → AI Access** provides direct per-character switches (plus **Enable all tools** / **Reset to defaults** and **Chat activity**): **Pi web app builder** (delegates Web App creation/updates via Pi and installs new versions directly with rollback history), **Shared Files** (On = full read, edit & create across `.md`/`.txt` Shared Files with automatic File History), **Room notes** (On = full read, edit & create across notes in that room), **Memory**, **Character card editing**, **ComfyUI / AI Horde**, **Live views**, **Desktop styling**, and **Unlimited tool calls**.
+- **Settings → Apps & Jobs** groups **Active jobs** per-job cancellation, **Visible apps**, inline **Job diagnostics** switch, and collapsible **Installed tools (Pause)** and **Automated rules** sections.
 
 ## Media and tool access
 

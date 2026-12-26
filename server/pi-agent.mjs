@@ -13,10 +13,11 @@ export const PI_DEFAULT_PERSONA =
 
 const PI_SYSTEM_PROMPT = [
   PI_DEFAULT_PERSONA,
-  'You operate strictly inside Bloom as an independent workspace assistant.',
-  'Never assume access to any room chat history, character card, memory, filesystem, shell, or network.',
+  'You operate inside Bloom as an independent workspace assistant.',
+  'You do not have access to room chat transcripts, character card secrets, character memories, or a host shell.',
+  'You can list character rooms, create and update single-file or multi-file Web Apps across rooms, and read or write Shared Files (.md/.txt) and Room Notes using your offered tools.',
   'When creating or editing a Web App, keep all code self-contained (inline or relative bundle files like app.js and styles.css; no external CDNs).',
-  'For multi-file Web Apps, call webapp_map first to inspect files and symbols, use webapp_patch_file for targeted edits instead of rewriting large files, and stage a reviewed proposal. Never claim a change is live until the owner applies the proposal.',
+  'For multi-file Web Apps, call webapp_map first to inspect files and symbols, and prefer webapp_patch_file for targeted edits instead of rewriting large files.',
 ].join(' ');
 
 export const piSchema = `
@@ -299,8 +300,12 @@ export function createPiAgent({
   run,
   transaction,
   canvas,
+  files,
+  onFilesMutated,
   installedApps,
   builtinCanvasId,
+  builtinFilesId = 'builtin-files-tools',
+  builtinNotesId = 'builtin-notes-tools',
   modelQueue,
   resolveModel,
   checkConnection,
@@ -345,11 +350,31 @@ export function createPiAgent({
     return msg.slice(0, 240);
   }
 
+  const isCanvasPaused = () => Boolean(installedApps?.isPaused?.(builtinCanvasId));
+  const isFilesPaused = () => Boolean(installedApps?.isPaused?.(builtinFilesId));
+  const isNotesPaused = () => Boolean(installedApps?.isPaused?.(builtinNotesId));
+
   function ensureCanvasActive() {
     check(
-      !installedApps?.isPaused?.(builtinCanvasId),
-      'Web apps and Canvas are paused in Settings → Apps. Resume them before creating or editing web apps.',
+      !isCanvasPaused(),
+      'Web apps and Canvas are paused in Settings → Apps & Jobs. Resume them before creating or editing web apps.',
     );
+  }
+
+  function roomCardName(cardJson) {
+    try {
+      const c = JSON.parse(cardJson || '{}');
+      return String(c?.data?.name || c?.name || 'Room');
+    } catch {
+      return 'Room';
+    }
+  }
+
+  function listActiveRooms() {
+    return all('SELECT id, card FROM rooms WHERE id NOT IN (SELECT room FROM room_trash) ORDER BY rowid ASC').map((r) => ({
+      id: r.id,
+      name: roomCardName(r.card),
+    }));
   }
 
   function validateRoom(roomRaw) {
@@ -358,6 +383,18 @@ export function createPiAgent({
     check(one('SELECT 1 FROM rooms WHERE id=?', room), 'Selected room was not found.');
     check(!one('SELECT 1 FROM room_trash WHERE room=?', room), 'Selected room is in Trash.');
     return room;
+  }
+
+  function resolveDefaultRoom(preferredRoom) {
+    if (preferredRoom) {
+      const trimmed = String(preferredRoom).trim();
+      if (trimmed && one('SELECT 1 FROM rooms WHERE id=? AND id NOT IN (SELECT room FROM room_trash)', trimmed)) {
+        return trimmed;
+      }
+    }
+    const first = one('SELECT id FROM rooms WHERE id NOT IN (SELECT room FROM room_trash) ORDER BY rowid ASC LIMIT 1');
+    check(first, 'No active character room available.');
+    return first.id;
   }
 
   function validateTarget(target) {
@@ -401,8 +438,26 @@ export function createPiAgent({
     return map;
   }
 
+  function syncBundleFiles(roomId, appId, filesList) {
+    if (!Array.isArray(filesList)) return;
+    const keep = new Set(filesList.map((f) => f.path));
+    for (const existing of canvas.listVaultAppFiles(roomId, appId)) {
+      if (!keep.has(existing.path)) {
+        canvas.deleteVaultAppFile(roomId, appId, existing.path);
+      }
+    }
+    for (const f of filesList) {
+      canvas.putVaultAppFile(roomId, appId, {
+        path: f.path,
+        mime: f.mime,
+        content: f.content.toString('base64'),
+        encoding: 'base64',
+      });
+    }
+  }
+
   function formatProposalRow(p) {
-    const files = parseProposalFiles(p.filesJson);
+    const filesList = parseProposalFiles(p.filesJson);
     const isCreate = p.kind === 'create';
     const stale =
       p.status === 'pending' &&
@@ -422,8 +477,8 @@ export function createPiAgent({
       summary: p.summary,
       status: p.status,
       chars: p.chars,
-      fileCount: files ? files.length : 0,
-      files: files ? files.map((f) => ({ path: f.path, bytes: f.content.length })) : [],
+      fileCount: filesList ? filesList.length : 0,
+      files: filesList ? filesList.map((f) => ({ path: f.path, bytes: f.content.length })) : [],
       sourceChat: p.sourceChat || null,
       sourceTurn: p.sourceTurn || null,
       stale,
@@ -525,28 +580,101 @@ export function createPiAgent({
     };
   }
 
-  function buildTargetTools({ sessionId, jobId, targetSpec, initialTarget, signal, sourceChat = null, sourceTurn = null }) {
-    if (!targetSpec) return { tools: [], getProposalId: () => null };
+  /**
+   * Builds tools for Pi Agent:
+   * - If `strictTargetOnly` is true (used by character-delegated `runDelegated` or pinned single-target calls),
+   *   scopes strictly to that target Web App / room.
+   * - Otherwise (`strictTargetOnly = false`, standalone Pi Agent default), exposes workspace-wide Web Apps across
+   *   all active rooms, Shared Files (.md/.txt), and Room Notes without requiring dropdown pre-attachment!
+   * - When `directSave` is true, Web App creates/updates save immediately (with version rollback history)
+   *   and record an `'applied'` receipt card; when `directSave` is false, stages `'pending'` proposals for manual review.
+   */
+  function buildWorkspaceTools({
+    sessionId,
+    jobId,
+    targetSpec = null,
+    initialTarget = null,
+    preferredRoom = '',
+    directSave = false,
+    strictTargetOnly = false,
+    signal,
+    sourceChat = null,
+    sourceTurn = null,
+  }) {
+    const draftsByKey = new Map();
+    const proposalIds = [];
 
-    const draft = {
-      kind: targetSpec.kind,
-      room: targetSpec.room,
-      appId: targetSpec.kind === 'edit' ? targetSpec.appId : randomUUID(),
-      expectedVersion: targetSpec.kind === 'edit' ? targetSpec.version : 0,
-      title: initialTarget.title || 'New Web App',
-      description: initialTarget.description || '',
-      html: initialTarget.html || '',
-      files: targetSpec.kind === 'edit' ? loadBundleFilesMap(targetSpec.appId) : new Map(),
-      filesTouched: false,
-      proposalId: null,
-    };
-
-    function checkLiveTarget() {
-      signal.throwIfAborted();
-      return validateTarget(targetSpec);
+    function makeDraftForExisting(appRow) {
+      const key = `edit:${appRow.id}`;
+      if (!draftsByKey.has(key)) {
+        draftsByKey.set(key, {
+          key,
+          kind: 'edit',
+          room: appRow.room,
+          appId: appRow.id,
+          expectedVersion: appRow.version,
+          title: appRow.title || 'Web App',
+          description: appRow.description || '',
+          html: appRow.html || '',
+          files: loadBundleFilesMap(appRow.id),
+          filesTouched: false,
+          proposalId: null,
+        });
+      }
+      return draftsByKey.get(key);
     }
 
-    function putDraftBundleFile(rawPath, rawContent) {
+    function makeDraftForCreate(roomId, titleHint = '') {
+      const room = validateRoom(roomId || resolveDefaultRoom(preferredRoom));
+      const key = `create:${room}`;
+      if (!draftsByKey.has(key)) {
+        draftsByKey.set(key, {
+          key,
+          kind: 'create',
+          room,
+          appId: randomUUID(),
+          expectedVersion: 0,
+          title: String(titleHint || initialTarget?.title || 'New Web App').trim().slice(0, 80) || 'New Web App',
+          description: String(initialTarget?.description || '').trim().slice(0, 240),
+          html: '',
+          files: new Map(),
+          filesTouched: false,
+          proposalId: null,
+        });
+      }
+      return draftsByKey.get(key);
+    }
+
+    if (targetSpec && initialTarget) {
+      if (targetSpec.kind === 'edit') makeDraftForExisting(initialTarget);
+      else makeDraftForCreate(targetSpec.room, initialTarget.title);
+    }
+
+    function resolveDraft(params = {}, forCreate = false) {
+      signal.throwIfAborted();
+      ensureCanvasActive();
+      if (strictTargetOnly && targetSpec) {
+        const fresh = validateTarget(targetSpec);
+        return targetSpec.kind === 'edit' ? makeDraftForExisting(fresh) : makeDraftForCreate(targetSpec.room, fresh.title);
+      }
+      const reqAppId = String(params?.appId || '').trim();
+      if (reqAppId) {
+        const appRow = one(
+          'SELECT id, room, title, description, html, version, state FROM vault_apps WHERE id=? AND deleted_at IS NULL AND room NOT IN (SELECT room FROM room_trash)',
+          reqAppId,
+        );
+        check(appRow, `Web app not found: ${reqAppId}. Call rooms_list to check available app IDs.`);
+        return makeDraftForExisting(appRow);
+      }
+      if (!forCreate && targetSpec?.kind === 'edit') {
+        const fresh = validateTarget(targetSpec);
+        return makeDraftForExisting(fresh);
+      }
+      const room = params?.room ? validateRoom(params.room) : targetSpec?.room || resolveDefaultRoom(preferredRoom);
+      return makeDraftForCreate(room, params?.title);
+    }
+
+    function putDraftBundleFile(draft, rawPath, rawContent) {
       const safePath = normalizeBundlePath(rawPath);
       check(safePath && safePath !== 'index.html', 'Bundle file path must be a relative path like app.js or styles.css (use index.html for the HTML entry).');
       const safeMime = resolveBundleMime(safePath);
@@ -565,7 +693,7 @@ export function createPiAgent({
       return { path: safePath, mime: safeMime, bytes: buf.length };
     }
 
-    function applyFilesArray(filesArr) {
+    function applyFilesArray(draft, filesArr) {
       if (!Array.isArray(filesArr)) return;
       for (const f of filesArr) {
         if (!f || typeof f !== 'object') continue;
@@ -575,26 +703,120 @@ export function createPiAgent({
           check(Buffer.byteLength(candidate, 'utf8') <= MAX_VAULT_HTML_BYTES, 'index.html exceeds the 512 KB limit.');
           draft.html = candidate;
         } else {
-          putDraftBundleFile(f.path, f.content);
+          putDraftBundleFile(draft, f.path, f.content);
         }
       }
     }
 
-    function stageProposal(summaryRaw, titleOverride = '', descOverride = '') {
-      const fresh = checkLiveTarget();
+    function persistProposalOrDirect(draft, summaryRaw, titleOverride = '', descOverride = '') {
+      signal.throwIfAborted();
+      ensureCanvasActive();
+      validateRoom(draft.room);
+      if (strictTargetOnly && targetSpec) validateTarget(targetSpec);
+
       const html = normalizeCandidateHtml(draft.html);
-      check(html && html.trim().length > 0, 'Proposal requires a complete index.html document.');
-      check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'Proposed HTML exceeds the 512 KB app limit.');
+      check(html && html.trim().length > 0, 'Web app requires a complete index.html document.');
+      check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'HTML exceeds the 512 KB app limit.');
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
-      draft.title = extractCanvasTitle(html, draft.title || fresh.title || 'Web App').slice(0, 80);
+      draft.title = extractCanvasTitle(html, draft.title || 'Web App').slice(0, 80);
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
       if (descOverride) draft.description = String(descOverride).trim().slice(0, 240);
       const summary = String(summaryRaw || '').trim().slice(0, 300) || (draft.kind === 'create' ? 'Created web app' : 'Updated web app');
       const filesJson = draft.filesTouched || draft.files.size > 0 ? serializeFilesMap(draft.files) : null;
+      const filesList = parseProposalFiles(filesJson);
       const ts = Date.now();
+
+      if (directSave) {
+        const savedApp = transaction(() => {
+          let app;
+          if (draft.kind === 'create') {
+            app = canvas.saveVaultApp({
+              roomId: draft.room,
+              title: draft.title,
+              description: draft.description || '',
+              html,
+              note: `Pi Agent: ${summary}`.slice(0, 160),
+              sourceChat,
+              sourceTurn,
+            });
+            draft.kind = 'edit';
+            draft.appId = app.id;
+          } else {
+            const cur = one('SELECT id, version, description, deleted_at FROM vault_apps WHERE id=? AND room=?', draft.appId, draft.room);
+            check(cur && !cur.deleted_at, 'Target web app was removed.');
+            app = canvas.saveVaultApp({
+              roomId: draft.room,
+              appId: draft.appId,
+              title: draft.title,
+              description: draft.description || cur.description || '',
+              html,
+              note: `Pi Agent: ${summary}`.slice(0, 160),
+              expectedVersion: cur.version,
+            });
+          }
+          if (filesList) syncBundleFiles(draft.room, app.id, filesList);
+          draft.expectedVersion = app.version;
+
+          if (!draft.proposalId) {
+            draft.proposalId = randomUUID();
+            proposalIds.push(draft.proposalId);
+            run(
+              `INSERT INTO pi_proposals(
+                 id,session_id,job_id,kind,room,app_id,expected_version,title,description,html,summary,files_json,source_chat,source_turn,status,created_at,updated_at
+               ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,'applied',?,?)`,
+              draft.proposalId,
+              sessionId,
+              jobId,
+              draft.expectedVersion === 1 ? 'create' : 'edit',
+              draft.room,
+              app.id,
+              Math.max(0, app.version - 1),
+              draft.title,
+              draft.description,
+              html,
+              summary,
+              filesJson,
+              sourceChat,
+              sourceTurn,
+              ts,
+              ts,
+            );
+          } else {
+            run(
+              `UPDATE pi_proposals
+               SET app_id=?, expected_version=?, title=?, description=?, html=?, summary=?, files_json=?, status='applied', updated_at=?
+               WHERE id=?`,
+              app.id,
+              Math.max(0, app.version - 1),
+              draft.title,
+              draft.description,
+              html,
+              summary,
+              filesJson,
+              ts,
+              draft.proposalId,
+            );
+          }
+          return app;
+        });
+        installedApps?.recordRun?.(builtinCanvasId);
+        changed(sourceChat || '');
+        return {
+          proposalId: draft.proposalId,
+          kind: savedApp.version === 1 ? 'create' : 'edit',
+          status: 'applied',
+          appId: savedApp.id,
+          room: draft.room,
+          version: savedApp.version,
+          title: draft.title,
+          bytes: Buffer.byteLength(html, 'utf8'),
+          bundleFiles: [...draft.files.keys()].sort(),
+        };
+      }
 
       if (!draft.proposalId) {
         draft.proposalId = randomUUID();
+        proposalIds.push(draft.proposalId);
         run(
           `INSERT INTO pi_proposals(
              id,session_id,job_id,kind,room,app_id,expected_version,title,description,html,summary,files_json,source_chat,source_turn,status,created_at,updated_at
@@ -636,6 +858,7 @@ export function createPiAgent({
         kind: draft.kind,
         status: 'pending_owner_review',
         appId: draft.appId,
+        room: draft.room,
         expectedVersion: draft.expectedVersion,
         nextVersion: draft.expectedVersion + 1,
         title: draft.title,
@@ -644,267 +867,69 @@ export function createPiAgent({
       };
     }
 
-    const multiFileTools = [
-      {
-        name: 'webapp_map',
-        label: 'Map web app structure',
-        description:
-          'Return a compact code map of index.html and all bundle files (.js, .mjs, .css, .json, .svg), including DOM IDs, script/style links, CSS classes, and JS function/class symbols.',
-        parameters: {
-          type: 'object',
-          properties: {},
-          additionalProperties: false,
-        },
-        execute: async () => {
-          checkLiveTarget();
-          const map = buildWebAppMap(draft.html, draft.files);
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ title: draft.title, kind: draft.kind, ...map }) }],
-            details: { fileCount: draft.files.size },
-          };
-        },
-      },
-      {
-        name: 'webapp_read_file',
-        label: 'Read web app file',
-        description: 'Read index.html or a bundle file (such as app.js or styles.css) from the current web app draft.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'File path: "index.html" or a bundle file like "app.js".' },
-            offset: { type: 'integer', minimum: 0, description: 'Character offset (optional).' },
-          },
-          required: ['path'],
-          additionalProperties: false,
-        },
-        execute: async (_callId, params) => {
-          checkLiveTarget();
-          const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
-          const offset = Math.max(0, Number(params?.offset) || 0);
-          const maxChars = 32000;
-          let fullText = '';
-          if (rawPath === 'index.html') {
-            fullText = draft.html;
-          } else {
-            const safePath = normalizeBundlePath(rawPath);
-            check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
-            const entry = draft.files.get(safePath);
-            check(isTextMime(entry.mime), `${safePath} is a binary asset (${entry.mime}).`);
-            fullText = entry.content.toString('utf8');
-          }
-          const slice = fullText.slice(offset, offset + maxChars);
-          const nextOffset = offset + slice.length < fullText.length ? offset + slice.length : null;
-          return {
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({
-                  path: rawPath,
-                  totalChars: fullText.length,
-                  offset,
-                  ...(nextOffset !== null ? { nextOffset } : {}),
-                  content: slice,
-                }),
-              },
-            ],
-            details: { path: rawPath },
-          };
-        },
-      },
-      {
-        name: 'webapp_write_file',
-        label: 'Write web app file',
-        description:
-          'Create or replace index.html or a text bundle file (.js, .mjs, .css, .json, .svg, .txt, .md) in the web app draft. Automatically stages or updates the pending proposal once index.html is valid.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: '"index.html" or a relative bundle path like "app.js" or "styles.css".' },
-            content: { type: 'string', description: 'Complete UTF-8 file content.' },
-            summary: { type: 'string', description: 'Short note describing this file change (optional).' },
-          },
-          required: ['path', 'content'],
-          additionalProperties: false,
-        },
-        execute: async (_callId, params) => {
-          checkLiveTarget();
-          const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
-          let fileInfo;
-          if (rawPath === 'index.html') {
-            const html = normalizeCandidateHtml(params?.content);
-            check(html, 'index.html must contain a complete HTML document (<!doctype html> or <html>).');
-            check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'index.html exceeds the 512 KB limit.');
-            draft.html = html;
-            fileInfo = { path: 'index.html', bytes: Buffer.byteLength(html, 'utf8') };
-          } else {
-            fileInfo = putDraftBundleFile(rawPath, params?.content);
-          }
-          const staged = draft.html ? stageProposal(params?.summary || `Wrote ${fileInfo.path}`) : null;
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ wrote: fileInfo, ...(staged ? { proposal: staged } : { note: 'Write index.html or call propose to finalize.' }) }) }],
-            details: { path: fileInfo.path },
-          };
-        },
-      },
-      {
-        name: 'webapp_patch_file',
-        label: 'Patch web app file',
-        description:
-          'Apply 1–16 exact non-overlapping find/replace edits to index.html or an existing text bundle file without rewriting the whole file. Automatically updates the pending proposal.',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: '"index.html" or an existing bundle file path.' },
-            edits: {
-              type: 'array',
-              minItems: 1,
-              maxItems: 16,
-              items: {
-                type: 'object',
-                properties: {
-                  find: { type: 'string', description: 'Exact text to find (must match once).' },
-                  replace: { type: 'string', description: 'Replacement text.' },
-                },
-                required: ['find', 'replace'],
-                additionalProperties: false,
-              },
-            },
-            summary: { type: 'string', description: 'Short summary of the patch.' },
-          },
-          required: ['path', 'edits'],
-          additionalProperties: false,
-        },
-        execute: async (_callId, params) => {
-          checkLiveTarget();
-          const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
-          if (rawPath === 'index.html') {
-            check(draft.html, 'index.html is empty. Use webapp_write_file first.');
-            const patched = applyLiteralEdits(draft.html, params?.edits, 'index.html');
-            const html = normalizeCandidateHtml(patched);
-            check(html, 'Patched index.html is no longer a valid HTML document.');
-            check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'Patched index.html exceeds 512 KB.');
-            draft.html = html;
-          } else {
-            const safePath = normalizeBundlePath(rawPath);
-            check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
-            const entry = draft.files.get(safePath);
-            check(isTextMime(entry.mime), `${safePath} is binary and cannot be text-patched.`);
-            const patched = applyLiteralEdits(entry.content.toString('utf8'), params?.edits, safePath);
-            putDraftBundleFile(safePath, patched);
-          }
-          const staged = draft.html ? stageProposal(params?.summary || `Patched ${rawPath}`) : null;
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ patched: rawPath, editsApplied: params.edits.length, ...(staged ? { proposal: staged } : {}) }) }],
-            details: { path: rawPath },
-          };
-        },
-      },
-      {
-        name: 'webapp_delete_file',
-        label: 'Remove bundle file',
-        description: 'Delete a secondary asset file from the web app bundle (index.html cannot be deleted).',
-        parameters: {
-          type: 'object',
-          properties: {
-            path: { type: 'string', description: 'Relative bundle file path to remove.' },
-            summary: { type: 'string', description: 'Reason for removing the file (optional).' },
-          },
-          required: ['path'],
-          additionalProperties: false,
-        },
-        execute: async (_callId, params) => {
-          checkLiveTarget();
-          const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
-          check(rawPath !== 'index.html', 'index.html is the required entry file and cannot be deleted.');
-          const safePath = normalizeBundlePath(rawPath);
-          check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
-          draft.files.delete(safePath);
-          draft.filesTouched = true;
-          const staged = draft.html ? stageProposal(params?.summary || `Removed ${safePath}`) : null;
-          return {
-            content: [{ type: 'text', text: JSON.stringify({ deleted: safePath, ...(staged ? { proposal: staged } : {}) }) }],
-            details: { path: safePath },
-          };
-        },
-      },
-    ];
+    const appIdProp = strictTargetOnly
+      ? {}
+      : { appId: { type: 'string', description: 'Target installed web app ID (from rooms_list). Omit if focused or creating.' } };
+    const roomProp = strictTargetOnly
+      ? {}
+      : { room: { type: 'string', description: 'Target character room ID (from rooms_list; defaults to the active room).' } };
 
-    if (targetSpec.kind === 'create') {
-      return {
-        getProposalId: () => draft.proposalId,
-        tools: [
-          ...multiFileTools,
-          {
-            name: 'webapp_propose_create',
-            label: 'Propose new web app',
-            description:
-              'Stage a reviewed single-file or multi-file Web App proposal in the target room. The owner can preview and apply it.',
-            parameters: {
-              type: 'object',
-              properties: {
-                title: { type: 'string', description: 'Web app title.' },
-                description: { type: 'string', description: 'Short one-line description (optional).' },
-                summary: { type: 'string', description: 'Concise summary of what this web app does.' },
-                html: { type: 'string', description: 'Complete index.html document (optional if already written via webapp_write_file).' },
-                files: {
-                  type: 'array',
-                  description: 'Optional secondary bundle files (e.g. app.js, styles.css).',
-                  items: {
-                    type: 'object',
-                    properties: {
-                      path: { type: 'string' },
-                      content: { type: 'string' },
-                    },
-                    required: ['path', 'content'],
-                    additionalProperties: false,
-                  },
-                },
-              },
-              required: ['title', 'summary'],
-              additionalProperties: false,
-            },
-            execute: async (_callId, params) => {
-              checkLiveTarget();
-              if (params?.html !== undefined) {
-                const html = normalizeCandidateHtml(params.html);
-                check(html, 'Proposal did not contain a complete HTML document.');
-                draft.html = html;
-              }
-              applyFilesArray(params?.files);
-              const staged = stageProposal(params?.summary, params?.title, params?.description);
-              return {
-                content: [{ type: 'text', text: JSON.stringify(staged) }],
-                details: { proposalId: staged.proposalId },
-              };
-            },
-          },
-        ],
-      };
-    }
+    const tools = [];
 
-    return {
-      getProposalId: () => draft.proposalId,
-      tools: [
-        {
+    if (!isCanvasPaused()) {
+      if (!strictTargetOnly) {
+        tools.push({
+          name: 'rooms_list',
+          label: 'List rooms and web apps',
+          description: 'List all active character rooms and their installed Web Apps (IDs, titles, versions, descriptions, and bundle file counts).',
+          parameters: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async () => {
+            signal.throwIfAborted();
+            const rooms = listActiveRooms().map((r) => {
+              const apps = all(
+                `SELECT a.id, a.title, a.description, a.version, a.updated_at,
+                        (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count
+                 FROM vault_apps a WHERE a.room = ? AND a.deleted_at IS NULL ORDER BY a.updated_at DESC`,
+                r.id,
+              ).map((a) => ({
+                appId: a.id,
+                title: a.title,
+                description: a.description || '',
+                version: a.version,
+                bundleFiles: Number(a.file_count || 0),
+              }));
+              return { room: r.id, name: r.name, defaultRoom: r.id === resolveDefaultRoom(preferredRoom), webApps: apps };
+            });
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ rooms }) }],
+              details: { roomCount: rooms.length },
+            };
+          },
+        });
+      }
+
+      if (!strictTargetOnly || targetSpec?.kind === 'edit') {
+        tools.push({
           name: 'vault_inspect_app',
-          label: 'Inspect attached web app',
-          description: 'Read index.html, title, version, and the list of secondary bundle files for the attached web app.',
+          label: 'Inspect web app',
+          description: 'Read index.html, title, version, and the list of secondary bundle files for a web app.',
           parameters: {
             type: 'object',
-            properties: {},
+            properties: { ...appIdProp },
             additionalProperties: false,
           },
-          execute: async () => {
-            const fresh = checkLiveTarget();
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, false);
+            check(draft.kind === 'edit', 'Select or pass appId of an installed web app to inspect.');
             return {
               content: [
                 {
                   type: 'text',
                   text: JSON.stringify({
-                    appId: fresh.id,
-                    room: fresh.room,
-                    title: draft.title || fresh.title,
-                    version: fresh.version,
+                    appId: draft.appId,
+                    room: draft.room,
+                    title: draft.title,
+                    version: draft.expectedVersion,
                     bytes: Buffer.byteLength(draft.html || ''),
                     html: draft.html,
                     bundleFiles: [...draft.files.entries()].map(([path, f]) => ({
@@ -915,19 +940,261 @@ export function createPiAgent({
                   }),
                 },
               ],
-              details: { appId: fresh.id, version: fresh.version },
+              details: { appId: draft.appId, version: draft.expectedVersion },
+            };
+          },
+        });
+      }
+
+      tools.push(
+        {
+          name: 'webapp_map',
+          label: 'Map web app structure',
+          description:
+            'Return a compact code map of index.html and all bundle files (.js, .mjs, .css, .json, .svg), including DOM IDs, script/style links, CSS classes, and JS function/class symbols.',
+          parameters: {
+            type: 'object',
+            properties: { ...appIdProp },
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, false);
+            const map = buildWebAppMap(draft.html, draft.files);
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ appId: draft.appId, room: draft.room, title: draft.title, kind: draft.kind, ...map }) }],
+              details: { fileCount: draft.files.size },
             };
           },
         },
-        ...multiFileTools,
         {
-          name: 'vault_propose_edit',
-          label: 'Propose web app update',
-          description:
-            'Stage a reviewed update proposal for the attached web app (index.html plus any updated bundle files). The owner must explicitly review and apply it.',
+          name: 'webapp_read_file',
+          label: 'Read web app file',
+          description: 'Read index.html or a bundle file (such as app.js or styles.css) from a web app.',
           parameters: {
             type: 'object',
             properties: {
+              ...appIdProp,
+              path: { type: 'string', description: 'File path: "index.html" or a bundle file like "app.js".' },
+              offset: { type: 'integer', minimum: 0, description: 'Character offset (optional).' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, false);
+            const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
+            const offset = Math.max(0, Number(params?.offset) || 0);
+            const maxChars = 32000;
+            let fullText = '';
+            if (rawPath === 'index.html') {
+              fullText = draft.html;
+            } else {
+              const safePath = normalizeBundlePath(rawPath);
+              check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
+              const entry = draft.files.get(safePath);
+              check(isTextMime(entry.mime), `${safePath} is a binary asset (${entry.mime}).`);
+              fullText = entry.content.toString('utf8');
+            }
+            const slice = fullText.slice(offset, offset + maxChars);
+            const nextOffset = offset + slice.length < fullText.length ? offset + slice.length : null;
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    appId: draft.appId,
+                    path: rawPath,
+                    totalChars: fullText.length,
+                    offset,
+                    ...(nextOffset !== null ? { nextOffset } : {}),
+                    content: slice,
+                  }),
+                },
+              ],
+              details: { path: rawPath },
+            };
+          },
+        },
+        {
+          name: 'webapp_write_file',
+          label: 'Write web app file',
+          description:
+            'Create or replace index.html or a text bundle file (.js, .mjs, .css, .json, .svg, .txt, .md) in a web app.',
+          parameters: {
+            type: 'object',
+            properties: {
+              ...appIdProp,
+              ...roomProp,
+              path: { type: 'string', description: '"index.html" or a relative bundle path like "app.js" or "styles.css".' },
+              content: { type: 'string', description: 'Complete UTF-8 file content.' },
+              summary: { type: 'string', description: 'Short note describing this file change (optional).' },
+            },
+            required: ['path', 'content'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, !params?.appId && targetSpec?.kind !== 'edit');
+            const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
+            let fileInfo;
+            if (rawPath === 'index.html') {
+              const html = normalizeCandidateHtml(params?.content);
+              check(html, 'index.html must contain a complete HTML document (<!doctype html> or <html>).');
+              check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'index.html exceeds the 512 KB limit.');
+              draft.html = html;
+              fileInfo = { path: 'index.html', bytes: Buffer.byteLength(html, 'utf8') };
+            } else {
+              fileInfo = putDraftBundleFile(draft, rawPath, params?.content);
+            }
+            const out = draft.html ? persistProposalOrDirect(draft, params?.summary || `Wrote ${fileInfo.path}`) : null;
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ wrote: fileInfo, ...(out ? { result: out } : { note: 'Write index.html or call webapp_propose_create to finalize.' }) }) }],
+              details: { path: fileInfo.path },
+            };
+          },
+        },
+        {
+          name: 'webapp_patch_file',
+          label: 'Patch web app file',
+          description:
+            'Apply 1–16 exact non-overlapping find/replace edits to index.html or an existing text bundle file without rewriting the whole file.',
+          parameters: {
+            type: 'object',
+            properties: {
+              ...appIdProp,
+              path: { type: 'string', description: '"index.html" or an existing bundle file path.' },
+              edits: {
+                type: 'array',
+                minItems: 1,
+                maxItems: 16,
+                items: {
+                  type: 'object',
+                  properties: {
+                    find: { type: 'string', description: 'Exact text to find (must match once).' },
+                    replace: { type: 'string', description: 'Replacement text.' },
+                  },
+                  required: ['find', 'replace'],
+                  additionalProperties: false,
+                },
+              },
+              summary: { type: 'string', description: 'Short summary of the patch.' },
+            },
+            required: ['path', 'edits'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, false);
+            const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
+            if (rawPath === 'index.html') {
+              check(draft.html, 'index.html is empty. Use webapp_write_file first.');
+              const patched = applyLiteralEdits(draft.html, params?.edits, 'index.html');
+              const html = normalizeCandidateHtml(patched);
+              check(html, 'Patched index.html is no longer a valid HTML document.');
+              check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'Patched index.html exceeds 512 KB.');
+              draft.html = html;
+            } else {
+              const safePath = normalizeBundlePath(rawPath);
+              check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
+              const entry = draft.files.get(safePath);
+              check(isTextMime(entry.mime), `${safePath} is binary and cannot be text-patched.`);
+              const patched = applyLiteralEdits(entry.content.toString('utf8'), params?.edits, safePath);
+              putDraftBundleFile(draft, safePath, patched);
+            }
+            const out = draft.html ? persistProposalOrDirect(draft, params?.summary || `Patched ${rawPath}`) : null;
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ patched: rawPath, editsApplied: params.edits.length, ...(out ? { result: out } : {}) }) }],
+              details: { path: rawPath },
+            };
+          },
+        },
+        {
+          name: 'webapp_delete_file',
+          label: 'Remove bundle file',
+          description: 'Delete a secondary asset file from a web app bundle (index.html cannot be deleted).',
+          parameters: {
+            type: 'object',
+            properties: {
+              ...appIdProp,
+              path: { type: 'string', description: 'Relative bundle file path to remove.' },
+              summary: { type: 'string', description: 'Reason for removing the file (optional).' },
+            },
+            required: ['path'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, false);
+            const rawPath = String(params?.path || '').trim().replace(/^\.\//, '');
+            check(rawPath !== 'index.html', 'index.html is the required entry file and cannot be deleted.');
+            const safePath = normalizeBundlePath(rawPath);
+            check(safePath && draft.files.has(safePath), `File not found in bundle: ${rawPath}`);
+            draft.files.delete(safePath);
+            draft.filesTouched = true;
+            const out = draft.html ? persistProposalOrDirect(draft, params?.summary || `Removed ${safePath}`) : null;
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ deleted: safePath, ...(out ? { result: out } : {}) }) }],
+              details: { path: safePath },
+            };
+          },
+        },
+      );
+
+      if (!strictTargetOnly || targetSpec?.kind === 'create') {
+        tools.push({
+          name: 'webapp_propose_create',
+          label: directSave ? 'Create web app' : 'Propose new web app',
+          description:
+            'Create a single-file or multi-file Web App in the target room (saves directly when Direct save is enabled, or stages a proposal for review).',
+          parameters: {
+            type: 'object',
+            properties: {
+              ...roomProp,
+              title: { type: 'string', description: 'Web app title.' },
+              description: { type: 'string', description: 'Short one-line description (optional).' },
+              summary: { type: 'string', description: 'Concise summary of what this web app does.' },
+              html: { type: 'string', description: 'Complete index.html document (optional if already written via webapp_write_file).' },
+              files: {
+                type: 'array',
+                description: 'Optional secondary bundle files (e.g. app.js, styles.css).',
+                items: {
+                  type: 'object',
+                  properties: {
+                    path: { type: 'string' },
+                    content: { type: 'string' },
+                  },
+                  required: ['path', 'content'],
+                  additionalProperties: false,
+                },
+              },
+            },
+            required: ['title', 'summary'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            const draft = resolveDraft(params, true);
+            if (params?.html !== undefined) {
+              const html = normalizeCandidateHtml(params.html);
+              check(html, 'Proposal did not contain a complete HTML document.');
+              draft.html = html;
+            }
+            applyFilesArray(draft, params?.files);
+            const out = persistProposalOrDirect(draft, params?.summary, params?.title, params?.description);
+            return {
+              content: [{ type: 'text', text: JSON.stringify(out) }],
+              details: { proposalId: out.proposalId },
+            };
+          },
+        });
+      }
+
+      if (!strictTargetOnly || targetSpec?.kind === 'edit') {
+        tools.push({
+          name: 'vault_propose_edit',
+          label: directSave ? 'Save web app update' : 'Propose web app update',
+          description:
+            'Update an existing web app (index.html plus any updated bundle files). Saves a new version directly when Direct save is enabled, or stages a proposal when Review first is selected.',
+          parameters: {
+            type: 'object',
+            properties: {
+              ...appIdProp,
               title: { type: 'string', description: 'Updated app title (optional).' },
               summary: { type: 'string', description: 'Concise explanation of what was changed.' },
               html: { type: 'string', description: 'Complete index.html document (optional if already modified via webapp_patch_file or webapp_write_file).' },
@@ -949,21 +1216,277 @@ export function createPiAgent({
             additionalProperties: false,
           },
           execute: async (_callId, params) => {
-            checkLiveTarget();
+            const draft = resolveDraft(params, false);
+            check(draft.kind === 'edit', 'Select or pass appId of an installed web app to update.');
             if (params?.html !== undefined) {
               const html = normalizeCandidateHtml(params.html);
               check(html && html.trim().length > 0, 'Proposal did not contain a complete HTML document.');
               draft.html = html;
             }
-            applyFilesArray(params?.files);
-            const staged = stageProposal(params?.summary, params?.title);
+            applyFilesArray(draft, params?.files);
+            const out = persistProposalOrDirect(draft, params?.summary, params?.title);
             return {
-              content: [{ type: 'text', text: JSON.stringify(staged) }],
-              details: { proposalId: staged.proposalId, expectedVersion: staged.expectedVersion },
+              content: [{ type: 'text', text: JSON.stringify(out) }],
+              details: { proposalId: out.proposalId, expectedVersion: draft.expectedVersion },
+            };
+          },
+        });
+      }
+    }
+
+    // Workspace Shared Files & Room Notes (standalone Pi Agent mode)
+    if (!strictTargetOnly && files && !isFilesPaused()) {
+      tools.push(
+        {
+          name: 'files_list',
+          label: 'List shared files',
+          description: 'List shared .md and .txt files in Bloom Shared Files.',
+          parameters: {
+            type: 'object',
+            properties: {
+              query: { type: 'string', description: 'Optional search filter.' },
+              offset: { type: 'integer', minimum: 0 },
+            },
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isFilesPaused(), 'Shared Files is paused.');
+            const listed = await files.action('listFiles', {
+              query: String(params?.query || '').slice(0, 120),
+              offset: Math.max(0, Number(params?.offset) || 0),
+            });
+            const editable = (listed.items || [])
+              .filter((f) => f.editable)
+              .map((f) => ({ name: f.name, bytes: f.bytes, updatedAt: f.at }));
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ files: editable }) }],
+              details: { count: editable.length },
             };
           },
         },
-      ],
+        {
+          name: 'files_read',
+          label: 'Read shared file',
+          description: 'Read a .md or .txt file from Bloom Shared Files.',
+          parameters: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Filename ending in .md or .txt.' },
+              offset: { type: 'integer', minimum: 0 },
+            },
+            required: ['name'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isFilesPaused(), 'Shared Files is paused.');
+            const doc = await files.action('readFile', { name: String(params?.name || '').trim() });
+            const offset = Math.max(0, Number(params?.offset) || 0);
+            const slice = doc.body.slice(offset, offset + 16000);
+            const nextOffset = offset + slice.length < doc.body.length ? offset + slice.length : null;
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    name: doc.name,
+                    bytes: doc.bytes,
+                    revision: doc.revision,
+                    offset,
+                    ...(nextOffset !== null ? { nextOffset } : {}),
+                    content: slice,
+                  }),
+                },
+              ],
+              details: { name: doc.name },
+            };
+          },
+        },
+        {
+          name: 'files_write',
+          label: 'Write shared file',
+          description: 'Create or update a .md or .txt file in Bloom Shared Files (automatically archiving any previous version in File History).',
+          parameters: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Filename ending in .md or .txt (no folders).' },
+              body: { type: 'string', description: 'Complete UTF-8 text content.' },
+            },
+            required: ['name', 'body'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isFilesPaused(), 'Shared Files is paused.');
+            const name = String(params?.name || '').trim();
+            let existing = null;
+            try {
+              existing = await files.action('readFile', { name });
+            } catch {}
+            const saved = await files.action('saveFile', {
+              name,
+              body: String(params?.body ?? ''),
+              ...(existing ? { revision: existing.revision } : {}),
+            });
+            installedApps?.recordRun?.(builtinFilesId);
+            onFilesMutated?.();
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    ok: true,
+                    status: existing ? 'updated' : 'created',
+                    name: saved.name,
+                    bytes: saved.bytes,
+                    revision: saved.revision,
+                  }),
+                },
+              ],
+              details: { name: saved.name },
+            };
+          },
+        },
+      );
+    }
+
+    if (!strictTargetOnly && !isNotesPaused()) {
+      tools.push(
+        {
+          name: 'notes_list',
+          label: 'List room notes',
+          description: 'List saved notes in a character room (or across all active rooms if room is omitted).',
+          parameters: {
+            type: 'object',
+            properties: {
+              room: { type: 'string', description: 'Optional room ID filter.' },
+              query: { type: 'string', description: 'Optional title/text search filter.' },
+            },
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isNotesPaused(), 'Notes are paused.');
+            const q = String(params?.query || '').trim();
+            const roomFilter = params?.room ? validateRoom(params.room) : '';
+            const rows = roomFilter
+              ? all(
+                  `SELECT id, room, title, length(body) AS chars FROM notes
+                   WHERE room=? AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
+                   ORDER BY title COLLATE NOCASE LIMIT 40`,
+                  roomFilter,
+                  q,
+                  q,
+                )
+              : all(
+                  `SELECT id, room, title, length(body) AS chars FROM notes
+                   WHERE room NOT IN (SELECT room FROM room_trash)
+                     AND (instr(lower(title),lower(?)) OR instr(lower(body),lower(?)))
+                   ORDER BY title COLLATE NOCASE LIMIT 40`,
+                  q,
+                  q,
+                );
+            return {
+              content: [{ type: 'text', text: JSON.stringify({ notes: rows }) }],
+              details: { count: rows.length },
+            };
+          },
+        },
+        {
+          name: 'notes_read',
+          label: 'Read room note',
+          description: 'Read a saved room note by ID.',
+          parameters: {
+            type: 'object',
+            properties: { id: { type: 'string', description: 'Note ID from notes_list.' } },
+            required: ['id'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isNotesPaused(), 'Notes are paused.');
+            const note = one(
+              'SELECT id, room, title, body FROM notes WHERE id=? AND room NOT IN (SELECT room FROM room_trash)',
+              String(params?.id || '').trim(),
+            );
+            check(note, 'Note not found.');
+            return {
+              content: [{ type: 'text', text: JSON.stringify(note) }],
+              details: { id: note.id },
+            };
+          },
+        },
+        {
+          name: 'notes_write',
+          label: 'Write room note',
+          description: 'Create or update a room note (defaults to the active room when room is omitted).',
+          parameters: {
+            type: 'object',
+            properties: {
+              room: { type: 'string', description: 'Target room ID (optional; defaults to active room).' },
+              id: { type: 'string', description: 'Existing note ID to update (optional).' },
+              title: { type: 'string', description: 'Note title (up to 160 chars).' },
+              body: { type: 'string', description: 'Note Markdown/text content.' },
+            },
+            required: ['title', 'body'],
+            additionalProperties: false,
+          },
+          execute: async (_callId, params) => {
+            signal.throwIfAborted();
+            check(!isNotesPaused(), 'Notes are paused.');
+            const cleanTitle = String(params?.title || '').trim();
+            check(cleanTitle && cleanTitle.length <= 160, 'Provide a note title up to 160 characters.');
+            const cleanBody = String(params?.body ?? '');
+            let existing = null;
+            if (params?.id) {
+              existing = one(
+                'SELECT * FROM notes WHERE id=? AND room NOT IN (SELECT room FROM room_trash)',
+                String(params.id).trim(),
+              );
+              check(existing, 'Note not found.');
+            }
+            const targetRoom = existing
+              ? existing.room
+              : params?.room
+                ? validateRoom(params.room)
+                : resolveDefaultRoom(preferredRoom);
+            if (!existing) {
+              existing = one('SELECT * FROM notes WHERE room=? AND lower(title)=lower(?)', targetRoom, cleanTitle);
+            }
+            let savedId;
+            if (existing) {
+              savedId = existing.id;
+              run('UPDATE notes SET title=?, body=? WHERE id=?', cleanTitle, cleanBody, savedId);
+            } else {
+              savedId = randomUUID();
+              run('INSERT INTO notes VALUES(?,?,?,?)', savedId, targetRoom, cleanTitle, cleanBody);
+            }
+            installedApps?.recordRun?.(builtinNotesId);
+            changed('');
+            return {
+              content: [
+                {
+                  type: 'text',
+                  text: JSON.stringify({
+                    ok: true,
+                    status: existing ? 'updated' : 'created',
+                    id: savedId,
+                    room: targetRoom,
+                    title: cleanTitle,
+                  }),
+                },
+              ],
+              details: { id: savedId },
+            };
+          },
+        },
+      );
+    }
+
+    return {
+      tools,
+      getProposalId: () => proposalIds.at(-1) || null,
     };
   }
 
@@ -975,6 +1498,8 @@ export function createPiAgent({
     check(!activeRuns.has(session.id), 'Pi is already working in this session. Wait or click Stop.');
 
     const target = p.target ? validateTarget(p.target) : null;
+    const directSave = Boolean(p.directSave);
+    const preferredRoom = p.activeRoom ? String(p.activeRoom) : target?.room || '';
 
     const preset = p.preset ? one('SELECT * FROM custom_models WHERE id=?', p.preset) : null;
     if (p.preset) {
@@ -1060,18 +1585,24 @@ export function createPiAgent({
         : { kind: 'edit', room: target.room, appId: target.id, version: target.version }
       : null;
 
-    const { tools } = buildTargetTools({
-      sessionId: session.id,
-      jobId,
-      targetSpec,
-      initialTarget: target,
-      signal,
-    });
+    const { tools } =
+      p.toolsMode === 'none'
+        ? { tools: [] }
+        : buildWorkspaceTools({
+            sessionId: session.id,
+            jobId,
+            targetSpec,
+            initialTarget: target,
+            preferredRoom,
+            directSave,
+            strictTargetOnly: Boolean(targetSpec),
+            signal,
+          });
 
     const userPromptForAgent = target
       ? target.kind === 'create'
-        ? `[Target: Create a new Web App in room ${target.room}. Build a clean self-contained HTML app (single index.html or index.html + bundle .js/.css files) and call webapp_propose_create.]\n\n${promptText}`
-        : `[Attached Web App: "${target.title}" (room: ${target.room}, appId: ${target.id}, version: v${target.version})]\n\n${promptText}`
+        ? `[Focused room: ${target.room}. Create a self-contained Web App and call webapp_propose_create.]\n\n${promptText}`
+        : `[Focused Web App: "${target.title}" (room: ${target.room}, appId: ${target.id}, version: v${target.version})]\n\n${promptText}`
       : promptText;
 
     const entry = { jobId, controller, target: targetSpec, done: null };
@@ -1113,7 +1644,7 @@ export function createPiAgent({
         });
 
         signal.throwIfAborted();
-        if (targetSpec) validateTarget(targetSpec);
+        if (targetSpec && !directSave) validateTarget(targetSpec);
 
         const doneAt = Date.now();
         transaction(() => {
@@ -1162,8 +1693,8 @@ export function createPiAgent({
 
   /**
    * Executes a character-delegated Web App build/edit task inside the caller's active inference slot.
-   * Reuses the already-held endpoint slot so llama-swap never deadlocks or reloads weights unnecessarily,
-   * uses coding temperature (0.2), keeps all raw HTML inside Pi's session/proposal tables, and returns a compact receipt.
+   * By default (`directSave = true` per owner decision for simple On/Off character permissions), saves
+   * the created or updated Web App directly with full version rollback history.
    */
   async function runDelegated({
     room,
@@ -1175,6 +1706,7 @@ export function createPiAgent({
     appId = '',
     title = '',
     goal = '',
+    directSave = true,
     conn,
     baseProfile,
     signal,
@@ -1234,11 +1766,14 @@ export function createPiAgent({
         ? { kind: 'create', mode: 'create', room, title: target.title }
         : { kind: 'edit', room, appId: target.id, version: target.version };
 
-    const { tools, getProposalId } = buildTargetTools({
+    const { tools, getProposalId } = buildWorkspaceTools({
       sessionId: session.id,
       jobId,
       targetSpec,
       initialTarget: target,
+      preferredRoom: room,
+      directSave,
+      strictTargetOnly: true,
       signal,
       sourceChat: chatId || null,
       sourceTurn: turnId || null,
@@ -1256,7 +1791,7 @@ export function createPiAgent({
     const promptForPi =
       target.kind === 'create'
         ? `Create a complete, polished, mobile- and desktop-friendly Web App titled "${target.title}" for this goal:\n${cleanGoal}\n\nYou can write single-file HTML via webapp_propose_create, or create modular files (e.g. styles.css, app.js, index.html) with webapp_write_file and finalize with webapp_propose_create.`
-        : `Update the attached Web App "${target.title}" (v${target.version}) for this goal:\n${cleanGoal}\n\nStart with webapp_map (or vault_inspect_app) to understand the current structure, prefer webapp_patch_file for surgical edits, and finalize with vault_propose_edit.`;
+        : `Update the Web App "${target.title}" (v${target.version}) for this goal:\n${cleanGoal}\n\nStart with webapp_map (or vault_inspect_app) to understand the current structure, prefer webapp_patch_file for surgical edits, and finalize with vault_propose_edit.`;
 
     const controller = new AbortController();
     const forwardAbort = () => controller.abort(signal?.reason);
@@ -1281,9 +1816,8 @@ export function createPiAgent({
         },
       });
       controller.signal.throwIfAborted();
-      validateTarget(targetSpec);
+      if (!directSave) validateTarget(targetSpec);
 
-      // Fallback: if model emitted complete fenced HTML in prose without calling propose tool, capture it cleanly
       if (!getProposalId() && result.text) {
         const inlineHtml = normalizeCandidateHtml(result.text);
         if (inlineHtml && Buffer.byteLength(inlineHtml, 'utf8') <= MAX_VAULT_HTML_BYTES) {
@@ -1306,7 +1840,7 @@ export function createPiAgent({
           randomUUID(),
           session.id,
           'assistant',
-          result.text || (propId ? 'Staged web app proposal for review.' : 'Finished without staging a proposal.'),
+          result.text || (propId ? 'Completed web app task.' : 'Finished without saving a web app.'),
           result.toolLog.length ? JSON.stringify(result.toolLog) : null,
           doneAt,
         );
@@ -1324,24 +1858,23 @@ export function createPiAgent({
 
       if (!propId) {
         return {
-          status: 'no_proposal',
+          status: 'no_app_saved',
           sessionId: session.id,
-          note: (result.text || 'Pi did not stage an HTML web app proposal.').slice(0, 280),
+          note: (result.text || 'Pi did not produce a valid HTML web app.').slice(0, 280),
         };
       }
-      const staged = queryProposals('WHERE p.id = ?', propId)[0];
+      const savedRow = queryProposals('WHERE p.id = ?', propId)[0];
       return {
-        status: 'proposed',
-        proposalId: staged.id,
+        status: savedRow.status === 'applied' ? 'installed' : 'proposed',
+        proposalId: savedRow.id,
         sessionId: session.id,
-        kind: staged.kind,
-        title: staged.title,
-        expectedVersion: staged.expectedVersion,
-        nextVersion: staged.expectedVersion + 1,
-        fileCount: staged.fileCount,
-        files: staged.files.map((f) => f.path),
-        summary: staged.summary,
-        reviewNote: 'Staged for owner preview and 1-tap Apply in chat or Pi Agent. Do not claim it is already installed until the owner applies it.',
+        appId: savedRow.appId,
+        kind: savedRow.kind,
+        title: savedRow.title,
+        version: savedRow.status === 'applied' ? savedRow.expectedVersion + 1 : savedRow.expectedVersion,
+        fileCount: savedRow.fileCount,
+        files: savedRow.files.map((f) => f.path),
+        summary: savedRow.summary,
       };
     } catch (err) {
       const finishedAt = Date.now();
@@ -1370,24 +1903,6 @@ export function createPiAgent({
       changed();
     }
     return { stopped: true };
-  }
-
-  function syncBundleFiles(roomId, appId, filesList) {
-    if (!Array.isArray(filesList)) return;
-    const keep = new Set(filesList.map((f) => f.path));
-    for (const existing of canvas.listVaultAppFiles(roomId, appId)) {
-      if (!keep.has(existing.path)) {
-        canvas.deleteVaultAppFile(roomId, appId, existing.path);
-      }
-    }
-    for (const f of filesList) {
-      canvas.putVaultAppFile(roomId, appId, {
-        path: f.path,
-        mime: f.mime,
-        content: f.content.toString('base64'),
-        encoding: 'base64',
-      });
-    }
   }
 
   function applyProposal(proposalId) {
@@ -1508,7 +2023,7 @@ export function createPiAgent({
         live.controller.abort();
       }
     }
-    if (installedApps?.isPaused?.(builtinCanvasId)) {
+    if (isCanvasPaused()) {
       run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE status='pending'", now);
     } else {
       for (const prop of all("SELECT id, kind, room, app_id, expected_version FROM pi_proposals WHERE status='pending'")) {

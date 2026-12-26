@@ -62,23 +62,31 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
     return all(
       'SELECT revision,chat,scope,mode,selection,claimed FROM file_grants WHERE room=? ORDER BY revision',
       room,
-    ).map(({ selection, claimed, ...row }) => ({
-      ...row,
-      enabled: !claimed,
-      files: JSON.parse(selection),
-    }));
+    ).map(({ selection, claimed, ...row }) => {
+      const list = JSON.parse(selection);
+      return {
+        ...row,
+        enabled: !claimed,
+        files: list,
+        all: Array.isArray(list) && list.includes('*'),
+      };
+    });
   }
 
-  async function update(chat, { scope, mode = 'propose', files: selected, expected }) {
+  async function update(chat, { scope, mode = 'propose', files: selected, allFiles, expected }) {
     const existing = grants(chat.room);
-    requireValue(
-      JSON.stringify(expected) === JSON.stringify(existing.map((g) => g.revision)),
-      'Files access changed. Reopen Files access to review the new settings.',
-    );
+    if (expected !== undefined) {
+      requireValue(
+        JSON.stringify(expected) === JSON.stringify(existing.map((g) => g.revision)),
+        'Files access changed. Reopen Files access to review the new settings.',
+      );
+    }
     requireValue(['off', 'once', 'chat', 'room'].includes(scope), 'Choose an access duration.');
-    requireValue(['read', 'propose', 'direct'].includes(mode), 'Choose a file permission mode.');
+    const wildcard = allFiles === true || (Array.isArray(selected) && selected.length === 1 && selected[0] === '*');
+    const resolvedMode = wildcard && !['read', 'propose', 'direct'].includes(mode) ? 'direct' : mode;
+    requireValue(['read', 'propose', 'direct'].includes(resolvedMode), 'Choose a file permission mode.');
     const old = fileGrant(existing, chat.id);
-    if (scope !== 'off') {
+    if (scope !== 'off' && !wildcard) {
       requireValue(
         Array.isArray(selected) &&
           selected.length > 0 &&
@@ -90,13 +98,15 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         requireValue(typeof name === 'string' && name.trim().length > 0, 'Select valid .md or .txt files.');
         await files.action('readFile', { name });
       }
+      // File validation awaited I/O. Another device may have changed the grant.
+      if (expected !== undefined) {
+        requireValue(
+          JSON.stringify(expected) === JSON.stringify(grants(chat.room).map((g) => g.revision)),
+          'Files access changed. Reopen Files access to review the new settings.',
+        );
+      }
     }
-    // File validation awaited I/O. Another device may have changed the grant.
-    requireValue(
-      JSON.stringify(expected) === JSON.stringify(grants(chat.room).map((g) => g.revision)),
-      'Files access changed. Reopen Files access to review the new settings.',
-    );
-    if (scope === 'room') run('DELETE FROM file_grants WHERE room=?', chat.room);
+    if (scope === 'room' || (scope === 'off' && expected === undefined)) run('DELETE FROM file_grants WHERE room=?', chat.room);
     else if (old) run('DELETE FROM file_grants WHERE revision=?', old.revision);
     if (scope !== 'off') {
       run(
@@ -105,8 +115,8 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         chat.room,
         scope === 'room' ? null : chat.id,
         scope,
-        mode,
-        JSON.stringify(selected),
+        wildcard ? (mode === 'read' ? 'read' : 'direct') : resolvedMode,
+        JSON.stringify(wildcard ? ['*'] : selected),
       );
     }
     return grants(chat.room);
@@ -237,7 +247,8 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
   function session(chat, job, turn, permission, signal) {
     const seen = new Map();
     const log = [];
-    const tools = permission ? fileTools(permission.mode) : [];
+    const allowAll = Boolean(permission?.all || permission?.files?.includes('*'));
+    const tools = permission ? fileTools(permission.mode, allowAll) : [];
     const valid = () =>
       !!permission &&
       !isPaused() &&
@@ -271,19 +282,31 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         const q = (args.query || '').trim().toLowerCase();
         const offset = args.offset || 0;
         const items = [];
-        for (const name of permission.files) {
-          if (q && !name.toLowerCase().includes(q)) continue;
-          try {
-            const doc = await files.action('readFile', { name });
-            items.push({ name: doc.name, bytes: doc.bytes, revision: doc.revision });
-          } catch {
-            // Skip removed/unreadable files silently in listing
+        if (allowAll) {
+          const listed = await files.action('listFiles', { query: q, offset: 0 });
+          for (const item of listed.items || []) {
+            if (!item.editable) continue;
+            try {
+              const doc = await files.action('readFile', { name: item.name });
+              items.push({ name: doc.name, bytes: doc.bytes, revision: doc.revision });
+            } catch {}
+          }
+        } else {
+          for (const name of permission.files) {
+            if (q && !name.toLowerCase().includes(q)) continue;
+            try {
+              const doc = await files.action('readFile', { name });
+              items.push({ name: doc.name, bytes: doc.bytes, revision: doc.revision });
+            } catch {
+              // Skip removed/unreadable files silently in listing
+            }
           }
         }
         const page = items.slice(offset, offset + 8);
         result = {
           payload: {
             mode: permission.mode,
+            ...(allowAll ? { allFiles: true } : {}),
             files: page,
             ...(offset + 8 < items.length ? { nextOffset: offset + 8 } : {}),
           },
@@ -292,7 +315,7 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         };
       } else if (fn === 'files_read') {
         const { name, revision, offset = 0 } = args;
-        if (!permission.files.includes(name)) {
+        if (!allowAll && !permission.files.includes(name)) {
           result = { payload: { error: unavailable }, status: 'blocked', summary: 'File not permitted' };
         } else {
           try {
@@ -318,9 +341,45 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
             result = { payload: { error: unavailable }, status: 'stale', summary: 'File unavailable or changed' };
           }
         }
+      } else if (fn === 'files_write') {
+        const { name, body } = args;
+        if (!allowAll || permission.mode !== 'direct') {
+          result = { payload: { error: 'Creating or overwriting files directly is not permitted.' }, status: 'blocked', summary: 'File write not permitted' };
+        } else if (typeof body !== 'string' || body.includes('\0') || !body.isWellFormed() || Buffer.byteLength(body) > MAX_BODY_BYTES) {
+          result = { payload: { error: 'File body must be UTF-8 text up to 1 MB.' }, status: 'invalid', summary: 'Invalid file body' };
+        } else {
+          try {
+            let existing = null;
+            try {
+              existing = await files.action('readFile', { name });
+            } catch {}
+            if (signal.aborted || isPaused() || !valid()) {
+              result = { status: 'blocked', summary: 'Files access unavailable', payload: { error: 'Files access unavailable.' } };
+            } else {
+              const saved = await files.action('saveFile', {
+                name,
+                body,
+                ...(existing ? { revision: existing.revision } : {}),
+              });
+              result = {
+                status: 'saved',
+                mutated: true,
+                summary: (existing ? 'Updated ' : 'Created ') + saved.name,
+                sources: [{ name: saved.name, revision: saved.revision }],
+                payload: { ok: true, status: existing ? 'updated' : 'created', name: saved.name, revision: saved.revision },
+              };
+            }
+          } catch (e) {
+            result = {
+              payload: { error: e?.message || 'Could not write file.' },
+              status: 'error',
+              summary: 'File write failed',
+            };
+          }
+        }
       } else if (fn === 'files_edit') {
         const { name, revision, body, summary = '' } = args;
-        if (!permission.files.includes(name) || permission.mode === 'read') {
+        if ((!allowAll && !permission.files.includes(name)) || permission.mode === 'read') {
           result = { payload: { error: 'Editing this file is not permitted.' }, status: 'blocked', summary: 'File edit not permitted' };
         } else if (typeof body !== 'string' || body.includes('\0') || !body.isWellFormed() || Buffer.byteLength(body) > MAX_BODY_BYTES) {
           result = { payload: { error: 'File body must be UTF-8 text up to 1 MB.' }, status: 'invalid', summary: 'Invalid file body' };
@@ -374,10 +433,10 @@ export function fileAccess({ one, all, run, files, isPaused = () => false }) {
         }
       }
 
-      if (result && (!result.status || ['ok', 'proposed', 'saved'].includes(result.status))) {
+      if (result && fn !== 'files_write' && (!result.status || ['ok', 'proposed', 'saved'].includes(result.status))) {
         seen.set(id, { signature, payload: result.payload });
       }
-      const entry = { tool: schema ? fn : 'files', status: result.status || 'ok', summary: result.summary, at: Date.now() };
+      const entry = { tool: schema ? fn : 'files', status: result.status || 'ok', summary: result.summary, mutated: Boolean(result.mutated || result.status === 'saved'), at: Date.now() };
       log.push(entry);
       run(
         'INSERT INTO app_activity VALUES(?,?,?,?,?,?,?,?)',

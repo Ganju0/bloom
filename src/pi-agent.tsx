@@ -5,14 +5,21 @@ import { Icon } from './ui';
 type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
 
 const TOOL_LABELS: Record<string, string> = {
+  rooms_list: 'Listed rooms & apps',
   vault_inspect_app: 'Inspected app',
-  vault_propose_edit: 'Drafted update',
-  webapp_propose_create: 'Drafted new app',
+  vault_propose_edit: 'Saved app update',
+  webapp_propose_create: 'Created app',
   webapp_map: 'Mapped files',
-  webapp_read_file: 'Read file',
-  webapp_write_file: 'Wrote file',
-  webapp_patch_file: 'Patched file',
-  webapp_delete_file: 'Removed file',
+  webapp_read_file: 'Read app file',
+  webapp_write_file: 'Wrote app file',
+  webapp_patch_file: 'Patched app file',
+  webapp_delete_file: 'Removed app file',
+  files_list: 'Listed files',
+  files_read: 'Read file',
+  files_write: 'Saved file',
+  notes_list: 'Listed notes',
+  notes_read: 'Read note',
+  notes_write: 'Saved note',
 };
 
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
@@ -22,6 +29,7 @@ const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   stale: 'Outdated',
   revoked: 'Cancelled',
 };
+
 type PiMessage = { id: string; role: string; content: string; toolEvents?: ToolEvent[]; createdAt: number };
 type PiJob = {
   id: string;
@@ -71,6 +79,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const [sessionId, setSessionId] = useState('');
   const [selectedModelId, setSelectedModelId] = useState(() => preferred || choices[0]?.id || '');
   const [drafts, setDrafts] = usePref<Record<string, string>>('piDrafts', {});
+  const [directSave, setDirectSave] = usePref<boolean>('piDirectSave', true);
   const [attachedKey, setAttachedKey] = useState('');
   const [previewId, setPreviewId] = useState('');
   const [busyAction, setBusyAction] = useState(false);
@@ -209,11 +218,14 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
         preset: choice.custom?.id,
         updated: choice.custom?.updated,
         url: connUrl,
+        activeRoom: activeRoomId || rooms[0]?.id || '',
+        directSave,
         ...(!choice.custom && profiles?.[choice.baseRef] ? { tuning: profiles[choice.baseRef] } : {}),
         ...(targetPayload ? { target: targetPayload } : {}),
       });
       if (alive.current) setDraft('');
       await loadState();
+      if (directSave) void refresh();
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not send message to Pi.');
     } finally {
@@ -278,7 +290,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
 
   return (
     <section className="stack piAgentRoot" aria-label="Pi Agent">
-      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+      <div className="row piToolbarRow" style={{ flexWrap: 'wrap', gap: 6 }}>
         <select
           aria-label="Pi session"
           value={activeSession?.id || ''}
@@ -286,7 +298,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             setSessionId(e.target.value);
             setPreviewId('');
           }}
-          style={{ flex: '1 1 160px', minWidth: 120 }}
+          style={{ flex: '1 1 140px', minWidth: 110 }}
         >
           {(piState?.sessions || []).map((s) => (
             <option key={s.id} value={s.id}>
@@ -294,9 +306,15 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             </option>
           ))}
         </select>
-        <button type="button" disabled={busyAction} onClick={() => void newSession()}>
+        <button
+          type="button"
+          aria-label="New session"
+          title="New session"
+          disabled={busyAction}
+          onClick={() => void newSession()}
+        >
           <Icon name="Plus" size={14} />
-          New session
+          New
         </button>
         {choices.length > 0 ? (
           <select
@@ -318,15 +336,15 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
         )}
       </div>
 
-      <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
+      <div className="row piToolbarRow" style={{ flexWrap: 'nowrap', gap: 6 }}>
         <select
           aria-label="Target web app or room"
           value={attachedKey}
           onChange={(e) => setAttachedKey(e.target.value)}
-          style={{ flex: '1 1 200px', minWidth: 140 }}
+          style={{ flex: '1 1 90px', minWidth: 0 }}
         >
-          <option value="">General question (no web app)</option>
-          <optgroup label="Create new web app">
+          <option value="">All rooms, apps, files &amp; notes</option>
+          <optgroup label="Focus: create new web app">
             {orderedRooms.map((r) => (
               <option key={`create:${r.id}`} value={`create:${r.id}`}>
                 New web app in {r.card.name}
@@ -334,7 +352,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             ))}
           </optgroup>
           {webAppChoices.length > 0 && (
-            <optgroup label="Edit installed web app">
+            <optgroup label="Focus: edit installed web app">
               {webAppChoices.map((v) => (
                 <option key={v.key} value={v.key}>
                   {v.roomName} · {v.title} (v{v.version})
@@ -344,11 +362,32 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           )}
         </select>
         {(attached || createRoom) && (
-          <button type="button" onClick={() => setAttachedKey('')} aria-label="Clear target">
-            <Icon name="X" size={14} />
-            Clear
+          <button
+            type="button"
+            className="piUnpinBtn"
+            onClick={() => setAttachedKey('')}
+            aria-label="Unpin target"
+            title="Return to all rooms, apps, files & notes"
+          >
+            <Icon name="X" size={15} />
           </button>
         )}
+        <button
+          type="button"
+          role="switch"
+          aria-checked={directSave}
+          aria-label="Direct save"
+          className="piModeSwitch"
+          onClick={() => setDirectSave(!directSave)}
+          title={
+            directSave
+              ? 'Direct save is on: web app updates install immediately (rollback in Versions)'
+              : 'Direct save is off: web app updates stage a preview for review first'
+          }
+        >
+          <span>Direct save</span>
+          <b className="switchRail" />
+        </button>
       </div>
 
       {error && (
@@ -366,7 +405,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             >
               <strong>Pi Agent</strong>
               <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
-              <small>Choose a room above to build a new web app, or select an installed web app to inspect and patch its files.</small>
+              <small>Can build and update web apps across rooms and read or write Shared Files and Room Notes.</small>
             </div>
           )}
 
@@ -426,15 +465,16 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           <div className="stack compact piProposalTray" aria-label="Pending proposals">
             {sessionProposals.map((prop) => {
               const isCreate = prop.kind === 'create';
-              const totalFiles = 1 + (prop.fileCount || 0);
               return (
                 <div key={prop.id} className="stack compact piProposalCard" aria-label={`Proposal for ${prop.title}`}>
                   <div className="stack compact piProposalBody">
                     <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
                       <strong>
-                        {isCreate
-                          ? `New web app: ${prop.title}`
-                          : `Proposed update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
+                        {prop.status === 'applied'
+                          ? `${prop.title} (v${prop.expectedVersion + 1})`
+                          : isCreate
+                            ? `New web app: ${prop.title}`
+                            : `Proposed update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
                       </strong>
                       <i />
                       <small>
@@ -475,9 +515,11 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                     </div>
                   )}
                   {prop.status === 'applied' && onOpenApp && prop.room === activeRoomId && (
-                    <div className="row piProposalActions">
-                      <i />
-                      <button type="button" onClick={() => onOpenApp(prop.appId)}>
+                    <div className="row piProposalActions" style={{ gap: 8 }}>
+                      <button type="button" onClick={() => setPreviewId(previewId === prop.id ? '' : prop.id)}>
+                        {previewId === prop.id ? 'Hide preview' : 'Preview'}
+                      </button>
+                      <button type="button" className="primary" style={{ marginLeft: 'auto' }} onClick={() => onOpenApp(prop.appId)}>
                         Open app
                       </button>
                     </div>
@@ -500,7 +542,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                 ? `Describe the web app to create in ${createRoom.card.name}…`
                 : attached
                   ? `Describe what to change in ${attached.title}…`
-                  : 'Ask Pi a question, or choose a room above to build a web app…'
+                  : 'Ask Pi to build or edit a web app, write a note or file, or answer a question…'
               : 'Configure a model connection in Models to talk with Pi.'
           }
           value={draft}

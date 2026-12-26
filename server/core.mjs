@@ -473,8 +473,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run,
     transaction,
     canvas,
+    files,
+    onFilesMutated: () => {
+      filesRevision = uid();
+      changed('', 'sync');
+    },
     installedApps,
     builtinCanvasId: BUILTIN_APP_IDS.canvas,
+    builtinFilesId: BUILTIN_APP_IDS.files,
+    builtinNotesId: BUILTIN_APP_IDS.notes,
     modelQueue,
     resolveModel,
     checkConnection,
@@ -2424,9 +2431,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
               payload=characterSession.execute(call,parseError ? null : args,offered);
             } else if (isNotesTool) {
               payload=apps.execute(call,parseError ? null : args,offered);
+              if (apps.log.at(-1)?.mutated) {
+                mutatedMemory = true;
+                installedApps.recordRun(BUILTIN_APP_IDS.notes);
+              }
             } else if (fn.startsWith('files_')) {
               payload=await fileSession.execute(call,parseError ? null : args,offered);
-              if (fileSession.log.length) apps.log.push(fileSession.log.at(-1));
+              const lastFileLog = fileSession.log.at(-1);
+              if (lastFileLog) {
+                apps.log.push(lastFileLog);
+                if (lastFileLog.mutated) {
+                  filesRevision = uid();
+                  mutatedMemory = true;
+                  installedApps.recordRun(BUILTIN_APP_IDS.files);
+                }
+              }
             } else if (isDesktopTool) {
               if (parseError) {
                 payload = { error: parseError };
@@ -2650,13 +2669,16 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
                     });
                     payload = delegated;
                     recordCanvasRun();
+                    if (delegated.status === 'installed') mutatedMemory = true;
                     entryLog = {
                       tool: fn,
-                      status: delegated.status === 'proposed' ? 'proposed' : 'ok',
+                      status: delegated.status === 'installed' ? 'saved' : delegated.status === 'proposed' ? 'proposed' : 'ok',
                       summary:
-                        delegated.status === 'proposed'
-                          ? `${delegated.kind === 'create' ? 'Proposed web app' : 'Proposed update'} · ${delegated.title}`
-                          : 'Pi finished without staging a proposal',
+                        delegated.status === 'installed'
+                          ? `${delegated.kind === 'create' ? 'Installed web app' : 'Updated web app'} · ${delegated.title}`
+                          : delegated.status === 'proposed'
+                            ? `${delegated.kind === 'create' ? 'Proposed web app' : 'Proposed update'} · ${delegated.title}`
+                            : 'Pi finished without saving a web app',
                       at: Date.now(),
                     };
                   } else {

@@ -34,7 +34,7 @@ test('Pi Agent real SDK: default persona, two independent sessions, tool inspect
       const last = body.messages[body.messages.length - 1];
       const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
 
-      if (!hasTools) {
+      if (!hasTools || String(last?.content || '').includes('6 * 7')) {
         return Response.json({
           choices: [{ message: { content: 'Answer: 42.' }, finish_reason: 'stop' }],
           usage: { prompt_tokens: 20, completion_tokens: 8 },
@@ -1020,12 +1020,12 @@ test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and char
         assert.ok(buildReceipt);
         assert.ok(!buildReceipt.content.includes('<!doctype html>'));
         const parsedReceipt = JSON.parse(buildReceipt.content);
-        assert.equal(parsedReceipt.status, 'proposed');
+        assert.equal(parsedReceipt.status, 'installed');
         assert.equal(parsedReceipt.title, 'Cassette Booth');
         assert.deepEqual(parsedReceipt.files, ['booth.js']);
 
         return Response.json({
-          choices: [{ message: { content: 'I had Pi put together the Cassette Booth app—preview and install it right below!' }, finish_reason: 'stop' }],
+          choices: [{ message: { content: 'I had Pi build and install the Cassette Booth app—open it right below!' }, finish_reason: 'stop' }],
         });
       }
 
@@ -1144,19 +1144,172 @@ test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and char
     assert.match(assistantReply.content, /Cassette Booth/);
     assert.ok(!assistantReply.content.includes('<!doctype html>'));
 
-    // Proposal is linked directly to the character's reply turn for inline review in chat
+    // Character delegation installs directly with version history and links receipt card to the reply turn
     const inlineProp = (threadAfter.piProposals || []).find((p) => p.sourceTurn === assistantReply.id);
-    assert.ok(inlineProp, 'expected delegated Pi proposal attached to assistant turn');
+    assert.ok(inlineProp, 'expected delegated Pi receipt attached to assistant turn');
     assert.equal(inlineProp.kind, 'create');
+    assert.equal(inlineProp.status, 'applied');
     assert.equal(inlineProp.title, 'Cassette Booth');
     assert.equal(inlineProp.fileCount, 1);
-
-    // Apply from chat -> installs Cassette Booth + booth.js
-    const installedFromChat = await core.action('piApplyProposal', { proposalId: inlineProp.id });
-    assert.equal(installedFromChat.applied, true);
-    assert.match(core.vaultAppFile(installedFromChat.app.id, 'booth.js').content.toString('utf8'), /Playing/);
+    assert.match(core.vaultAppFile(inlineProp.appId, 'booth.js').content.toString('utf8'), /Playing/);
   } finally {
     await service.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Pi workspace-wide default tools (rooms, apps, files, notes without pre-attachment), Direct save, and character full Notes/Files write toggles', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'bloom-pi-workspace-'));
+  let phase = 'pi_workspace';
+
+  const fetcher = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/models')) return Response.json({ data: [{ id: 'qwen-local', supported_parameters: ['tools'] }] });
+    if (u.endsWith('/chat/completions')) {
+      const body = JSON.parse(init.body || '{}');
+      const msgs = body.messages || [];
+      const toolMsgs = msgs.filter((m) => m.role === 'tool');
+
+      if (phase === 'pi_workspace') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  { id: 'ws1', type: 'function', function: { name: 'rooms_list', arguments: '{}' } },
+                  {
+                    id: 'ws2',
+                    type: 'function',
+                    function: {
+                      name: 'files_write',
+                      arguments: JSON.stringify({ name: 'roadmap.md', body: '# Roadmap v1' }),
+                    },
+                  },
+                  {
+                    id: 'ws3',
+                    type: 'function',
+                    function: {
+                      name: 'notes_write',
+                      arguments: JSON.stringify({ title: 'Booth Setup', body: 'Check condenser mic' }),
+                    },
+                  },
+                  {
+                    id: 'ws4',
+                    type: 'function',
+                    function: {
+                      name: 'webapp_propose_create',
+                      arguments: JSON.stringify({
+                        title: 'Quick Timer',
+                        summary: 'Direct-saved timer app',
+                        html: '<!doctype html><html><head><title>Quick Timer</title></head><body>00:00</body></html>',
+                      }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Created roadmap.md, Booth Setup note, and Quick Timer app.' }, finish_reason: 'stop' }],
+        });
+      }
+
+      if (phase === 'char_direct_writes') {
+        if (toolMsgs.length === 0) {
+          return Response.json({
+            choices: [{
+              message: {
+                content: null,
+                tool_calls: [
+                  {
+                    id: 'cw1',
+                    type: 'function',
+                    function: {
+                      name: 'files_write',
+                      arguments: JSON.stringify({ name: 'roadmap.md', body: '# Roadmap v2 from Character' }),
+                    },
+                  },
+                  {
+                    id: 'cw2',
+                    type: 'function',
+                    function: {
+                      name: 'notes_write',
+                      arguments: JSON.stringify({ title: 'Character Log', body: 'Saved directly from chat' }),
+                    },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            }],
+          });
+        }
+        return Response.json({
+          choices: [{ message: { content: 'Updated roadmap.md and saved Character Log.' }, finish_reason: 'stop' }],
+        });
+      }
+      return Response.json({ choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }] });
+    }
+    throw new Error('Unexpected fetch: ' + u);
+  };
+
+  const core = createCore(join(dir, 'bloom.db'), { fetcher, directory: dir });
+  try {
+    const conn = await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['qwen-local'] });
+    const roomA = core.state().chats[0].room;
+    const chatId = core.state().chats[0].id;
+    const sess = (await core.action('piState', {})).sessions[0].id;
+
+    // 1. Standalone Pi with ZERO attached target + directSave: true creates file, note, and installed Web App
+    await core.action('piSend', {
+      sessionId: sess,
+      text: 'Set up workspace items',
+      connection: conn.connection,
+      model: 'qwen-local',
+      activeRoom: roomA,
+      directSave: true,
+    });
+    const wsRes = await waitForPiJob(core, sess);
+    assert.equal(wsRes.job.status, 'done');
+    assert.equal((await core.action('readFile', { name: 'roadmap.md' })).body, '# Roadmap v1');
+    assert.ok(core.state().notes.some((n) => n.room === roomA && n.title === 'Booth Setup'));
+    assert.ok(core.state().rooms.find((r) => r.id === roomA).vaultApps.some((a) => a.title === 'Quick Timer'));
+
+    // 2. Character 1-switch allFiles + allNotes writes directly and archives v1 in File History
+    await core.action('fileAccess', { room: roomA, chat: chatId, scope: 'room', mode: 'direct', allFiles: true });
+    await core.action('notesAccess', { room: roomA, chat: chatId, scope: 'room', allNotes: true });
+
+    phase = 'char_direct_writes';
+    const tb = core.thread(chatId);
+    await core.action('generate', {
+      chat: chatId,
+      leaf: tb.chat.leaf,
+      contextId: tb.chat.contextId,
+      mode: 'send',
+      text: 'Update our roadmap and add a log note',
+      profile: {
+        connection: conn.connection,
+        provider: 'compatible',
+        model: 'qwen-local',
+        context: 16384,
+        reserve: 512,
+        params: {},
+      },
+    });
+    const deadline = Date.now() + 4000;
+    while (Date.now() < deadline) {
+      if (!core.state().jobs.some((j) => j.chat === chatId && j.status === 'running')) break;
+      await new Promise((r) => setTimeout(r, 25));
+    }
+
+    assert.equal((await core.action('readFile', { name: 'roadmap.md' })).body, '# Roadmap v2 from Character');
+    const history = await core.action('fileHistory', { name: 'roadmap.md' });
+    assert.equal(history.total, 1, 'previous version v1 archived in File History');
+    assert.ok(core.state().notes.some((n) => n.room === roomA && n.title === 'Character Log'));
+  } finally {
+    await core.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });

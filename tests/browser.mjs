@@ -481,6 +481,13 @@ const service = app({
         );
       }
 
+      if (last?.role === 'user' && String(last.content || '').includes('6 * 7')) {
+        return Response.json({
+          choices: [{ message: { content: 'Answer: 42.' }, finish_reason: 'stop' }],
+          usage: { prompt_tokens: 15, completion_tokens: 6 },
+        });
+      }
+
       // Main chat character turn delegating to Pi
       if (toolNames.includes('pi_build_webapp')) {
         if (toolMsgs.length === 0) {
@@ -510,8 +517,8 @@ const service = app({
         });
       }
 
-      // Create-mode Pi turn (either standalone or delegated by character)
-      if (toolNames.includes('webapp_propose_create')) {
+      // Create-mode Pi turn (delegated by character or focused room create)
+      if (toolNames.includes('webapp_propose_create') && !toolNames.includes('rooms_list')) {
         if (toolMsgs.length === 0) {
           return Response.json({
             choices: [{

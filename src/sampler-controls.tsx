@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
 import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
-import { notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
 
@@ -30,7 +30,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         room.characterGrant,
         thread.liveView,
         pausedBuiltins(preview.installedApps),
-        null,
+        fileGrant(room.fileGrants, thread.chat.id),
         { enabled: true },
         thread.displayValues,
         room.piWebApps ? { enabled: true } : null,

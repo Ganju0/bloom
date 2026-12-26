@@ -1,13 +1,21 @@
+import { useState } from 'react';
 import { AppActivity } from './activity';
-import { CharacterAccess } from './character-edit';
-import { useState, type ReactNode } from 'react';
-import { notesGrant, fileGrant } from '../server/app-tools.mjs';
-import { FileAccess, describeFileGrant } from './file-access';
-import { api, type Chat, type DiagnosticDisclosure, type DiagnosticState, type InstalledApp, type Note, type NoteGrant, type Room, type Thread } from './api';
-import { LinkRow, Switch, usePage } from './menus';
-import { Btn, Icon } from './ui';
+import { promptTools } from '../server/prompt.mjs';
+import { BUILTIN_APP_IDS, fileGrant, notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import {
+  api,
+  type Chat,
+  type DiagnosticDisclosure,
+  type DiagnosticState,
+  type InstalledApp,
+  type Note,
+  type Room,
+  type Thread,
+} from './api';
+import { LinkRow, Switch } from './menus';
+import { Icon } from './ui';
 
-type Props = {
+export type AccessProps = {
   character: Room;
   chat: Chat;
   chats: Chat[];
@@ -22,277 +30,362 @@ type Props = {
   refresh: () => Promise<void>;
 };
 
-const labels = {once:'Next reply',chat:'This chat until revoked',room:'All chats until revoked'};
-function describe(grant?:NoteGrant){
-  if(!grant) return 'Off';
-  if(!grant.enabled) return 'In use for one reply';
-  return labels[grant.scope]+' · '+grant.notes.length+(grant.notes.length===1?' note':' notes');
-}
+export function AppPermissions({ access }: { access: AccessProps }) {
+  const [inspecting, setInspecting] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
 
-export function AppPermissions({access,children}:{access:Props;children:ReactNode}) {
-  const [editing,show]=useState<'notes'|'files'|'diagnostics'|''>('');
-  const [inspecting,inspect]=useState(false);
-  const [status,tell]=useState('');
-  const [comfyBusy,setComfyBusy]=useState(false);
-  const active=notesGrant(access.character.noteGrants,access.chat.id);
-  const elsewhere=!active && access.character.noteGrants?.length;
-  const activeFiles=fileGrant(access.character.fileGrants,access.chat.id);
-  const filesElsewhere=!activeFiles && access.character.fileGrants?.length;
-  const pendingFileProposals=(access.thread.fileProposals||[]).filter(p=>p.status==='pending').length;
-  const comfy=access.character.comfy||{enabled:true,confirm:false,active:false};
-  const diag=access.diagnostics;
-  const diagDisclosures=access.character.diagnosticDisclosures
-    ?? (diag?.disclosures||[]).filter((d)=>d.room===access.character.id);
-  const diagDetail=diag?.enabled
-    ? (diagDisclosures.length ? `On · ${diagDisclosures.length} ${diagDisclosures.length===1?'disclosure':'disclosures'}` : 'On · Ready')
-    : 'Off';
-  async function updateComfy(patch:{enabled?:boolean;confirm?:boolean;horde?:boolean;unlimited?:boolean;piWebApps?:boolean}) {
-    setComfyBusy(true);
+  const room = access.character;
+  const paused = pausedBuiltins(access.installedApps);
+  const activeNotes = notesGrant(room.noteGrants, access.chat.id);
+  const activeFiles = fileGrant(room.fileGrants, access.chat.id);
+  const notesOn = Boolean(activeNotes?.enabled) && !paused.notes;
+  const filesOn = Boolean(activeFiles?.enabled) && !paused.files;
+  const memoryOn = Boolean(room.memory?.enabled) && !paused.memory;
+  const comfy = room.comfy || { enabled: true, confirm: false, active: false };
+  const comfyOn = Boolean(comfy.enabled) && !paused.comfy;
+  const piWebAppsOn = Boolean(room.piWebApps) && !paused.canvas;
+  const liveViewsOn = !paused.view;
+  const desktopOn = !paused.desktop;
+  const cardMode = paused.character
+    ? 'off'
+    : room.characterGrant?.images
+      ? 'images'
+      : room.characterGrant
+        ? 'card'
+        : 'off';
+
+  const tools =
+    access.model && !access.comparing && !room.group
+      ? promptTools(
+          room.memory,
+          comfy.active ? comfy : null,
+          access.supported,
+          activeNotes,
+          room.characterGrant,
+          access.thread.liveView,
+          paused,
+          activeFiles,
+          { enabled: true },
+          access.thread.displayValues,
+          room.piWebApps ? { enabled: true } : null,
+        ).tools
+      : null;
+
+  const allOptionalOn =
+    piWebAppsOn &&
+    filesOn &&
+    notesOn &&
+    memoryOn &&
+    cardMode === 'images' &&
+    liveViewsOn &&
+    desktopOn &&
+    Boolean(room.unlimitedTools);
+
+  async function runChange(fn: () => Promise<void>) {
+    if (busy) return;
+    setBusy(true);
+    setError('');
     try {
-      tell('');
-      if ('horde' in patch || 'unlimited' in patch || 'piWebApps' in patch)
-        await api('roomToolOptions',{room:access.character.id,baseUrl:access.hordeBase,...patch});
-      else await api('comfyGrant',{room:access.character.id,...patch});
+      await fn();
       await access.refresh();
     } catch (e) {
-      tell(e instanceof Error ? e.message : 'Could not update tool access.');
+      setError(e instanceof Error ? e.message : 'Could not update permission.');
     } finally {
-      setComfyBusy(false);
+      setBusy(false);
     }
   }
-  if(inspecting) return <AppActivity {...access} room={access.character} back={()=>inspect(false)}/>;
-  if(editing==='notes') return <NotesAccess {...access} close={text=>{tell(text);show('');}}/>;
-  if(editing==='files') return <FileAccess character={access.character} chat={access.chat} thread={access.thread} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
-  if(editing==='diagnostics') return <JobDiagnosticsSettings room={access.character.id} diagnostics={diag} disclosures={diagDisclosures} refresh={access.refresh} close={text=>{tell(text);show('');}}/>;
-  return <div>
-    <h3>AI access · {access.character.card.name}</h3>
-    <div className="group toolGrants">
-      <LinkRow label="Permissions & activity" icon="Activity" detail={'Chat · '+access.chat.title} run={()=>inspect(true)}/>
-      <LinkRow label="Notes access" icon="FileText" detail={elsewhere?'Off here · Active in other chats':describe(active)}
-        run={()=>{tell('');show('notes');}}/>
-      <LinkRow label="Files access" icon="FolderOpen" detail={filesElsewhere ? 'Off here · Active in other chats' + (pendingFileProposals ? ` · ${pendingFileProposals} pending` : '') : describeFileGrant(activeFiles, pendingFileProposals)}
-        run={()=>{tell('');show('files');}}/>
-      <Switch
-        label="ComfyUI tools"
-        icon="Images"
-        detail="Manage workflows and create media"
-        checked={comfy.enabled}
-        change={(enabled)=>{ if(!comfyBusy) void updateComfy({enabled}); }}
-      />
-      {comfy.enabled && (
+
+  function toggleNotes(next: boolean) {
+    return runChange(async () => {
+      if (next && paused.notes) await api('appPause', { id: BUILTIN_APP_IDS.notes, paused: false });
+      await api('notesAccess', {
+        room: room.id,
+        chat: access.chat.id,
+        scope: next ? 'room' : 'off',
+        allNotes: next,
+      });
+    });
+  }
+
+  function toggleFiles(next: boolean) {
+    return runChange(async () => {
+      if (next && paused.files) await api('appPause', { id: BUILTIN_APP_IDS.files, paused: false });
+      await api('fileAccess', {
+        room: room.id,
+        chat: access.chat.id,
+        scope: next ? 'room' : 'off',
+        mode: 'direct',
+        allFiles: next,
+      });
+    });
+  }
+
+  function toggleMemory(next: boolean) {
+    return runChange(async () => {
+      if (next && paused.memory) await api('appPause', { id: BUILTIN_APP_IDS.memory, paused: false });
+      await api('memoryProfile', { room: room.id, enabled: next });
+    });
+  }
+
+  function togglePiWebApps(next: boolean) {
+    return runChange(async () => {
+      if (next && paused.canvas) await api('appPause', { id: BUILTIN_APP_IDS.canvas, paused: false });
+      await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: next });
+    });
+  }
+
+  function toggleComfy(patch: { enabled?: boolean; confirm?: boolean; horde?: boolean; unlimited?: boolean }) {
+    return runChange(async () => {
+      if (patch.enabled && paused.comfy) await api('appPause', { id: BUILTIN_APP_IDS.comfy, paused: false });
+      if ('horde' in patch || 'unlimited' in patch) {
+        await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, ...patch });
+      } else {
+        await api('comfyGrant', { room: room.id, ...patch });
+      }
+    });
+  }
+
+  function changeCardMode(next: string) {
+    return runChange(async () => {
+      if (next !== 'off' && paused.character) await api('appPause', { id: BUILTIN_APP_IDS.character, paused: false });
+      await api('characterAccess', {
+        room: room.id,
+        mode: next,
+        expected: room.characterGrant?.revision ?? null,
+      });
+    });
+  }
+
+  function toggleBuiltin(builtinId: string, enabled: boolean) {
+    return runChange(async () => {
+      await api('appPause', { id: builtinId, paused: !enabled });
+    });
+  }
+
+  function toggleAllTools(enable: boolean) {
+    return runChange(async () => {
+      if (enable) {
+        for (const [isPausedFlag, id] of [
+          [paused.canvas, BUILTIN_APP_IDS.canvas],
+          [paused.files, BUILTIN_APP_IDS.files],
+          [paused.notes, BUILTIN_APP_IDS.notes],
+          [paused.memory, BUILTIN_APP_IDS.memory],
+          [paused.character, BUILTIN_APP_IDS.character],
+          [paused.view, BUILTIN_APP_IDS.view],
+          [paused.desktop, BUILTIN_APP_IDS.desktop],
+          [paused.comfy, BUILTIN_APP_IDS.comfy],
+        ] as const) {
+          if (isPausedFlag) await api('appPause', { id, paused: false });
+        }
+        await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: true, unlimited: true });
+        await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'room', mode: 'direct', allFiles: true });
+        await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'room', allNotes: true });
+        await api('memoryProfile', { room: room.id, enabled: true });
+        await api('characterAccess', { room: room.id, mode: 'images', expected: room.characterGrant?.revision ?? null });
+        await api('comfyGrant', { room: room.id, enabled: true });
+      } else {
+        await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: false, unlimited: false, horde: false });
+        await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
+        await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
+        await api('characterAccess', { room: room.id, mode: 'off', expected: room.characterGrant?.revision ?? null });
+      }
+    });
+  }
+
+  if (inspecting) {
+    return <AppActivity room={room} thread={access.thread} back={() => setInspecting(false)} />;
+  }
+
+  return (
+    <div className="stack">
+      <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+        <h3 style={{ margin: 0 }}>{room.card.name}</h3>
+        <i />
+        <button
+          type="button"
+          className="quiet"
+          disabled={busy}
+          onClick={() => void toggleAllTools(!allOptionalOn)}
+        >
+          {allOptionalOn ? 'Reset to defaults' : 'Enable all tools'}
+        </button>
+      </div>
+
+      {error && <small role="alert">{error}</small>}
+
+      <div className="group toolGrants">
         <Switch
-          label="Ask before running"
-          detail="Approve each ComfyUI job before it starts"
-          checked={comfy.confirm}
-          change={(confirm)=>{ if(!comfyBusy) void updateComfy({confirm}); }}
+          label="Pi web app builder"
+          icon="CodeXml"
+          detail="Create and update web apps in this room via Pi Agent"
+          checked={piWebAppsOn}
+          change={(next) => void togglePiWebApps(next)}
         />
-      )}
-      {comfy.hordeReady && <Switch
-        label="AI Horde tools"
-        detail={comfy.horde ? 'You approve each prompt and image sent to community workers.' : 'Off · This character cannot request remote jobs.'}
-        checked={!!comfy.horde}
-        change={(horde)=>{ if(!comfyBusy) void updateComfy({horde}); }}
-      />}
-      <Switch
-        label="Pi web app builder"
-        icon="CodeXml"
-        detail="Let this character ask Pi Agent to build or update web apps"
-        checked={!!access.character.piWebApps}
-        change={(piWebApps)=>{ if(!comfyBusy) void updateComfy({piWebApps}); }}
-      />
-      <Switch
-        label="Unlimited tool calls"
-        detail={access.character.unlimitedTools ? 'Long runs can cost more. Use Stop to interrupt.' : 'Limit of 4 rounds and 8 calls per reply'}
-        checked={!!access.character.unlimitedTools}
-        change={(unlimited)=>{ if(!comfyBusy) void updateComfy({unlimited}); }}
-      />
-    </div>
-    <CharacterAccess key={access.character.id} room={access.character} refresh={access.refresh}/>
-    {status && <small role="status">{status}</small>}
-    <h3>OS &amp; diagnostics</h3>
-    <div className="group">
-      <LinkRow label="Job diagnostics" icon="Activity" detail={diagDetail}
-        run={()=>{tell('');show('diagnostics');}}/>
-    </div>
-    {children}
-  </div>;
-}
-
-function JobDiagnosticsSettings({room,diagnostics,disclosures,refresh,close}:{room:string;diagnostics?:DiagnosticState;disclosures:DiagnosticDisclosure[];refresh:()=>Promise<void>;close:(text:string)=>void}) {
-  const [busy,setBusy]=useState(false);
-  const [err,setErr]=useState('');
-  const enabled=!!diagnostics?.enabled;
-  async function toggle(next:boolean){
-    setBusy(true);setErr('');
-    try{
-      await api('diagnosticSettings',{room,enabled:next,expectedRevision:diagnostics?.revision});
-      await refresh();
-    }catch(e){
-      setErr(e instanceof Error?e.message:'Could not update job diagnostics.');
-    }finally{setBusy(false);}
-  }
-  return <div className="stack">
-    <div className="row">
-      <Btn icon="ArrowLeft" label="Back" run={()=>close('')}/>
-      <strong>Job diagnostics</strong>
-    </div>
-    <small>
-      Default off. Allows previewing and sending a redacted summary of one failed Media Studio job to a chosen model.
-      Excludes raw logs, stack traces, arbitrary error text, prompts, attachments, paths, URLs, credentials and other jobs.
-    </small>
-    <div className="group">
-      <Switch
-        label="Allow single-job diagnostics"
-        detail="Requires per-job preview and approval. Grants no workflow edit, retry or host access."
-        checked={enabled}
-        change={toggle}
-      />
-    </div>
-    {busy && <small>Saving…</small>}
-    {err && <small role="alert">{err}</small>}
-    <div className="stack compact">
-      <strong>Disclosure activity</strong>
-      {!disclosures.length ? (
-        <small>No diagnostic disclosures yet.</small>
-      ) : (
-        disclosures.map(d=>(
-          <div className="stack compact noteReceipt" key={d.id}>
-            <div className="row">
-              <strong>{d.workflowName}</strong>
-              <i/>
-              <small>{d.destinationRemote?'Remote':'Local'} · {d.status}</small>
-            </div>
-            <small>{d.summary}</small>
-            <small>{d.destinationLabel} · {new Date(d.createdAt).toLocaleString()}</small>
-          </div>
-        ))
-      )}
-    </div>
-  </div>;
-}
-
-type Source = {changed?:boolean;title?:string;content?:string};
-function Receipt({chat,entry}:{chat:string;entry:NonNullable<Thread['appActivity']>[number]}) {
-  const [sources,set]=useState<Source[]>();
-  const [busy,wait]=useState(false);
-  const [error,fail]=useState(false);
-  async function toggle(){
-    if(sources) return set(undefined);
-    wait(true);fail(false);
-    try {set(await api<Source[]>('noteReceipt',{chat,receipt:entry.receipt}));}
-    catch {fail(true);}
-    finally {wait(false);}
-  }
-  return <div className="stack compact noteReceipt">
-    <div className="row">
-      <div><strong>{entry.summary}</strong><br/><small>{new Date(entry.at).toLocaleString()}</small></div>
-      <i/>
-      {entry.status==='ok' && <button disabled={busy} aria-expanded={!!sources} onClick={toggle}>
-        {sources?'Hide':'View'}</button>}
-    </div>
-    {error && <small role="alert">Could not load this lookup.</small>}
-    {sources?.length===0 && <small>No matching notes.</small>}
-    {sources?.map((source,i)=>source.changed ?
-      <small key={i}>Note changed or unavailable. Original text was not retained.</small> :
-      <div key={i}><strong>{source.title}</strong>
-        {source.content!==undefined && <pre>{source.content||'Empty note'}</pre>}
-      </div>)}
-  </div>;
-}
-
-function NotesAccess({character,chat,chats,notes,thread,refresh,close}:Props & {close:(text:string)=>void}) {
-  const activity=thread.appActivity;
-  const grants=character.noteGrants||[];
-  const [history,showHistory]=useState(false);
-  const current:NoteGrant|undefined=notesGrant(grants,chat.id);
-  const [initial,reset]=useState(grants);
-  const [scope,duration]=useState<NoteGrant['scope']>(current?.scope||'once');
-  const [selected,choose]=useState<string[]>(current?.notes||[]);
-  const [query,search]=useState('');
-  const [busy,wait]=useState(false);
-  const [issue,error]=useState('');
-  const expected=initial.map(g=>g.revision);
-  const stale=expected.join()!==grants.map(g=>g.revision).join();
-  const matches=notes.filter(n=>n.title.toLowerCase().includes(query.trim().toLowerCase()));
-  const page=usePage(matches,10);
-  const changed=current?.scope!==scope || selected.length!==current.notes.length ||
-    selected.some(id=>!current.notes.includes(id));
-  const replaces=scope==='room' && grants.some(g=>g.chat!==null);
-  const others=grants.filter(g=>g.chat && g.chat!==chat.id);
-  const otherPage=usePage(others,8);
-  async function apply(off=false,target=chat.id){
-    if(busy || stale) return;
-    wait(true);error('');
-    try {
-      await api('notesAccess',{room:character.id,chat:target,expected,scope:off?'off':scope,notes:off?[]:selected});
-      await refresh();
-      close(off?'Access revoked':'Access saved');
-    } catch(e) {
-      error(e instanceof Error?e.message:'Could not update access.');
-      await refresh().catch(()=>{});
-    } finally {wait(false);}
-  }
-  function reload(){
-    reset(grants);choose(current?.notes||[]);duration(current?.scope||'once');error('');
-  }
-  return <div className="stack notesAccess">
-    <div className="row">
-      <Btn label="Back to apps" icon="ArrowLeft" disabled={busy} run={()=>close('')}/>
-      <strong className="accessTitle">Notes access</strong>
-      <button aria-pressed={history} onClick={()=>showHistory(!history)}>{history?'Access':'Activity'}</button>
-      {current && !stale && !history && <button disabled={busy} onClick={()=>void apply(true)}>Revoke</button>}
-    </div>
-    <small>Current access · {describe(current)}</small>
-    {history ? <>
-      <strong>Recent lookups · {chat.title}</strong>
-      {!activity?.length ? <small>No lookups yet.</small> : activity.map(entry=>
-        <Receipt key={entry.receipt} chat={chat.id} entry={entry}/>)}
-    </> : <>
-    <small>{character.card.name} can request selected notes and future edits through your model provider. Files and drafts stay private.</small>
-    {!!others.length && !stale && <details>
-      <summary>Other chats with access · {others.length}</summary>
-      {otherPage.rows.map(g=>{
-        const title=chats.find(c=>c.id===g.chat)?.title||'Untitled chat';
-        return <div key={g.revision} className="row noteReceipt">
-          <div><strong>{title}</strong><br/><small>{describe(g)}</small></div>
-          <i/><button disabled={busy} aria-label={'Revoke access for '+title}
-            onClick={()=>void apply(true,g.chat!)}>Revoke</button>
-        </div>;
-      })}
-      {otherPage.controls}
-    </details>}
-    {stale ? <div role="alert" className="stack">
-      Access changed. Review the current settings.
-      <button onClick={reload}>Review access</button>
-    </div> : !notes.length ? <p>Save a note in this room to make it available here.</p> :
-      current && !current.enabled ? <small role="status">This permission expires when the reply ends.</small> : <>
-        <label>Allow reading for
-          <select value={scope} disabled={busy} onChange={e=>duration(e.target.value as NoteGrant['scope'])}>
-            <option value="once">Next reply in this chat</option>
-            <option value="chat">This chat until revoked</option>
-            <option value="room">All chats with this character</option>
+        <Switch
+          label="Shared Files"
+          icon="Folder"
+          detail="Read, edit and create .md and .txt files (previous versions saved in History)"
+          checked={filesOn}
+          change={(next) => void toggleFiles(next)}
+        />
+        <Switch
+          label="Room notes"
+          icon="FileText"
+          detail="Read, edit and create notes in this room"
+          checked={notesOn}
+          change={(next) => void toggleNotes(next)}
+        />
+        <Switch
+          label="Memory"
+          icon="Brain"
+          detail="Search and save memories across chats with this character"
+          checked={memoryOn}
+          change={(next) => void toggleMemory(next)}
+        />
+        <div className="settingRow" style={{ gap: 10 }}>
+          <Icon name="CircleUserRound" size={18} />
+          <span style={{ flex: '1 1 auto' }}>
+            Character card editing
+            <small>Read card fields and propose reviewed edits in chat</small>
+          </span>
+          <select
+            aria-label="Character card editing"
+            value={cardMode}
+            disabled={busy}
+            onChange={(e) => void changeCardMode(e.target.value)}
+            style={{ width: 'auto', minWidth: 120 }}
+          >
+            <option value="off">Off</option>
+            <option value="card">Card text</option>
+            <option value="images">Card + artwork</option>
           </select>
-        </label>
-        <small>{scope==='room' ? 'All chats with '+character.card.name : 'Chat · '+chat.title}
-          {replaces?' · Replaces existing chat permissions.':current?.scope==='room' && scope!=='room'?
-            ' · Removes access from other chats.':''}</small>
-        {notes.length>10 && <input type="search" aria-label="Find notes" placeholder="Find notes by title"
-          value={query} onChange={e=>{search(e.target.value);page.reset();}}/>}
-        <div className="group">
-          {page.rows.map(n=><button key={n.id} className="settingRow" role="checkbox" aria-checked={selected.includes(n.id)}
-            disabled={busy} onClick={()=>choose(prev=>prev.includes(n.id)?prev.filter(id=>id!==n.id):[...prev,n.id])}>
-            <Icon name={selected.includes(n.id)?'Check':'Square'}/><span>{n.title}</span>
-          </button>)}
         </div>
-        {!matches.length && <small>No matching titles.</small>}
-        {page.controls}
-        <div className="row">
-          <small>{selected.length} selected</small><i/>
-          <button className="primary" disabled={busy||!selected.length||!changed}
-            onClick={()=>void apply()}>{current?'Save changes':'Allow reading'}</button>
-        </div>
-      </>}
-    {issue && <small role="alert">{issue}</small>}
-    </>}
-  </div>;
+        <Switch
+          label="ComfyUI tools"
+          icon="Images"
+          detail="Manage workflows and generate media"
+          checked={comfyOn}
+          change={(enabled) => void toggleComfy({ enabled })}
+        />
+        {comfyOn && (
+          <Switch
+            nested
+            label="Ask before running"
+            detail="Approve each ComfyUI job before it starts"
+            checked={comfy.confirm}
+            change={(confirm) => void toggleComfy({ confirm })}
+          />
+        )}
+        {comfy.hordeReady && (
+          <Switch
+            label="AI Horde tools"
+            icon="Sparkles"
+            detail="Send image prompts to external community workers (asks each time)"
+            checked={!!comfy.horde}
+            change={(horde) => void toggleComfy({ horde })}
+          />
+        )}
+        <Switch
+          label="Live views"
+          icon="PanelsTopLeft"
+          detail="Allow branch stats, meters, maps and choice panels"
+          checked={liveViewsOn}
+          change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.view, next)}
+        />
+        <Switch
+          label="Desktop styling"
+          icon="Palette"
+          detail="Allow AI themes, wallpapers and ambient overlays (with Undo)"
+          checked={desktopOn}
+          change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.desktop, next)}
+        />
+        <Switch
+          label="Unlimited tool calls"
+          icon="RefreshCw"
+          detail={room.unlimitedTools ? 'Uncapped tool rounds per reply (Stop interrupts)' : 'Limit of 4 rounds and 8 calls per reply'}
+          checked={!!room.unlimitedTools}
+          change={(unlimited) => void toggleComfy({ unlimited })}
+        />
+      </div>
+
+      <div className="group">
+        <LinkRow
+          label="Chat activity"
+          icon="Activity"
+          detail={`Recent tool actions in ${access.chat.title}`}
+          run={() => setInspecting(true)}
+        />
+      </div>
+
+      {tools && tools.length > 0 && (
+        <details className="toolNames">
+          <summary>Tools active for next reply ({tools.length})</summary>
+          <code>{tools.map((t) => t.function.name).join(', ')}</code>
+        </details>
+      )}
+    </div>
+  );
+}
+
+export function JobDiagnosticsInline({
+  room,
+  diagnostics,
+  disclosures,
+  refresh,
+}: {
+  room: string;
+  diagnostics?: DiagnosticState;
+  disclosures: DiagnosticDisclosure[];
+  refresh: () => Promise<void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const enabled = !!diagnostics?.enabled;
+
+  async function toggle(next: boolean) {
+    if (busy) return;
+    setBusy(true);
+    setErr('');
+    try {
+      await api('diagnosticSettings', { room, enabled: next, expectedRevision: diagnostics?.revision });
+      await refresh();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : 'Could not update job diagnostics.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="stack compact">
+      <div className="group toolGrants">
+        <Switch
+          label="Job diagnostics"
+          icon="Activity"
+          detail="Allow previewing and explaining failed Media Studio jobs (excludes raw logs and paths)"
+          checked={enabled}
+          change={(next) => void toggle(next)}
+        />
+      </div>
+      {err && <small role="alert">{err}</small>}
+      {disclosures.length > 0 && (
+        <details>
+          <summary>Diagnostic disclosures ({disclosures.length})</summary>
+          <div className="stack compact">
+            {disclosures.map((d) => (
+              <div className="stack compact noteReceipt" key={d.id}>
+                <div className="row">
+                  <strong>{d.workflowName}</strong>
+                  <i />
+                  <small>{d.destinationRemote ? 'Remote' : 'Local'} · {d.status}</small>
+                </div>
+                <small>{d.summary}</small>
+              </div>
+            ))}
+          </div>
+        </details>
+      )}
+    </div>
+  );
 }

@@ -136,8 +136,12 @@ export async function checkPiAgent(p, core, shot) {
   await stopBtn.click();
   await piRoot.getByText('Stopped').waitFor();
 
-  // Select installed web app and run inspect + propose (no internal Vault/SDK jargon on screen)
+  // Select installed web app, switch to "Review first" mode, and run inspect + propose (no internal Vault/SDK jargon on screen)
   assert.equal(await piRoot.getByText(/SDK v/i).count(), 0, 'internal SDK version jargon should not appear');
+  const directSwitch = piRoot.getByRole('switch', { name: 'Direct save' });
+  assert.equal(await directSwitch.getAttribute('aria-checked'), 'true');
+  await directSwitch.click();
+  assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
   const attachSelect = piRoot.getByLabel('Target web app or room');
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await piInput.fill('Fix Dice Broken');
@@ -219,7 +223,7 @@ export async function checkPiAgent(p, core, shot) {
   // Confirm background chat draft stayed completely intact
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
 
-  // Close Pi Agent window, toggle "Pi web app builder" On in Settings -> Apps, and delegate a multi-file web app from chat
+  // Toggle "Pi web app builder" On in Settings -> AI Access, and delegate a multi-file web app from chat (installs directly!)
   await p.getByRole('button', { name: /^Settings$/i }).first().click();
   const piBuilderSwitch = p.getByRole('switch', { name: /Pi web app builder/i });
   await piBuilderSwitch.waitFor();
@@ -233,7 +237,6 @@ export async function checkPiAgent(p, core, shot) {
   const inlineCard = p.getByLabel('Web app proposal: Radio Deck');
   await inlineCard.waitFor();
   await inlineCard.getByText(/index\.html, deck\.js/i).waitFor();
-  await shot('pi-chat-delegated-1280');
-  await inlineCard.getByRole('button', { name: /^Install app$/i }).click();
   await inlineCard.getByRole('button', { name: /^Open app$/i }).waitFor();
+  await shot('pi-chat-delegated-1280');
 }

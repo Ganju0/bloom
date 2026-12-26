@@ -127,15 +127,14 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   await shot('diagnostics-off-390');
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
 
-  // Enable Settings -> Apps -> Job diagnostics
+  // Enable Settings -> Apps & Jobs -> Job diagnostics (inline switch, no dead-end subpage)
   await p.getByRole('button', { name: 'Settings', exact: true }).tap();
-  await p.getByRole('button', { name: 'Apps', exact: true }).tap();
-  await p.getByRole('button', { name: /Job diagnostics/i }).tap();
-  const toggle = p.getByRole('switch', { name: 'Allow single-job diagnostics' });
+  await p.getByRole('button', { name: 'Apps & Jobs', exact: true }).tap();
+  const toggle = p.getByRole('switch', { name: 'Job diagnostics' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
   await toggle.tap();
   await p.waitForFunction(
-    () => document.querySelector('[role="switch"][aria-label="Allow single-job diagnostics"]')?.getAttribute('aria-checked') === 'true',
+    () => document.querySelector('[role="switch"][aria-label="Job diagnostics"]')?.getAttribute('aria-checked') === 'true',
   );
   await shot('diagnostics-settings-390');
 
@@ -196,15 +195,14 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   await p.getByText(/Select an installed checkpoint in Media Studio/i).waitFor();
   await shot('diagnostics-explained-390');
 
-  // Verify disclosure activity recorded in Settings -> Apps -> Job diagnostics
+  // Verify disclosure activity recorded in Settings -> Apps & Jobs -> Diagnostic disclosures
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
   await p.getByRole('button', { name: 'Settings', exact: true }).tap();
-  if (!(await p.getByText('Disclosure activity').isVisible().catch(() => false))) {
-    const appsBtn = p.getByRole('button', { name: 'Apps', exact: true });
-    if (await appsBtn.isVisible().catch(() => false)) await appsBtn.tap();
-    const diagBtn = p.getByRole('button', { name: /Job diagnostics/i });
-    if (await diagBtn.isVisible().catch(() => false)) await diagBtn.tap();
-  }
+  const appsJobsBtn = p.getByRole('button', { name: 'Apps & Jobs', exact: true });
+  if (await appsJobsBtn.isVisible().catch(() => false)) await appsJobsBtn.tap();
+  const discSummary = p.locator('summary').filter({ hasText: /Diagnostic disclosures/i });
+  await discSummary.waitFor();
+  await discSummary.tap();
   await p.getByText(/Remote · ok/).waitFor();
   await shot('diagnostics-activity-390');
 }

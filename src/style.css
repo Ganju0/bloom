@@ -2649,6 +2649,33 @@ main[data-reduced] .atmosphere {
   border-radius: 8px;
   display: block;
 }
+.piModeSwitch {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  flex: 0 0 auto;
+  padding-inline: 10px;
+}
+.piModeSwitch .switchRail {
+  transform: scale(0.86);
+  transform-origin: right center;
+}
+.piUnpinBtn {
+  flex: 0 0 auto;
+  padding-inline: 10px;
+}
+@media (max-width: 360px) {
+  .piModeSwitch {
+    gap: 5px;
+    padding-inline: 8px;
+    font-size: 12px;
+  }
+  .piProposalActions button {
+    padding-inline: 9px;
+    font-size: 12.5px;
+  }
+}
 .piProposalActions {
   flex: 0 0 auto;
   flex-wrap: wrap;

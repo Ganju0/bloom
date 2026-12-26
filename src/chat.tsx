@@ -338,13 +338,15 @@ function PiWebAppReview({
     <div className="chatMediaJob stack compact" aria-label={`Web app proposal: ${prop.title}`}>
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <strong>
-          {isCreate
-            ? `New web app: ${prop.title}`
-            : `Web app update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
+          {prop.status === 'applied'
+            ? `${prop.title} (v${prop.expectedVersion + 1})`
+            : isCreate
+              ? `New web app: ${prop.title}`
+              : `Web app update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
         </strong>
         <i />
         <small>
-          {prop.status === 'applied' ? 'Installed' : prop.stale ? 'Outdated' : 'Pi Agent'}
+          {prop.status === 'applied' ? 'Installed · Pi Agent' : prop.stale ? 'Outdated' : 'Pi Agent'}
         </small>
       </div>
       {prop.summary && <small>{prop.summary}</small>}
@@ -2232,6 +2234,7 @@ export function ChatPane(p: ChatProps) {
             />
           ) : menu === 'Activity' ? (
             <AppActivity key={thread.chat.id} fromChat room={room} thread={thread} back={()=>setMenu('Chat')}
+              onManage={()=>go('settings')}
               model={model} supported={p.supported} comparing={!!p.models} installedApps={p.installedApps}
               stop={running ? {label:stopLabel,run:()=>void act('stop',{job:job.id})} : undefined}/>
           ) : menu === 'Live view' ? (

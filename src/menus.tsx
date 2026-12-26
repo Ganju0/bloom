@@ -1,5 +1,5 @@
 import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
-import { AppPermissions } from './notes-access';
+import { AppPermissions, JobDiagnosticsInline, type AccessProps } from './notes-access';
 import { InstalledAppsManager } from './apps-manager';
 import type { ActiveJob, EventRule, EventRuleRun, InstalledApp } from './api';
 import { Btn, Icon } from './ui';
@@ -97,16 +97,18 @@ export function Switch({
   change,
   icon,
   detail,
+  nested,
 }: {
   label: string;
   checked: boolean;
   change: (v: boolean) => void;
   icon?: string;
   detail?: string;
+  nested?: boolean;
 }) {
   return (
     <button
-      className="settingRow"
+      className={nested ? 'settingRow nested' : 'settingRow'}
       type="button"
       role="switch"
       aria-checked={checked}
@@ -382,7 +384,7 @@ export function Settings({
   save,
   open,
 }: {
-  access: React.ComponentProps<typeof AppPermissions>['access'];
+  access: AccessProps;
   installedApps?: InstalledApp[];
   activeJobs?: ActiveJob[];
   eventRules?: EventRule[];
@@ -403,15 +405,26 @@ export function Settings({
     monospace: 'Monospace',
   };
   const [custom, setCustom] = useState(!(prefs.font in fonts));
+  const diagDisclosures =
+    access.character.diagnosticDisclosures ??
+    (access.diagnostics?.disclosures || []).filter((d) => d.room === access.character.id);
   return (
-    <Pages labels={['Apps', 'Theme', 'System & Media']}>
-      <AppPermissions key={access.chat.id} access={access}>
+    <Pages labels={['AI Access', 'Apps & Jobs', 'Theme', 'System & Media']}>
+      <AppPermissions key={access.chat.id} access={access} />
+      <div className="stack">
         <InstalledAppsManager
           apps={installedApps}
           activeJobs={activeJobs}
           eventRules={eventRules}
           eventRuleRuns={eventRuleRuns}
           roomId={access.character.id}
+          refresh={access.refresh}
+        />
+        <h3>Diagnostics</h3>
+        <JobDiagnosticsInline
+          room={access.character.id}
+          diagnostics={access.diagnostics}
+          disclosures={diagDisclosures}
           refresh={access.refresh}
         />
         <h3>Visible apps · {room}</h3>
@@ -431,7 +444,7 @@ export function Settings({
         <button className="quiet" onClick={() => setHidden([])}>
           Show all apps
         </button>
-      </AppPermissions>
+      </div>
       <div className="stack">
         <h3>Theme · {room}</h3>
         {theme}

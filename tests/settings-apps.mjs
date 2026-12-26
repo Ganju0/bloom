@@ -9,6 +9,7 @@ export async function checkSettingsApps(p, shot) {
   await p.locator('.pop').getByRole('button', { name: 'Settings', exact: true }).first().click();
 
   const win = p.locator('.glass.window').last();
+  await win.getByRole('button', { name: 'Apps & Jobs', exact: true }).click();
   await win.getByText('Installed tools').waitFor();
 
   // Open Notes lookup background tool and inspect metadata

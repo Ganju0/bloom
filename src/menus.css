@@ -70,14 +70,22 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
 .interior .pageNames button,
 .interior .pageNames button[aria-pressed] {
   border: 0;
-  flex: 1;
+  flex: 1 1 auto;
   min-height: calc(42px * var(--ui, 1));
   font-weight: 550;
   font-size: calc(13px * var(--ui, 1));
-  padding: calc(5px * var(--ui, 1)) 2px;
+  padding: calc(5px * var(--ui, 1)) 6px;
+  white-space: nowrap;
   color: var(--muted);
   background: none;
   border-radius: 0;
+}
+@media (max-width: 400px) {
+  .interior .pageNames button,
+  .interior .pageNames button[aria-pressed] {
+    font-size: calc(12px * var(--ui, 1));
+    padding-inline: 4px;
+  }
 }
 .interior .pageNames button[aria-pressed='true'] {
   color: var(--accent);
@@ -159,6 +167,9 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
   margin-top: 2px;
 }
 .toolGrants .settingRow small { white-space: normal; }
+.interior .settingRow.nested {
+  padding-left: calc(42px * var(--ui, 1));
+}
 .settingRow i {
   min-width: 0;
 }

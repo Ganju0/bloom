@@ -20,6 +20,21 @@ export const notesTools = [
     {id:text,revision:text,offset},['id','revision']),
 ];
 
+export const notesWriteTool = definition(
+  'notes_write',
+  'Create a new saved note in this room or update an existing note. Pass id from notes_list to update a specific note (or omit id to create/update by title).',
+  {
+    id: { ...text, maxLength: 120 },
+    title: { ...text, maxLength: 160 },
+    body: { ...text, maxLength: 200000 },
+  },
+  ['title', 'body'],
+);
+
+export function noteTools(write = false) {
+  return write ? [...notesTools, notesWriteTool] : notesTools;
+}
+
 export const BUILTIN_APP_IDS = {
   notes: 'builtin-notes-tools',
   character: 'builtin-character-edit',
@@ -55,7 +70,7 @@ export function fileGrant(grants, chat) {
   return grants?.find(g=>g.chat === chat || g.chat === null);
 }
 
-export function fileTools(mode = 'read') {
+export function fileTools(mode = 'read', allowAll = false) {
   const base = [
     definition('files_list',
       'List permitted shared .md/.txt files. Returns filenames, byte sizes and revisions only. Repeat with nextOffset for another page.',
@@ -71,6 +86,12 @@ export function fileTools(mode = 'read') {
         : 'Save an updated full text to a permitted file using the revision from files_list or files_read. The previous version is backed up in file history.',
       {name:{...text,maxLength:200},revision:text,body:text,summary:{...text,maxLength:200}},
       ['name','revision','body']));
+  }
+  if (mode === 'direct' && allowAll) {
+    base.push(definition('files_write',
+      'Create a new shared .md or .txt file or overwrite an existing one directly (automatically backing up any previous version in File History).',
+      {name:{...text,maxLength:200},body:text,summary:{...text,maxLength:200}},
+      ['name','body']));
   }
   return base;
 }
