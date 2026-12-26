@@ -414,6 +414,7 @@ export function displayValues({ one, run, isPaused = () => false }) {
           const ctx = readContext();
           const targets = bindingTargets(ctx.scene, ctx.decoration, document.values)
             .filter((target) => names.includes(target.name));
+          const unbound = names.filter((name) => !ctx.decoration.includes(name) && !ctx.view.includes(name));
           value = {
             ok: true,
             revision: document.revision,
@@ -422,7 +423,10 @@ export function displayValues({ one, run, isPaused = () => false }) {
             names,
             decoration: ctx.decoration.filter((name) => names.includes(name)),
             view: ctx.view.filter((name) => names.includes(name)),
-            unbound: names.filter((name) => !ctx.decoration.includes(name) && !ctx.view.includes(name)),
+            unbound,
+            ...(unbound.length && {
+              notice: 'No display uses the unbound names. Saving them alone changes no visible text. Bind them in a decoration or Live view first.',
+            }),
             targets,
             visibility: 'unknown',
           };

@@ -1,4 +1,5 @@
 // @ts-check
+import { decorationBindings } from './values.mjs';
 import { ensure } from './validation.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { DESKTOP_PRESETS } from './desktop-appearance.mjs';
@@ -121,6 +122,10 @@ export function createDesktopTool({
                 desktopAppearance.MAX_HTML_WALLPAPER_BYTES,
                 'Wallpaper',
               );
+              // Only a decoration has the isolated, allowlisted display bridge.
+              // A successful wallpaper write here would freeze the fallback text.
+              ensure(!decorationBindings(html).length,
+                'Nothing changed. Wallpaper HTML cannot receive data-bloom values. Retry desktop_update with the dynamic HTML in the top-level decoration string. Keep only the background in wallpaper.html or omit wallpaper.');
               wallpaperSpec = { views, mime: 'text/html', bytes: Buffer.from(html, 'utf8') };
             } else {
               throw Error('Choose wallpaper action "gallery", "html", or "reset".');

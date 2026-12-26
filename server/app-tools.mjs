@@ -218,7 +218,7 @@ export const desktopTools = [
         properties: {
           action: { ...text, enum: ['gallery', 'html', 'reset'] },
           mediaId: text,
-          html: text,
+          html: { ...text, description: 'Background only. Put data-bloom elements in decoration.' },
           display: { ...text, enum: ['both', 'desktop', 'mobile'] },
           fit: { ...text, enum: ['', 'cover', 'contain'] },
           x: { type: 'integer' },
@@ -228,7 +228,7 @@ export const desktopTools = [
         required: ['action'],
         additionalProperties: false,
       },
-      decoration: { ...text, description: 'Inert HTML over wallpaper. Empty string clears.' },
+      decoration: { ...text, description: 'Transparent HTML over wallpaper. Use data-bloom="name" for changing values. Empty string clears.' },
       decorationRevision: { ...text, description: 'Required for edits.' },
       decorationEdits: {
         type: 'array', minItems: 1, maxItems: 32,

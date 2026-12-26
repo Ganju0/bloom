@@ -4,6 +4,8 @@
 
 **Branch reasoning controls · Implemented** · Accept a save receipt immediately on the matching chat, leaf, model and revision. Keep a newer device edit intact. Exercise two changes with the full chat snapshot blocked.
 
+**Display values · Owner goal, local model finding** · Keep HTML wallpaper isolated from chat data. When a model puts a `data-bloom` binding in a wallpaper, return an actionable error before changing any layer. Keep the background in wallpaper and put dynamic markup in the transparent decoration. Report which names lack a target when staging values. Check a second message in both viewport sizes and inspect the actual frame text.
+
 **Tool responses · Implemented** · An HTML reply offers a preview. Only the owner can install that preview. Canvas reads identify a linked installation or report none. Reply edits leave the installed version and state alone. Tools reject malformed argument shapes and return a bounded hint using the offered schema. Provider compatibility includes native argument objects. Never infer that a device showed something from a tool receipt alone. For app state, pass an object to `bloom.save` and read it from `bloom.state` on startup. Bloom serializes it once. The opt-in desktop diagnostic checks saved scope and a second-turn update of a bound value with an unchanged decoration. Run the actual browser separately to verify rendering.
 
 **Consistency trials · Implemented** · Suggest and Try reply now use the shared connection queue, model readiness checks, Active jobs and cancellation. They reserve the current chat and recheck its context and connection before committing. Avoid adding trial output to the conversation or leaving any result from stopped work.

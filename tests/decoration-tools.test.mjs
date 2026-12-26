@@ -154,3 +154,35 @@ test('a panel-only update distinguishes a desktop lookup from editing the overla
   await f.done();
   assert.doesNotMatch(JSON.stringify(f.requests.at(-1).messages),/previous reply made no desktop_update call/i);
 });
+
+test('a model can correct a wallpaper binding in the same reply without a partial style save',async t=>{
+  const f=await setup(t);
+  const gauge="<span data-bloom='reading'>Low</span>";
+  const original=f.core().state().desktopAppearances.chats[f.chat];
+  f.script(body=>{
+    const steps=results(body);
+    if (!steps.length) return tools(call('desktop_update',{
+      style:{accent:'#5fd3e8'},wallpaper:{action:'html',html:gauge},
+    },'misplaced'));
+    if (steps.length===1) {
+      assert.match(steps[0].error,/Nothing changed.*top-level decoration/);
+      const st=f.core().state();
+      assert.deepEqual(st.desktopAppearances.chats[f.chat],original);
+      assert.equal(st.scopedWallpapers.some(w=>w.scopeId===f.chat),false);
+      return tools(call('desktop_update',{
+        wallpaper:{action:'html',html:'<style>body{background:navy}</style>'},decoration:gauge,
+      },'corrected'));
+    }
+    assert.ok(steps[1].ok);
+    if (steps.length===2) return tools(call('values_set',{revision:0,set:{reading:'High'}},'bind'));
+    assert.deepEqual(steps[2].unbound,[]);
+    assert.deepEqual(steps[2].decoration,['reading']);
+    assert.equal(steps[2].notice,undefined);
+    return reply;
+  });
+  await f.send({text:'Put a changing label over the background.'});
+  await f.done();
+  assert.equal(f.current().html,gauge);
+  assert.equal(f.core().state().scopedWallpapers.filter(w=>w.scopeId===f.chat).length,2);
+  assert.equal(results(f.requests.at(-1)).length,3);
+});

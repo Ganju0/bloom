@@ -232,6 +232,7 @@ test('Values are literal data, validated atomically and stale edits are rejected
   assert.deepEqual(unbound[0].decoration, []);
   assert.deepEqual(unbound[0].view, []);
   assert.deepEqual(unbound[0].targets, []);
+  assert.match(unbound[0].notice, /no visible text/i);
   assert.equal(f.values().values.missing, 'Stored');
 });
 

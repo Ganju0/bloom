@@ -564,8 +564,8 @@ export function assemble(
         'Shared display values',
         'values_read returns current values, resolved displays and targets for each bound decoration or panel block, staged state, unbound names and the last result. Targets are display-only; device visibility is unknown. ' +
         'values_set sets values at the revision; they appear after a successful reply wherever bound, without changing HTML or layout. ' +
-        'Bind HTML with data-bloom="name"; Live view text, stat and meter blocks with bind, keeping authored text or value as the fallback. Only host-rendered choices and fields accept input. ' +
-        'Use values_set for bound text or numbers; view_patch and desktop_update are for structure or markup. ' +
+        'For changing desktop text use desktop_update.decoration with data-bloom="name". Wallpaper HTML is isolated. Live view text, stat and meter use bind. Keep authored fallbacks. Only host choices and fields accept input. ' +
+        'Update bound text or numbers with values_set. Use view_patch or desktop_update for structure. ' +
         'A rejected call returns a code, invalid fields, current revision and changed:false. A name bound nowhere is stored but not shown. Current revision ' + (Number.isInteger(values.revision) ? values.revision : 0) + '. ' +
         (decoration.length || panel.length
           ? 'Bound names: ' + [decoration.length ? 'decoration ' + decoration.join(', ') : '', panel.length ? 'panel ' + panel.join(', ') : ''].filter(Boolean).join('; ') + '.'
