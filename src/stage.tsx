@@ -1,14 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, type StageReaction, type MediaAsset, type Thread } from './api';
 import { Pop } from './ui';
-import { visibleReply } from '../server/transcript.mjs';
+import { stageClip } from '../server/stage-selection.mjs';
 
 type Version=StageReaction & {prompt:string};
 type Trigger=StageReaction['trigger'];
 type Model={connection:string;model:string;provider:string;url:string};
 type Cue=Pick<StageReaction,'trigger'|'phrase'>;
 const url=(id:string)=>'/api/media?id='+encodeURIComponent(id);
-const cueName=({trigger,phrase}:Cue)=>trigger==='reply'?'Reply contains “'+phrase+'”':trigger==='writing'?'While replying':'Idle';
+const cueName=({trigger,phrase}:Cue)=>trigger==='reply'?'Assistant reply contains “'+phrase+'”':trigger==='writing'?'While replying':'Idle';
 
 function useMotion(reduced:boolean) {
   const [system,set]=useState(()=>matchMedia('(prefers-reduced-motion: reduce)').matches);
@@ -27,18 +27,7 @@ export function RoomStage({clips,thread,writing,reduced}:{
   const animate=useMotion(reduced);
   const [failed,fail]=useState('');
   if (!animate || !clips.length) return null;
-  const enabled=clips.filter(r=>r.enabled);
-  const idle=enabled.find(r=>r.trigger==='idle');
-  let clip;
-  if (writing) clip=enabled.find(r=>r.trigger==='writing');
-  else {
-    const leaf=thread.turns.find(t=>t.id===thread.chat.leaf);
-    const line=leaf?.role==='assistant'?visibleReply(leaf.content||'').toLowerCase():'';
-    // A specific phrase wins over a substring. Ties go to the latest save.
-    clip=enabled.filter(r=>r.trigger==='reply' && line.includes(r.phrase.toLowerCase()))
-      .sort((a,b)=>b.phrase.length-a.phrase.length)[0];
-  }
-  const current=clip||idle;
+  const current=stageClip(clips,thread,writing);
   if (!current || current.id===failed) return null;
   return <div className="roomStage" aria-hidden="true">
     <video key={current.id} src={url(current.asset)} muted playsInline loop autoPlay
@@ -58,6 +47,7 @@ export function Reactions({room,clips,video,model,reduced,close,pick,refresh,cre
   const [asset,select]=useState(video?.id||'');
   const [prompt,write]=useState(video?.prompt||'');
   const [versions,history]=useState<Version[]>([]);
+  const [hasMore,more]=useState(false);
   const [source,chooseVersion]=useState('');
   const [problem,warn]=useState('');
   const [notice,tell]=useState('');
@@ -77,15 +67,20 @@ export function Reactions({room,clips,video,model,reduced,close,pick,refresh,cre
     select(row.asset);write(row.prompt);chooseVersion(row.id);warn('');
   }
   function begin() {
-    warn('');tell('');history([]);chooseVersion('');setInitial(clips);
+    warn('');tell('');history([]);more(false);chooseVersion('');setInitial(clips);
     select('');write('');match('');when('idle');choose(true);
   }
-  async function open(row:StageReaction) {
+  async function open(row:StageReaction, before?:string) {
     work(true);warn('');tell('');
     try {
-      const list=await api<Version[]>('stageHistory',{room,trigger:row.trigger,phrase:row.phrase});
+      const list=await api<Version[]>('stageHistory',{room,trigger:row.trigger,phrase:row.phrase,before});
+      if (before) {
+        history(previous=>previous.concat(list.slice(0,20)));
+        more(list.length>20);
+        return;
+      }
       if (list[0]?.id!==row.id) {await refresh();throw Error('Reaction changed. Choose it again.');}
-      setInitial(clips);history(list);changeVersion(list[0]);when(row.trigger);match(row.phrase);choose(true);
+      setInitial(clips);history(list.slice(0,20));more(list.length>20);changeVersion(list[0]);when(row.trigger);match(row.phrase);choose(true);
     } catch(e) {warn((e as Error).message);}
     finally {work(false);}
   }
@@ -123,9 +118,9 @@ export function Reactions({room,clips,video,model,reduced,close,pick,refresh,cre
           <button disabled={busy} onClick={begin}>New prompt</button>
         </div>
         {notice && <small role="status">{notice}</small>}
-        {!clips.length && <p>Choose a Gallery video to loop behind this room’s windows.</p>}
+        {!clips.length && <p>Choose a Gallery video, then decide when it plays in this room. You can match a phrase in an assistant reply.</p>}
         {clips.map(r=><button key={r.id} className="stageCue" disabled={busy} onClick={()=>open(r)}>
-          <span>{cueName(r)}</span><small>{r.enabled?'On stage':'Hidden'}</small>
+          <span>{cueName(r)}</span><small>{r.enabled?'Enabled':'Hidden'}</small>
         </button>)}
       </>:<>
         {asset && <video key={asset+animate} className="mediaFull" src={url(asset)} controls muted playsInline loop
@@ -133,17 +128,18 @@ export function Reactions({room,clips,video,model,reduced,close,pick,refresh,cre
         {asset && asset===failed && <small role="alert">This video could not play. Check the original in Gallery.</small>}
         {versions.length>1 && <label>Saved versions
           <select disabled={!!job||busy} value={source} onChange={e=>changeVersion(versions.find(v=>v.id===e.target.value)!)}>
-            {versions.map((r,i)=><option value={r.id} key={r.id}>v{versions.length-i} · {new Date(r.at).toLocaleString()} · {r.enabled?'On stage':'Hidden'}</option>)}
+            {versions.map((r,i)=><option value={r.id} key={r.id}>{i===0?'Latest':('−'+i)} · {new Date(r.at).toLocaleString()} · {r.enabled?'Enabled':'Hidden'}</option>)}
           </select></label>}
+        {hasMore && <button disabled={busy||!!job} onClick={()=>void open(versions[0],versions.at(-1)?.id)}>Earlier versions</button>}
         {versions.length?<strong>{cueName(versions[0])}</strong>:<>
           <label>Play when<select value={trigger} disabled={!!job||busy} onChange={e=>when(e.target.value as Trigger)}>
-            <option value="idle">Idle</option><option value="writing">While replying</option><option value="reply">Reply contains</option>
+            <option value="idle">Idle</option><option value="writing">While replying</option><option value="reply">Assistant reply contains</option>
           </select></label>
           {trigger==='reply' && <input aria-label="Reply contains" disabled={!!job||busy} placeholder="Word or phrase" maxLength={80}
             value={phrase} onChange={e=>match(e.target.value)}/>}
           {!!existing && asset && <small>Saves a new version of {cueName(existing)}.</small>}
         </>}
-        <label>Loop prompt<textarea rows={3} value={prompt} disabled={!!job||busy} maxLength={16000}
+        <label>Loop prompt{asset && <small>Saved with this video. Use Create to generate a different clip.</small>}<textarea aria-label="Loop prompt" rows={2} value={prompt} disabled={!!job||busy} maxLength={16000}
           onChange={e=>write(e.target.value)} placeholder="Describe the motion…"/></label>
         <div className="row mediaActions">
           {job?<button onClick={()=>void cancel(job)}>Stop Ask</button>:
@@ -158,14 +154,13 @@ export function Reactions({room,clips,video,model,reduced,close,pick,refresh,cre
         </div>
         {notice && <small role="status">{notice}</small>}
         {model && <small>{prompt.length>3500?'Shorten the prompt to use Ask.':'Ask sends the cue and prompt as text. The clip stays in Bloom.'}</small>}
-        {asset && <small>Save keeps this clip and prompt. To change the video, generate a new clip in Create.</small>}
-        {asset && <div className="row mediaActions stageSave">
-          {versions[0]?.enabled && <button disabled={busy||!!job} onClick={()=>void save(false)}>Hide</button>}
-          <button className="primary" disabled={!ready||busy||!!job||!valid} onClick={()=>void save(true)}>Save to stage</button>
-        </div>}
       </>}
       {!animate && <small>Reduced motion is on. Only manual previews will play.</small>}
       {problem && <small role="alert">{problem}</small>}
     </div>
+    {edit && asset && <div className="row mediaActions stageSave">
+          {versions[0]?.enabled && <button disabled={busy||!!job} onClick={()=>void save(false)}>Hide</button>}
+          <button className="primary" disabled={!ready||busy||!!job||!valid} onClick={()=>void save(true)}>Save to stage</button>
+        </div>}
   </Pop>;
 }

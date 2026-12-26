@@ -33,7 +33,16 @@ export function createStage({one,all,run}) {
 
   function history(input) {
     const {cue}=cueOf(input);
-    return all('SELECT s.*'+available+' AND s.room=? AND s.cue=? ORDER BY s.rowid DESC',input.room,cue).map(format);
+    // Request one extra item to tell the UI whether older prompts exist.
+    const args=[input.room,cue];
+    let cursor='';
+    if (input.before!=null) {
+      const before=one('SELECT rowid FROM stage_versions WHERE room=? AND cue=? AND id=?',...args,input.before);
+      check(before,'Reopen the reaction to see its history.');
+      cursor=' AND s.rowid<?';
+      args.push(before.rowid);
+    }
+    return all('SELECT s.*'+available+' AND s.room=? AND s.cue=?'+cursor+' ORDER BY s.rowid DESC LIMIT 21',...args).map(format);
   }
 
   function save(input) {

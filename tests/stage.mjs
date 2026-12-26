@@ -37,6 +37,9 @@ export async function checkStage(p,core,shot,waitForPage,requests) {
     await panel.waitFor();
     await shot('stage-preview-'+width);
     assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    const footer=await p.locator('.stageSave').boundingBox();
+    const editor=await panel.boundingBox();
+    assert.ok(footer.y >= editor.y + editor.height - 1 && footer.y+footer.height <= p.viewportSize().height);
   }
   await button('Save to stage').click();
   await panel.getByText('Saved to stage',{exact:true}).waitFor();
@@ -47,14 +50,14 @@ export async function checkStage(p,core,shot,waitForPage,requests) {
   await p.emulateMedia({reducedMotion:'reduce'});
   await play.waitFor({state:'detached'});
   await panel.getByText(/Reduced motion/).waitFor();
-  await panel.getByRole('button',{name:/Reply contains/}).click();
+  await panel.getByRole('button',{name:/reply contains/i}).click();
   assert.equal(await panel.locator('video').evaluate(v=>v.autoplay),false);
   await panel.getByLabel('Loop prompt').fill('Unsaved edit');
   await button('Hide').click();
   await panel.getByText('Hidden from stage').waitFor();
   await p.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await play.count(),0);
-  await panel.getByRole('button',{name:/Reply contains/}).click();
+  await panel.getByRole('button',{name:/reply contains/i}).click();
   assert.equal(await panel.getByLabel('Loop prompt').inputValue(),'The lantern sways in a loop.');
   await panel.getByLabel('Saved versions').selectOption({index:1});
   await button('Save to stage').click();

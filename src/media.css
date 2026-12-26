@@ -565,8 +565,12 @@ main[data-game-fullscreen=true] .roomStage { display:none; }
 .stageCue span { overflow-wrap:anywhere; }
 .stageCue small { flex:none; }
 .stageEditor > * { flex:none; }
-.stageEditor .stageSave {
-  position:sticky; bottom:0; padding-block:6px; z-index:1;
-  background:var(--bg, #202631); border-radius:12px;
+.pop.mediaInspector .interior:has(> .stageSave) {
+  display:flex; flex-direction:column; overflow:hidden; gap:10px;
 }
-.stageEditor .stageSave .primary { flex-grow:3; }
+.pop.mediaInspector .interior:has(> .stageSave) .stageEditor {
+  flex:1 1 auto; min-height:0; overflow-y:auto; overscroll-behavior:contain;
+  padding:2px; scroll-padding-block:6px;
+}
+.stageSave { flex:none; padding-top:8px; border-top:1px solid var(--line); }
+.stageSave .primary { flex-grow:3; }
