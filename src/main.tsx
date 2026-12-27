@@ -1,3 +1,5 @@
+import { updateDesktop, noteWindowUse, snapshotWorkspace, acceptWorkspace } from './live-frame';
+import { pausedBuiltins as pausedApps } from '../server/app-tools.mjs';
 import { SystemReadings, GpuLabel } from './system-readings';
 import { hydratePage, mergeHydrated, rememberThread } from './thread-cache';
 import { createChatStreams } from './chat-stream';
@@ -1000,6 +1002,10 @@ function Bloom() {
       : desktopApp ? [desktopApp] : []
     : wins.filter((w) => !w.hidden).map((w) => w.id);
   if (!mobile && desktopApp) visibleApps.current.push(desktopApp);
+  useLayoutEffect(()=>{
+    updateDesktop({room:rid,chat:id,leaf:thread?.chat.leaf||'',mobile,
+      windows:visibleApps.current.filter(k=>!hidden.includes(k)),paused:!!pausedApps(data?.installedApps).canvas});
+  });
   const floating = !!desktop.frames[0] && !other;
   const reserved = chatOpen && !(chatMode==='compact' && !other) && !floating;
   const right = reserved ? width + 24 + (other ? 376 : 0) : 0;
@@ -1919,13 +1925,16 @@ function Bloom() {
     try {
       alert('');
       await flushSelections(chat.id);
+      const workspace=type==='generate'&&useDraft&&!branchOrigin&&!secondary ? snapshotWorkspace(chat,true) : undefined;
       const response = await api<{leaf?: string; parent?: string; comparison?: string}>(type, {
+        workspace,
         ...input, chat: chat.id, ...selection(t), branchOrigin, includeTarget: true,
         ...(draft && {
           text: draft.text.trim() ? draft.text : 'Describe this image.',
           image: draft.image ? await imageData(draft.image) : undefined,
         }),
       });
+      acceptWorkspace(workspace?.request,response.leaf);
       if (draft) drafts.accepted(key, draft, response.leaf && draftKey(chat.id,response.leaf));
       if (pinned && advance && response.leaf && nav === secondaryNavigation.current &&
           cursor === localCursorInvalidationRef.current && latestArrangementStateRef.current.splitLeaf === splitLeaf) {
@@ -2877,6 +2886,7 @@ function Bloom() {
       data-recording={recording || undefined}
       data-sheet={mobile ? sheet : undefined}
       onPointerDownCapture={(e) => {
+        noteWindowUse((e.target as Element).closest<HTMLElement>('.window')?.dataset.surface);
         if (mobile) return;
         const target = e.target as Element;
         if (desktopApp && target.closest('.standaloneHtml[data-desktop]')) return;

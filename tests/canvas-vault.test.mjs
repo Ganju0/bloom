@@ -283,6 +283,7 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     const liveBody = (await live.text()).trim();
     assert.match(liveBody, /color-scheme:\s*dark/i);
     assert.ok(liveBody.includes('<h1>Dice v1</h1>'));
+    assert.doesNotMatch(liveBody,/bloom:expose|bloom:canvas-issue|window\.bloom\.action=/);
     assert.equal((await get('/api/background' + target)).status, 404);
 
     const noRoomRes = await get(`/vault-app?id=${encodeURIComponent(savedV1.id)}`);
@@ -294,6 +295,9 @@ test('room-wide canvas library, hide/unhide, HTML Vault versioning/rollback/tras
     assert.ok(vaultBody.includes('Dice v1'));
     assert.ok(vaultBody.includes('VAULT_PRIVATE_STATE_DO_NOT_LEAK'));
     assert.ok(vaultBody.includes("new SubmitEvent('submit'"));
+    assert.match(vaultBody,/bloom:expose/);
+    assert.match(vaultBody,/bloom:canvas-issue/);
+    assert.match(vaultBody,/window\.bloom\.action=/);
 
     const dlRes = await get(`/api/vault-download?id=${encodeURIComponent(savedV1.id)}`);
     assert.equal(dlRes.status, 200);

@@ -7,6 +7,7 @@ const counterCanvasHtml = `<!doctype html>
 <body style="font-family:sans-serif;margin:8px">
   <div id="val">Count: 0</div>
   <button id="inc" type="button">Add 1</button>
+  <label><input type="checkbox" id="share" data-bloom-choice="North beacon">North beacon</label>
   <button id="ask" onclick="window.bloom.propose('Light the lantern')">Ask</button>
   <button id="task" onclick="window.bloom.proposeTask('Name the port')">Name port</button>
   <div id="port">Unnamed</div>
@@ -228,7 +229,7 @@ export async function checkCanvasVault(p, core, shot) {
   // Delete standalone app from its hamburger menu -> restore cleanly from Canvas Trash
   await openMenu();
   await menu.getByRole('menuitem', { name: 'Delete app' }).tap();
-  await p.getByText(/Moved "Saved Lantern" to Trash/i).waitFor();
+  await p.getByText(/Moved "Saved Lantern" to Trash/i).tap();
   await p.getByRole('button', { name: 'Home', exact: true }).tap();
   await p.getByRole('button', { name: 'Canvas', exact: true }).tap();
   await canvasApp.getByRole('button', { name: /Trash/i }).tap();
@@ -245,10 +246,33 @@ export async function checkCanvasVault(p, core, shot) {
   await button('Recents').tap();
   await p.locator('.pop').getByRole('button',{name:'Saved Lantern',exact:true}).tap();
   await launched.getByText('Count: 2').waitFor();
+  const selection=p.locator('.standaloneHtml .canvasExposure');
+  await launched.locator('#share').tap();
+  await selection.getByText(/can read the selection/).waitFor();
   await button('Close app').tap();
   await button('Home').tap();
   await button('Saved Lantern').tap();
   await launched.getByText('Count: 2').waitFor();
+  await selection.getByText(/can read the selection/).tap();
+  assert.equal(await launched.locator('#share').isChecked(),true);
+  await selection.getByText('North beacon',{exact:true}).waitFor();
+  await selection.getByRole('button',{name:'Clear shared selection'}).tap();
+  await selection.waitFor({state:'detached'});
+  assert.equal(await launched.locator('#share').isChecked(),false);
+  await launched.getByText('Count: 2').waitFor();
+  // A competing write sends a scope-only event. Leave local inputs intact
+  // until the owner explicitly reloads this frame.
+  const saved=core.state().rooms.flatMap(r=>r.vaultApps).find(a=>a.title==='Saved Lantern');
+  const chat=core.state().chats.find(c=>c.room===saved.room);
+  await core.action('vaultExpose',{appId:saved.id,room:saved.room,version:saved.version,
+    chat:chat.id,leaf:chat.leaf,contextId:chat.contextId,value:{selected:['North beacon']}});
+  await selection.getByText(/changed in another window/).waitFor();
+  assert.equal(await launched.locator('#share').isChecked(),false);
+  await selection.getByRole('button',{name:'Reload app'}).tap();
+  await selection.getByText(/can read the selection/).waitFor();
+  assert.equal(await launched.locator('#share').isChecked(),true);
+  await launched.getByText('Count: 2').waitFor();
+  assert.equal(requests,0);
   await button('Chat').tap();
   await p.locator('.composer textarea').fill('Make a standalone app');
   await button('Send').tap();

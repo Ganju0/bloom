@@ -22,7 +22,8 @@ if (resume) {
   if(sources.length!==1 || sources[0].name!=='Scripted demo' || sources[0].url!=='https://demo.invalid/v1')
     throw Error('This is not a demo database');
 }
-const lighthouse = readFileSync(new URL('../docs/examples/driftwood-bay.html',import.meta.url),'utf8');
+const bay = readFileSync(new URL('../docs/examples/driftwood-bay.html',import.meta.url),'utf8');
+const lighthouse = readFileSync(new URL('../docs/examples/night-watch.html',import.meta.url),'utf8');
 const checklist = readFileSync(new URL('../docs/examples/checklist.html',import.meta.url),'utf8');
 const map = `<title>Ferry log</title><style>
 body{background:radial-gradient(ellipse at 30% 0,#224958,#0c1828 75%);margin:0;color:#f8e8c6;font:16px system-ui;min-height:100vh;display:grid;place-content:center}
@@ -50,26 +51,87 @@ const scene = [
     '23:19 · A distress call on channel seven gives our exact position.'],
 ];
 const index = [0,0];
+function callTool(name, args) {
+  const message={tool_calls:[{id:name,type:'function',function:{name,arguments:JSON.stringify(args)}}]};
+  return Response.json({choices:[{message,finish_reason:'tool_calls'}]});
+}
+
+// Keep commands deliberate. A question such as "Is the beacon on?" only reads it.
+function watchRequest(query) {
+  const text=query.toLowerCase().trim()
+    .replace(/^(?:sakura[, ]+)?(?:(?:can|could|would) you )?(?:please )?/,'')
+    .replace(/(?:,? please)?[.!?]*$/,'')
+    .replace(/\b(?:the )?(?:lighthouse|beacon)\b/,'beacon');
+  if (/^beacon (on|off)$/.test(text) && query.trim().endsWith('?')) return 'read';
+  if (/^(?:light beacon|(?:turn|switch) (?:beacon on|on beacon)|beacon on)$/.test(text)) return 'on';
+  if (/^(?:extinguish beacon|(?:turn|switch) (?:beacon off|off beacon)|beacon off)$/.test(text)) return 'off';
+  if (/\b(beacon|code|signal)\b/i.test(query) ||
+      (/\b(lighthouse|night watch)\b/i.test(query) && /\b(is|read|status|state|lit)\b/i.test(query))) return 'read';
+}
+
+function watchReply(name, data) {
+  if (name==='app_action') {
+    const state=data.result?.beacon;
+    if (!data.error && data.app==='Night Watch' && data.status==='completed' &&
+        data.action==='setBeacon' && ['on','off'].includes(state))
+      return state==='on' ? '*A beam crosses the water.* The beacon is **on**.' :
+        '*The shore fades into the dark.* The beacon is **off**.';
+    return 'I couldn’t confirm the switch. Check the beacon in Night Watch.';
+  }
+  const {code,beacon}=data.selection || {};
+  if (data.error || name!=='app_read' || data.app!=='Night Watch' ||
+      typeof code!=='string' || !/^\d{4}$/.test(code) || !['on','off'].includes(beacon))
+    return 'I can’t read the signal. Keep Night Watch visible and ask again.';
+  return 'The signal code is **'+code+'**. The beacon is **'+beacon+'**.';
+}
+
+function sceneExample(query) {
+  const desktop='Open App menu → Use as desktop, then choose Dialogue.';
+  if (/\b(?:lighthouse|night watch)\b/i.test(query)) {
+    const hint='Try “What’s the code?” or “Light the beacon”.';
+    if (/\bcanvas\b/i.test(query)) return [hint,lighthouse];
+    return [desktop+' '+hint,'<!-- bloom:app -->\n'+lighthouse];
+  }
+  if (/\bdriftwood bay\b/i.test(query)) return [desktop,'<!-- bloom:app -->\n'+bay];
+  if (/\bchecklist\b/i.test(query)) return ['Choose a few sample models. Ask “What’s checked?” whenever you like.',
+    /\b(?:app|install|installed)\b/i.test(query) ? '<!-- bloom:app -->\n'+checklist : checklist];
+  if (/\bmap\b/i.test(query)) return ['Here’s the ferry log.',map];
+}
+
 const fetcher = async (url, options) => {
   if (url.endsWith('/models')) return Response.json({data:voices.map(id=>({id,context_length:16384}))});
   if (!url.endsWith('/chat/completions')) return Response.json({});
   const body=JSON.parse(options.body);
   const voice = body.model === voices[1] ? 1 : 0;
-  const prompt = body.messages?.at(-1)?.content;
-  const query=typeof prompt==='string' ? prompt : '';
-  const example=/\blighthouse\b/i.test(query) ? ['Open App menu → Use as desktop, then choose Dialogue.','<!-- bloom:app -->\n'+lighthouse]
-    : /\bchecklist\b/i.test(query) ? ['Choose a few sample models. Ask “What’s checked?” whenever you like.',checklist]
-    : /\bmap\b/i.test(query) ? ['Here’s the ferry log.',map] : null;
-  let content;
-  if(body.messages.at(-1)?.role==='tool'){
-    const data=JSON.parse(query).selection?.selected;
+  const last=body.messages.at(-1);
+  const query=typeof last?.content==='string' ? last.content : '';
+  const offered=name=>body.tools?.some(t=>t.function.name===name);
+  const watch=last.role==='user' && watchRequest(query);
+  let content,example;
+  const result=last.role==='tool' ? JSON.parse(query) : null;
+  const choices=/\b(checked|selected)\b/i;
+  if (result && (last.name==='canvas_read'||choices.test(body.messages.findLast(m=>m.role==='user')?.content))) {
+    const data=result.selection?.selected;
     const rows=['Lark 3 GiB','Finch 7 GiB','Tern 11 GiB'].filter(row=>Array.isArray(data)&&data.includes(row));
     const total=rows.reduce((n,row)=>n+Number(row.split(' ')[1]),0);
-    content=rows.length ? rows.join(', ')+' · **'+total+' GiB** in total.' : 'No checked rows on the latest Canvas.';
-  } else if (/\b(checked|selected)\b/i.test(query) && body.tools?.some(t=>t.function.name==='canvas_read')) {
-    const message={tool_calls:[{id:'selection',type:'function',function:{name:'canvas_read',arguments:'{"selectionOnly":true}'}}]};
-    return Response.json({choices:[{message,finish_reason:'tool_calls'}]});
-  } else content = example ? example[0]+'\n\x60\x60\x60html\n'+example[1]+'\n\x60\x60\x60' : scene[voice][index[voice]++ % scene[voice].length];
+    content=result.error ? 'Keep one Practice cleanup window open and ask again.' :
+      rows.length ? rows.join(', ')+' · **'+total+' GiB** in total.' : 'No checked rows in Practice cleanup.';
+  } else if (last.role==='tool') {
+    content=watchReply(last.name,result);
+  } else if (choices.test(query)) {
+    if (offered('app_read') && body.messages.some(m=>m.role==='system' && m.content.includes('"name":"Practice cleanup"')))
+      return callTool('app_read',{app:'Practice cleanup'});
+    if (offered('canvas_read')) return callTool('canvas_read',{selectionOnly:true});
+    content='Open Practice cleanup to check the selected models.';
+  } else if (watch) {
+    const app='Night Watch';
+    if (watch==='read' && offered('app_read')) return callTool('app_read',{app});
+    if (watch!=='read' && offered('app_action')) return callTool('app_action',{app,action:'setBeacon',args:{on:watch==='on'}});
+    content='I can’t reach the beacon. Open Night Watch and keep it visible while we talk.';
+  } else {
+    example=last.role==='user' && sceneExample(query);
+    content = example ? example[0]+'\n\x60\x60\x60html\n'+example[1]+'\n\x60\x60\x60' : scene[voice][index[voice]++ % scene[voice].length];
+  }
   if (!body.stream) return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
   const encoder = new TextEncoder();
   const pieces = example ? [content] : content.match(/\S+\s*/gu);
@@ -107,7 +169,7 @@ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
 const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/project-plan.html',
   ...'state thread events turn-bodies system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k)]);
-const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves').split(' ').map(k=>'/api/'+k));
+const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection app-command').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{
   let pathname;
   try { pathname=new URL(req.url,'https://demo.invalid').pathname; }

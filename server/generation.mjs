@@ -1,4 +1,5 @@
 // @ts-check
+import { runAppTool } from './workspace.mjs';
 import { decodeArguments, argumentHint } from './tool-arguments.mjs';
 import { saveMetrics, mergeUsage } from './metrics.mjs';
 import { viewBindings, augmentViewRead } from './values.mjs';
@@ -17,13 +18,13 @@ export function createGenerator({
   fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
   toolOptions, checkConnection, fetcher, probe, modelCatalog, picture, installedApps, memory,
   studioGrant, viewer, shutdown, finishJob, markFilesChanged, beginGeneration, executeDesktop,
-  executeCanvas, executePi, executeStudio, executeMemory, presenter,
+  executeCanvas, executePi, executeStudio, executeMemory, presenter, one, sendAppCommand,
 }) {
   return async function generate(chat, options, batch, canvasResult, vaultRequest) {
     const {
       info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
-      permission, naming, appTools,
+      permission, naming, appTools, workspace,
     } = beginGeneration(chat, options, batch, canvasResult, vaultRequest);
     const { answer, job, messages, prior } = info;
     const controller = batch?.task.controller ?? new AbortController();
@@ -283,7 +284,7 @@ export function createGenerator({
             }
             if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
               roundTools = roundTools?.filter(
-                (tool) => !['canvas_read', 'canvas_edit', 'canvas_install', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
+                (tool) => !['app_read','app_action','canvas_read', 'canvas_edit', 'canvas_install', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
               );
               if (!roundTools?.length) roundTools=null;
             }
@@ -432,11 +433,12 @@ export function createGenerator({
               const isValuesTool=fn.startsWith('values_');
               const isPiTool=fn.startsWith('pi_');
               const isCanvasTool=fn.startsWith('canvas_');
+              const isAppTool=fn==='app_read'||fn==='app_action';
               if (parseError && offered) {
                 payload = { error: parseError, code: 'invalid_arguments' };
                 entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
                 if (isNotesTool || isCharacterTool || isViewTool || isDesktopTool || isValuesTool ||
-                    isPiTool || isCanvasTool || fn.startsWith('files_')) apps.log.push(entryLog);
+                    isPiTool || isCanvasTool || isAppTool || fn.startsWith('files_')) apps.log.push(entryLog);
               } else if (isValuesTool) {
                 payload=valuesSession.execute(call,parseError ? null : args,offered);
               } else if (isViewTool) {
@@ -466,6 +468,11 @@ export function createGenerator({
                     installedApps.recordRun(BUILTIN_APP_IDS.files);
                   }
                 }
+              } else if (isAppTool) {
+                ({payload,entryLog}=await runAppTool(request,{
+                  workspace,one,chat,installedApps,sendAppCommand,signal:controller.signal,task,
+                }));
+                apps.log.push(entryLog);
               } else if (isDesktopTool || isCanvasTool || isPiTool) {
                 const result = isDesktopTool ? executeDesktop(request, { chat, answer, canvasDraft })
                   : isCanvasTool ? executeCanvas(request, { chat, before, info, canvasDraft })
@@ -516,7 +523,7 @@ export function createGenerator({
               if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
                 history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
               if (isComfyTool) comfyCalls.push(entryLog);
-              else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool && !isCanvasTool) memoryCalls.push(entryLog);
+              else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool && !isCanvasTool && !isAppTool) memoryCalls.push(entryLog);
               if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
                 payload = { ...payload, budget };
               }

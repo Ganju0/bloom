@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**27 December · Owner direction · Implemented in B** · Prompt inspector → Current workspace shows the device, relevant open apps, permitted titles and recent activity for a normal message. Activity shows what the model called. Expand the selection line in a Canvas or installed app window to inspect or clear it. If Dialogue covers it, return to Window and close the chat overlay. Changing an app starts no model request. The sample Night Watch app and local model results are in the [handoff](HANDOFF.md).
+
 **27 December · Bloom B** · Chat → Window enables eight resize handles. Docked Chat keeps its divider. Installed HTML → App menu → Use as desktop leaves native Dialogue available. Choose To window on desktop or Window on phone to return. In a chat Canvas, expand the selection line to inspect or clear it. Project Plan → Document → Try Bloom B has examples.
 
 **Bloom B · 27 December** · Use the presentation button in the chat header to change between Chat, Studio and Dialogue. Keep the model picker beside the draft, make comparison and sampling directly accessible from Studio, and keep advanced message controls behind the message menu. Keep the full history available from Chats.

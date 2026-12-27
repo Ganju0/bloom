@@ -16,7 +16,7 @@ import { randomUUID } from 'node:crypto';
 import { snapshot } from './openbloom.mjs';
 import { createCore } from './core.mjs';
 import { publicBundles, sendSnapshot } from './delivery.mjs';
-import { eventStream } from './events.mjs';
+import { appCommandLimit, eventStream } from './events.mjs';
 import { createAgents } from './agents.mjs';
 import { createOvisBridge } from './ovis.mjs';
 import { createLlamaSwapBridge } from './llamaswap.mjs';
@@ -70,6 +70,7 @@ export function app({
     starters,
     fetcher,
     changed: events.changed,
+    sendAppCommand: events.sendAppCommand,
     directory,
   });
   const devices = diagnostics ? deviceDiagnostics(typeof diagnostics === 'string' ? diagnostics : undefined) : null;
@@ -239,14 +240,23 @@ else ready();
         if (req.headers['x-bloom'] !== '1') return json({ error: 'Use the Bloom client.' }, 403);
         const chunks = [];
         let size = 0;
+        const appCommand = path === '/api/app-command';
         // A new character can include three base64 encoded 8 MiB images; Files accepts up to 50 MB.
         const limit = path === '/api/file-upload' ? 50 : path === '/api/saveCard' ? 34 : 24;
         for await (const chunk of req) {
-          if ((size += chunk.length) > limit * 1024 * 1024)
+          size += chunk.length;
+          if (appCommand && size > appCommandLimit) return json({ error: 'App response too large.' }, 413);
+          if (size > limit * 1024 * 1024)
             throw Error('Maximum upload size is '+limit+' MB.');
           chunks.push(chunk);
         }
         const body = Buffer.concat(chunks);
+        if (appCommand) {
+          let data;
+          try { data = JSON.parse(body.toString()); }
+          catch { return json({ error: 'Invalid app response.' }, 400); }
+          return json(events.appCommand(data));
+        }
         if (path.startsWith('/api/ovis/') && (await ovisBridge.handle(req, res, url, body)))
           return;
         if (path.startsWith('/api/llamaswap/') && (await llamaSwap.handle(req, res, url, body)))
@@ -356,7 +366,7 @@ else ready();
         return;
       if (path === '/api/events')
         return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res,
-          url.searchParams.get('append') === '1');
+          url.searchParams.get('append') === '1', url.searchParams.get('client'));
       if (path === '/canvas') {
         const t = core.canvas(id, url.searchParams.get('leaf') || undefined);
         const html = extractCanvasHtml(t?.content);
@@ -367,7 +377,8 @@ else ready();
         const roomParam = (url.searchParams.get('room') || '').trim();
         if (!roomParam) return json({ error: 'Saved app not found.' }, 404);
         const app = core.vaultApp(id, roomParam, url.searchParams.get('chat') || '', url.searchParams.get('leaf') || '');
-        if (!app) return json({ error: 'Saved app not found.' }, 404);
+        if (!app || (url.searchParams.has('v') && url.searchParams.get('v') !== String(app.version)))
+          return json({ error: 'Saved app not found.' }, 404);
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         const reloadToken = url.searchParams.get('r') || '0';
         const revPayload = JSON.stringify({
@@ -381,7 +392,7 @@ else ready();
           app.world_save_id && typeof app.world_save_revision === 'number'
             ? `<script>(function(){try{parent.postMessage(${revPayload},'*');}catch{}})();</script>`
             : '';
-        return renderCanvas(app.room, app.html, canvasBridge(app.state, null) + revBridge + bridge, app.id);
+        return renderCanvas(app.room, app.html, canvasBridge(app.state, null, app.exposed) + canvasIssueBridge + revBridge + bridge, app.id);
       }
       if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {
         let assetAppId = id;

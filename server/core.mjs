@@ -78,11 +78,12 @@ import { ensure, clean } from './validation.mjs';
  *   starters?: Array<{source: string, card: object}>,
  *   fetcher?: typeof fetch,
  *   changed?: (chat?: string, kind?: string, data?: unknown) => void,
+ *   sendAppCommand?: (client:string, command:object, signal:AbortSignal) => Promise<any>,
  *   directory?: string | null,
  *   hordeOptions?: object
  * }} [options]
  */
-export function createCore(file, { starters, fetcher = fetch, changed = () => {}, directory = null, hordeOptions = {} } = {}) {
+export function createCore(file, { starters, fetcher = fetch, changed = () => {}, sendAppCommand, directory = null, hordeOptions = {} } = {}) {
   const { db, one, all, run } = openDatabase(file);
   const plan = planStorage(db, changed);
   const prompts = recentPrompts();
@@ -742,7 +743,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     studioGrant, access, fileToolsAccess, edits, getTurn, views, valuesAccess, desktopAppearance,
     toolOptions, picture, append, select, checkBranchVersion, summaryPreview, getRoom, canvas, tests,
     run, getChat, attach, scopeFor, withBooks, copyTurn, tree, transaction, history, viewer,
-    eventRules,
+    eventRules, sendAppCommand,
   });
   const presenter = createPresenter({one,all,run,canvas,installedApps,history,recordCanvasRun});
   const executeDesktop = createDesktopTool({
@@ -758,7 +759,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   });
   const executeMemory = createMemoryTool({ transaction, installedApps, memory });
   const generate = createGenerator({
-    presenter,
+    presenter, one, sendAppCommand,
     modelQueue, live, prompts, changed, run, tree, getChat, getTurn, transaction, access,
     fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
     toolOptions, checkConnection, fetcher, probe, modelCatalog, picture, installedApps, memory,
@@ -831,7 +832,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     transaction, run, saveCatalog, changed,
   });
   const inspectChat = createInspector({
-    pathTo, one, tests, prompts, studioGrant, groups, resolveGroupMemberProfile, connections,
+    pathTo, one, tests, prompts, studioGrant, groups, resolveGroupMemberProfile, connections, canvas, sendAppCommand,
     modelCatalog, views, memory, access, edits, installedApps, fileToolsAccess, desktopAppearance,
     valuesAccess, toolOptions, getRoom, withBooks, extensions,
   });
@@ -1069,6 +1070,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(chat.id);
         return {};
       }
+      // A model action may update the app during an ordinary send. Only the
+      // current target can receive writes, never a comparison or pinned fork.
+      const mayPublish = () => !live.has(chat.id) || (live.get(chat.id).actionTurn===p.turn && p.leaf===chat.leaf && one(
+        "SELECT 1 FROM jobs WHERE chat=? AND target=? AND status='running' AND mode='send'",chat.id,chat.leaf));
       if (type === 'canvasIssue') {
         ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Canvas is paused.');
         ensure(canvasIssues.includes(p.kind),'Unknown Canvas issue.');
@@ -1081,7 +1086,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       if (type === 'canvasReview') return canvas.review(chat,p);
       if (type === 'canvasExpose') {
         ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Canvas is paused.');
-        ensure(!live.has(chat.id), 'Wait for the reply to finish, then reload the checklist.');
+        ensure(mayPublish(), 'Wait for the reply to finish, then reload the checklist.');
         const result=transaction(()=>canvas.expose(chat,p));
         if (result.changed) changed(chat.id,'canvas-selection',{turn:p.turn,leaf:p.leaf});
         return result;
@@ -1107,7 +1112,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         changed(chat.id);
         return res;
       }
-      ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      ensure(!live.has(chat.id) || (type==='game' && mayPublish()), 'Stop the current reply before changing this chat.');
       if (type === 'generate' && p.branchOrigin) {
         ensure(['send','speak','regen'].includes(p.mode) && !p.keepComparison,
           'Choose the reply you want to use before generating.');
@@ -1291,28 +1296,29 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(roomId);
       return canvas.listLibrary(roomId, chatId || '');
     },
-    vaultApp: (appId, roomId = '', chatId = '', leafId = '') => {
+    vaultApp(appId, roomId = '', chatId = '', leafId = '') {
       let targetRoom = roomId;
       let targetChat = chatId;
       let targetLeaf = leafId;
       let allowHomeFallback = false;
-      if (roomId && chatId && !leafId) {
+      if (arguments.length === 3 && roomId && chatId) {
         // Legacy 3-arg call: vaultApp(appId, chatId, leafId)
         const chatRow = one('SELECT room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', roomId);
-        targetRoom = typeof chatRow?.room === 'string' ? chatRow.room : '';
+        if (typeof chatRow?.room !== 'string') return null;
+        targetRoom = chatRow.room;
         targetChat = roomId;
         targetLeaf = chatId;
-        allowHomeFallback = !targetRoom;
       } else if (!roomId && !chatId && !leafId) {
         allowHomeFallback = true;
       }
       const app = canvas.getVaultApp(appId, targetRoom, { allowHomeFallback });
       if (!app || app.deleted_at) return null;
       const html = canvas.rewriteBundleHtml(app.id, app.html);
+      const exposed = canvas.vaultSelection(app, targetChat, targetLeaf);
       if (app.branch_linked && targetChat && targetLeaf) {
-        return { ...app, html, state: canvas.readBranchState(appId, targetChat, targetLeaf) };
+        return { ...app, html, exposed, state: canvas.readBranchState(appId, targetChat, targetLeaf, app.room) };
       }
-      return { ...app, html };
+      return { ...app, html, exposed };
     },
     vaultAppFile: (appId, filePath) => canvas.getVaultAppFile(appId, filePath),
     canvasDownload: (turnId) => {

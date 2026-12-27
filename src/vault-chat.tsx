@@ -69,6 +69,8 @@ export function StandaloneApp(props: Props) {
         app={props.app}
         chatId={(props.boundChat ?? props.chat).id}
         leafId={(props.boundChat ?? props.chat).leaf || undefined}
+        contextId={(props.boundChat ?? props.chat).contextId}
+        paused={props.paused}
         reloadKey={reloadKey}
         onReload={reloadFrame}
         onPort={connect}
@@ -305,10 +307,22 @@ function ChatBar({
     setMenuOpen,
   ]);
 
+  // The first direct send binds a new chat and replaces the document. Keep
+  // the one-reply ticket across its port handoff, only for the matching chat.
+  useLayoutEffect(() => {
+    if (active) return () => revoke(active.ticket);
+  }, [active]);
+  const previousChat = useRef(effectiveChat.id);
+  useLayoutEffect(() => {
+    if (active && (paused || (previousChat.current !== effectiveChat.id && active.chat !== effectiveChat.id)))
+      follow(undefined);
+    previousChat.current = effectiveChat.id;
+  }, [active, effectiveChat.id, paused]);
+
   // Fetch only this authorized reply. Polling also covers a buffered event stream
   // and resumes from the latest saved checkpoint when a phone comes back.
   useLayoutEffect(() => {
-    if (!active || !port) return;
+    if (!active || !port || paused || active.chat !== effectiveChat.id) return;
     let disposed = false,
       reading = false,
       last: string | undefined;
@@ -359,9 +373,8 @@ function ChatBar({
       window.clearTimeout(timer);
       document.removeEventListener('visibilitychange', read);
       window.removeEventListener('online', read);
-      revoke(active.ticket);
     };
-  }, [active, port]);
+  }, [active, port, paused, effectiveChat.id]);
 
   const loadVersions = useCallback(async () => {
     setVersionsBusy(true);

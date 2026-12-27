@@ -7,6 +7,25 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { openDatabase, schemaVersion } from '../server/database.mjs';
 import { canvasSchema } from '../server/canvas.mjs';
 
+test('v3 upgrades add an empty vault disclosure table without moving private app data', t=>{
+  const path=fixture(t);
+  const previous=openDatabase(path);
+  previous.db.exec(`
+    DROP TABLE vault_app_selections;
+    INSERT INTO rooms VALUES ('r','{}',NULL);
+    INSERT INTO vault_apps(id,room,title,html,state,created_at,updated_at)
+      VALUES('a','r','Counter','<html></html>','{"private":1}',1,1);
+    PRAGMA user_version=3;
+  `);
+  previous.db.close();
+  const current=openDatabase(path);
+  try {
+    assert.equal(current.one("SELECT state FROM vault_apps WHERE id='a'").state,'{"private":1}');
+    assert.deepEqual(current.all('SELECT * FROM vault_app_selections'),[]);
+    assert.deepEqual(current.all('PRAGMA foreign_key_check'),[]);
+  } finally {current.db.close();}
+});
+
 test('v2 Canvas reviews survive the upgrade and repeated IDs work only on distinct tips',t=>{
   const path=fixture(t);
   const previous=openDatabase(path);

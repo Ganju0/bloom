@@ -105,6 +105,20 @@ export function vaultCommands({
       if (res?.worldSaveId) changed();
       return res;
     },
+    vaultSelection(p) {
+      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Canvas is paused.');
+      return canvas.vaultReview(getChat(p.chat),p);
+    },
+    vaultExpose(p) {
+      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Canvas is paused.');
+      const chat=getChat(p.chat);
+      if (live.has(chat.id)) ensure(p.leaf===chat.leaf &&
+        one("SELECT 1 FROM jobs WHERE chat=? AND target=? AND status='running' AND mode='send'",chat.id,chat.leaf),
+        'Wait for the reply to finish, then reload the app.');
+      const result=transaction(()=>canvas.vaultReview(chat,p,true));
+      if (result.changed) changed(chat.id,'canvas-selection',{appId:p.appId,room:p.room,leaf:p.branchLinked ? p.leaf : null});
+      return result;
+    },
     vaultSetBranchLinked(p) {
       getRoom(p.room);
       const app = transaction(() =>

@@ -1,3 +1,4 @@
+import { useLiveFrame } from './live-frame';
 import { SceneDialogueButton } from './scene-dialogue';
 import { canvasIssues } from '../server/canvas-issues.mjs';
 import { extractCanvasHtml, canvasIntent } from '../server/canvas-html.mjs';
@@ -15,6 +16,7 @@ import {
   type Thread,
   type Turn,
   type VaultApp,
+  type VaultLauncher,
 } from './api';
 import type { PromptProfile } from './inspector';
 import { Btn, Icon } from './ui';
@@ -39,6 +41,129 @@ function selectionText(value:Exposed) {
 const selectionWrites = new Map<string,Set<Promise<void>>>();
 export async function flushSelections(chat?:string) {
   if (chat && selectionWrites.has(chat)) await Promise.all(selectionWrites.get(chat)!);
+}
+
+type SelectionScope = {
+  chat: string; leaf?: string | null; appId?: string; turn?: string; room?: string; branchLinked?: boolean;
+};
+function useSharedSelection(frame:React.RefObject<HTMLIFrameElement | null>,scope:SelectionScope,
+    documentKey:string,active:boolean,paused:boolean,character:string,reload:()=>void) {
+  const [exposed,displaySelection] = useState<Exposed>(null);
+  const [selectionError,failSelection] = useState('');
+  const [updating,showUpdating] = useState(false);
+  const selectionRef = useRef<Exposed>(null);
+  const pending = useRef(0);
+  // A handler can update both the visible selection and a private save. A
+  // successful app reply must wait for both, even if the save fails first.
+  const lastSave=useRef<Promise<boolean>>(Promise.resolve(true));
+  const trackSave=useCallback((write:Promise<void>)=>{
+    lastSave.current=write.then(()=>true,()=>false);
+  },[]);
+  async function flush() {
+    await flushSelections(scope.chat);
+    if (!await lastSave.current) throw Error('The app could not save.');
+  }
+  useLayoutEffect(()=>{
+    pending.current = 0;
+    lastSave.current=Promise.resolve(true);
+    selectionRef.current = null;
+    displaySelection(null);
+    failSelection('');
+    showUpdating(false);
+  },[documentKey]);
+  const publishSelection = useCallback((value:Exposed, previous:Exposed)=>{
+    const element = frame.current;
+    const writes = selectionWrites.get(scope.chat) || new Set<Promise<void>>();
+    selectionWrites.set(scope.chat,writes);
+    pending.current++;
+    showUpdating(true);
+    const task:Promise<void> = Promise.allSettled(writes).then(async()=>{
+      try {
+        await api(scope.appId ? 'vaultExpose' : 'canvasExpose',{...scope,previous,value});
+        if (element === frame.current) {
+          displaySelection(value);
+          failSelection('');
+        }
+      } catch (e) {
+        if (element === frame.current) failSelection((e as Error).message);
+        throw e;
+      } finally {
+        writes.delete(task);
+        if (!writes.size) selectionWrites.delete(scope.chat);
+        if (element === frame.current && --pending.current === 0) showUpdating(false);
+      }
+    });
+    writes.add(task);
+    void task.catch(()=>{});
+  },[scope]);
+  useLayoutEffect(()=>{
+    function receive(e:MessageEvent) {
+      if (!active || e.origin!=='null' || !frame.current || e.source!==frame.current.contentWindow) return;
+      const data = e.data;
+      if(data?.type==='bloom:selection-error') {
+        failSelection('That choice would exceed 4 KB. Your previous selection is intact.');
+        return;
+      }
+      if (data?.type !== 'bloom:expose' && data?.type !== 'bloom:selection-ready') return;
+      let value:Exposed;
+      try {
+        const encoded=JSON.stringify(data.value);
+        if (!encoded || new TextEncoder().encode(encoded).length>4096) throw Error();
+        value=JSON.parse(encoded);
+        if (value!==null && (typeof value!=='object' || Array.isArray(value))) throw Error();
+      } catch {failSelection('Expose an object of up to 4 KB, or null.');return;}
+      if (data.type==='bloom:selection-ready') {
+        selectionRef.current = value;
+        displaySelection(value);
+        return;
+      }
+      if (paused) { failSelection('Canvas is paused.'); return; }
+      publishSelection(value,selectionRef.current);
+      selectionRef.current=value;
+    }
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[active,publishSelection,paused]);
+
+  // Another device or a second view may have changed the
+  // checklist. Never replace an open document with unsaved inputs silently.
+  useEffect(()=>{
+    if(!active || paused) return;
+    let current=true;
+    async function check(event:Event) {
+      const patch=(event as CustomEvent).detail;
+      if (patch && (scope.appId
+          ? patch.appId!==scope.appId || patch.room!==scope.room || patch.leaf!==(scope.branchLinked ? scope.leaf : null)
+          : patch.turn!==scope.turn || patch.leaf!==scope.leaf)) return;
+      if (pending.current || !frame.current) return;
+      const previous=selectionRef.current;
+      try {
+        const result=await api<{exposed?:Exposed;stale?:boolean}>(scope.appId ? 'vaultSelection' : 'canvasReview',scope);
+        if (current && previous===selectionRef.current &&
+            (result.stale || JSON.stringify(previous)!==JSON.stringify(result.exposed ?? null)))
+          failSelection('The selection changed in another window. Reload to see it.');
+      } catch { /* A navigation can invalidate the snapshot while checking. */ }
+    }
+    window.addEventListener('bloom-canvas-selection',check);
+    return ()=>{
+      current=false;
+      window.removeEventListener('bloom-canvas-selection',check);
+    };
+  },[scope,paused,active,documentKey]);
+
+  const disclosure = active && (selectionError ? <div className="row canvasExposure" role="alert">
+        <span>{selectionError}</span>
+        <button onClick={reload}>{scope.appId ? 'Reload app' : 'Reload canvas'}</button>
+      </div> : !paused && (exposed || updating) && <details className="canvasExposure">
+        <summary>{updating ? 'Updating selection…' : character+' can read the selection'}</summary>
+        <pre>{selectionText(exposed)}</pre>
+        <button disabled={updating} onClick={()=>{
+          publishSelection(null,selectionRef.current);
+          selectionRef.current=null;
+          frame.current?.contentWindow?.postMessage({type:'bloom:clear-selection'},'*');
+        }}>Clear shared selection</button>
+      </details>);
+  return {error:selectionError, disclosure, trackSave, flush};
 }
 
 export function htmlProposal(text: string) {
@@ -204,103 +329,27 @@ export function Game({
     }),
     [turn.id, turn.revision, chat.id, chat.leaf, chat.contextId],
   );
-  const [exposed,displaySelection] = useState<Exposed>(null);
   const [retryFrame,reloadFrame] = useState(0);
-  const [selectionError,failSelection] = useState('');
-  const [updating,showUpdating] = useState(false);
   const documentKey = [sourceKey, view.epoch, retryFrame].join(':');
-  const selectionRef = useRef<Exposed>(null);
-  useLayoutEffect(()=>{
-    selectionRef.current = null;
-    displaySelection(null);
-    failSelection('');
-    showUpdating(false);
-  },[documentKey]);
-  const publishSelection = useCallback((value:Exposed, previous:Exposed)=>{
-    const element = frame.current;
-    const writes = selectionWrites.get(chat.id) || new Set<Promise<void>>();
-    selectionWrites.set(chat.id,writes);
-    showUpdating(true);
-    const task:Promise<void> = Promise.allSettled(writes).then(async()=>{
-      try {
-        await api('canvasExpose',{...scope,previous,value});
-        if (element === frame.current) {
-          displaySelection(value);
-          failSelection('');
-        }
-      } catch (e) {
-        if (element === frame.current) failSelection((e as Error).message);
-        throw e;
-      } finally {
-        writes.delete(task);
-        if (!writes.size) selectionWrites.delete(chat.id);
-        if (element === frame.current) showUpdating(false);
-      }
-    });
-    writes.add(task);
-    void task.catch(()=>{});
-  },[chat.id,scope]);
-  useLayoutEffect(()=>{
-    function receive(e:MessageEvent) {
-      if (!active || e.origin!=='null' || !frame.current || e.source!==frame.current.contentWindow) return;
-      const data = e.data;
-      if(data?.type==='bloom:selection-error') {
-        failSelection('That choice would exceed 4 KB. Your previous selection is intact.');
-        return;
-      }
-      if (data?.type !== 'bloom:expose' && data?.type !== 'bloom:selection-ready') return;
-      let value:Exposed;
-      try {
-        const encoded=JSON.stringify(data.value);
-        if (!encoded || new TextEncoder().encode(encoded).length>4096) throw Error();
-        value=JSON.parse(encoded);
-      } catch {failSelection('Keep the selection under 4 KB.');return;}
-      if (data.type==='bloom:selection-ready') {
-        selectionRef.current = value;
-        displaySelection(value);
-        return;
-      }
-      if (paused) { failSelection('Canvas is paused.'); return; }
-      publishSelection(value,selectionRef.current);
-      selectionRef.current=value;
-    }
-    window.addEventListener('message',receive);
-    return ()=>window.removeEventListener('message',receive);
-  },[active,publishSelection,paused]);
-
-  // Another device or a second view of this Canvas may have changed the
-  // checklist. Never replace an open document with unsaved inputs silently.
-  useEffect(()=>{
-    if(!active || paused) return;
-    let current=true;
-    async function check(event:Event) {
-      const patch=(event as CustomEvent).detail;
-      if (patch && (patch.turn!==scope.turn || patch.leaf!==scope.leaf)) return;
-      if (selectionWrites.has(scope.chat) || !frame.current) return;
-      const previous=selectionRef.current;
-      try {
-        const result=await api<{exposed?:Exposed}>('canvasReview',scope);
-        if (current && previous===selectionRef.current &&
-            JSON.stringify(previous)!==JSON.stringify(result.exposed ?? null))
-          failSelection('The selection changed in another window. Reload to see it.');
-      } catch { /* A navigation can invalidate the snapshot while checking. */ }
-    }
-    window.addEventListener('bloom-canvas-selection',check);
-    return ()=>{
-      current=false;
-      window.removeEventListener('bloom-canvas-selection',check);
-    };
-  },[scope,paused,active]);
+  const selection = useSharedSelection(frame,scope,documentKey,active,paused,character,()=>{
+    setView({...view,mounted:chat.leaf});
+    reloadFrame(v=>v+1);
+  });
+  useLiveFrame(frame,{kind:'canvas',flush:selection.flush,id:turn.id,chat:chat.id,leaf:chat.leaf,room:chat.room,
+    enabled:active && !paused && !selection.error,title:'Canvas',version:turn.revision || ''},documentKey);
 
   const notify = useCallback((status: 'pending' | 'shared' | 'dismissed' | 'error') => {
     // Sandboxed frames have an opaque origin. Return only the state of
     // their own handoff, never a chat ID, model, transcript or host token.
     frame.current?.contentWindow?.postMessage({ type: 'bloom:status', status }, '*');
   }, []);
+  const review=useRef<AbortController|null>(null);
   const refresh = useCallback(async () => {
     const request = ++sequence.current;
+    review.current?.abort();
+    const controller=review.current=new AbortController();
     try {
-      const response = await api<{ result?: Receipt }>('canvasReview', scope);
+      const response = await api<{ result?: Receipt }>('canvasReview', scope,controller.signal);
       if (request === sequence.current) {
         show(response.result);
         if (response.result) notify(response.result.status);
@@ -313,13 +362,25 @@ export function Game({
   useEffect(() => {
     show(undefined);
     report('');
-    return () => {
-      sequence.current++;
-    };
   }, [scope]);
   useEffect(() => {
-    if (active && thread.canvasVersion) void refresh();
-    else show(undefined);
+    const cancelReview=()=>{
+      sequence.current++;
+      review.current?.abort();
+    };
+    if (!active || !thread.canvasVersion) {
+      show(undefined);
+      return cancelReview;
+    }
+    const restore=(e:PageTransitionEvent)=>{if(e.persisted) void refresh()};
+    window.addEventListener('pagehide',cancelReview);
+    window.addEventListener('pageshow',restore);
+    void refresh();
+    return ()=>{
+      cancelReview();
+      window.removeEventListener('pagehide',cancelReview);
+      window.removeEventListener('pageshow',restore);
+    };
   }, [active, refresh, thread.canvasVersion]);
 
   useEffect(() => {
@@ -359,9 +420,14 @@ export function Game({
       if (!active || (!savingState && (outstanding || performance.now() - last < 400))) return;
       try {
         if (savingState) {
-          const encoded = JSON.stringify(data.state);
-          if (!encoded || encoded.length >= 100000) throw Error('Game save too large.');
-          await writeSave(encoded);
+          const running=savingStateNow;
+          const save=(async()=>{
+            const encoded = JSON.stringify(data.state);
+            if (!encoded || encoded.length >= 100000) throw Error('Game save too large.');
+            await writeSave(encoded);
+          })();
+          if (!running) selection.trackSave(save);
+          await save;
         } else {
           last = performance.now();
           outstanding = true;
@@ -412,18 +478,7 @@ export function Game({
         key={documentKey}
         src={'/canvas?id=' + encodeURIComponent(turn.id) + (view.mounted ? '&leaf='+encodeURIComponent(view.mounted) : '') + (reloadKey ? '&r=' + reloadKey : '')}
       />
-      {active && (selectionError ? <div className="row canvasExposure" role="alert">
-        <span>{selectionError}</span>
-        <button onClick={()=>{setView({...view,mounted:chat.leaf});reloadFrame(v=>v+1)}}>Reload canvas</button>
-      </div> : !paused && (exposed || updating) && <details className="canvasExposure">
-        <summary>{updating ? 'Updating selection…' : character+' can read the selection'}</summary>
-        <pre>{selectionText(exposed)}</pre>
-        <button disabled={updating} onClick={()=>{
-          publishSelection(null,selectionRef.current);
-          selectionRef.current=null;
-          frame.current?.contentWindow?.postMessage({type:'bloom:clear-selection'},'*');
-        }}>Clear shared selection</button>
-      </details>)}
+      {selection.disclosure}
       {error && <small role="alert">{error}</small>}
       {!active && <small>Preview only. Open this branch in Chat to save or share results.</small>}
       {active && receipt && (
@@ -463,6 +518,8 @@ export function VaultFrame({
   app,
   chatId,
   leafId,
+  contextId,
+  paused,
   reloadKey,
   onSaved,
   onReload,
@@ -470,19 +527,32 @@ export function VaultFrame({
 }: {
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultApp, 'id' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision'>;
-  chatId?: string;
+  app: Pick<VaultLauncher, 'id' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision' | 'chatId'>;
+  chatId: string;
   leafId?: string;
+  contextId?: string | null;
+  paused: boolean;
   reloadKey: number;
   onSaved?: () => void;
-  onReload?: () => void;
+  onReload: () => void;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [error, setError] = useState('');
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
-  const branchScope = app.branchLinked ? `${chatId || ''}:${leafId || ''}` : '';
+  // An unbound room app stays mounted when the user switches chats. A
+  // different binding, branch-linked save or world needs a fresh document.
+  const branchScope = [roomId,app.chatId,app.worldSaveId,...(app.branchLinked ? [chatId,leafId] : [])].join(':');
+  const documentKey = app.version + ':' + reloadKey + ':' + branchScope;
+  const scope = useMemo(()=>({
+    room:roomId, appId:app.id, version:app.version, chat:chatId, leaf:leafId || null,
+    contextId:contextId ?? null, boundChat:app.chatId, branchLinked:app.branchLinked, worldSaveId:app.worldSaveId,
+  }),[roomId,app.id,app.version,app.chatId,app.branchLinked,app.worldSaveId,chatId,leafId,contextId]);
   const [conflict, setConflict] = useState(false);
+  const active = !conflict && (!app.chatId || app.chatId===chatId);
+  const selection = useSharedSelection(frame,scope,documentKey,active,paused,'The assistant',onReload);
+  useLiveFrame(frame,{kind:'app',flush:selection.flush,id:app.id,title:app.title,version:app.version,chat:chatId,leaf:leafId,
+    room:roomId,enabled:active && !paused && !selection.error,branchLinked:app.branchLinked},documentKey);
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
   const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);
   latestPropRevRef.current = app.worldSaveRevision;
@@ -490,7 +560,7 @@ export function VaultFrame({
     worldRevRef.current = app.worldSaveId ? undefined : latestPropRevRef.current;
     setConflict(false);
     setError('');
-  }, [roomId, app.id, app.version, app.worldSaveId, reloadKey]);
+  }, [roomId, app.id, app.version, app.worldSaveId, documentKey]);
   useEffect(() => {
     if (
       app.worldSaveId &&
@@ -519,10 +589,6 @@ export function VaultFrame({
       onPort(null);
     };
   }, [onPort, app.id, app.version, reloadKey, branchScope]);
-
-  useEffect(() => {
-    setError('');
-  }, [roomId, app.id, app.version, reloadKey, branchScope]);
 
   useEffect(() => {
     let stopped = false;
@@ -554,8 +620,8 @@ export function VaultFrame({
       }
       if (e.data?.type !== 'bloom:save') return;
       const rawState = e.data.state;
-      queue = queue.then(async () => {
-        if (stopped) return;
+      const save = queue.then(async () => {
+        if (stopped) throw Error('App changed.');
         try {
           const encoded = JSON.stringify(rawState);
           if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
@@ -587,8 +653,11 @@ export function VaultFrame({
             setConflict(isConflict);
             setError(msg);
           }
+          throw err;
         }
       });
+      selection.trackSave(save);
+      queue=save.catch(()=>{});
     };
     window.addEventListener('message', receive);
     return () => {
@@ -603,9 +672,10 @@ export function VaultFrame({
         title={app.title}
         sandbox="allow-scripts"
         ref={frame}
-        key={`vault:${app.id}:${app.version}:${reloadKey}:${branchScope}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked && chatId && leafId ? `&chat=${encodeURIComponent(chatId)}&leaf=${encodeURIComponent(leafId)}` : ''}`}
+        key={`vault:${app.id}:${app.version}:${documentKey}`}
+        src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked || app.chatId ? '&chat='+encodeURIComponent(chatId) : ''}${app.branchLinked && leafId ? '&leaf='+encodeURIComponent(leafId) : ''}`}
       />
+      {selection.disclosure}
       {error && (
         <div className="row" role="alert" style={{ gap: 6, padding: '4px 8px', alignItems: 'center' }}>
           <small style={{ flex: '1 1 auto' }}>{error}</small>

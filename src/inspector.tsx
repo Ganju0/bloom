@@ -1,3 +1,4 @@
+import { snapshotWorkspace } from './live-frame';
 import { useEffect, useMemo, useState } from 'react';
 import { ContextEditor } from './context-editor';
 import {
@@ -153,6 +154,7 @@ export function PromptInspector({
       : {
           chat: id,
           leaf,
+          workspace: snapshotWorkspace(chat),
           text,
           image,
           profile: { connection, model, context, contextSource, reserve, pre, system, post, params },

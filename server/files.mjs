@@ -19,6 +19,7 @@ const limit = 1024 * 1024;
 const uploadLimit = 50 * 1024 * 1024;
 const valid = name => typeof name === 'string' && name === name.trim() &&
   /^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*\.(?:md|txt)$/i.test(name) && Buffer.byteLength(name) <= 200;
+export { valid as isTextDocumentName };
 const validAny = name => typeof name === 'string' && name === name.trim() &&
   /^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*$/.test(name) && Buffer.byteLength(name) <= 200;
 const regular = stat => stat?.isFile() && stat.nlink === 1 && stat.size <= limit;

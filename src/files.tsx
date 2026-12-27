@@ -194,7 +194,7 @@ export function Files({revision}:{revision:string}) {
     (busy || status) ? <small role="status">{busy || status}</small> : null;
   const back=(run:()=>void)=><Btn label="Back" icon="ArrowLeft" disabled={!!busy} run={run}/>;
   const canSave=!busy && (dirty||conflict) && !!draft.name.trim();
-  const wrap=(children:React.ReactNode)=><div className="library fileApp"
+  const wrap=(children:React.ReactNode)=><div className="library fileApp" data-open-file={view==='edit'&&base.revision?base.name:undefined}
     onKeyDown={view==='edit' ? e=>saveShortcut(e,canSave && !conflict,save) : undefined}>{children}</div>;
   if(view==='edit') return wrap(<>
     <div className="row">
@@ -484,7 +484,7 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
     } finally {wait('');}
   }
   const canSave=!busy && dirty && !!draft.title.trim() && target===undefined && !stale && !missing;
-  return <div className="library fileApp notebook" onKeyDown={e=>saveShortcut(e,canSave,save)}>
+  return <div className="library fileApp notebook" data-open-note={!missing&&!restoring?base.id:undefined} onKeyDown={e=>saveShortcut(e,canSave,save)}>
     <div className="row notebookHead">
       <div className="notePicker">
         <Icon name="BookOpen"/>

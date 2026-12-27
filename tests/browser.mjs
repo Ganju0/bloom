@@ -2721,7 +2721,7 @@ async function checkPlan() {
   await fits();
   await shot('tour-checklist');
   await frame.getByText('Glass colors',{exact:true}).click();
-  await frame.getByText('Dusk',{exact:true}).click();
+  await frame.locator('label:has(#dusk)').click();
   await frame.getByText('Before',{exact:true}).click();
   await frame.locator('.oldamber img').waitFor();
   await fits();

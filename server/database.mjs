@@ -303,7 +303,25 @@ function canvasBranches({db}) {
     CREATE INDEX canvas_scope ON canvas_results(turn,revision,leaf,contextId);
   `);
 }
-const upgrades = [adoptLegacy, libraryIndexes, canvasBranches];
+function vaultSelections({ db }) {
+  // Keep published values separate from every kind of private app save.
+  // NULL means room-wide for chat, and no story branch for leaf.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS vault_app_selections (
+      app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+      room TEXT NOT NULL REFERENCES rooms ON DELETE CASCADE,
+      version INTEGER NOT NULL, world TEXT NOT NULL,
+      chat TEXT REFERENCES chats ON DELETE CASCADE,
+      leaf TEXT REFERENCES turns ON DELETE CASCADE,
+      value TEXT
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS vault_selection_scope ON vault_app_selections(
+      app_id,room,version,world,ifnull(chat,''),ifnull(leaf,'')
+    );
+    CREATE INDEX IF NOT EXISTS vault_selection_leaf ON vault_app_selections(leaf) WHERE leaf IS NOT NULL;
+  `);
+}
+const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections];
 export const schemaVersion = upgrades.length;
 
 function version(db) {

@@ -1,11 +1,16 @@
 /* Keep the app in its keyed window. One local stacking context lets Dialogue
    sit above it while a foreground window can still overlap a floating chat. */
 .appDeck { display: contents; }
-main.bloomB.desktop[data-desktop-app] .appDeck:not(:has(.window.fullscreen)) {
+/* Keep the layout box stable across placement changes. Replacing display:
+   contents with a box can detach the existing chat inputs in Chromium. */
+main.bloomB.desktop .appDeck {
   display: block;
   position: absolute;
   inset: 0;
   pointer-events: none;
+}
+main.bloomB.desktop .appDeck .homegrid { pointer-events: auto; }
+main.bloomB.desktop[data-desktop-app] .appDeck:not(:has(.window.fullscreen)) {
   z-index: 4;
 }
 main.bloomB.desktop[data-desktop-app] .windows { z-index: auto; }

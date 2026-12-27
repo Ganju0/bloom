@@ -26,6 +26,7 @@ const names: Record<string, string> = {
   comfy: 'Media Studio',
   horde: 'AI Horde',
   canvas: 'Canvas',
+  app: 'Live apps',
   desktop: 'Desktop styling',
   pi: 'Pi Agent & shell',
   job: 'Job diagnostics',

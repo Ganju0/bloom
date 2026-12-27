@@ -1,4 +1,5 @@
 import { extractCanvasHtml } from './canvas-html.mjs';
+import { appActionBridge } from './app-action-bridge.mjs';
 import { randomUUID } from 'node:crypto';
 
 export const canvasSchema = `
@@ -286,23 +287,28 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       turn.id,revision,leaf,turn.id,revision,turn.id);
     return row?.value ? JSON.parse(row.value) : null;
   }
-  function expose(chat,p) {
-    const turn = source(chat,p);
-    const rev = turn.revision || '';
+  function selectionChange(p, previous) {
     check(p.value === null || (p.value && typeof p.value === 'object' && !Array.isArray(p.value)),
       'Expose a selection object or null.');
     const encoded = JSON.stringify(p.value);
     check(Buffer.byteLength(encoded) <= 4096,'Keep the selection under 4 KB.');
-    const previous = selection(turn,chat.leaf);
-    if (encoded === JSON.stringify(previous)) return {changed:false};
+    if (encoded === JSON.stringify(previous)) return;
     check(JSON.stringify(p.previous ?? null) === JSON.stringify(previous),
-      'This selection changed elsewhere. Reopen the canvas to see it.');
+      'This selection changed elsewhere. Reload to see it.');
+    return p.value === null ? null : encoded;
+  }
+  function expose(chat,p) {
+    const turn = source(chat,p);
+    const rev = turn.revision || '';
+    const previous = selection(turn,chat.leaf);
+    const encoded = selectionChange(p,previous);
+    if (encoded === undefined) return {changed:false};
     // Editing an earlier point must not change already-existing continuations.
     run(`INSERT OR IGNORE INTO canvas_selections(turn,revision,leaf,value)
       SELECT ?,?,id,? FROM turns WHERE chat=? AND parent=?`,
       turn.id,rev,previous === null ? null : JSON.stringify(previous),chat.id,chat.leaf);
     run('INSERT OR REPLACE INTO canvas_selections VALUES(?,?,?,?)',
-      turn.id,rev,chat.leaf,p.value === null ? null : encoded);
+      turn.id,rev,chat.leaf,encoded);
     return {changed:true};
   }
   function copySelections(from,to,isCanvas) {
@@ -311,6 +317,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     run(`INSERT INTO canvas_selections(turn,revision,leaf,value)
       SELECT CASE WHEN turn=? THEN ? ELSE turn END,revision,?,value
       FROM canvas_selections WHERE leaf=?`,from,to,to,from);
+    run(`INSERT INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
+      SELECT app_id,room,version,world,chat,?,value FROM vault_app_selections WHERE leaf=?`,to,from);
   }
   function copies(chat) {
     return Object.fromEntries(all(`SELECT c.turn,c.original FROM canvas_copies c
@@ -601,6 +609,72 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
 
   // --- HTML Vault (Save to Apps) ---
 
+  // An app's code can be shared across rooms. Its published selection never
+  // travels with that code, with a world save, or into another bound chat.
+  function vaultSelectionScope({id,room,version},chatId,leafId) {
+    const row = one(`SELECT a.branch_linked, a.world_save_id,
+        coalesce(av.chat_id,CASE WHEN a.room=av.room THEN a.chat_id END) AS bound
+      FROM vault_apps a JOIN vault_app_availability av ON av.app_id=a.id
+      WHERE a.id=? AND a.version=? AND av.room=? AND av.enabled=1 AND a.deleted_at IS NULL
+        AND av.room NOT IN (SELECT room FROM room_trash)
+        AND (a.world_save_id IS NULL OR EXISTS (
+          SELECT 1 FROM vault_world_save_rooms WHERE world_save_id=a.world_save_id AND room=av.room
+        ))`,id,version,room);
+    if (!row || (row.bound && row.bound!==chatId)) return null;
+    if (chatId && !one(`SELECT 1 FROM chats WHERE id=? AND room=?
+        AND id NOT IN (SELECT chat FROM chat_trash)`,chatId,room)) return null;
+    if (row.branch_linked && (!chatId || !leafId ||
+        !one('SELECT 1 FROM turns WHERE id=? AND chat=?',leafId,chatId))) return null;
+    return {id,room,version,world:row.world_save_id || '',bound:row.bound,
+      chat:row.branch_linked ? chatId : row.bound,leaf:row.branch_linked ? leafId : null};
+  }
+  function readVaultSelection({id,room,version,world,chat,leaf}) {
+    const scope = [id,room,version,world,chat || ''];
+    const where = `s.app_id=? AND s.room=? AND s.version=? AND s.world=? AND ifnull(s.chat,'')=?`;
+    if (!leaf) {
+      const row=one(`SELECT value FROM vault_app_selections s WHERE ${where} AND ifnull(s.leaf,'')=''`,...scope);
+      return row?.value ? JSON.parse(row.value) : null;
+    }
+    if (!one(`SELECT 1 FROM vault_app_selections s WHERE ${where} AND s.leaf IS NOT NULL LIMIT 1`,...scope)) return null;
+    // An explicit null ends inheritance just like a nonempty choice.
+    const row=one(`WITH RECURSIVE path(id,parent,found,value) AS (
+      SELECT t.id,t.parent,s.leaf,s.value FROM turns t
+        LEFT JOIN vault_app_selections s ON ${where} AND ifnull(s.leaf,'')=t.id WHERE t.id=?
+      UNION
+      SELECT t.id,t.parent,s.leaf,s.value FROM path p JOIN turns t ON t.id=p.parent
+        LEFT JOIN vault_app_selections s ON ${where} AND ifnull(s.leaf,'')=t.id WHERE p.found IS NULL
+    ) SELECT value FROM path WHERE found IS NOT NULL LIMIT 1`,...scope,leaf,...scope);
+    return row?.value ? JSON.parse(row.value) : null;
+  }
+  function vaultSelection(app,chatId,leafId) {
+    const scope=vaultSelectionScope(app,chatId,leafId);
+    return scope ? readVaultSelection(scope) : null;
+  }
+  function vaultReview(chat,p,write=false) {
+    check(chat.room===p.room,'Choose an app in this room.');
+    const scope=vaultSelectionScope({id:p.appId,room:p.room,version:p.version},chat.id,p.leaf);
+    const matches = scope && scope.bound===(p.boundChat ?? null) && !!scope.leaf===!!p.branchLinked &&
+      scope.world===(p.worldSaveId || '');
+    // A change event can race the replacement of a frame on another device.
+    // A stale probe returns no data. A stale write must still fail.
+    if (!write && (!matches || (scope.leaf && (chat.leaf!==p.leaf || chat.contextId!==p.contextId))))
+      return {stale:true};
+    check(matches,'App or chat changed. Reload the app.');
+    if (scope.leaf) checkBranchVersion(chat,p);
+    const previous=readVaultSelection(scope);
+    if (!write) return {exposed:previous};
+    const encoded=selectionChange(p,previous);
+    if (encoded===undefined) return {changed:false};
+    const key=[scope.id,scope.room,scope.version,scope.world,scope.chat];
+    // Editing an ancestor must preserve its existing continuations.
+    if (scope.leaf) run(`INSERT OR IGNORE INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
+      SELECT ?,?,?,?,?,id,? FROM turns WHERE chat=? AND parent=?`,
+      ...key,previous===null ? null : JSON.stringify(previous),scope.chat,scope.leaf);
+    run(`INSERT OR REPLACE INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
+      VALUES(?,?,?,?,?,?,?)`,...key,scope.leaf,encoded);
+    return {changed:true};
+  }
+
   function readRoomState(appId, roomId) {
     const row = one('SELECT state FROM vault_app_saves WHERE app_id=? AND room=?', appId, roomId);
     if (row) return row.state;
@@ -760,11 +834,12 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     let state = readRoomState(appId, targetRoom);
     let extra = {};
     if (app.world_save_id) {
-      const ws = one('SELECT id, name, state, revision FROM vault_world_saves WHERE id=?', app.world_save_id);
-      if (ws) {
-        state = ws.state;
-        extra = { world_save_name: ws.name, world_save_revision: ws.revision };
-      }
+      const ws = one(`SELECT w.id,w.name,w.state,w.revision FROM vault_world_saves w
+        JOIN vault_world_save_rooms m ON m.world_save_id=w.id WHERE w.id=? AND m.room=?`,
+        app.world_save_id,targetRoom);
+      if (!ws) return null;
+      state = ws.state;
+      extra = { world_save_name: ws.name, world_save_revision: ws.revision };
     }
     return { ...app, room: targetRoom, homeRoom: app.room, state, ...extra };
   }
@@ -818,6 +893,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(app.room !== roomId, 'Use Trash to remove an app from its home room.');
     run('DELETE FROM vault_app_availability WHERE app_id=? AND room=?', app.id, roomId);
     run('DELETE FROM vault_app_saves WHERE app_id=? AND room=?', app.id, roomId);
+    run('DELETE FROM vault_app_selections WHERE app_id=? AND room=?', app.id, roomId);
     try {
       run('DELETE FROM vault_tasks WHERE app=? AND room=?', app.id, roomId);
     } catch {}
@@ -954,10 +1030,11 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return { saved: true };
   }
 
-  function readBranchState(appId, chatId, leafId) {
+  function readBranchState(appId, chatId, leafId, targetRoom = '') {
     const app = one('SELECT id, room, state, branch_linked, deleted_at FROM vault_apps WHERE id=?', appId);
     if (!app || app.deleted_at) return null;
-    const baseState = readRoomState(app.id, app.room);
+    const baseState = readRoomState(app.id, targetRoom || app.room);
+    if (targetRoom && targetRoom !== app.room) return baseState;
     if (!app.branch_linked || !chatId || !leafId) return baseState;
     const chatRow = one('SELECT id, room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', chatId);
     if (!chatRow || chatRow.room !== app.room) return baseState;
@@ -1473,7 +1550,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   return {
-    selection, expose, copySelections, copies,
+    selection, expose, copySelections, copies, vaultSelection, vaultReview,
     stage,
     review,
     dismiss,
@@ -1602,5 +1679,5 @@ export function canvasBridge(state, lastResult, exposed = null) {
     const submitter=f.querySelector('button:not([type]),button[type="submit" i],input[type="submit" i]');
     fireSubmit(f,submitter&&!submitter.disabled?submitter:null);
   });
-  </script>`;
+  </script>` + (arguments.length >= 3 ? appActionBridge : '');
 }

@@ -1,5 +1,7 @@
 // @ts-check
 import { ensure, clean } from './validation.mjs';
+import { currentWorkspace } from './workspace.mjs';
+import { workspaceTools } from './app-tools.mjs';
 import { availableFields } from './providers.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { prepareTurnRequest } from './extensions.mjs';
@@ -19,7 +21,7 @@ export function createGenerationStart({
   studioGrant, access, fileToolsAccess, edits, getTurn, views, valuesAccess, desktopAppearance,
   toolOptions, picture, append, select, checkBranchVersion, summaryPreview, getRoom, canvas, tests,
   run, getChat, attach, scopeFor, withBooks, copyTurn, tree, transaction, history, viewer,
-  eventRules,
+  eventRules, sendAppCommand,
 }) {
   return function beginGeneration(chat, options, batch, canvasResult, vaultRequest) {
     const comparing = !!batch?.task.comparison;
@@ -122,6 +124,7 @@ export function createGenerationStart({
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
     let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, piWebApps: piWebAppsForPrompt, canvas: canvasForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant, canvasGrant);
+    let workspace = null;
     function prepare() {
       if (batch) {
         const { parent, report } = batch.plan;
@@ -298,6 +301,13 @@ export function createGenerationStart({
         }
         groupContext = { speaker, members: allMembers };
       }
+      if (appTools && mode==='send' && !options.branchOrigin && options.workspace &&
+          (!supported || supported.includes('tools'))) {
+        workspace=currentWorkspace(options.workspace,{one,chat,path,canvas,
+          desktop:desktopForPrompt,notes:notesForPrompt,files:filesForPrompt,
+          paused:installedApps.pausedBuiltins(),commands:!!sendAppCommand});
+        if (workspace?.frames.length) activeTools=[...(activeTools||[]),...workspaceTools(workspace)];
+      }
       const report = assemble(
         card,
         withBooks(scope),
@@ -316,7 +326,7 @@ export function createGenerationStart({
         desktopForPrompt,
         valuesForPrompt,
         piWebAppsForPrompt,
-        { ...canvasForPrompt, present: appTools && !installedApps.isPaused(BUILTIN_APP_IDS.canvas) },
+        { ...canvasForPrompt, workspace, present: appTools && !installedApps.isPaused(BUILTIN_APP_IDS.canvas) },
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -416,7 +426,7 @@ export function createGenerationStart({
     return {
       info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
-      permission, naming, appTools,
+      permission, naming, appTools, workspace,
     };
   };
 }

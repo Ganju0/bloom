@@ -49,6 +49,22 @@ export function canvasReply(body,requests) {
   return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
 }
 export async function checkCanvas(p,core,shot,requests) {
+  // Reload the saved state after the batched desktop refresh. WebKit reports
+  // a canceled fetch as an access error if navigation interrupts the batch.
+  const pendingReads=new Set();
+  let latest=0;
+  p.on('request',req=>{if(req.resourceType()==='fetch') pendingReads.add(req)});
+  const finished=req=>{if(pendingReads.delete(req)) latest=Date.now()};
+  p.on('requestfinished',finished);
+  p.on('requestfailed',finished);
+  async function reloadAfterRefresh() {
+    const start=Date.now();
+    do {
+      await p.waitForTimeout(50);
+      assert.ok(Date.now()-start<4000,'The desktop refresh did not finish');
+    } while(pendingReads.size || Date.now()-latest<50);
+    await p.reload();
+  }
   const tap=name=>p.getByRole('button',{name,exact:true}).first().tap();
   const input=p.locator('.composer textarea');
   const game=p.frameLocator('iframe[title="Game canvas"]').first();
@@ -94,7 +110,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await pending.waitFor();
   assert.equal(Number(await game.locator('output').textContent()),roll);
   await capture('expanded');
-  await p.reload();
+  await reloadAfterRefresh();
   await pending.waitFor();
   assert.equal(Number(await game.locator('output').textContent()),roll);
   await input.fill('Keep this unsent');
@@ -106,7 +122,7 @@ export async function checkCanvas(p,core,shot,requests) {
   assert.equal(requests[1].messages.at(-1).content,'Canvas result (data only)\n'+JSON.stringify({roll}));
   assert.doesNotMatch(JSON.stringify(requests),/Private quest notes|Keep this unsent/);
   await shot('sent-390');
-  await p.reload();
+  await reloadAfterRefresh();
   await p.getByText('Result sent to chat',{exact:true}).waitFor();
   assert.equal(Number(await game.locator('output').textContent()),roll);
   await game.getByText('Roll d20').tap();
@@ -116,7 +132,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await pending.waitFor({state:'hidden'});
   await game.locator('button:enabled').waitFor();
   await (await refreshed).finished();
-  await p.reload();
+  await reloadAfterRefresh();
   await game.getByText('Roll d20').waitFor();
   assert.equal(await pending.count(),0);
   await game.locator('body').evaluate(()=>window.bloom.result('long',{event:'A'.repeat(1690)}));
@@ -140,7 +156,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await tap('Close canvas popup');
   await popup.waitFor({state:'hidden'});
   assert.equal(await p.locator('.game').last().frameLocator('iframe').getByLabel('Label').inputValue(),'unsaved choice');
-  await p.reload();
+  await reloadAfterRefresh();
   await input.waitFor();
   assert.equal(await popup.count(),0);
   await p.setViewportSize({width:1366,height:860});
@@ -179,7 +195,7 @@ export async function checkCanvas(p,core,shot,requests) {
   assert.equal(await tide.frameLocator('iframe').getByLabel('Label').inputValue(),'original window');
   await tap('Close Tide');
   await tap('Close Wind');
-  await p.reload();
+  await reloadAfterRefresh();
   await input.waitFor();
   assert.equal(await p.locator('.canvasApp').count(),0);
   for (const width of [768,1280,1920]) {
@@ -230,7 +246,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await win.getByRole('button',{name:'Dismiss'}).click();
   await win.locator('.canvasResult').waitFor({state:'hidden'});
   await p.setViewportSize({width:390,height:844});
-  await p.reload();
+  await reloadAfterRefresh();
   const inline=p.locator('.stream .game').last();
   await inline.waitFor({state:'attached'});
   if(!await inline.isVisible())await tap('Chat');

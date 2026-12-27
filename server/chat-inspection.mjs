@@ -1,3 +1,4 @@
+import { currentWorkspace } from './workspace.mjs';
 import { ensure, clean } from './validation.mjs';
 import { promptEffort, comparisonReport, promptTools, draftPrompt } from './prompt.mjs';
 import { validateEdits, validSummaries, validateContextRules } from './context.mjs';
@@ -10,7 +11,7 @@ import { storedJson } from './database.mjs';
 export function createInspector({
   pathTo, one, tests, prompts, studioGrant, groups, resolveGroupMemberProfile, connections,
   modelCatalog, views, memory, access, edits, installedApps, fileToolsAccess, desktopAppearance,
-  valuesAccess, toolOptions, getRoom, withBooks, extensions,
+  valuesAccess, toolOptions, getRoom, withBooks, extensions, canvas, sendAppCommand,
 }) {
   return function inspectChat(chat, p) {
     ensure(chat.leaf === p.leaf, 'This conversation changed. Reopen the inspector.');
@@ -82,6 +83,10 @@ export function createInspector({
       ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
       : promptTools(memory.profile(chat.room), cg.active ? cg : null,
           supported, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
+    const workspace=!isGroupRoom && (!supported || supported.includes("tools")) ? currentWorkspace(p.workspace,{
+      one,chat,path,canvas,desktop:preview.desktop,notes:preview.notes,files:preview.files,
+      paused:installedApps.pausedBuiltins(),commands:!!sendAppCommand,
+    }):null;
     const draftReport = draftPrompt(
       getRoom(chat.room).card,
       withBooks(chat),
@@ -99,7 +104,7 @@ export function createInspector({
       preview.desktop,
       preview.values,
       preview.piWebApps,
-      isGroupRoom ? {present:false} : preview.canvas,
+      isGroupRoom ? {present:false} : {...preview.canvas,workspace},
     );
     const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
     const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));

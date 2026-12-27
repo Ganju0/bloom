@@ -1,5 +1,6 @@
 import { signalDevice } from './device-probe';
-import type { Thread } from './api';
+import { api, type Thread } from './api';
+import { liveClient, receiveAppCommand } from './live-frame';
 
 export type Checkpoint = { id: string; job: string; content: string; thought: string };
 
@@ -60,10 +61,42 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
   let seenMessage = false;
   let idleDelay = 4000;
   let polling = false;
+  const commands = new Map<string, AbortController>();
+
+  function stopCommands() {
+    for (const controller of commands.values()) controller.abort();
+    commands.clear();
+  }
+
+  // The server grants each ID once, only while this generation is waiting.
+  // Compare elapsed time so a phone with a different clock can still reply.
+  async function runAppCommand(source: EventSource, id: string, stop: AbortSignal) {
+    const ref = { client: liveClient, id };
+    const signal = AbortSignal.any([pageReads.signal, stop, AbortSignal.timeout(6000)]);
+    const start = Date.now();
+    const { command, remaining } = await api<{
+      command?: Parameters<typeof receiveAppCommand>[0];
+      remaining: number;
+    }>('app-command', { ...ref, claim: true }, signal);
+    const active = () => !signal.aborted && source === stream && source.readyState === EventSource.OPEN &&
+      Date.now() - start < remaining;
+    if (!command || !active()) return;
+    let reply: object = { ...ref, failed: true };
+    try {
+      const deadline = AbortSignal.timeout(Math.max(0, start + remaining - Date.now()));
+      const result = await receiveAppCommand(command, AbortSignal.any([signal, deadline]));
+      const packet = { ...ref, result };
+      if (new TextEncoder().encode(JSON.stringify(packet)).length <= 16 * 1024) reply = packet;
+    } catch {
+      // Never include exception text, app content or a stack in a failure.
+    }
+    if (active()) await api('app-command', reply, signal);
+  }
 
   // A failed snapshot leaves a hole even if the browser has acknowledged its event ID.
   function recover() {
     if (disposed || suspended || retry !== undefined) return;
+    stopCommands();
     connected(false);
     stream.close();
     lastId = '';
@@ -88,12 +121,15 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
     if (disposed || suspended) return;
     clearTimeout(retry);
     retry = undefined;
+    stopCommands();
     stream?.close();
     let preceding: {chat:string; id:string; patch:Checkpoint} | undefined;
-    const source = new EventSource('/api/events?append=1' + (lastId ? '&since=' + encodeURIComponent(lastId) : ''));
+    const source = new EventSource('/api/events?append=1&client=' + encodeURIComponent(liveClient) +
+      (lastId ? '&since=' + encodeURIComponent(lastId) : ''));
     stream = source;
     source.onerror = () => {
       if (stream !== source || suspended || disposed) return;
+      stopCommands();
       signalDevice('disconnected',0,'shell');
       if (stream.readyState === EventSource.CLOSED) recover();
       else connected(false);
@@ -112,8 +148,17 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
       idleDelay = 4000;
       lastEventAt = Date.now();
       if (e.lastEventId) lastId = e.lastEventId;
-      const { chat, event, patch } = JSON.parse(e.data);
+      const { chat, event, patch, id } = JSON.parse(e.data);
       if (event === 'ping') return;
+      if (event === 'app-cancel') return commands.get(id)?.abort();
+      if (event === 'app-command') {
+        // Never retry an action or reset the transcript stream on failure.
+        if (commands.has(id)) return;
+        const controller = new AbortController();
+        commands.set(id, controller);
+        void runAppCommand(source, id, controller.signal).catch(() => {}).finally(() => commands.delete(id));
+        return;
+      }
       if (event === 'canvas-selection') {
         window.dispatchEvent(new CustomEvent('bloom-canvas-selection',{detail:patch}));
         return;

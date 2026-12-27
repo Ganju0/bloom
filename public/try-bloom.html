@@ -68,7 +68,8 @@ blockquote {margin:12px 0 18px;border-left:3px solid #0b7975;padding-left:1rem;c
 </nav>
 <section class="scene">
 <h2>Let an app fill the room.</h2>
-<p class="intro">The lighthouse runs inside an HTML app. Bloom still handles the conversation. In the scripted demo on port 3005, send <strong>lighthouse</strong> to open it.</p>
+<p class="intro">Send <strong>lighthouse</strong> in the scripted demo on port 3005. Tap the four-digit code in Night Watch to change it. Ask <strong>What’s the code?</strong> and then <strong>Light the beacon</strong>. Watch the beam appear. Try <strong>Extinguish the beacon</strong>.</p>
+<details><summary>How does Sakura know?</summary><p>Sending a message gives her a short description of this device’s workspace. She can request what the app shares and run a control it offers. Check <strong>Current workspace</strong> in the prompt inspector and look for the app calls in Activity. A tap sends no chat message.</p><p>Local Qwen 4 read a newly changed code, switched the light on and turned it off after a reload. Open <strong>Project Plan → Document → Sakura - Live apps.html</strong> on the full installation for the test captures. For the older scene below, send <strong>driftwood bay</strong>.</p></details>
 <figure>
 <div class="row">
 <div class="group">
@@ -135,7 +136,7 @@ blockquote {margin:12px 0 18px;border-left:3px solid #0b7975;padding-left:1rem;c
 </details>
 <details><summary>Older checklists and custom HTML</summary>
 <p>Ask the model to edit an older checklist to add <code>data-bloom-choice</code> to each checkbox. A custom widget can publish a small object with <code>bloom.expose()</code>. Private saves stay separate. A model with Canvas tools can read up to 4 KB of published data at a time.</p>
-<p>Use a chat Canvas for branch selections. Saving to Apps creates a separate installation with its own data. A Done button can still propose a result for you to review and send.</p></details>
+<p>Try <strong>installed checklist</strong> in the demo. Select Lark and Tern and ask <strong>What’s checked?</strong> to see 14 GiB. A Canvas keeps its choices on the branch. An installed copy starts with its own choices shared in the room. Binding it to a chat or linking branches narrows that scope. Expand the selection line in the app window to check or clear it. Either type of app can offer controls with <code>bloom.action()</code>.</p></details>
 </section>
 <section class="look">
 <h2>See the room through the glass.</h2>

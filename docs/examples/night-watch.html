@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#102540">
+<title>Night Watch</title>
+<style>
+  body { margin:0; color:#fff2cf; background:#091a30; font:15px system-ui,sans-serif }
+  #bay { position:fixed; inset:0; width:100%; height:100%; pointer-events:none }
+  main { position:relative; text-align:center; padding:clamp(24px,6vh,72px) 8px 12px }
+  small { color:#a3e2dc; font:600 12px monospace; letter-spacing:.22em }
+  h1 { font:normal clamp(36px,min(7vh,15vw),72px)/1.05 Georgia,serif; margin:8px 0 20px; letter-spacing:-.035em }
+  section { display:flex; flex-wrap:wrap; gap:8px; justify-content:center }
+  button { color:inherit; font:600 15px system-ui,sans-serif; min-height:46px; padding:0 16px;
+    display:flex; align-items:center; justify-content:center; gap:8px; border-radius:24px;
+    border:1px solid #94b9bf; background:#09253b; cursor:pointer; touch-action:manipulation;
+    -webkit-tap-highlight-color:transparent }
+  button:hover { border-color:white }
+  button:active { transform:translateY(1px) }
+  button:focus-visible { outline:3px solid white; outline-offset:4px }
+  button svg { width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round }
+  #code { font:600 17px monospace; letter-spacing:.1em }
+  #beacon { color:#ffdda1; background:#102540; border-color:#ffdda1; min-width:140px }
+  #beacon[aria-checked=true] { background:#ffdda1; color:#102540 }
+  #state { text-transform:capitalize }
+  .light { opacity:0 }
+  .lit .light { opacity:1 }
+  @media (min-aspect-ratio:4/5) {
+    #station { transform:translateX(92px) }
+    .moon { transform:translateX(-88px) }
+    #ferry { transform:translateX(68px) }
+  }
+  @media (min-aspect-ratio:7/5) {
+    #station { transform:translateX(156px) }
+    .moon { transform:translateX(-128px) }
+    #ferry { transform:translateX(88px) }
+  }
+  @media (max-height:680px) {
+    main { padding-top:22px }
+    h1 { margin:4px 0 12px; font-size:36px }
+  }
+  /* Leave the upper left clear for Bloom’s full-screen menu and Dialogue. */
+  @media (max-width:500px) and (min-height:516px) {
+    main { padding-top:max(56px,6vh) }
+  }
+  @media (max-width:500px) and (max-height:680px) {
+    small { display:none }
+    h1 { margin:0 0 8px; font-size:32px }
+  }
+  @media (max-height:515px) {
+    main { padding-top:8px }
+    small { display:none }
+    h1 { margin:0 0 8px; font-size:30px }
+  }
+  @media (max-height:375px) {
+    h1 { display:none }
+  }
+  @media (max-width:340px) {
+    button { font-size:14px; padding:0 12px; gap:6px }
+    #beacon { min-width:124px }
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    .light { transition:opacity .5s }
+    .lit #beam { transform-origin:296px 260px; animation:sweep 9s ease-in-out infinite alternate }
+    #boat { animation:rock 4s ease-in-out infinite alternate }
+    #ripples { animation:wave 5s ease-in-out infinite alternate }
+  }
+  @keyframes sweep { from { transform:rotate(-3deg) } to { transform:rotate(7deg) } }
+  @keyframes rock { to { transform:translateY(-3px) } }
+  @keyframes wave { to { transform:translateX(6px); opacity:.66 } }
+</style>
+</head>
+<body>
+<svg id="bay" aria-hidden="true" viewBox="-1380 0 3200 760" preserveAspectRatio="xMidYMin slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#091931"/><stop offset=".45" stop-color="#16405e"/>
+      <stop offset=".7" stop-color="#528a99"/><stop offset=".87" stop-color="#ec9079"/>
+      <stop offset="1" stop-color="#ffd29a"/>
+    </linearGradient>
+    <linearGradient id="sea" x2="0" y2="1">
+      <stop stop-color="#50919e"/><stop offset=".14" stop-color="#29677b"/>
+      <stop offset=".56" stop-color="#133850"/><stop offset="1" stop-color="#07182c"/>
+    </linearGradient>
+    <linearGradient id="shaft">
+      <stop stop-color="#ffd98a" stop-opacity="0"/><stop offset=".8" stop-color="#ffdf90" stop-opacity=".2"/>
+      <stop offset="1" stop-color="#fffaba" stop-opacity=".72"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#fffbc4"/><stop offset=".22" stop-color="#ffd590" stop-opacity=".75"/>
+      <stop offset="1" stop-color="#ff993b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="limewash">
+      <stop stop-color="#ffeac2"/><stop offset=".38" stop-color="#f9c28f"/>
+      <stop offset=".4" stop-color="#c68477"/><stop offset=".69" stop-color="#b2716d"/>
+      <stop offset=".7" stop-color="#61516a"/><stop offset="1" stop-color="#3b465f"/>
+    </linearGradient>
+    <pattern id="stars" width="331" height="215" patternUnits="userSpaceOnUse">
+      <path d="M32 16h0M91 146h0M120 111h0M240 197h0M324 96h0M46 79h0M219 18h0M240 78h0M188 169h0M57 203h0M175 39h0M145 92h0M70 33h0M254 130h0M310 168h0M284 52h0" stroke="#dafff9" stroke-width="1.6" stroke-linecap="round" opacity=".65"/>
+      <path fill="#fff0c1" d="M94 59l1 4 4 1-4 1-1 4-1-4-4-1 4-1zM46 131l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/>
+    </pattern>
+    <pattern id="swell" width="251" height="63" patternUnits="userSpaceOnUse">
+      <path fill="#75bfbe" d="M0 6l85 2-33 1zm63 30 27-2 7 2zm-32-8 19 1-33 1zm85 17 69 1-29 2zm3-32 95-2-27 2zm87 17 45 2-29 1zm-26 26 44-1-12 3z"/>
+    </pattern>
+    <path id="pine" d="M-1 0v-10l-13 2 8-9-5 1 4-7-3 1 7-10-5 1 5-9-2 1 5-17 5 18-3-2 6 12-4-1 6 11-5-2 7 10-5-2 7 6-12-2L2 0z"/>
+  </defs>
+  <path fill="url(#sky)" d="M-1380 0h3200v430h-3200z"/>
+  <path fill="url(#stars)" d="M-1380 0h3200v310h-3200z"/>
+  <g class="moon">
+    <circle cx="129" cy="308" r="126" fill="url(#halo)" opacity=".5"/>
+    <circle cx="129" cy="308" r="37" fill="#fff0bf"/>
+    <path fill="#ffdfa2" d="M101 318q9 19 34 23-19 3-29-11zm13-31 8 3-2 6-9 4-4-5z"/>
+    <path stroke="#1c3e53" stroke-width="2" fill="none" d="M170 307q7-3 12 3 5-9 14-9m-30 20q4 0 8 4 3-6 9-7m15-42q6-2 10 1 2-6 9-7"/>
+  </g>
+  <path fill="#ffceb0" opacity=".44" d="M-590 265l147-6 80-25 34 4 22-6 58 13 31-1 41 7 44 2 39 9-125 1-21-5-100 2zM-188 328l135-13 23 4 60-6 29 7 75 8-59 4-68-3-63 4zm298 21 53-5 44 1 46-8 16 3 95-5-35 10-118 5zm224-45 58-10 21 2 24-7 42 2 31-21 51-7 21 9 48-3 110 15-159 2-79 11-24-2-49 9z"/>
+  <path fill="#916676" d="M-1380 261h829l95 20 100 20 68 41 80-10 21 11 68-14 69 32 51-13 24 13 14-4 34 23 26 6 22-9 28 12 49-20 35 4 53-21 114 15 64-35 35-3 54-18 27 4 59-16 91-44 90 1 102-23h998v210h-3200z"/>
+  <path fill="#435777" d="M-1380 204h920l118 91 69 6 36 38 46-1 95 40 43-2 66 22 20 1 18 7 66 5 82-15 63 3 27-11 22 8 70-29 41 4 60-32 58 5 53-28 60 2 92-64 136 9 142-85h904v270h-3200z"/>
+  <path fill="#234259" d="M-1380 210h830l132 84 46-4 100 65 64 17 25-4 43 9 61 27 58 2 80 24h-1439zm1589 220 69-15 184-19 66-33 60-4 64-36 57 3 37-23 28 2 139-62h907v187z"/>
+  <path fill="url(#sea)" d="M-1380 430h3200v330h-3200z"/>
+  <path fill="url(#swell)" opacity=".24" d="M-1380 430h3200v330h-3200z"/>
+  <g class="moon">
+    <path fill="#ffc795" opacity=".4" d="M98 430h56l-23 11 37-2-19 9 6 8-17 12-56 5 21-8-18-12 27-3-5-10 8-3z"/>
+    <path id="ripples" fill="#ffdda7" d="M80 431h79l-25 2-92 1zm-5 7 115-2-39 3zm10 7 49-3 17 3zm-18 5 94 1-63 2zm55 9 44-3 28 2zm-43 8 70-5-20 4zm-6 7 87-1-42 4zm48 11 68-2-17 3zm-46 4 61 1-21 3zm29 21 64-2-22 4zm-57-8 44-2-11 3zm29 34 81-3-10 3z"/>
+  </g>
+  <g id="ferry">
+    <g id="boat">
+      <path d="M48 454h71l-13 11H63l-13-4zm14 0v-9h8v-6h17v-4h9v10h11v9zM76 439v-19h2v19z" fill="#152e45"/>
+      <path fill="#ffc682" d="M71 449h4v3h-4zm8 0h4v3h-4zm8 0h4v3h-4zm8 0h4v3h-4zm-7-12h6v4h-6z"/>
+      <circle fill="#ff8e65" cx="77" cy="420" r="2"/>
+    </g>
+    <path d="M4 464h51m-29 4h86m-45 4h34" stroke="#b2e1db" opacity=".7"/>
+  </g>
+
+  <g id="station">
+    <g fill="#142e44">
+      <use href="#pine" transform="translate(385 397) scale(1.2)"/>
+      <use href="#pine" transform="translate(403 402) scale(1.9)"/>
+      <use href="#pine" transform="translate(417 399) scale(1.4)"/>
+      <use href="#pine" transform="translate(441 384) scale(2)"/>
+      <use href="#pine" transform="translate(477 412) scale(3.4)"/>
+      <use href="#pine" transform="translate(500 407) scale(2.6)"/>
+      <use href="#pine" transform="translate(535 395) scale(4.3)"/>
+      <use href="#pine" transform="translate(611 413) scale(5.8)"/>
+    </g>
+    <path fill="#142d42" d="M215 418l16-24 19-2 8-12 39-7 31 5 25-1 22 11 81-11 86-9 39 5 81-51 37 5 50-49h1020v190H182z"/>
+    <path fill="#e59771" d="M246 395l12-15 39-7 30 5 27-1 24 11-49-5-37 1-25-1z"/>
+    <path fill="#314560" d="M178 467l37-49 16-24 37-8-24 12-9 28-13 6-13 28zm81-47 33-33 44 2-52 8zM342 411l37-21 35 5-41 2z"/>
+    <path fill="#0d2238" d="M141 488l32-9 11-20 29-9 31-21 38-2 44-12 26 9 46-13 93 4 127-73 55 22 132-120h994v277H357l-53-8-53-4-48-16z"/>
+    <path fill="#3c5868" d="M142 488l31-9 11-20 29-9-23 18-7 15zm59-8 46-42 15-6-20 14-8 17zm75 10 49-54 12 12-26 8z"/>
+    <path fill="#66adaa" d="M123 489l99 4-60 1zm60 10 88 7-63-1zm120 20 92 3-34 3z"/>
+    <path fill="url(#limewash)" d="M280 277h32l12 104h-56z"/>
+    <path fill="#d65349" d="M278 299h36l3 24h-42z"/>
+    <path fill="#752e40" d="M302 299h12l3 24h-13z"/>
+    <path fill="#18283c" d="M277 379v-17q6-10 12 0v17zm6-89v-9h4v9zm8 48v-9h4v9zm-10-68v-18h30v18zm-10 0h50v5h-5l-5 5h-30l-5-5h-5zm5-18 10-9 8-3v-20h3v20l9 3 10 9z"/>
+    <path fill="#de6546" d="M277 251l10-9 8-3-5 12zM297 222l19 6-19 2z"/>
+    <path fill="none" stroke="#142639" stroke-width="1.7" d="M272 271v-8h48v8m-44-8v8m39-8v8"/>
+    <path fill="#659a9c" d="M284 254h7v14h-7zm10 0h6v14h-6z"/>
+    <path fill="#f8bc8b" d="M316 378v-18l12-15 14 14v19z"/>
+    <path fill="#6d4c58" d="M342 359h29v19h-29z"/>
+    <path fill="#223147" d="M312 361l16-19h30v-9h5v12l12 16h-33l-14-14-12 14zM323 378v-13h8v13z"/>
+    <path fill="#d95642" d="M312 361l16-19h26l-19 4-7-1-13 16z"/>
+    <path fill="#ffcb81" d="M345 365h5v6h-5zm12 0h5v6h-5zm-66-27v-9h4v9z"/>
+    <g class="light">
+      <path id="beam" fill="url(#shaft)" d="M296 256l-910-96v232l910-129z"/>
+      <circle fill="url(#halo)" cx="296" cy="260" r="99"/>
+      <circle fill="url(#halo)" cx="296" cy="260" r="37"/>
+      <path fill="#fffec8" d="M283 253h26v15h-26zm13-24 2 28 54 3-54 2-2 29-2-29-43-2 43-2z"/>
+    </g>
+  </g>
+  <path fill="#0b2138" d="M-1380 150l680 12 80 60 61-11 101 72 70 2 49 41 32 2 43 26 91 3 82 23 15 16 97 76 56 14-25 2-37-3-83-8-151 2-161 26h-1000z"/>
+  <g fill="#0b2138">
+    <use href="#pine" transform="translate(1 461) scale(.7)"/>
+    <use href="#pine" transform="translate(-15 455) scale(1.7)"/>
+    <use href="#pine" transform="translate(-57 435) scale(2.5)"/>
+    <use href="#pine" transform="translate(-101 414) scale(3)"/>
+    <use href="#pine" transform="translate(-128 411) scale(4.1)"/>
+    <use href="#pine" transform="translate(-179 392) scale(2.8)"/>
+    <use href="#pine" transform="translate(-218 388) scale(3.3)"/>
+    <use href="#pine" transform="translate(-281 376) scale(5.2)"/>
+    <use href="#pine" transform="translate(-335 350) scale(4)"/>
+  </g>
+  <path fill="#07182c" d="M-1380 384l752-98 182 31 72 91 74 6 48 38 71 10 104 78 42 7 91 81 71 16 70 58 130-59 46-55 38 3 81-89 63-3 54-12 68 2 41-38 78-29 100-92 101-12 936 12v470h-3234z"/>
+  <g fill="#07182c">
+    <use href="#pine" transform="translate(-103 534) scale(2.1)"/>
+    <use href="#pine" transform="translate(-132 528) scale(3.3)"/>
+    <use href="#pine" transform="translate(-216 485) scale(3.6)"/>
+    <use href="#pine" transform="translate(-322 464) scale(5.8)"/>
+    <use href="#pine" transform="translate(638 506) scale(2.8)"/>
+    <use href="#pine" transform="translate(677 486) scale(3.5)"/>
+    <use href="#pine" transform="translate(712 478) scale(2.1)"/>
+    <use href="#pine" transform="translate(776 435) scale(4.6)"/>
+  </g>
+</svg>
+<main>
+  <small>DRIFTWOOD BAY</small>
+  <h1>Night Watch</h1>
+  <section aria-label="Lighthouse controls">
+    <button id="beacon" role="switch" aria-label="Beacon" aria-checked="false">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v9M6 5a9 9 0 1 0 12 0"/></svg>
+      <span>Beacon <span id="state">off</span></span>
+    </button>
+    <button id="signal" title="Change code" aria-label="Change code" aria-describedby="code">
+      Code <span id="code" aria-live="polite"></span>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 3v6h-6M4 21v-6h6M4 9a8.5 8.5 0 0 1 16 0m0 6a8.5 8.5 0 0 1-16 0"/></svg>
+    </button>
+  </section>
+</main>
+<script>
+  const {bloom} = window;
+  const beacon = document.querySelector('#beacon');
+  const signal = document.querySelector('#signal');
+  const saved = bloom?.state;
+  let lit = saved?.lit === true;
+  let code = typeof saved?.code === 'string' && /^\d{4}$/.test(saved.code) ? saved.code : '4826';
+
+  function render() {
+    const state = lit ? 'on' : 'off';
+    document.body.classList.toggle('lit', lit);
+    beacon.setAttribute('aria-checked', String(lit));
+    document.querySelector('#state').textContent = state;
+    document.querySelector('#code').textContent = code;
+    bloom?.expose?.({beacon:state, code});
+  }
+
+  function update(on, nextCode) {
+    if (on === lit && nextCode === code) return;
+    lit = on;
+    code = nextCode;
+    bloom?.save({lit, code});
+    render();
+  }
+
+  beacon.onclick = () => update(!lit, code);
+  signal.onclick = () => {
+    const next = (Number(code) + 1 + Math.floor(Math.random() * 9999)) % 10000;
+    update(lit, String(next).padStart(4, '0'));
+  };
+  bloom?.action?.('setBeacon', 'Switch the beacon with {on:true} or {on:false}.', args => {
+    if (typeof args?.on !== 'boolean' || Object.keys(args).length !== 1)
+      throw Error('Pass only a boolean on.');
+    update(args.on, code);
+    return {beacon:lit ? 'on' : 'off'};
+  });
+  render();
+</script>
+</body>
+</html>
