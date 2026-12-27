@@ -35,7 +35,7 @@ type Props = TaskProps & {
   onFollowing: (leaf: string) => void;
   sync: (chatId?: string) => Promise<unknown>;
 };
-type Ticket = { ticket: string; job: string; leaf: string; contextId: string | null; chat: string };
+type Ticket = { continuation?: object; ticket: string; job: string; leaf: string; contextId: string | null; chat: string };
 type Snapshot = { text: string; status: string };
 const revoke = (ticket: string) => void api('vaultRevoke', { ticket }).catch(() => {});
 
@@ -50,6 +50,8 @@ function formatTime(ms: number) {
 export function StandaloneApp(props: Props) {
   const [port, connect] = useState<MessagePort | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
+  const [issue, reportIssue] = useState('');
+  useLayoutEffect(()=>reportIssue(''),[props.app.id,props.app.version,reloadKey,props.app.chatId]);
   const inbox = useReceived(props.app, port, props.paused);
   const reloadFrame = useCallback(() => {
     void Promise.resolve(props.sync())
@@ -63,7 +65,7 @@ export function StandaloneApp(props: Props) {
           <small>Chat sharing paused in Settings → Apps</small>
         </div>
       )}
-      <ChatBar key={props.app.id} {...props} inbox={inbox} port={port} onReloadFrame={reloadFrame} />
+      <ChatBar issue={issue} dismissIssue={()=>reportIssue('')} key={props.app.id} {...props} inbox={inbox} port={port} onReloadFrame={reloadFrame} />
       <VaultFrame
         roomId={props.app.room}
         app={props.app}
@@ -73,6 +75,7 @@ export function StandaloneApp(props: Props) {
         paused={props.paused}
         reloadKey={reloadKey}
         onReload={reloadFrame}
+        onIssue={reportIssue}
         onPort={connect}
       />
     </div>
@@ -80,6 +83,7 @@ export function StandaloneApp(props: Props) {
 }
 
 function ChatBar({
+  issue, dismissIssue,
   app,
   chat,
   boundChat,
@@ -109,7 +113,7 @@ function ChatBar({
   onDeleted,
   onRemoved,
   onReloadFrame,
-}: Props & { port: MessagePort | null; inbox: ReturnType<typeof useReceived>; onReloadFrame: () => void }) {
+}: Props & { issue:string; dismissIssue:()=>void; port: MessagePort | null; inbox: ReturnType<typeof useReceived>; onReloadFrame: () => void }) {
   const dialogueOpen = !!useContext(SceneDialogue)?.owner;
   const [proposal, proposeEvent] = useState<Proposal>();
   const [links, showLinks] = useState(false);
@@ -166,7 +170,7 @@ function ChatBar({
     target.chat === boundChat.id &&
     (target.leaf !== (boundChat.leaf || null) || target.contextId !== (boundChat.contextId ?? null));
   const authorizeRef = useRef<
-    (send: boolean, overrideText?: string, overrideTarget?: typeof target) => Promise<void>
+    (send: boolean, overrideText?: string, overrideTarget?: typeof target, continuation?: object) => Promise<void>
   >(async () => {});
 
   const hasAlert = Boolean(proposal || taskBusy || inbox.error);
@@ -273,7 +277,11 @@ function ChatBar({
         setMenuOpen(false);
         setVersionsOpen(false);
         select(cursor);
-        void authorizeRef.current(true, data.text, cursor);
+        let continuation;
+        if (typeof data.resume==='string' && new TextEncoder().encode(data.resume).length<=2048) {
+          try {continuation=JSON.parse(data.resume)} catch {}
+        }
+        void authorizeRef.current(true, data.text, cursor,continuation);
         return;
       }
       draftEdited.current = false;
@@ -339,7 +347,7 @@ function ChatBar({
         });
         if (disposed || document.hidden) return;
         if (snapshot.status !== 'running' || snapshot.text !== last) {
-          port?.postMessage({ text: snapshot.text, status: snapshot.status });
+          port?.postMessage({ text: snapshot.text, status: snapshot.status, ...(active?.continuation && {continuation:active.continuation}) });
           last = snapshot.text;
         }
         if (snapshot.status !== 'running') {
@@ -580,7 +588,7 @@ function ChatBar({
     await bindAppChat({ create: true }, true);
   }
 
-  async function authorize(send: boolean, overrideText?: string, overrideTarget?: typeof target) {
+  async function authorize(send: boolean, overrideText?: string, overrideTarget?: typeof target, continuation?: object) {
     if (sendingRef.current || pending || active || !port) return;
     const textToSend = overrideText ?? draft;
     if (send && (!model || busy || !textToSend.trim())) return;
@@ -632,7 +640,7 @@ function ChatBar({
       show(false);
       port.postMessage({ type: 'status', status: 'shared' });
       onFollowing(issued.leaf);
-      follow({ ...issued, chat: chatId });
+      follow({ ...issued, chat: chatId, continuation });
       void sync(chatId).catch(() => {});
     } catch (error) {
       report((error as Error).message);
@@ -694,12 +702,12 @@ function ChatBar({
 
   if (editOpen && !paused)
     return (
-      <EditPanel
+      <EditPanel key={app.version} issue={issue}
         app={app}
         choices={choices}
         preferred={preferred}
         connections={connections}
-        close={() => setEditOpen(false)}
+        close={() => {setEditOpen(false);dismissIssue()}}
         sync={() => sync()}
       />
     );
@@ -1377,6 +1385,15 @@ function ChatBar({
         )}
       </div>
     );
+
+  if (issue && !paused && !app.shared)
+    return <div className="vaultChat vaultChatOverlay vaultFault">
+      <div className="row">
+        <span role="alert">{issue==='resource'?'A script could not load.':'An app script stopped.'}</span>
+        <button onClick={()=>setEditOpen(true)}>Repair app</button>
+        <Btn label="Dismiss report" icon="X" size={14} run={dismissIssue}/>
+      </div>
+    </div>;
 
   if (message)
     return (

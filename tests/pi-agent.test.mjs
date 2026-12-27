@@ -957,7 +957,7 @@ test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and char
       }
 
       if (mode === 'chat_delegate') {
-        const isPiSubagent = String(msgs[0]?.content || '').includes(PI_DEFAULT_PERSONA);
+        const isPiSubagent = body.tools?.some(t => t.function.name === 'webapp_map');
         if (isPiSubagent) {
           // Verify delegated Pi subagent uses coding temperature 0.2
           assert.equal(body.temperature, 0.2);
@@ -1022,6 +1022,8 @@ test('Pi multi-file Web Apps (code map, surgical patch, preview assets) and char
         const parsedReceipt = JSON.parse(buildReceipt.content);
         assert.equal(parsedReceipt.status, 'installed');
         assert.equal(parsedReceipt.title, 'Cassette Booth');
+        assert.equal(parsedReceipt.version, 1);
+        assert.equal(parsedReceipt.entry, 'index.html');
         assert.deepEqual(parsedReceipt.files, ['booth.js']);
 
         return Response.json({
@@ -1876,7 +1878,7 @@ test('Pi Agent multi-step Web App edits with Direct save ON keep pinned target i
       }
 
       if (phase === 'delegated_edit') {
-        const isPiSubagent = String(msgs[0]?.content || '').includes(PI_DEFAULT_PERSONA);
+        const isPiSubagent = body.tools?.some(t => t.function.name === 'webapp_map');
         if (isPiSubagent) {
           if (toolMsgs.length === 0) {
             return Response.json({
@@ -2094,7 +2096,7 @@ test('Pi Agent multi-step Web App edits with Direct save ON keep pinned target i
     assert.equal(core.vaultAppFile(appId, 'styles.css').content.toString('utf8'), 'body{color:green}');
     assert.equal(core.vaultAppFile(appId, 'app.js').content.toString('utf8'), 'var x=3;');
     const verAfterDelegate = core.vaultApp(appId).version;
-    assert.equal(verAfterDelegate, 6);
+    assert.equal(verAfterDelegate, 5, 'all files from one delegation publish together');
     const threadAfter = core.thread(chatId);
     const delegateReceipt = (threadAfter.piProposals || []).find((x) => x.appId === appId && x.summary === 'Delegate polish finalized');
     assert.ok(delegateReceipt, 'expected finalized delegated edit receipt');

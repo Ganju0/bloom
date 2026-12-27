@@ -1,4 +1,5 @@
 // @ts-check
+import { exampleBundle } from './web-app-examples.mjs';
 import { ensure } from './validation.mjs';
 import { validateHtmlCandidate } from './vault-edit.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
@@ -246,7 +247,12 @@ export function vaultCommands({
     },
     vaultBundleImport(p) {
       getRoom(p.room);
-      const imported = transaction(() => canvas.importVaultBundle(p.room, p.bundle));
+      const bundle = p.example === undefined ? p.bundle : exampleBundle(p.example);
+      if (p.example !== undefined) {
+        const found = tasks.launchers().find(a => a.room === p.room && a.title === bundle.title);
+        if (found) return { app: found, existing: true };
+      }
+      const imported = transaction(() => canvas.importVaultBundle(p.room, bundle));
       changed();
       return imported;
     },

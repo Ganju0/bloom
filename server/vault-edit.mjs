@@ -1,12 +1,24 @@
+import { randomUUID } from 'node:crypto';
+import { webAppGuide } from './app-authoring.mjs';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
 import { complete } from './inference.mjs';
 import { awaitBase } from './swap-queue.mjs';
-import { extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
+import { changedBundleFiles, extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
 
-const BLOOM_HOOKS = ['state', 'save', 'propose', 'proposeTask', 'proposeEvent'];
+function bridgeUses(source) {
+  const hooks = new Set();
+  for (const [,name] of source.matchAll(/\bbloom\s*\??\.\s*(state|save|propose|proposeTask|proposeEvent|expose|exposed|action|links|reply)\b/g))
+    hooks.add('bloom.'+name);
+  for (const [,action] of source.matchAll(/\bbloom\s*\??\.\s*action\s*(?:\?\.)?\(\s*['"`]([a-zA-Z][\w-]{0,39})['"`]/g))
+    hooks.add('action '+action);
+  for (const [,name] of source.matchAll(/['"]bloom:(reply|task|links|selection-cleared)['"]/g))
+    hooks.add('bloom:'+name);
+  if (/\bdata-bloom-choice\b/.test(source)) hooks.add('data-bloom-choice');
+  return hooks;
+}
 
-export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
+export function validateHtmlCandidate(candidateHtml, previousHtml = '', files = new Map(), previousFiles = new Map()) {
   const html = String(candidateHtml || '');
   const prev = String(previousHtml || '');
   const errors = [];
@@ -151,14 +163,24 @@ export function validateHtmlCandidate(candidateHtml, previousHtml = '') {
     }
   }
 
-  // Check preserved window.bloom hooks
-  const droppedHooks = [];
-  if (prev) {
-    for (const hook of BLOOM_HOOKS) {
-      const re = new RegExp('bloom\\.' + hook + '\\b');
-      if (re.test(prev) && !re.test(html)) droppedHooks.push(`bloom.${hook}`);
+  // Check the entire bundle, including controls moved between documents.
+  const scripts=map=>[...map].filter(([path])=>/\.m?js$/i.test(path));
+  let source=html;
+  for (const [path,file] of scripts(files)) {
+    const js=file.content.toString('utf8');
+    source+='\n'+js;
+    scriptCount++;
+    try {
+      if (path.endsWith('.mjs') || /<script\b[^>]*type=['"]module['"]/i.test(html))
+        esbuild.transformSync(js,{loader:'js',format:'esm',sourcefile:path});
+      else new vm.Script(js,{filename:path});
+    } catch (err) {
+      errors.push(path+' • '+(err?.errors?.[0]?.text || err.message).slice(0,200));
     }
   }
+  const oldSource=prev+'\n'+scripts(previousFiles).map(([,f])=>f.content.toString('utf8')).join('\n');
+  const nextUses=bridgeUses(source);
+  const droppedHooks=[...bridgeUses(oldSource)].filter(name=>!nextUses.has(name));
   if (droppedHooks.length) {
     warnings.push(`Dropped bridge hook(s): ${droppedHooks.join(', ')}`);
   }
@@ -201,7 +223,7 @@ export function buildRepairSpecPrompt({ title, html, mode = 'edit', instruction,
 
 const MAX_VAULT_HTML_BYTES = 512 * 1024;
 const EDIT_SYSTEM = [
-  'You are editing a single-file standalone HTML app for Bloom.',
+  'You are editing a single-file standalone HTML app for Bloom.', webAppGuide,
   'Return ONLY the complete updated HTML document (starting with <!doctype html> or inside a single ```html fenced block).',
   'Restore saved state on load. Pass objects directly to bloom.save and let Bloom serialize them. Keep existing save formats readable.',
   'Preserve existing window.bloom.state, window.bloom.save, window.bloom.propose, window.bloom.proposeTask, window.bloom.proposeEvent, and bloom:reply/bloom:task/bloom:links listeners unless the user asks to change them.',
@@ -227,6 +249,9 @@ function samplerValues(tuning) {
 
 export function vaultEdits({
   one,
+  canvas,
+  piAgent,
+  transaction,
   viewer,
   modelQueue,
   resolveModel,
@@ -238,6 +263,12 @@ export function vaultEdits({
   recordCanvasRun,
 }) {
   const jobs = new Map();
+  function checkSource(job) {
+    viewer.checkApp(job);
+    const now=canvas.loadBundleFilesMap(job.appId);
+    requireValue(now.size===job.original.size && !changedBundleFiles(job.original,now).length,
+      'App files changed. Start a new edit.');
+  }
 
   function cleanError(err) {
     const msg = err instanceof Error ? err.message : String(err || 'Edit failed.');
@@ -253,7 +284,7 @@ export function vaultEdits({
     requireValue(!prev || !['queued', 'running'].includes(prev.status), 'An edit is already running for this app.');
 
     const appRow = one(
-      'SELECT id,room,title,html,version FROM vault_apps WHERE id=? AND room=? AND version=? AND deleted_at IS NULL',
+      'SELECT id,room,title,description,html,version FROM vault_apps WHERE id=? AND room=? AND version=? AND deleted_at IS NULL',
       p.appId,
       p.room,
       p.version,
@@ -271,14 +302,10 @@ export function vaultEdits({
     const mode = p.mode === 'repair' ? 'repair' : 'edit';
     const errorContext = String(p.errorContext || '').trim().slice(0, 4000);
     const constraints = Array.isArray(p.constraints) ? p.constraints.map((c) => String(c || '').trim()).filter(Boolean).slice(0, 8) : [];
-    const userPrompt = buildRepairSpecPrompt({
-      title: appRow.title,
-      html: appRow.html,
-      mode,
-      instruction,
-      errorContext,
-      constraints,
-    });
+    const original = canvas.loadBundleFilesMap(p.appId);
+    const userPrompt = original.size
+      ? [mode==='repair'?'Repair this app.':'Edit this app.', instruction, errorContext, ...constraints].filter(Boolean).join('\n')
+      : buildRepairSpecPrompt({ title: appRow.title, html: appRow.html, mode, instruction, errorContext, constraints });
     const approxInput = Math.ceil((EDIT_SYSTEM.length + userPrompt.length) / 3) + 64;
     const requestedLimit = Number.isInteger(p.limit) && p.limit >= 256 ? Math.min(32768, p.limit) : 16384;
 
@@ -306,6 +333,7 @@ export function vaultEdits({
     const { signal } = controller;
 
     const job = {
+      editId: randomUUID(), original, files:original, changedFiles:[], description:appRow.description,
       appId: p.appId,
       room: p.room,
       version: p.version,
@@ -338,7 +366,7 @@ export function vaultEdits({
       try {
         if (slot.ready) await slot.ready;
         signal.throwIfAborted();
-        viewer.checkApp(p);
+        checkSource(job);
         checkConnection(conn, p.model);
         if (conn.router === 'llama-swap') {
           await awaitBase(fetcher, conn, p.model, signal);
@@ -349,7 +377,17 @@ export function vaultEdits({
         }
         job.status = 'running';
         changed();
-        await complete(fetcher, conn, profile, messages, false, signal, (chunk, _thought, usage) => {
+        if (original.size) {
+          checkSource(job);
+          const draft = await piAgent.draftEdit({
+            room:job.room,appId:job.appId,version:job.version,goal:userPrompt,conn,profile,signal,
+            onToolEvent:e=>{if (e.status==='running') job.step=e.tool},
+          });
+          job.files=draft.files;
+          job.inputTokens=draft.inputTokens;
+          job.outputTokens=draft.outputTokens;
+          raw=draft.html;
+        } else await complete(fetcher, conn, profile, messages, false, signal, (chunk, _thought, usage) => {
           if (typeof chunk === 'string') {
             raw += chunk;
             job.chars = raw.length;
@@ -358,14 +396,21 @@ export function vaultEdits({
           if (Number.isSafeInteger(usage?.completion_tokens)) job.outputTokens = usage.completion_tokens;
         });
         signal.throwIfAborted();
-        viewer.checkApp(p);
+        checkSource(job);
         const withoutThink = raw.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
-        const html = extractCanvasHtml(withoutThink);
+        const html = original.size ? raw : extractCanvasHtml(withoutThink);
         requireValue(html && html.trim().length > 0, 'Model reply did not contain a complete HTML document.');
         requireValue(Buffer.byteLength(html) <= MAX_VAULT_HTML_BYTES, 'Updated HTML exceeds the 512 KB app limit.');
         job.html = html;
-        job.title = extractCanvasTitle(html, appRow.title);
-        job.validation = validateHtmlCandidate(html, appRow.html);
+        job.title = original.size ? appRow.title : extractCanvasTitle(html, appRow.title);
+        job.changedFiles=changedBundleFiles(original,job.files);
+        if (html!==appRow.html) job.changedFiles.unshift('index.html');
+        requireValue(job.changedFiles.length,'The model did not change the source. Try a more specific request.');
+        job.validation = validateHtmlCandidate(html, appRow.html,job.files,original);
+        if (mode==='repair' && job.validation.droppedHooks.length) {
+          job.validation.valid=false;
+          job.validation.errors.push('This repair would remove existing app controls.');
+        }
         job.status = 'done';
         recordCanvasRun(Date.now());
       } catch (err) {
@@ -382,7 +427,7 @@ export function vaultEdits({
       }
     })();
 
-    return { status: job.status, label };
+    return { status: job.status, label, editId: job.editId };
   }
 
   function status(p) {
@@ -391,7 +436,7 @@ export function vaultEdits({
       return { status: 'idle' };
     }
     return {
-      status: job.status,
+      status: job.status, editId: job.editId, step: job.step, changedFiles: job.changedFiles,
       mode: job.mode || 'edit',
       errorContext: job.errorContext || '',
       validation: job.validation || null,
@@ -407,9 +452,42 @@ export function vaultEdits({
     };
   }
 
+  function preview(p) {
+    const job=jobs.get(p.appId);
+    if (!job || job.status!=='done' || job.room!==p.room || job.version!==p.version ||
+        job.editId!==p.editId || !job.validation?.valid) return null;
+    try {checkSource(job)} catch {return null}
+    return {room:job.room,html:job.html,files:job.files};
+  }
+
+  function apply(p) {
+    const job=jobs.get(p.appId);
+    requireValue(job && job.room===p.room && job.editId===p.editId && job.version===p.version &&
+      job.status==='done' && job.validation?.valid, 'This edit changed or is not ready. Reopen the editor.');
+    const app=transaction(()=>{
+      checkSource(job);
+      const saved=canvas.saveVaultApp({roomId:job.room,appId:job.appId,title:job.title,
+        html:job.html,description:job.description,expectedVersion:job.version,note:job.instruction.slice(0,140)});
+      for (const path of job.changedFiles) {
+        if (path==='index.html') continue;
+        const {mime,content}=job.files.get(path);
+        canvas.putVaultAppFile(job.room,job.appId,{path,mime,content:content.toString('base64'),encoding:'base64'});
+      }
+      return saved;
+    });
+    jobs.delete(p.appId);
+    changed();
+    return {app};
+  }
+
+  function matches(job, p) {
+    return job && job.room === p.room && (!p.editId || p.editId === job.editId) &&
+      (p.version === undefined || p.version === job.version);
+  }
+
   function stop(p) {
     const job = jobs.get(p.appId);
-    if (job && job.room === p.room && ['queued', 'running'].includes(job.status)) {
+    if (matches(job, p) && ['queued', 'running'].includes(job.status)) {
       job.controller.abort();
     }
     return { stopped: true };
@@ -417,7 +495,7 @@ export function vaultEdits({
 
   function clear(p) {
     const job = jobs.get(p.appId);
-    if (job && job.room === p.room && !['queued', 'running'].includes(job.status)) {
+    if (matches(job, p) && !['queued', 'running'].includes(job.status)) {
       jobs.delete(p.appId);
     }
     return { ok: true };
@@ -440,5 +518,5 @@ export function vaultEdits({
     await Promise.all(running.map((job) => job.done));
   }
 
-  return { start, status, stop, clear, revokeInvalid, close };
+  return { start, status, stop, clear, preview, apply, revokeInvalid, close };
 }

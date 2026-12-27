@@ -1,8 +1,9 @@
+import { webAppGuide } from './app-authoring.mjs';
 import { randomUUID } from 'node:crypto';
 import { createPiCanvases, piCanvasSchema } from './pi-canvases.mjs';
 import { createPiWorkspace, piWorkspaceSchema } from './pi-workspace.mjs';
 import { awaitBase } from './swap-queue.mjs';
-import { extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
+import { bundleUrls, changedBundleFiles, extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
 import {
   applyTextPatch,
@@ -29,7 +30,7 @@ const PI_SYSTEM_PROMPT = [
   'You have standard general-purpose host shell and filesystem tools (bash, read, write, edit) on this machine, alongside Bloom workspace tools (rooms_list, multi-file Web App tools, Shared Files, and Room Notes).',
   'You do not have access to private room chat transcripts, character card secrets, or character memories.',
   'Use read, write, and edit for inspecting and modifying files on disk, and bash for running commands, scripts, builds, git, system checks, or background jobs (pass background: true for long-running processes so the turn returns immediately with a pid and log_path).',
-  'When creating or editing a Bloom Web App, keep all code self-contained (inline or relative bundle files like app.js and styles.css; no external CDNs).',
+  webAppGuide,
   'For multi-file Web Apps, call webapp_map first to inspect files and symbols, and prefer webapp_patch_file for targeted edits instead of rewriting large files.',
 ].join(' ');
 
@@ -197,7 +198,7 @@ export function buildWebAppMap(html = '', filesMap = new Map()) {
       domIds,
       ...(bloomBindings.length ? { bloomBindings } : {}),
       ...(inlineJsSymbols.length ? { inlineSymbols: uniqueCap(inlineJsSymbols, 32) } : {}),
-      usesBloomBridge: /\bwindow\.bloom\b|\bbloom\.(?:save|state|propose|sendResult)\b/.test(src),
+      usesBloomBridge: /\bwindow\.bloom\b|\bbloom\??\.(?:save|state|propose|action|expose|proposeTask|proposeEvent)\b/.test(src),
     },
     bundleFiles: files,
     totalBundleBytes,
@@ -274,23 +275,6 @@ function parseProposalFiles(filesJson) {
   } catch {
     return null;
   }
-}
-
-function rewritePreviewHtml(proposalId, html, filesList) {
-  if (!Array.isArray(filesList) || !filesList.length) return html;
-  const fileSet = new Set(filesList.map((f) => f.path));
-  return String(html || '').replace(
-    /\b(src|href)=("([^"]+)"|'([^']+)')/gi,
-    (match, attr, _quoted, dq, sq) => {
-      const rawVal = dq !== undefined ? dq : sq;
-      const cleaned = normalizeBundlePath(rawVal.replace(/^\.\//, ''));
-      if (!cleaned || !fileSet.has(cleaned)) return match;
-      const quote = dq !== undefined ? '"' : "'";
-      const encodedPath = cleaned.split('/').map(encodeURIComponent).join('/');
-      const rewritten = `/pi-proposal-asset/${encodeURIComponent(proposalId)}/${encodedPath}`;
-      return `${attr}=${quote}${rewritten}${quote}`;
-    },
-  );
 }
 
 function samplerValues(tuning) {
@@ -431,18 +415,7 @@ export function createPiAgent({
     return { ...appRow, kind: 'edit' };
   }
 
-  function loadBundleFilesMap(appId) {
-    const map = new Map();
-    if (!appId) return map;
-    const rows = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', appId);
-    for (const r of rows) {
-      map.set(r.path, {
-        mime: r.mime,
-        content: Buffer.isBuffer(r.content) ? Buffer.from(r.content) : Buffer.from(r.content || ''),
-      });
-    }
-    return map;
-  }
+  const { loadBundleFilesMap } = canvas;
 
   function syncBundleFiles(roomId, appId, filesList) {
     if (!Array.isArray(filesList)) return;
@@ -617,6 +590,8 @@ export function createPiAgent({
     preferredRoom = '',
     directSave = false,
     strictTargetOnly = false,
+    previewOnly = false,
+    deferSave = false,
     includeHostTools = !strictTargetOnly,
     cwd = defaultCwd,
     signal,
@@ -625,11 +600,15 @@ export function createPiAgent({
   }) {
     const draftsByKey = new Map();
     const proposalIds = [];
+    let staged;
+    let originalFiles;
     const activeCwd = resolveHostPath(cwd || '', defaultCwd);
 
     function makeDraftForExisting(appRow) {
       const key = `edit:${appRow.id}`;
       if (!draftsByKey.has(key)) {
+        const files = loadBundleFilesMap(appRow.id);
+        if (deferSave) originalFiles = new Map(files);
         draftsByKey.set(key, {
           key,
           kind: 'edit',
@@ -639,7 +618,7 @@ export function createPiAgent({
           title: appRow.title || 'Web App',
           description: appRow.description || '',
           html: appRow.html || '',
-          files: loadBundleFilesMap(appRow.id),
+          files,
           filesTouched: false,
           proposalId: null,
         });
@@ -731,13 +710,15 @@ export function createPiAgent({
       }
     }
 
-    function persistProposalOrDirect(draft, summaryRaw, titleOverride = '', descOverride = '') {
+    function persistProposalOrDirect(draft, summaryRaw, titleOverride = '', descOverride = '', commit = false) {
       signal.throwIfAborted();
       ensureCanvasActive();
       validateRoom(draft.room);
       if (strictTargetOnly && targetSpec) validateTarget(targetSpec);
 
-      const html = normalizeCandidateHtml(draft.html);
+      // Source writes and patches already normalize new HTML. Leave an existing
+      // entry byte-for-byte intact when the model edited only a script or style.
+      const html = draft.html;
       check(html && html.trim().length > 0, 'Web app requires a complete index.html document.');
       check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'HTML exceeds the 512 KB app limit.');
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
@@ -745,6 +726,14 @@ export function createPiAgent({
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
       if (descOverride) draft.description = String(descOverride).trim().slice(0, 240);
       const summary = String(summaryRaw || '').trim().slice(0, 300) || (draft.kind === 'create' ? 'Created web app' : 'Updated web app');
+      // The app editor owns one in-memory draft until the user applies it.
+      // It never writes intermediate changes or creates a separate Pi session.
+      if (previewOnly || (deferSave && !commit)) {
+        // A delegated turn may write many files. Only publish the last successful
+        // draft when the whole turn finishes, so Stop leaves no partial app.
+        staged = { draft: { ...draft, html, files: new Map(draft.files) }, summary };
+        return { status: 'staged', title: draft.title, summary, entry: 'index.html', files: [...draft.files.keys()] };
+      }
       const filesJson = draft.filesTouched || draft.files.size > 0 ? serializeFilesMap(draft.files) : null;
       const filesList = parseProposalFiles(filesJson);
       const ts = Date.now();
@@ -1659,7 +1648,42 @@ export function createPiAgent({
     return {
       tools,
       getProposalId: () => proposalIds.at(-1) || null,
+      getDraft: () => staged?.draft,
+      hasDraft: () => !!staged,
+      finishDraft() {
+        if (deferSave && staged) {
+          if (originalFiles) {
+            const current = loadBundleFilesMap(staged.draft.appId);
+            check(current.size === originalFiles.size && !changedBundleFiles(originalFiles, current).length,
+              'App files changed while Pi was working. Ask it to try again.');
+          }
+          persistProposalOrDirect(staged.draft, staged.summary, staged.draft.title, '', true);
+          staged = null;
+        }
+      },
     };
+  }
+
+  // Run inside the model slot already acquired by the installed app editor.
+  // A repair gets just the source map, read and exact patch for this one app.
+  async function draftEdit({room,appId,version,goal,conn,profile,signal,onToolEvent}) {
+    const targetSpec={kind:'edit',room,appId,version};
+    const initialTarget=validateTarget(targetSpec);
+    const {tools,getDraft}=buildWorkspaceTools({
+      sessionId:'', jobId:'', targetSpec, initialTarget, signal,
+      previewOnly:true, strictTargetOnly:true, includeHostTools:false,
+    });
+    const result=await runPiAgentTurn({
+      systemPrompt:'You are editing one installed Bloom app. Limit every change to the requested behavior. '+webAppGuide+
+        ' Inspect webapp_map, then webapp_read_file. Use webapp_patch_file with unique, exact find text. Each patch is staged. After a successful patch, briefly summarize it and finish. Do not claim you ran the app. A browser will test it next.',
+      prompt:goal, tools:tools.filter(t=>['webapp_map','webapp_read_file','webapp_patch_file'].includes(t.name)),
+      fetcher,conn,profile,signal,maxToolRounds:8,onToolEvent,
+    });
+    signal.throwIfAborted();
+    const draft=getDraft();
+    check(draft && !result.toolLimitReached && result.toolLog.at(-1)?.status !== 'error',
+      'The model did not finish the patch. Try a smaller change or a different model.');
+    return {html:draft.html,files:draft.files,inputTokens:result.inputTokens,outputTokens:result.outputTokens};
   }
 
   function send(p) {
@@ -1959,7 +1983,8 @@ export function createPiAgent({
         ? { kind: 'create', mode: 'create', room, title: target.title }
         : { kind: 'edit', room, appId: target.id, version: target.version };
 
-    const { tools, getProposalId } = buildWorkspaceTools({
+    const { tools, getProposalId, hasDraft, finishDraft } = buildWorkspaceTools({
+      deferSave: directSave,
       sessionId: session.id,
       jobId,
       targetSpec,
@@ -1995,7 +2020,7 @@ export function createPiAgent({
 
     try {
       const result = await runPiAgentTurn({
-        systemPrompt: PI_SYSTEM_PROMPT,
+        systemPrompt: 'You are the delegated developer for one Bloom Web App. Use only its supplied app tools. Writes are staged. Finish after submitting the completed app once. Bloom saves the whole draft when you finish. '+webAppGuide,
         history: [],
         prompt: promptForPi,
         tools,
@@ -2010,8 +2035,10 @@ export function createPiAgent({
       });
       controller.signal.throwIfAborted();
       if (!directSave) validateTarget(targetSpec);
+      check(!result.toolLimitReached && result.toolLog.at(-1)?.status !== 'error',
+        'Pi could not finish the app. Try a smaller change.');
 
-      if (!getProposalId() && result.text) {
+      if (!getProposalId() && !hasDraft() && result.text) {
         const inlineHtml = normalizeCandidateHtml(result.text);
         if (inlineHtml && Buffer.byteLength(inlineHtml, 'utf8') <= MAX_VAULT_HTML_BYTES) {
           const fallbackTool = tools.find((t) => t.name === 'webapp_propose_create' || t.name === 'vault_propose_edit');
@@ -2025,6 +2052,8 @@ export function createPiAgent({
         }
       }
 
+      controller.signal.throwIfAborted();
+      finishDraft();
       const doneAt = Date.now();
       const propId = getProposalId();
       transaction(() => {
@@ -2065,6 +2094,7 @@ export function createPiAgent({
         kind: savedRow.kind,
         title: savedRow.title,
         version: savedRow.status === 'applied' ? savedRow.expectedVersion + 1 : savedRow.expectedVersion,
+        entry: 'index.html',
         fileCount: savedRow.fileCount,
         files: savedRow.files.map((f) => f.path),
         summary: savedRow.summary,
@@ -2503,7 +2533,7 @@ export function createPiAgent({
     const filesList = parseProposalFiles(prop.files_json) || (prop.kind === 'edit'
       ? [...loadBundleFilesMap(prop.app_id).entries()].map(([path, f]) => ({ path, mime: f.mime, content: f.content }))
       : []);
-    const html = rewritePreviewHtml(prop.id, prop.html, filesList);
+    const html = bundleUrls(prop.html,filesList.map(f=>f.path),'/pi-proposal-asset/'+encodeURIComponent(prop.id)+'/');
     return {
       room: prop.room,
       html,
@@ -2571,6 +2601,7 @@ export function createPiAgent({
     deleteSession,
     send,
     runDelegated,
+    draftEdit,
     runTask,
     readRoomWebApp,
     editRoomWebApp,

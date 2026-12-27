@@ -509,3 +509,13 @@ main.bloomB .window.fullscreen[data-surface=canvas] .interior:has(> .canvasApp) 
 main.phone .game > .row button { min-width: 44px; min-height: 44px; }
 .game .line { min-width: 0; }
 .game .line small { flex: none; }
+
+.standaloneHtml > .vaultChat.vaultFault {
+  inset: auto 0 0;
+  border-top: 1px solid var(--edge);
+}
+.vaultFault .row > span { max-height: none; }
+.standaloneHtml > .vaultChat.vaultEditPanel { max-height: 100%; }
+.vaultEditPanel :is(button,select) { min-height: 34px; }
+.vaultEditPanel label.stack { align-items: stretch; }
+.vaultEditPanel .stack:empty { display: none; }

@@ -118,6 +118,9 @@ function useSharedSelection(frame:React.RefObject<HTMLIFrameElement | null>,scop
         return;
       }
       if (paused) { failSelection('Canvas is paused.'); return; }
+      // An app commonly publishes its saved selection while rendering. Replaying
+      // it after another device has edited the same branch creates a false conflict.
+      if (JSON.stringify(selectionRef.current) === JSON.stringify(value)) return;
       publishSelection(value,selectionRef.current);
       selectionRef.current=value;
     }
@@ -523,8 +526,10 @@ export function VaultFrame({
   reloadKey,
   onSaved,
   onReload,
+  onIssue,
   onPort,
 }: {
+  onIssue?: (kind:string)=>void;
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
   app: Pick<VaultLauncher, 'id' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision' | 'chatId'>;
@@ -551,7 +556,7 @@ export function VaultFrame({
   const [conflict, setConflict] = useState(false);
   const active = !conflict && (!app.chatId || app.chatId===chatId);
   const selection = useSharedSelection(frame,scope,documentKey,active,paused,'The assistant',onReload);
-  useLiveFrame(frame,{kind:'app',flush:selection.flush,id:app.id,title:app.title,version:app.version,chat:chatId,leaf:leafId,
+  useLiveFrame(frame,{kind:'app',onIssue,flush:selection.flush,id:app.id,title:app.title,version:app.version,chat:chatId,leaf:leafId,
     room:roomId,enabled:active && !paused && !selection.error,branchLinked:app.branchLinked},documentKey);
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
   const latestPropRevRef = useRef<number | undefined>(app.worldSaveRevision);

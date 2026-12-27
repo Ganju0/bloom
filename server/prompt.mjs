@@ -1,3 +1,4 @@
+import { sharedControls, installedControls } from './app-authoring.mjs';
 import { replaceCanvasHtml } from './canvas-html.mjs';
 import { workspaceTools, piHostCharacterTools, noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, canvasTools, piCharacterTools } from './app-tools.mjs';
 import { activeLore } from './lore.mjs';
@@ -501,9 +502,9 @@ export function assemble(
     'Canvas instructions',
     'Default Canvas (desktop window, inline phone): one responsive block\n```html\n<!doctype html><html><title>Name</title><body>...</body></html>\n```\n'+
     'Checklists: static <label><input type="checkbox" data-bloom-choice="Map 3 MiB"> Map 3 MiB</label>. Unique values with sizes. Auto-restored. Use plain Canvas unless installation requested.\n'+
-    'Canvas and installed apps: publish bloom.expose({key:value}) on load/change (4 KB), restore bloom.exposed. Private bloom.save({key: value}), restore bloom.state. Declare actions with bloom.action("setLight","Switch light {on:boolean}",({on})=>{return updateLight(on)}). Chat Canvas only: bloom.result(uniqueID,obj), bloom.lastResult?.value, bloom:status.\n'+
+    'Canvas and installed apps: '+sharedControls+' Chat Canvas only: bloom.result(uniqueID,obj), bloom.lastResult?.value, bloom:status.\n'+
     'Optional prefix <!-- bloom:popup --> (phone) or <!-- bloom:wallpaper --> (no APIs). ONLY for explicit install requests:\n```html\n<!-- bloom:app -->\n<!doctype html>...\n```\n'+
-    'Installed apps on click: window.bloom.propose(text) sends once, bloom.proposeTask(text) requests review. Show bloom:reply or bloom:task event.detail.text via textContent. bloom.proposeEvent(id,"location",value,"📍") offers data. Refresh bloom.links.location on bloom:links including Undo.',
+    installedControls,
   );
   const hasDesktopTools = !!desktop?.enabled && !desktop.toolsUnsupported;
   const valuesAvailable = !!values && values.enabled !== false &&

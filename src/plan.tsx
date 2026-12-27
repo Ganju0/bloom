@@ -1,4 +1,4 @@
-import { PlanDocuments } from './plan-documents';
+import { PlanDocuments, type LabProps } from './plan-documents';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { api, usePref } from './api';
 import { Btn, Icon } from './ui';
@@ -29,7 +29,7 @@ const groups = [...new Set(topics.map((t) => t.group))];
 const name = (id: string) => topics.find((t) => t.id === id)?.title;
 const folio = (i: number) => String(i + 1).padStart(2, '0');
 
-export function ProjectPlan() {
+export function ProjectPlan(lab: LabProps) {
   const [current, select] = usePref('planTopic', 'vision');
   const [browse, setBrowse] = useState(false);
   const [query, search] = useState(''),
@@ -164,7 +164,7 @@ export function ProjectPlan() {
   }
   const removed = comments.filter((c) => !name(c.topic));
   return (
-    <PlanDocuments>
+    <PlanDocuments {...lab}>
       <div className="planBook" data-browse={browse}>
         <aside aria-label="Project contents">
           <div className="planTools">

@@ -117,11 +117,23 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const {id:appId}=core.state().rooms.find(r=>r.id===room).vaultApps[0];
     await core.action('vaultBindChat',{room,appId,chat});await delay(500);
     await core.action('vaultSetBranchLinked',{room,appId,branchLinked:true,chat,leaf:core.thread(chat).chat.leaf});await delay(700);
+    // A branch remount on a slower laptop can finish after the phone has acted.
+    // An identical selection from the restored page is never a new write.
+    let replayed = false;
+    await desktop.route('**/api/vaultExpose',async route=>{
+      const payload=route.request().postDataJSON();
+      if(payload.branchLinked && JSON.stringify(payload.previous)===JSON.stringify(payload.value)){
+        replayed=true;
+        await delay(230);
+      }
+      await route.continue();
+    });
     await send(phone,'on');
     assert.equal(receipts.at(-1)?.[1].status,'completed',JSON.stringify([receipts,errors]));
     assert.equal(await lamp(pf).getAttribute('aria-checked'),'true');
     await phone.reload();await delay(500);
     assert.equal(await lamp(pf).getAttribute('aria-checked'),'true');
+    assert.equal(replayed,false,'reopening a branch should not re-publish its previous selection');
     await phone.close();
     await desktop.reload();await delay(600);
     if(await desktop.getByRole('button',{name:'Full chat'}).count()) await click(desktop,'Full chat');

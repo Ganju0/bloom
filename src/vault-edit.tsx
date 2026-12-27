@@ -17,6 +17,9 @@ type EditValidation = {
 
 type EditStatus = {
   status: 'idle' | 'queued' | 'running' | 'done' | 'cancelled' | 'failed';
+  editId?: string;
+  step?: string;
+  changedFiles?: string[];
   mode?: 'edit' | 'repair';
   errorContext?: string;
   validation?: EditValidation | null;
@@ -33,6 +36,7 @@ type EditStatus = {
 
 type Props = {
   app: VaultLauncher;
+  issue?: string;
   choices: ModelChoice[];
   preferred?: string;
   connections: Connection[];
@@ -40,17 +44,19 @@ type Props = {
   sync: () => Promise<unknown>;
 };
 
-export function EditPanel({ app, choices, preferred, connections, close, sync }: Props) {
+export function EditPanel({ app, issue, choices, preferred, connections, close, sync }: Props) {
   const initialModel = choices.find((c) => c.id === preferred) || choices[0];
   const [selected, choose] = useState(initialModel);
   const [endpoint, setEndpoint] = useState(() => connections.find((c) => c.id === initialModel?.connectionId)?.url);
-  const [mode, setMode] = useState<'edit' | 'repair'>('edit');
-  const [instruction, setInstruction] = useState('');
-  const [errorContext, setErrorContext] = useState('');
+  const [mode, setMode] = useState<'edit' | 'repair'>(issue ? 'repair' : 'edit');
+  const [instruction, setInstruction] = useState(issue ? 'Fix the reported script failure. Preserve the current interface, controls and saved progress.' : '');
+  const [errorContext, setErrorContext] = useState(issue ? 'The running app reported a ' + issue + ' failure.' : '');
   const [job, setJob] = useState<EditStatus>({ status: 'idle' });
   const [showPreview, setShowPreview] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [check, setCheck] = useState<'loading' | 'failed' | 'ready'>('loading');
   const alive = useRef(true);
 
   const scope = { appId: app.id, room: app.room, version: app.version };
@@ -65,6 +71,29 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
     current.provider !== selected.provider ||
     current.server !== selected.server;
   const busy = job.status === 'queued' || job.status === 'running';
+
+  const repair = job.mode === 'repair';
+  const preview = job.status === 'done' && !!job.validation?.valid && (repair || showPreview);
+  const canApply = !!job.editId && job.validation?.valid && check !== 'failed' && (!preview || check === 'ready');
+
+  useLayoutEffect(() => {
+    if (!preview) return;
+    setCheck('loading');
+    const timer = window.setTimeout(() => setCheck('failed'), 8000);
+    function message(event: MessageEvent) {
+      if (event.source !== frame.current?.contentWindow || event.origin !== 'null') return;
+      if (event.data?.type === 'bloom:canvas-issue') setCheck('failed');
+      if (event.data?.type === 'bloom:preview-ready') {
+        window.clearTimeout(timer);
+        setCheck(previous => previous === 'failed' ? previous : 'ready');
+      }
+    }
+    window.addEventListener('message', message);
+    return () => {
+      window.removeEventListener('message', message);
+      window.clearTimeout(timer);
+    };
+  }, [preview, job.editId]);
 
   useLayoutEffect(() => {
     alive.current = true;
@@ -82,12 +111,16 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
         const next = await api<EditStatus>('vaultEditStatus', scope);
         if (cancelled || !alive.current) return;
         setJob(next);
-        if (next.instruction && !instruction) setInstruction(next.instruction);
+        if (next.mode && (next.status === 'done' || (next.instruction && !instruction))) {
+          setMode(next.mode);
+          setInstruction(next.instruction || '');
+          setErrorContext(next.errorContext || '');
+        }
         if (next.status === 'queued' || next.status === 'running') {
           timer = window.setTimeout(poll, 450);
         }
       } catch {
-        // Keep current status on transient poll failure
+        if (!cancelled) timer = window.setTimeout(poll, 1500);
       }
     }
     void poll();
@@ -102,8 +135,9 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
     setPending(true);
     setError('');
     setShowPreview(false);
+    setCheck('loading');
     try {
-      const started = await api<{ status: EditStatus['status']; label: string }>('vaultEditRun', {
+      const started = await api<EditStatus>('vaultEditRun', {
         ...scope,
         mode,
         errorContext: mode === 'repair' ? errorContext.trim() : '',
@@ -116,7 +150,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
         updated: selected.custom?.updated,
       });
       if (!alive.current) return;
-      setJob({ status: started.status, label: started.label, chars: 0, instruction: instruction.trim() });
+      setJob({ ...started, mode, instruction: instruction.trim() });
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not start app edit.');
     } finally {
@@ -128,7 +162,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
     if (pending) return;
     setPending(true);
     try {
-      await api('vaultEditStop', scope);
+      await api('vaultEditStop', { ...scope, editId: job.editId });
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not stop edit.');
     } finally {
@@ -137,22 +171,13 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
   }
 
   async function applyEdit() {
-    if (pending || job.status !== 'done' || !job.html || job.validation?.valid === false) return;
+    if (pending || job.status !== 'done' || !canApply) return;
     setPending(true);
     setError('');
     try {
-      await api('vaultSaveApp', {
-        room: app.room,
-        appId: app.id,
-        title: job.title || app.title,
-        html: job.html,
-        note: (job.instruction || instruction).trim().slice(0, 140),
-        expectedVersion: app.version,
-        requireValid: true,
-      });
-      await api('vaultEditClear', scope).catch(() => {});
-      await sync();
+      await api('vaultEditApply', { ...scope, editId: job.editId });
       if (alive.current) close();
+      await sync();
     } catch (e) {
       if (alive.current) setError(e instanceof Error ? e.message : 'Could not apply update.');
     } finally {
@@ -163,7 +188,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
   async function discardEdit() {
     setShowPreview(false);
     setError('');
-    await api('vaultEditClear', scope).catch(() => {});
+    await api('vaultEditClear', { ...scope, editId: job.editId }).catch(() => {});
     if (alive.current) setJob({ status: 'idle' });
   }
 
@@ -174,7 +199,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
           {busy ? 'Back to app' : 'Cancel'}
         </button>
         <strong>
-          Edit {app.title} (v{app.version})
+          {mode === 'repair' ? 'Repair' : 'Edit'} {app.title} · v{app.version}
         </strong>
       </div>
 
@@ -183,7 +208,8 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
           <div role="status">
             {job.status === 'queued'
               ? 'Waiting for model…'
-              : `Writing updated HTML… ${(job.chars || 0).toLocaleString()} chars`}
+              : job.step === 'webapp_patch_file' ? 'Patching a copy…'
+              : job.step ? 'Reading app files…' : 'Preparing changes…'}
           </div>
           {job.label && <small>{job.label}</small>}
           <div className="row">
@@ -197,48 +223,34 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
       ) : job.status === 'done' && job.html ? (
         <>
           <div role="status">
-            {job.validation?.valid === false
-              ? `Generated — fix ${job.validation.errors.length} error(s) before applying`
-              : `Ready to apply as v${app.version + 1}`}{' '}
-            · {job.html.length < 1024 ? `${job.html.length} B` : `${Math.round(job.html.length / 1024)} KB`}
-            {job.outputTokens ? ` · ${job.outputTokens} out tokens` : ''}
+            {!job.validation?.valid ? 'This change needs revision.'
+              : check === 'failed' ? 'The preview failed. Revise the request and try again.'
+              : preview && check === 'loading' ? 'Checking the preview…'
+              : preview ? 'No startup error detected. Try the controls before applying.'
+              : 'Review the change before applying.'}
           </div>
-          {job.validation && (
-            <div id="vaultEditValidation" role="group" className="stack compact" aria-label="Candidate validation">
-              <small>
-                Lines: {job.validation.prevLines} → {job.validation.nextLines} ({job.validation.deltaBytes >= 0 ? '+' : ''}
-                {job.validation.deltaBytes} B) · Scripts checked: {job.validation.scriptCount} ·{' '}
-                {job.validation.valid ? 'Syntax OK' : `${job.validation.errors.length} error(s)`}
-              </small>
-              {job.validation.errors.map((err, idx) => (
-                <small key={'e' + idx} role="alert">
-                  {err}
-                </small>
-              ))}
-              {job.validation.warnings.map((warn, idx) => (
-                <small key={'w' + idx}>Warning: {warn}</small>
-              ))}
-            </div>
-          )}
-          {showPreview && (
+          <small>Changed {job.changedFiles?.join(', ')}</small>
+          <div id="vaultEditValidation" className="stack compact">
+            {job.validation?.errors.map((err, idx) => <small key={idx} role="alert">{err}</small>)}
+            {job.validation?.warnings.map((warn, idx) => <small key={idx}>{warn}</small>)}
+          </div>
+          {preview && (
             <iframe
+              ref={frame}
               className="vaultEditPreview"
               title={'Preview ' + app.title}
               sandbox="allow-scripts"
-              src={
-                '/vault-edit-preview?id=' +
-                encodeURIComponent(app.id) +
-                '&room=' +
-                encodeURIComponent(app.room) +
-                '&v=' +
-                app.version
-              }
+              src={'/vault-edit-preview?' + new URLSearchParams({
+                id: app.id, room: app.room, v: String(app.version), edit: job.editId!,
+              })}
             />
           )}
           <div className="row appActions">
-            <button type="button" onClick={() => setShowPreview((v) => !v)}>
-              {showPreview ? 'Hide preview' : 'Preview'}
-            </button>
+            {!repair && job.validation?.valid && (
+              <button type="button" onClick={() => setShowPreview(v => !v)}>
+                {showPreview ? 'Hide preview' : 'Preview'}
+              </button>
+            )}
             <button type="button" disabled={pending} onClick={() => void discardEdit()}>
               Revise
             </button>
@@ -246,7 +258,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
             <button
               type="button"
               className="primary"
-              disabled={pending || job?.validation?.valid === false}
+              disabled={pending || !canApply}
               aria-describedby={job?.validation?.valid === false ? 'vaultEditValidation' : undefined}
               title={job?.validation?.valid === false ? 'Fix reported validation errors before applying' : undefined}
               onClick={() => void applyEdit()}
@@ -254,7 +266,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
               {pending ? 'Applying…' : `Apply v${app.version + 1}`}
             </button>
           </div>
-          <small>Previous versions stay saved in ☰ → Versions for instant rollback.</small>
+          <small>The preview starts fresh. Applying keeps your save. Restore earlier code in Versions.</small>
         </>
       ) : (
         <>
@@ -280,12 +292,12 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
           </div>
           <small>
             {mode === 'repair'
-              ? 'Runs an isolated single-file repair job with syntax & bridge validation before applying.'
-              : "Edits this app's HTML outside your chat history. Your saved state and chat messages stay untouched."}
+              ? 'The model gets this app’s code and your report. Test a copy before applying.'
+              : "The model edits a copy of this app’s code outside your chat."}
           </small>
           {mode === 'repair' && (
             <label className="stack compact">
-              <small>Error or broken behavior (optional)</small>
+              <small>What went wrong (optional)</small>
               <textarea
                 rows={2}
                 value={errorContext}
@@ -338,7 +350,7 @@ export function EditPanel({ app, choices, preferred, connections, close, sync }:
                   disabled={pending || stale || !instruction.trim()}
                   onClick={() => void runEdit()}
                 >
-                  {pending ? 'Starting…' : 'Generate edit'}
+                  {pending ? 'Starting…' : mode === 'repair' ? 'Test repair' : 'Generate edit'}
                 </button>
               </div>
             </>

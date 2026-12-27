@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import { installExamples } from '../server/web-app-examples.mjs';
 import { app } from '../server/index.mjs';
 import { lanServer } from '../server/lan.mjs';
 
@@ -110,7 +111,24 @@ const fetcher = async (url, options) => {
   let content,example;
   const result=last.role==='tool' ? JSON.parse(query) : null;
   const choices=/\b(checked|selected)\b/i;
-  if (result && (last.name==='canvas_read'||choices.test(body.messages.findLast(m=>m.role==='user')?.content))) {
+  if (query.startsWith('Starfall · Bellwater')) {
+    content=query.includes('You just said') ?
+      query.includes('own voice') ? 'Then it remembers you. The bell sank a hundred years ago, but last night it rang with your voice.' :
+        'My mother taught me that song before Bellwater sank. Listen for a second voice beneath mine.' :
+      ['Follow the steps down to the water. Do you see the light under the last one?',
+       'The light is rising. Give me your hand before the bell sounds again.',
+       'There, behind the glass. That is our old city, and every clock is still running.']
+        [body.messages.filter(m=>m.role==='assistant').length % 3];
+  } else if (query.startsWith('Rewrite this image prompt in under 80 words.')) {
+    const subject=query.split('\n\n').at(-1);
+    content=subject+' A thin rim of reflected light skims the subject. Frame it just left of center, with the distant harbor softened by sea mist.';
+  } else if (result && last.name==='app_action' && result.app==='Wayfarer') {
+    content=result.status==='completed' && result.result?.selected==='Moon Pearl' ?
+      'Two Moon Pearls added. You now have **'+result.result.quantity+'**.' : 'Check the satchel in Wayfarer.';
+  } else if (last.role==='user' && /^(?:(?:in wayfarer,?|please) )*add (?:two|2) moon pearls(?: to (?:my pack|wayfarer))?[.!]?$/i.test(query.trim())) {
+    if (offered('app_action')) return callTool('app_action',{app:'Wayfarer',action:'addItem',args:{name:'Moon Pearl',quantity:2}});
+    content='Open Wayfarer and keep it visible, then ask “Add two Moon Pearls”.';
+  } else if (result && (last.name==='canvas_read'||choices.test(body.messages.findLast(m=>m.role==='user')?.content))) {
     const data=result.selection?.selected;
     const rows=['Lark 3 GiB','Finch 7 GiB','Tern 11 GiB'].filter(row=>Array.isArray(data)&&data.includes(row));
     const total=rows.reduce((n,row)=>n+Number(row.split(' ')[1]),0);
@@ -157,7 +175,8 @@ const service = app({
   }}],
 });
 const { core } = service;
-const {id:chat}=core.state().chats[0];
+const {id:chat,room}=core.state().chats[0];
+await installExamples(core,room);
 if(!resume) await core.action('renameChat',{chat,title:'Demo · Last ferry'});
 const connection=resume ? core.state().connections[0].id :
   (await core.action('connect',{name:'Scripted demo',url:'https://demo.invalid/v1'})).connection;
@@ -166,10 +185,12 @@ const script = `{
   if (!localStorage.getItem(key)?.includes(ref)) localStorage.setItem(key,JSON.stringify(ref+${JSON.stringify(voices[0])}));
 }`;
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
+  .replace('<html lang="en">','<html lang="en" data-demo>')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
 const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/project-plan.html',
+  '/sample-wayfarer.jpg','/sample-darkroom.jpg','/sample-starfall.jpg',
   ...'state thread events turn-bodies system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k)]);
-const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection app-command').split(' ').map(k=>'/api/'+k));
+const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{
   let pathname;
   try { pathname=new URL(req.url,'https://demo.invalid').pathname; }
@@ -179,7 +200,7 @@ const {server,describe}=lanServer(directory,(req,res)=>{
       'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"});
     return res.end(pathname==='/demo.js'?script:html);
   }
-  if ((req.method==='GET' && (reads.has(pathname)||pathname.startsWith('/fonts/'))) ||
+  if ((req.method==='GET' && (reads.has(pathname)||pathname.startsWith('/vault-app-asset/')||pathname.startsWith('/fonts/'))) ||
       (req.method==='POST' && writes.has(pathname))) return service.handle(req,res);
   res.writeHead(403,{'Content-Type':'application/json'});
   res.end(JSON.stringify({error:'Unavailable in the shared demo. Open the full installation to use this feature.'}));

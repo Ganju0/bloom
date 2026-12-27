@@ -2119,7 +2119,7 @@ function Bloom() {
       case 'system':
         return <Monitor jobs={data.jobs} />;
       case 'plan':
-        return <ProjectPlan />;
+        return <ProjectPlan room={room} refresh={refresh} launch={id => open('vault-' + id)} />;
       case 'agents':
         return <Agents mobile={mobile}/>;
       case 'ovis':

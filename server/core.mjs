@@ -377,7 +377,6 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const recordCanvasRun = at => installedApps.recordRun(BUILTIN_APP_IDS.canvas, at);
   const links = vaultLinks({one,all,run,transaction,viewer,changed,recordCanvasRun});
   const tasks = vaultTasks({recordCanvasRun,one,all,run,transaction,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
-  const appEdits = vaultEdits({recordCanvasRun,one,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   const canvas=canvasResults({one,all,run,onPath,getTurn,tree,checkBranchVersion});
   const piAgent = createPiAgent({
     one,
@@ -402,6 +401,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     changed,
     shutdown,
   });
+  const appEdits = vaultEdits({transaction,canvas,piAgent,recordCanvasRun,one,viewer,modelQueue,resolveModel,checkConnection,fetcher,probe,changed,shutdown});
   function pathTo(chat, id, scope) {
     if (!id) return [];
     // A single round trip for the selected ancestors. UNION terminates on
@@ -867,6 +867,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'vaultEditRun') return appEdits.start(p);
     if (type === 'vaultEditStatus') return appEdits.status(p);
     if (type === 'vaultEditStop') return appEdits.stop(p);
+    if (type === 'vaultEditApply') {
+      const saved=appEdits.apply(p);
+      tasks.revokeInvalid();
+      piAgent.revokeInvalid();
+      return saved;
+    }
     if (type === 'vaultEditClear') return appEdits.clear(p);
     if (type === 'vaultReply') return viewer.snapshot({ ticket: p.ticket, appId: p.appId, room: p.room, version: p.version, chat: p.chat });
     if (type === 'vaultRevoke') return viewer.revoke(p.ticket);
@@ -1399,13 +1405,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       return saved;
     },
     readRawFile: (name) => files.readRaw(name),
-    vaultEditPreview(appId, room) {
-      const st = appEdits.status({ appId, room });
-      if (st.status !== 'done' || !st.html) return null;
-      const appRow = canvas.getVaultApp(appId, room);
-      if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
-      return { room: appRow.room, html: st.html, state: appRow.state };
-    },
+    vaultEditPreview: p=>appEdits.preview(p),
     piCanvasPreview: piAgent.canvases.preview,
     piProposalPreview: (proposalId) => piAgent.previewProposal(proposalId),
     piProposalAsset: (proposalId, filePath) => piAgent.previewProposalAsset(proposalId, filePath),

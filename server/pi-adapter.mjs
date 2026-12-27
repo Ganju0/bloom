@@ -80,6 +80,7 @@ export async function runPiAgentTurn({
   maxToolRounds = 6,
 }) {
   let toolRounds = 0;
+  let toolLimitReached = false;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   const toolLog = [];
@@ -160,6 +161,7 @@ export async function runPiAgentTurn({
           content.push({ type: 'text', text });
         }
         const toolCalls = Array.isArray(res.toolCalls) ? res.toolCalls : [];
+        if (toolCalls.length && toolRounds >= maxToolRounds) toolLimitReached = true;
         if (toolCalls.length && toolRounds < maxToolRounds) {
           toolRounds++;
           for (let i = 0; i < toolCalls.length; i++) {
@@ -311,6 +313,7 @@ export async function runPiAgentTurn({
     return {
       text: finalText,
       toolLog,
+      toolLimitReached,
       inputTokens: totalInputTokens || null,
       outputTokens: totalOutputTokens || null,
     };

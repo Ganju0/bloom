@@ -146,6 +146,25 @@ const BUNDLE_EXT_MIMES = {
   '.gif': 'image/gif',
 };
 
+// Use the same paths in live windows, Pi proposals and sandboxed edit previews.
+export function bundleUrls(html,paths,prefix) {
+  const files=new Set(paths);
+  if (!files.size) return html;
+  return String(html||'').replace(/\b(src|href)\s*=\s*("([^"]+)"|'([^']+)')/gi,
+    (match,attr,quoted,dq,sq)=>{
+      const path=normalizeBundlePath((dq??sq).replace(/^\.\//,''));
+      if (!path || !files.has(path)) return match;
+      return attr+'='+quoted[0]+prefix+path.split('/').map(encodeURIComponent).join('/')+quoted[0];
+    });
+}
+
+export function changedBundleFiles(before, after) {
+  return [...after].filter(([path, file]) => {
+    const prev = before.get(path);
+    return !prev || prev.mime !== file.mime || !prev.content.equals(file.content);
+  }).map(([path]) => path);
+}
+
 export function normalizeBundlePath(raw) {
   const s = String(raw || '').trim();
   if (!s || s.length > 120) return null;
@@ -212,6 +231,12 @@ function summarizeState(stateJson) {
 }
 
 export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranchVersion }) {
+  function loadBundleFilesMap(appId) {
+    if (!appId) return new Map();
+    const files = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path', appId);
+    return new Map(files.map(row => [row.path, {mime: row.mime, content: Buffer.from(row.content)}]));
+  }
+
   function snapshotVaultAppFiles(appId) {
     const rows = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', appId);
     return {count:rows.length,json:JSON.stringify(
@@ -1350,20 +1375,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
 
   function rewriteBundleHtml(appId, html) {
     const files = all('SELECT path FROM vault_app_files WHERE app_id=?', appId);
-    if (!files.length) return html;
-    const fileSet = new Set(files.map((f) => f.path));
-    return String(html || '').replace(
-      /\b(src|href)=("([^"]+)"|'([^']+)')/gi,
-      (match, attr, _quoted, dq, sq) => {
-        const rawVal = dq !== undefined ? dq : sq;
-        const cleaned = normalizeBundlePath(rawVal.replace(/^\.\//, ''));
-        if (!cleaned || !fileSet.has(cleaned)) return match;
-        const quote = dq !== undefined ? '"' : "'";
-        const encodedPath = cleaned.split('/').map(encodeURIComponent).join('/');
-        const rewritten = `/vault-app-asset/${encodeURIComponent(appId)}/${encodedPath}`;
-        return `${attr}=${quote}${rewritten}${quote}`;
-      },
-    );
+    return bundleUrls(html,files.map(f=>f.path),'/vault-app-asset/'+encodeURIComponent(appId)+'/');
   }
 
   function getVaultAppFile(appId, rawPath) {
@@ -1586,6 +1598,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     linkWorldSave,
     forkVaultApp,
     listVaultAppFiles,
+    loadBundleFilesMap,
     getVaultAppFile,
     rewriteBundleHtml,
     putVaultAppFile,

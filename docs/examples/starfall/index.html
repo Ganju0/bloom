@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#0c1731">
+  <title>Starfall</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="stage" aria-hidden="true">
+  <svg id="coast" viewBox="-1200 0 2400 940" preserveAspectRatio="xMidYMin slice">
+    <defs>
+      <linearGradient id="dawn" x2="0" y2="1">
+        <stop stop-color="#0a1438"/><stop offset=".28" stop-color="#154471"/>
+        <stop offset=".53" stop-color="#2994a7"/><stop offset=".71" stop-color="#97d5c6"/>
+        <stop offset=".89" stop-color="#fcbe98"/><stop offset="1" stop-color="#f58282"/>
+      </linearGradient>
+      <linearGradient id="water" x2="0" y2="1">
+        <stop stop-color="#e0b3a3"/><stop offset=".2" stop-color="#4d869c"/>
+        <stop offset=".64" stop-color="#1e4e74"/><stop offset="1" stop-color="#172243"/>
+      </linearGradient>
+      <linearGradient id="clouds" x2="0" y2="1">
+        <stop stop-color="#ffe6ae"/><stop offset=".23" stop-color="#ffb08b"/><stop offset=".8" stop-color="#bc7399"/>
+      </linearGradient>
+      <radialGradient id="glint">
+        <stop stop-color="#fffad2"/><stop offset=".24" stop-color="#ffc17a" stop-opacity=".7"/>
+        <stop offset="1" stop-color="#ff9657" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="trail" x2="1" y2="0">
+        <stop stop-color="#fff6c9"/><stop offset="1" stop-color="#8cfffb" stop-opacity="0"/>
+      </linearGradient>
+      <path id="spark" d="M0-14Q1-1 9 0 1 1 0 14-1 1-9 0-1-1 0-14" fill="#fffbd7"/>
+      <pattern id="stars" width="372" height="244" patternUnits="userSpaceOnUse">
+        <path d="M2 7h.2m46 84h1m19 11h.1m102 35h.1m105-40h.1m8-19h1m38 97h.2m-36 20h.2m-193-2h.2M28 178h.1M202 34h.1M194 68h.1M78 12h.2M224 200h.2M88 173h1M232 75h.3M334 135h.4M256 48h.2M118 178h.2M346 52h.1M55 226h.2M138 60h.2M120 89h.1M304 20h.2M250 218h.2M370 30h.1" stroke="#b4f7ff" stroke-width="1.8" stroke-linecap="round"/>
+        <use href="#spark" transform="translate(91 44) scale(.5)"/><use href="#spark" transform="translate(240 145) scale(.3)"/>
+      </pattern>
+      <pattern id="ripples" width="220" height="65" patternUnits="userSpaceOnUse">
+        <path fill="#ffe3bd" d="M4 6l73 2-32 2zM105 22l103-4-50 5zM67 46l38 1-10 2zM148 63l36-4 24 2zM16 29l40-2 3 2zM5 54l34 2-6 1z"/>
+      </pattern>
+      <g id="comet">
+        <path d="M0 0L312-170 5 3Z" fill="url(#trail)"/>
+        <circle r="25" fill="url(#glint)"/><use href="#spark"/>
+      </g>
+      <g id="spire">
+        <path d="M-12 0v-65l-5-5v-6h4v-25h-5q15-16 17-58h2q2 42 17 58h-5v25h4v6l-5 5V0"/>
+        <path d="M-8-80v-11q2-7 4 0v11zm6 0v-13q2-7 4 0v13zm6 0v-11q2-7 4 0v11zM-6-46v-10h3v10zm8 18v-10h3v10z" fill="#ffcf84"/>
+        <path d="M-16-73H16M-12-101H15" stroke="#ffbf98" opacity=".7"/>
+        <path d="M1-154q6-7 22 0-14-3-22 6" fill="#dc6379"/>
+      </g>
+      <g id="citadel">
+        <use href="#spire" transform="translate(-49 -10) scale(.8)"/>
+        <path d="M-97 3v-35l29-18 20 5 43-53 22 12L58-48l24 2 18 49z"/>
+        <use href="#spire" transform="translate(-6) scale(1.42)"/>
+        <use href="#spire" transform="translate(30) scale(.7)"/>
+        <use href="#spire" transform="translate(58) scale(1.1)"/>
+        <path fill="#ffb16a" d="M-65-13v-10h3v10zm8 1v-9h3v9zm24-34v-10h4v10zm-1 27v-9h3v9zm63 1v-8h3v8zm8 0v-8h3v8z"/>
+      </g>
+    </defs>
+    <path d="M-1200 0h2400v598h-2400z" fill="url(#dawn)"/>
+    <path d="M-1200 0h2400v440h-2400z" fill="url(#stars)"/>
+    <g class="twinkle">
+      <use href="#spark" x="-242" y="137"/><use href="#spark" x="211" y="187"/><use href="#spark" x="-490" y="214"/>
+      <use href="#spark" x="291" y="330"/><use href="#spark" x="516" y="89"/>
+    </g>
+    <use href="#comet" x="-323" y="292"/>
+    <use href="#comet" transform="translate(188 262) scale(.65)"/>
+    <use href="#comet" transform="translate(-221 190) scale(.44)"/>
+    <use href="#comet" transform="translate(478 334) scale(1.3)"/>
+    <use href="#comet" transform="translate(-682 356) scale(1.28)"/>
+    <path fill="#bfffe1" opacity=".32" d="M-984 302q348-37 764-232-252 158-764 232m1416-20q295-44 446-218-43 154-446 218"/>
+    <path fill="url(#clouds)" d="M-1200 342l503 91q21-12 57-5 23-23 100 0 30-38 105 8 45-14 120 31l128 23-228-15-172-15-613-53zm1384 97 123-19q42-30 87-20 45-43 101-28 53-57 123-42 57-81 143-59l439-109v200l-434-8-281 56zM53 519l231-19q49-44 85-24 20-9 35-3 49-44 113-14 58-21 83-2l98 18z"/>
+    <path fill="#ffe1b2" d="M-599 467l236 18 160 25-194-14zm777-93 155-24 124-5-107 12zM-786 340l220 24-145-7zm986 104 135-16-55 11z"/>
+    <path fill="#80638a" d="M-1200 344l336 74 78 71 63 12 35-12 75 29 43-11 87 39 79 5 52-22 88 38 112-18 95 18 158-45 129 12 71-42 24 5 116-50 90 22 129-52 155 20 295-140v327h-2400z"/>
+    <path d="M-1200 591h2400v360h-2400z" fill="url(#water)"/>
+    <path d="M-1200 594h2400v360h-2400z" fill="url(#ripples)" opacity=".42"/>
+    <g fill="#3a466d">
+      <use href="#citadel" transform="translate(-310 572) scale(.89)"/>
+      <use href="#citadel" transform="translate(354 565) scale(.61)"/>
+      <path d="M-1200 407l622 97 131 60 64-17 76 9 63 14 100 21h-1056zm1340 184 123-21 120-34 51 12 93-73 42-5 102-45 160 66 369-110v210z"/>
+    </g>
+    <g fill="#17274b">
+      <use href="#citadel" transform="translate(617 547) scale(1.37)"/>
+      <path d="M-1200 352l403 63 109 72 44-15 110 52 30-8 48 36 53 13 137 79-934 50zm1408 348 149-66 53-5 82-46 94-52 73-13 48-27 186-32 73-103 234-10v423z"/>
+      <path d="M-413 364q19-4 26 8 4-20 36-26-26 8-34 36zm-26 16q13-3 18 6 6-12 21-13-15 5-20 19zm751 67q17-7 24 1 7-11 18-12-15 9-17 19z"/>
+    </g>
+  </svg>
+  <!-- Liora, the keeper of Bellwater. Her expression changes with the scene. -->
+  <svg id="liora" viewBox="0 0 600 660">
+    <defs>
+      <linearGradient id="hair" x1="0" y1="0" x2=".25" y2="1">
+        <stop stop-color="#fff3dc"/><stop offset=".24" stop-color="#e0f3fa"/><stop offset=".54" stop-color="#a2c8df"/><stop offset="1" stop-color="#637ca9"/>
+      </linearGradient>
+      <linearGradient id="shadow" x2="0" y2="1">
+        <stop stop-color="#a1b7d9"/><stop offset=".54" stop-color="#606997"/><stop offset="1" stop-color="#1f3155"/>
+      </linearGradient>
+      <linearGradient id="gold" x1="0" x2=".86" y2="1">
+        <stop stop-color="#fff9bd"/><stop offset=".34" stop-color="#ffcd76"/><stop offset=".54" stop-color="#b96541"/>
+        <stop offset=".76" stop-color="#ffe497"/><stop offset="1" stop-color="#f39553"/>
+      </linearGradient>
+      <linearGradient id="cape" x1=".18" x2=".8" y2=".93">
+        <stop stop-color="#3ca8ad"/><stop offset=".36" stop-color="#175272"/><stop offset=".76" stop-color="#122848"/><stop offset="1" stop-color="#1d3d57"/>
+      </linearGradient>
+      <radialGradient id="skin" cx=".43" cy=".63" r=".54">
+        <stop stop-color="#ffe3c7"/><stop offset=".78" stop-color="#ffceac"/><stop offset="1" stop-color="#dd8b89"/>
+      </radialGradient>
+      <radialGradient id="blush">
+        <stop stop-color="#f77e77" stop-opacity=".74"/><stop offset="1" stop-color="#f6756f" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="iris" x2="0" y2="1">
+        <stop stop-color="#1b193f"/><stop offset=".52" stop-color="#15777d"/><stop offset="1" stop-color="#8bf1cc"/>
+      </linearGradient>
+      <g id="eye">
+        <path fill="#fff5df" d="M-26-6Q-5-22 17-7L25 4C10 18-21 20-26-6"/>
+        <ellipse rx="14.5" ry="16" fill="url(#iris)" stroke="#37263c" stroke-width="1.5"/>
+        <ellipse rx="6" ry="10" fill="#132944"/>
+        <path d="M-8 9q7 8 15 0" fill="none" stroke="#fdf9a4" stroke-width="2.5"/>
+        <path fill="#332137" d="M-24 4q0-7-15-17l14 3-8-10 15 7q26-14 44 15Q-3-22-24-4zm-1 3q6 9 15 10-10 1-15-10"/>
+      </g>
+      <g id="light">
+        <circle cx="-6" cy="-7" r="4.5" fill="#fff"/><circle cx="7" cy="4" r="2.3" fill="#fff"/>
+        <path d="M-28-3q16-19 43-7" stroke="#2d2234" stroke-width="3" fill="none"/>
+      </g>
+      <g id="drop">
+        <circle r="6" fill="url(#gold)"/><path d="M0 5v22" stroke="#ffdc89" stroke-width="2"/>
+        <path d="M0 17l10 15L0 53l-10-21z" fill="url(#gold)"/>
+        <path d="M0 23l5 9-5 14-5-14z" fill="#20c7c8"/><path d="M0 23v12l-5-3z" fill="#c7fffc"/>
+      </g>
+      <g id="seal">
+        <path fill="url(#gold)" d="M0-40L7-8 29 0 7 7 0 44-8 7-29 0-8-8z"/>
+        <path fill="#fffbd6" d="M0-26L3-4 19 0 3 3 0 22-3 3-18 0-3-4z"/>
+      </g>
+    </defs>
+    <g class="orbit">
+      <circle cx="292" cy="244" r="247" fill="url(#glint)" opacity=".5"/>
+      <g stroke="#ffdf90" fill="none">
+        <circle cx="292" cy="244" r="205" stroke-width="2"/>
+        <circle cx="292" cy="244" r="194" stroke-dasharray="1 9" stroke-width="5"/>
+        <circle cx="292" cy="244" r="230" stroke-dasharray="25 263 25 48"/>
+        <ellipse transform="rotate(-26 292 244)" cx="292" cy="244" rx="275" ry="101"/>
+      </g>
+      <use href="#seal" transform="translate(125 125) scale(.52)"/>
+      <use href="#seal" transform="translate(443 105) scale(.36)"/>
+      <use href="#seal" transform="translate(500 92) scale(.7)"/>
+    </g>
+    <g id="breeze">
+      <path fill="url(#hair)" d="M192 130C112 228 170 337 41 362c67 4 80-10 102-26-54 79-126 42-163 7 36 89 184 63 231 9l-65 93c99-62 150-47 209-15 171 90 222 6 253-66-83 80-126 29-154-15 93 89 159-53 228-2-63-81-122 18-181-16-66-37-33-187-124-230z"/>
+      <path fill="url(#shadow)" d="M188 179q-32 157-90 189 49-11 74-52-24 67-77 81 56-7 102-49l-22 98 228-19q81 61 134 14-68 16-94-56 37 26 78 11-73-24-96-182z"/>
+      <path fill="#fff3d7" d="M406 132c84 58 29 243 153 187-105 71-91-121-153-187m40 152c52 114 90 39 176 34-59-8-108 68-176-34M138 329Q72 385 23 339q30 55 115-10"/>
+      <path stroke="#fff3cb" stroke-width="1.6" fill="none" d="M375 99c102 39 55 199 170 195 43-2 82-61 123-37M181 148C105 240 216 379-10 325M429 270q85 205 218 37"/>
+    </g>
+    <path fill="#e29889" d="M242 270v67l-75 37 101 114 150-97-82-57-10-64z"/>
+    <path fill="#ffcbab" d="M242 331q54 2 86-56l8 64 64 30-122 72-90-80z"/>
+    <path d="M230 304l11 53 89 10 17-70q-64 50-117 7z" fill="#17253d" stroke="url(#gold)" stroke-width="4"/>
+    <path fill="#151932" d="M0 656l54-193q11-65 111-92l41-45q92 48 153-4l81 47 74 35 86 252z"/>
+    <path fill="url(#cape)" stroke="url(#gold)" stroke-width="3" d="M271 395C170 367 137 310 126 270c-33 9-21 83-12 99C15 399 43 461-30 541l-3 136h655L499 395l-75-26q21-54 0-84-44 80-153 110z"/>
+    <path fill="#0f2847" d="M113 366q57 72 152 45C149 428 76 379 33 540q15-75 19-94 9-42 61-80m176 41q108 13 157-28l69 41 39 97q-65-103-265-110"/>
+    <path fill="url(#gold)" d="M120 304q36 71 153 91 114-30 155-91-25 64-155 104-133-31-153-104"/>
+    <g stroke="url(#gold)" fill="none" stroke-width="2">
+      <path d="M117 357q39 49 156 57 119 5 157-54M274 418q-97 73-154 24-18-14-41-8m195-16q99 97 187 14"/>
+      <path d="M274 417q102 136 187 15" stroke-dasharray="1 8" stroke-width="4" stroke-linecap="round"/>
+    </g>
+    <path fill="#111b35" stroke="url(#gold)" stroke-width="5" d="M275 454L172 689h170z"/>
+    <g transform="translate(273 408)">
+      <circle r="29" fill="#16223f" stroke="url(#gold)" stroke-width="4"/>
+      <use href="#seal" transform="scale(1.48)"/><circle fill="#0b5364" r="15" stroke="url(#gold)" stroke-width="3"/>
+      <circle r="10" fill="#53e1cf"/><circle r="5" cx="-4" cy="-4" fill="white"/>
+    </g>
+    <g id="head">
+      <path fill="url(#hair)" d="M189 285C103 244 121 63 274 59c83-14 169 71 153 171l-50 107-69-122-93 108z"/>
+      <path fill="url(#shadow)" d="M164 220q16-116 135-129 122 12 112 136l-53 134-45-155-105 139z"/>
+      <path fill="url(#skin)" stroke="#a46671" stroke-width="2" d="M198 222l-88-30q21 48 65 66 24 13 23-36zm166-10 109-37q-40 70-86 76-7 6-23-39z"/>
+      <path fill="#b65b73" d="M180 229l-55-28 38 31-7-12zm217-11 59-32-43 38 13-18z"/>
+      <path d="M183 171q0-77 94-76c80-1 112 45 97 131-6 32-44 71-88 86q-9 3-19 0c-41-21-78-50-82-81z" fill="url(#skin)" stroke="#a5606a" stroke-width="2"/>
+      <path d="M187 195q36-3 63-29l-9 19q35-19 50-51 14 33 59 52l-27-33 56 53-13-76-86-45-88 41z" fill="#bb546a" opacity=".39"/>
+      <ellipse cx="214" cy="248" rx="32" ry="19" fill="url(#blush)"/>
+      <ellipse cx="339" cy="242" rx="34" ry="18" fill="url(#blush)"/>
+      <g stroke="#e58175" stroke-width="1.6" stroke-linecap="round">
+        <path d="M208 247l-3 4m10-5-3 4m10-5-3 4m119-10-4 5m11-6-4 5m11-6-4 5"/>
+      </g>
+      <path d="M267 251l5-19-1 15 6 4z" fill="#dc8078"/><path d="M270 244l2 1" stroke="#fffbea" stroke-width="3"/>
+      <path fill="#df8275" d="M267 287q7 3 19-2-9 9-19 2"/>
+      <g class="expression curious">
+        <path d="M260 276q15 4 35-3-12 10-35 3" fill="#783849"/>
+        <path d="M199 198q20-20 55-7-29-6-55 7m99-12q35-17 58 3-23-13-58-3" fill="#79475b"/>
+      </g>
+      <g class="expression hopeful">
+        <path d="M253 269q25 13 49-5-20 36-49 5" fill="#943e53"/>
+        <path d="M262 274q18 4 32-4-14 13-32 4" fill="#fff4df"/>
+        <path d="M194 191q31-30 60-4-33-16-60 4m104-9q31-23 62 0-34-14-62 0" fill="#79475b"/>
+      </g>
+      <g class="expression worried">
+        <path d="M266 281q10-18 22-3-5 6-22 3" fill="#873c51"/>
+        <path d="M193 198q32-3 61-22-12 20-61 22m105-26q36 17 61 17-39 4-61-17" fill="#79475b"/>
+      </g>
+      <g id="eyes">
+        <g transform="translate(228 220) rotate(4) scale(.92)">
+          <use href="#eye"/><use href="#light"/>
+        </g>
+        <g transform="translate(322 215) rotate(-6)">
+          <use href="#eye" transform="scale(-1 1)"/>
+          <circle cx="-6" cy="-7" r="4.5" fill="#fff"/><circle cx="7" cy="4" r="2.3" fill="#fff"/>
+        </g>
+      </g>
+      <path d="M267 178l9-16 9 16-9 18z" fill="url(#gold)"/>
+      <path d="M272 178l4-8 4 8-4 8z" fill="#0d9c9c"/>
+      <path fill="url(#hair)" d="M201 149c-11 45-24 112 12 162 35 51 8 87-27 86 18-13 12-28-3-47 13 36-29 60-61 49 35-3 55-27 26-65-22-26-21-79 6-107z"/>
+      <path fill="#7e97bf" d="M196 154c-33 92-10 128 9 166q27 45-5 67c18-30-20-61-34-91 7 39 27 59-2 87 37-48-54-64-13-146z"/>
+      <path fill="#fdf2db" d="M184 154c-19 78-80 152-28 188-37-38 26-103 28-188M190 267q70 100-1 131 53-7 42-58z"/>
+      <path fill="url(#hair)" d="M360 127c-9 115 47 105 11 161-56 85-25 155 88 146-49-21-74-31-46-80q60-80 6-132-14-64-59-95"/>
+      <path d="M382 223c12 61-59 108-25 161-6-31 14-39 28-61-38 99 65 114 96 99-78-2-67-51-47-89 14-30 6-85-28-106q61 82-2 116 6-52 1-91z" fill="#93accb"/>
+      <path d="M399 304c-63 80 1 122 52 128q-54-21-59-59 19 47 91 38-112-9-58-100 32-75-40-117 61 73 23 107c10-33-6-47-9-53z" fill="#e5f5f7"/>
+      <path fill="url(#hair)" d="M304 72q-9-22-47-19c-100 5-137 91-116 184l-37 34c44-11 64-53 80-79-15 88 63 133 41 175 39-39-41-120-23-168 25-8 44-21 57-44l-12 22q39-18 51-66c-8 36 32 61 62 70l-16-24c28 54 94 72 102 110 18-73-44-207-142-195"/>
+      <path d="M288 72q-25-45-114 25 56-40 114-25m13 10q64-29 116 58-62-58-116-58m-8 14Q226 100 192 182q51-73 101-86m18 1q19 43 47 57-28-31-47-57m55 44 52 77-38-48" fill="#fff9e3"/>
+      <path d="M294 109q-18 47-62 65l24-25q-28 19-60 26-10 47 12 88-29-36-23-100 48-6 95-54-31 35-63 55 42-15 76-55M162 213c2-63 44-110 93-125-51 8-103 55-93 125m138-109q8 48 51 66-34-21-51-66m29-12q75 42 95 118-22-94-95-118" fill="#9ab4d3"/>
+      <path fill="none" stroke="#ffeed7" stroke-width="2" d="M183 98q72-86 125-30 8-30 59-20M160 157Q133 259 68 236M354 149q76 25 100 94M364 279q-93 117 37 156"/>
+      <g fill="none" stroke="url(#gold)" stroke-width="3">
+        <path d="M152 170q77-9 123-66 48 42 128 48M164 169q24 44 111-43 69 64 125 27"/>
+        <circle cx="389" cy="156" r="26"/>
+      </g>
+      <use href="#seal" transform="translate(275 111) scale(.57)"/>
+      <use href="#seal" transform="translate(389 155) scale(1.1)"/>
+      <use href="#seal" transform="translate(154 169) scale(.61)"/>
+      <use href="#drop" transform="translate(173 246) rotate(4)"/>
+      <g id="earring"><use href="#drop" transform="translate(395 236) scale(1.3)"/></g>
+    </g>
+    <g class="twinkle">
+      <use href="#seal" transform="translate(113 342) scale(.3)"/>
+      <use href="#seal" transform="translate(512 292) scale(.27)"/>
+      <use href="#seal" transform="translate(59 388) scale(.48)"/>
+      <use href="#seal" transform="translate(489 432) scale(.6)"/>
+    </g>
+  </svg>
+</div>
+
+<header>
+  <h1><svg viewBox="0 0 56 24" aria-hidden="true"><path fill="currentColor" id="wings" d="M0 12l30-1 2-4 2 4h6l4-11 3 10 9 2-9 2-3 10-4-11h-6l-2 4-2-4z"/></svg>Starfall<svg viewBox="0 0 56 24" aria-hidden="true"><use href="#wings"/></svg></h1>
+  <button id="journal" aria-label="Story so far" title="Story so far" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6Q8 3 2 4v15q5-1 10 2 5-3 10-2V4q-6-1-10 2zm0 0v15"/></svg>
+  </button>
+</header>
+<main>
+  <div class="name"><h2>Liora</h2><span></span><small>Bellwater</small></div>
+  <div id="dialogue" tabindex="0" role="region" aria-live="polite" aria-label="Liora’s dialogue"></div>
+  <div id="status" role="status"></div>
+  <div id="answers">
+    <button id="first">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9zM4 3v3m-1.5-1.5h3M20 18v3m-1.5-1.5h3"/></svg>
+      <span></span>
+      <svg class="next" viewBox="0 0 24 24" aria-hidden="true"><path id="arrow" d="M9 6l6 6-6 6"/></svg>
+    </button>
+    <button id="second">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17V6l11-3v12M9 10l11-3"/><ellipse cx="6" cy="18" rx="3" ry="2.5"/><ellipse cx="17" cy="16" rx="3" ry="2.5"/></svg>
+      <span></span>
+      <svg class="next" viewBox="0 0 24 24" aria-hidden="true"><use href="#arrow"/></svg>
+    </button>
+  </div>
+  <form>
+    <input id="line" type="text" maxlength="600" autocomplete="off" placeholder="Say something to Liora…" aria-label="Your own reply" enterkeyhint="send">
+    <button id="send" type="submit" aria-label="Send" disabled>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10 21 3l-7 18-3-8-8-3zm8 3L21 3"/></svg>
+    </button>
+  </form>
+</main>
+<dialog aria-labelledby="story">
+  <div class="name">
+    <h2 id="story">Story so far</h2>
+    <button id="close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M5 19 19 5"/></svg></button>
+  </div>
+  <div id="log" tabindex="0"></div>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

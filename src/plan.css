@@ -320,3 +320,34 @@ main.phone[data-ios-inputs='true'] .planFiles select {
     display: none;
   }
 }
+
+.planLab {
+  padding: 16px clamp(14px, 4cqi, 34px) 26px;
+  overflow: auto;
+  line-height: 1.5;
+  flex: 1;
+}
+.planLab :is(h2,h3,p) { margin: 0; }
+.planLab h2 { font-size: 23px; }
+.planLab h3 { font-size: 17px; }
+.planLab p { font-size: 13px; margin: 4px 0 12px; max-width: 66ch; }
+.planLab article, .planLab .labNote {
+  border-top: 1px solid var(--plan-line);
+  padding: 16px 0;
+}
+.planLab article { display: flex; align-items: center; gap: 16px; }
+.planLab article > div { min-width: 0; flex: 1; }
+.planLab img {
+  border-radius: 10px;
+  width: min(32%, 120px);
+  height: auto;
+  box-shadow: 0 2px 14px #0003;
+}
+.planLab button { min-height: 44px; width: 100%; white-space: normal; color: var(--plan-ink); }
+@container planner (min-width: 610px) {
+  .planLab > .labApps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
+  .planLab article { flex-direction: column; align-items: stretch; }
+  .planLab img { width: min(100%, 162px); margin: 0 auto; }
+  .planLab article > div { display: flex; flex-direction: column; }
+  .planLab button { margin-top: auto; }
+}

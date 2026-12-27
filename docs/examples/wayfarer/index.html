@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wayfarer</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header>
+  <svg class="coast" viewBox="0 0 1620 270" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#334d6b"/><stop offset=".43" stop-color="#bc797d"/><stop offset=".73" stop-color="#ffaf75"/><stop offset="1" stop-color="#ffdf98"/>
+      </linearGradient>
+      <linearGradient id="sea" x2=".08" y2="1">
+        <stop stop-color="#93bebb"/><stop offset=".22" stop-color="#487e89"/><stop offset="1" stop-color="#0e202c"/>
+      </linearGradient>
+      <radialGradient id="glow">
+        <stop stop-color="#fff3ab"/><stop offset=".48" stop-color="#ffba66" stop-opacity=".64"/><stop offset="1" stop-color="#ffab61" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="edge">
+        <stop stop-color="#0d1d29"/><stop offset=".32" stop-color="#0d1d29" stop-opacity=".82"/><stop offset=".62" stop-color="#0d1d29" stop-opacity="0"/>
+        <stop offset=".75" stop-color="#0d1d29" stop-opacity="0"/><stop offset=".93" stop-color="#0d1d29" stop-opacity=".85"/><stop offset="1" stop-color="#0d1d29"/>
+      </linearGradient>
+      <linearGradient id="fade" x2="0" y2="1">
+        <stop stop-color="#0d1d29" stop-opacity="0"/><stop offset="1" stop-color="#0d1d29"/>
+      </linearGradient>
+      <path id="fir" d="M0 0v-6h-12l8-6-5 1 5-6h-5l6-8-2 1 4-16 3 14 4 3-3 1 6 7-4-1 6 7-4-2 5 5H2v6Z"/>
+      <pattern id="ripples" width="162" height="28" patternUnits="userSpaceOnUse">
+        <path fill="#f8f6cf" d="M3 2l56-1-17 2ZM82 22l74-1-53 2ZM42 11l57-2-3 2ZM15 24l24-2-9 2ZM112 4h23l-13 2Z"/>
+      </pattern>
+    </defs>
+    <path fill="url(#sky)" d="M0 0h1620v165H0Z"/>
+    <circle cx="1020" cy="113" r="175" fill="url(#glow)"/>
+    <circle cx="1020" cy="113" r="51" fill="#fff4bc"/>
+    <path fill="#f9b681" d="M740 83l136-13 21 1 29-8 37 4 26-2 51 4-112 3-48 7ZM889 111l47-2 24-6 16 4 40 1-33 4ZM1022 93l70-8 22-6 32 3 55-11 66 11-135 8Z"/>
+    <path fill="#ffd096" d="M1027 131l148-8-57 9ZM591 107l94-8 30-18 54 8 35-5 51 17 56 3ZM833 52l46-6 44 1-56 3Z"/>
+    <path fill="#495571" d="M249 37l326-14 118 19 69-6 38 12 35-4 63 16-116-3-82 13-148-12ZM1320 11l-98 8-56 22-39-5-95 16 167-3 60 4Z"/>
+    <path stroke="#293546" fill="none" stroke-width="3.5" stroke-linecap="round" d="M926 82q12-2 18 6 2-10 12-13m-64 22q8-1 13 5 3-8 9-9m42-39q6-2 12 4 1-6 6-9"/>
+    <path fill="#ae6971" d="M0 119h766l89-16 28 14 23 2 37 18 14-4 53 24 33-8 38-21 20-6 64 28 44-14h415v32H0Z"/>
+    <path fill="#635e76" d="M0 40h704l78 56 55 7 56 33 16 1 26 15 45 11 31 1 86-15 22-12 43 8 93-44h368v64H0Z"/>
+    <path fill="url(#sea)" d="M0 164h1620v106H0Z"/>
+    <path fill="url(#ripples)" opacity=".23" d="M0 164h1620v106H0Z"/>
+    <path fill="#ffd08f" d="M965 165h99l-47 6 23 5-35 5 20 6-19 8-39-2 28-8-25-6 34-7Z"/>
+    <path fill="#fff1b0" d="M968 166h92l-75 3Zm14 8 70-2-51 5Zm-18 12 81-3-38 5Zm-58 25 85-3-32 5Zm21-9 117-4-69 6Zm-81 26 81-4-20 4Z"/>
+    <path fill="#355367" d="M0 54h723l43 22 25 25 32 5 23 20 39 16 16 22 47 10-96 2-26 11H0Z"/>
+    <g transform="translate(943 181)" fill="#243e50">
+      <path d="M-18 0h40L12 7h-19ZM0 0v-40h2V0ZM6-35L22-5 5-3Z"/>
+      <path d="M-3-34Q-4-15-20-5H-3Z" fill="#fff1ca"/>
+      <path d="M-1-40l-13 2 13 3Z" fill="#ba544c"/>
+    </g>
+    <path fill="#243946" d="M1022 188l14-14 37-7 15-30 39-9 38 4 37-17 102-3 218 11v73h-379Z"/>
+    <path fill="#ab7667" d="M1038 173l34-9 13-25 32-7-27 13-6 16 32-12-40 21Z"/>
+    <g fill="#182c37">
+      <use href="#fir" transform="translate(1172 140) scale(.8)"/>
+      <use href="#fir" transform="translate(1190 125) scale(1.1)"/>
+      <use href="#fir" transform="translate(1210 136) scale(1.6)"/>
+      <use href="#fir" transform="translate(1244 121) scale(2.2)"/>
+      <path d="M1094 136l9-65h27l11 64Z"/>
+      <path d="M1099 78h18l-4 56-22 3Z" fill="#ffdd9d"/>
+      <path d="M1097 96l34-1 2 11-38 3Z" fill="#b95142"/>
+      <path d="M1103 91v-9h4v9Zm-3 44v-14q4-10 9-1v14Zm-9-68h46v5l-8 7h-29l-9-8Zm9 0V51h29v16Zm-4-16 17-11v-9h3v9l16 11Z"/>
+      <path d="M1097 49l16-9-5 9Zm19-17 26-7-7 7 5 3-24 2Z" fill="#d36243"/>
+      <path fill="#ffd889" d="M1103 53h6v12h-6Zm9 0h6v12h-6Zm9 0h4v12h-4Z"/>
+      <path d="M1092 67V60h43v7" stroke="#182c37" stroke-width="2" fill="none"/>
+      <path d="M1129 135v-21l14-15h20l15 15v20Z"/>
+      <path d="M1124 115l18-15 14 15v18l-32 1Z" fill="#e6af6f"/>
+      <path d="M1120 116l19-20h27l15 18h-24l-16-13-16 15Z" fill="#973e38"/>
+      <path d="M1131 134v-14h7v14Zm12-14h6v7h-6Z"/>
+    </g>
+    <path fill="#142b38" d="M0 20h551l231 105 35 13 44 53 29 6 41 41 166-4 153-50 183-114h187v200H0Z"/>
+    <path fill="#0d1d29" d="M0 60h599l92 56 29 48 97 47 26 2 39 29 92-1 22-11 96-37 83-15 36-41 107-6 72-68h230v210H0Z"/>
+    <g fill="#0d1d29">
+      <use href="#fir" transform="translate(780 190) scale(2.6)"/>
+      <use href="#fir" transform="translate(826 212) scale(1.8)"/>
+      <use href="#fir" transform="translate(1156 191) scale(1.4)"/>
+      <use href="#fir" transform="translate(1190 184) scale(2.7)"/>
+      <use href="#fir" transform="translate(1234 190) scale(3.9)"/>
+      <use href="#fir" transform="translate(1300 185) scale(5)"/>
+    </g>
+    <path fill="url(#edge)" d="M0 0h1620v270H0Z"/>
+    <path fill="url(#fade)" d="M0 190h1620v80H0Z"/>
+  </svg>
+  <div class="brand">
+    <h1>Wayfarer</h1>
+    <div class="place">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1l2 8 8 3-8 2-2 9-2-9-8-2 8-3Z" fill="currentColor"/><circle cx="12" cy="12" r="8"/></svg>
+      Cape Orin
+    </div>
+  </div>
+</header>
+<main>
+  <section aria-labelledby="heading">
+    <div class="row">
+      <h2 id="heading">Satchel <span id="total"></span></h2>
+      <button id="open" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Add item</button>
+    </div>
+    <nav aria-label="Filter items">
+      <button>All</button><button>Gear</button><button>Supplies</button><button>Relics</button><button>Equipped</button>
+    </nav>
+    <div id="grid" role="group" aria-label="Items"></div>
+    <p id="empty"></p>
+    <div class="row" id="removed" hidden>
+      <span role="status" id="notice"></span>
+      <button id="undo">Undo</button>
+    </div>
+  </section>
+  <section aria-labelledby="itemName" id="details" hidden>
+    <div class="intro">
+      <div id="emblem" aria-hidden="true"></div>
+      <div>
+        <div id="kind" aria-live="polite"></div>
+        <h2 id="itemName" aria-live="polite"></h2>
+      </div>
+    </div>
+    <p id="description"></p>
+    <div class="controls">
+      <span id="stackLabel">Quantity</span>
+      <div class="stepper" role="group" aria-label="Quantity">
+        <button id="minus" aria-label="Decrease quantity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+        <output id="quantity" aria-label="Quantity"></output>
+        <button id="plus" aria-label="Increase quantity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg></button>
+      </div>
+      <button id="equip" class="primary"></button>
+    </div>
+    <p id="swap"></p>
+    <button id="share" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L9 15m10-1v6H4V5h6"/></svg>
+      Share with Darkroom
+    </button>
+  </section>
+  <p id="link" hidden></p>
+  <p id="problem" role="alert"></p>
+</main>
+<dialog aria-labelledby="title">
+  <form id="add">
+    <h2 id="title">Add item</h2>
+    <label>Name <input id="name" autocomplete="off" required maxlength="48" autofocus></label>
+    <div class="fields">
+      <label>Quantity <input type="number" id="count" inputmode="numeric" min="1" max="999" value="1" required></label>
+      <label>Type <select id="type">
+        <option value="Relics">Relic</option><option value="Supplies">Supply</option>
+        <option>Hand</option><option>Cloak</option><option>Charm</option>
+      </select></label>
+    </div>
+    <label>Description (optional)<textarea id="notes" rows="2" maxlength="240"></textarea></label>
+    <p role="alert" id="formError"></p>
+    <div class="row">
+      <button type="button" id="cancel">Cancel</button>
+      <button class="primary">Add to satchel</button>
+    </div>
+  </form>
+</dialog>
+<script src="app.js"></script>
+</body>
+</html>

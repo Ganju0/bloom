@@ -6,7 +6,7 @@ const uid=()=>Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toStrin
 export const liveClient=uid();
 type Surface={
   kind:'app'|'canvas'; id:string; room:string; version:string|number; title:string;
-  flush?:()=>Promise<void>; chat?:string; leaf?:string|null; enabled:boolean; branchLinked?:boolean;
+  onIssue?:(kind:string)=>void; flush?:()=>Promise<void>; chat?:string; leaf?:string|null; enabled:boolean; branchLinked?:boolean;
 };
 type Action={name:string;description:string};
 type Frame={
@@ -57,7 +57,10 @@ export function useLiveFrame(ref:RefObject<HTMLIFrameElement|null>,scope:Surface
           typeof a.description==='string' && a.description.length<=160).map(({name,description})=>({name,description}));
       } else if(type==='bloom:canvas-issue' && canvasIssues.includes(kind)) {
         frame.issue=kind;
-        if (frame.scope.enabled) record('reported error',frame.instance);
+        if (frame.scope.enabled) {
+          frame.scope.onIssue?.(kind);
+          record('reported error',frame.instance);
+        }
       } else if(type==='bloom:expose' && frame.scope.enabled && element.ownerDocument.activeElement===element) {
         record(value===null?'cleared selection':'selection changed',frame.instance);
       }

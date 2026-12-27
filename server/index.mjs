@@ -1,7 +1,7 @@
 import { canvasIssueBridge } from './canvas-issues.mjs';
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
-import { canvasBridge, extractCanvasHtml } from './canvas.mjs';
+import { bundleUrls, canvasBridge, extractCanvasHtml } from './canvas.mjs';
 import { deviceDiagnostics, devicePulse } from './device-diagnostics.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
@@ -419,10 +419,26 @@ else ready();
         res.end(file.content);
         return;
       }
-      if (path === '/vault-edit-preview') {
-        const preview = core.vaultEditPreview(id, url.searchParams.get('room') || '');
-        if (!preview) return json({ error: 'Edit preview unavailable.' }, 404);
-        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null));
+      if (path === '/vault-edit-preview' || path.startsWith('/vault-edit-asset/')) {
+        const asset = path.startsWith('/vault-edit-asset/');
+        const [appId,room,v,editId,...parts]=asset ? path.slice('/vault-edit-asset/'.length).split('/')
+          : [id,url.searchParams.get('room'),url.searchParams.get('v'),url.searchParams.get('edit')];
+        const preview=core.vaultEditPreview({appId,room,version:Number(v),editId});
+        if (!preview) return json({ error:'Edit preview unavailable.' },404);
+        if (asset) {
+          let file;
+          try { file=preview.files.get(parts.map(decodeURIComponent).join('/')); } catch {}
+          if (!file) return json({error:'Preview file unavailable.'},404);
+          res.writeHead(200,{'Content-Type':file.mime,'Cache-Control':'no-store',
+            'X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});
+          return res.end(file.content);
+        }
+        // The viewer has no listening host here. Preview clicks cannot send
+        // messages, change real saves, request tools or share app selections.
+        const prefix='/vault-edit-asset/'+[appId,room,v,editId].join('/')+'/';
+        const ready=`<script>addEventListener('load',()=>setTimeout(()=>parent.postMessage({type:'bloom:preview-ready'},'*'),260),{once:true})</script>`;
+        return renderCanvas(preview.room,bundleUrls(preview.html,preview.files.keys(),prefix),
+          canvasBridge(null,null,null)+canvasIssueBridge+viewerBridge(0)+ready,'',prefix);
       }
       if (path === '/pi-canvas') {
         const preview = core.piCanvasPreview(id, Number(url.searchParams.get('revision')));
@@ -441,7 +457,7 @@ else ready();
           preview.hasAssets && id && /^[\w-]+$/.test(id)
             ? '/pi-proposal-asset/' + encodeURIComponent(id) + '/'
             : '';
-        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null), '', propAssetPrefix);
+        return renderCanvas(preview.room, preview.html, canvasBridge(preview.state, null, null)+viewerBridge(0), '', propAssetPrefix);
       }
       if (path.startsWith('/pi-proposal-asset/')) {
         const rest = path.slice('/pi-proposal-asset/'.length);
@@ -569,6 +585,7 @@ else ready();
       const mime = {
         '.html': 'text/html; charset=utf-8',
         '.svg': 'image/svg+xml',
+        '.jpg': 'image/jpeg',
         '.css': 'text/css',
         '.js': 'text/javascript',
         '.txt': 'text/plain',

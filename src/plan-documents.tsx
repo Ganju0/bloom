@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { api } from './api';
+import { api, type Room } from './api';
 import { Btn } from './ui';
 
 type DocumentInfo = { id: string; name: string; modified: number; upload: boolean };
@@ -51,7 +51,63 @@ function Report({ id, title }: { id: string; title: string }) {
   return <iframe title={title} sandbox="" referrerPolicy="no-referrer" srcDoc={html} />;
 }
 
-export function PlanDocuments({ children }: { children: ReactNode }) {
+export type LabProps = { room: Room; refresh: () => Promise<unknown>; launch: (id: string) => void };
+
+const examples = [
+  ['Wayfarer', 'Keep the satchel open. Ask “Add two Moon Pearls”. Select a treasure and share it with Darkroom.'],
+  ['Darkroom', 'Accept a shared subject or type one. Pick a look, refine with a model and save the prompt.'],
+  ['Starfall', 'Choose a line or write your own. Watch Liora answer in the scene. Open the journal to revisit your choices.'],
+];
+
+function AppLab({room, refresh, launch}: LabProps) {
+  const demo = document.documentElement.hasAttribute('data-demo');
+  const [pending, setPending] = useState('');
+  const [error, setError] = useState('');
+  async function install(title: string) {
+    if (pending) return;
+    setPending(title);
+    setError('');
+    try {
+      await api('vaultBundleImport', { room: room.id, example: title.toLowerCase() });
+      await refresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Check this room’s apps before trying again.');
+    } finally {
+      setPending('');
+    }
+  }
+  return <section className="planLab" aria-label="Web App lab">
+    <div className="labIntro">
+      <h2>Web App lab</h2>
+      {demo ? <p>Shared demo · Responses are scripted. Use sample data. Try the full installation to edit an app with a model.</p>
+        : <p>Try these apps in <strong>{room.card.name}</strong>. Installing adds a copy to Home.
+          Existing apps with the same name stay as they are.</p>}
+    </div>
+    <div className="labApps">
+      {examples.map(([title, description]) => {
+        const app = room.vaultApps?.find(a => a.title === title);
+        return <article key={title}>
+          <img width="390" height="800" src={'/sample-' + title.toLowerCase() + '.jpg'} alt="" />
+          <div>
+            <h3>{title}</h3>
+            <p>{description}</p>
+            <button disabled={!!pending} onClick={() => app ? launch(app.id) : void install(title)}>
+              {pending === title ? 'Installing…' : (app ? 'Open ' : 'Install ') + title}
+            </button>
+          </div>
+        </article>;
+      })}
+    </div>
+    {error && <p role="alert">{error}</p>}
+    {!demo && <div className="labNote">
+      <h3>Try changing an app</h3>
+      <p>In Wayfarer, open App menu → Edit app. Try “Give only the item named Moon Pearl its own icon”. Preview the result and try the controls.
+        Applying saves a new version. Versions restores earlier code and keeps your latest save.</p>
+    </div>}
+  </section>;
+}
+
+export function PlanDocuments({ children, ...lab }: LabProps & { children: ReactNode }) {
   const [files, setFiles] = useState<DocumentInfo[]>([]);
   const [selected, select] = useState('');
   const [offline, setOffline] = useState(false);
@@ -86,7 +142,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const file = files.find((f) => f.id === selected);
-  const active = selected === 'print' || selected === 'tour' || file ? selected : '';
+  const active = selected === 'print' || selected === 'tour' || selected === 'lab' || file ? selected : '';
   function open(id: string) {
     warn('');
     select(id);
@@ -138,6 +194,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
           >
             <option value="">Topics &amp; comments</option>
             <option value="tour">Try Bloom B</option>
+            <option value="lab">Web App lab</option>
             <option value="print">Printable plan</option>
             {[false, true].map((uploaded) => {
               const group = files.filter((item) => item.upload === uploaded);
@@ -194,7 +251,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
       <div className="planTopics" hidden={!!active}>
         {children}
       </div>
-      {active && (
+      {active === 'lab' ? <AppLab key={lab.room.id} {...lab} /> : active && (
         <Report
           key={active + ':' + file?.modified}
           id={active}

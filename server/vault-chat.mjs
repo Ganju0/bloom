@@ -100,14 +100,23 @@ export function viewerBridge(version) {
     addEventListener('keydown',markGesture,true);
     addEventListener('click',markGesture,true);
     window.bloom.reply=null;
-    window.bloom.propose=text=>{
+    window.bloom.propose=(text,continuation)=>{
       if(typeof text==='string' && text.trim() && text.length<=8000){
         const now=performance.now();
         const activeGesture=typeof navigator.userActivation==='object' && navigator.userActivation
           ? Boolean(navigator.userActivation.isActive) : true;
         const userInitiated=activeGesture && lastGestureAt>lastUsedGestureAt && (now-lastGestureAt)<5000;
         if(userInitiated)lastUsedGestureAt=lastGestureAt;
-        port1.postMessage({type:'propose',text,userInitiated});
+        // App-owned display state for this direct click only. The host never
+        // adds this data to chat, inference requests or the database.
+        let resume;
+        if(userInitiated && continuation && typeof continuation==='object'){
+          try {
+            const json=JSON.stringify(continuation);
+            if(typeof json==='string' && new TextEncoder().encode(json).length<=2048)resume=json;
+          } catch {}
+        }
+        port1.postMessage({type:'propose',text,userInitiated,...(resume && {resume})});
       }
     };
     window.bloom.proposeTask=text=>{

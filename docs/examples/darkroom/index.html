@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+  <title>Darkroom</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <!-- A hand-drawn colour study for the presets. The subject is always plain text. -->
+  <header>
+    <svg class="landscape" viewBox="0 0 1000 540" aria-hidden="true">
+      <defs>
+        <linearGradient id="fade" x2="0" y2="1">
+          <stop stop-color="#000"/><stop offset="1" stop-color="#fff"/>
+        </linearGradient>
+        <mask id="sky">
+          <path fill="url(#fade)" d="M0 0h1000v315H0z"/>
+        </mask>
+        <mask id="water">
+          <path fill="url(#fade)" d="M0 314h1000v226H0z"/>
+        </mask>
+        <filter id="grain">
+          <feTurbulence type="fractalNoise" baseFrequency=".48" numOctaves="3" stitchTiles="stitch"/>
+          <feColorMatrix type="saturate" values="0"/>
+        </filter>
+        <path id="pine" d="M-2 0v-18l-22 4 13-13-10 2 14-20-9 4 9-15-6 1 9-16-4 2 6-16-2 1 4-19 6 26-3-1 10 21-6-4 10 20-7-4 12 21-12-4 16 20-23-9V0z"/>
+        <g id="carriage">
+          <path d="M0 0v-12h57V0zM2-12l4-2h47l4 2m-54 12h49v3H3z"/>
+          <path stroke="var(--sun)" stroke-width="5" stroke-dasharray="4 2" d="M4-7h50"/>
+        </g>
+        <g id="arch">
+          <path d="M0 0v210h9V65a49 49 0 0 1 98 0v145h9V0Z"/>
+          <path fill="var(--ridge)" d="M9 210V65a49 49 0 0 1 49-49A54 54 0 0 0 19 69v141z"/>
+        </g>
+        <g id="scene">
+          <path fill="var(--sky)" d="M0 -180h1000v500H0z"/>
+          <path fill="var(--horizon)" mask="url(#sky)" d="M0 0h1000v316H0z"/>
+          <circle fill="var(--sun)" cx="581" cy="172" r="91"/>
+          <g fill="var(--sun)" opacity=".6">
+            <path d="M40 149h99l65-8 36 2 55 4 106 2-183 7zm168 25 86-6 22 2 14-2 114 8zm421 37 76-6 40-9 15 2 19-3 40 5 99 1zM451 94l55-3 27-4 63 4 82 1z"/>
+          </g>
+          <path fill="var(--mist)" d="M0 145l120-27 74 40 22-4 51 26 31 5 75 26 14-6 53 23 17-4 72 23 38-5 75-25 43-22 22 2 77-40 43-6 117-64h56v269H0z"/>
+          <path fill="var(--range)" d="M0 64l134 72 45 14 68 55 12 2 71 45 137 34 83-6 67-25 35 1 72-41 10 4 62-26 14 2 56-43 29-3 61-51h44v248H0z"/>
+          <path fill="var(--ridge)" d="M0 88l91 42 67 74 72 21 30 27 81 26 62 42 170-5 93-40 47-7 60-29 41-2 102-66 84-3v182H0z"/>
+          <path fill="var(--mist)" d="M0 314h1000v226H0z"/>
+          <path fill="var(--ridge)" mask="url(#water)" d="M0 314h1000v226H0z"/>
+          <path fill="var(--sun)" opacity=".7" d="M489 318h172l-33 4-98 1zm58 8h69l-22 3h-88zm-40 9h125l-67 3h-44zm31 10 76 1-42 2zm45 10 56-3-44 5zm-56 8 46-1-20 4zm40 12 36-3-16 5z"/>
+          <path stroke="var(--horizon)" opacity=".55" stroke-width="2" stroke-linecap="round" d="M346 330h42m-22 7h18m221 29h42m-211-16h53m-25-7h27m-108 18h63m175-31h40m-37 13h16m-170 42h25m65 13h59m-33 9h13m-16-28h24m-121 36h74"/>
+          <g fill="var(--ink)">
+            <path d="M0 279h1000v9H0zM0 268h1000v2H0z"/>
+            <path d="M0 274h1000" stroke="var(--ink)" stroke-width="10" stroke-dasharray="2 13"/>
+            <use href="#arch" x="150" y="287"/><use href="#arch" x="266" y="287"/>
+            <use href="#arch" x="382" y="287"/><use href="#arch" x="498" y="287"/>
+            <use href="#arch" x="614" y="287"/><use href="#arch" x="730" y="287"/>
+            <g transform="translate(307 265)">
+              <use href="#carriage"/><use href="#carriage" x="59"/><use href="#carriage" x="118"/>
+              <use href="#carriage" x="177"/>
+              <path d="M236 0v-10h20v-8h-3v-2h21v2h-2v5h17v-8h-2v-3h10v3h-2v8h5v8l8 7h-70z"/>
+              <path fill="var(--sun)" d="M259-15h9v6h-9zm40 3h4v4h-4z"/>
+            </g>
+            <path fill="var(--sun)" opacity=".88" d="M599 238c2-19-22-10-32-22s-20-1-33-10c-15-13-22-5-36-19-16-15-35-10-54-14-24-5-22-23-74-17 21-1 36 14 44 20-14 2-26 0-38-1 59 27 63 6 101 26 21 11 38-4 49 10 17 18 29 3 44 15 9 7 21-2 29 12z"/>
+            <path d="M407 111q11 1 16 7 7-9 16-10-8 4-15 16-8-10-17-13zm32 13q7 1 11 5 5-6 11-7-5 3-10 11-6-7-12-9zm16-22q7 0 10 4 8-5 12-4l-12 8z"/>
+            <path d="M0 191l119 49 39-2 76 62 31 13 15 36 54 34 200 91 246-88 41-94 179-60v308H0z"/>
+            <use href="#pine" transform="translate(202 288) scale(1.7)"/><use href="#pine" transform="translate(245 319) scale(.84)"/>
+            <use href="#pine" transform="translate(279 354) scale(.67)"/><use href="#pine" transform="translate(330 396) scale(.84)"/>
+            <use href="#pine" transform="translate(375 415) scale(.54)"/><use href="#pine" transform="translate(769 413) scale(.76)"/>
+            <use href="#pine" transform="translate(799 366) scale(1.4)"/><use href="#pine" transform="translate(823 353) scale(.86)"/>
+            <use href="#pine" transform="translate(859 322) scale(2.14)"/>
+          </g>
+          <g fill="var(--paper)">
+            <path d="M0 247l80 28 37 8 18 19 75 13 59 53 169 80 110 21 99-57 51-11 28-42 66-18 38-16 94-81 76-33v329H0z"/>
+            <use href="#pine" transform="translate(77 286) scale(2.2)"/><use href="#pine" transform="translate(130 326) scale(1.24)"/>
+            <use href="#pine" transform="translate(185 365) scale(1.6)"/><use href="#pine" transform="translate(690 416) scale(1.5)"/>
+            <use href="#pine" transform="translate(735 382) scale(1.13)"/><use href="#pine" transform="translate(872 322) scale(1.65)"/>
+            <use href="#pine" transform="translate(947 296) scale(2.61)"/>
+          </g>
+        </g>
+      </defs>
+      <use href="#scene"/>
+      <path filter="url(#grain)" opacity=".17" d="M0 -180h1000v720H0z"/>
+    </svg>
+    <div class="brand">
+      <span>Image prompts</span>
+      <h1>Darkroom</h1>
+    </div>
+    <button id="collection">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19V4h12M8 8h12v13H8z"/></svg>
+      Collection <span id="count"></span>
+    </button>
+  </header>
+  <main>
+    <aside id="link" hidden>
+      <span class="label">Linked subject</span>
+      <p id="incoming"></p>
+      <button id="use-link">Use subject</button>
+    </aside>
+    <section>
+      <div class="row">
+        <label for="subject">Subject</label>
+        <span class="muted" id="length"></span>
+      </div>
+      <textarea id="subject" rows="2" maxlength="600" placeholder="What’s in the scene?"></textarea>
+    </section>
+    <section>
+      <h2 id="presets">Style preset</h2>
+      <div class="options" role="group" aria-labelledby="presets">
+        <button data-preset="Daybreak"><svg viewBox="150 55 700 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#scene"/></svg>Daybreak</button>
+        <button data-preset="Nocturne"><svg viewBox="150 55 700 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#scene"/></svg>Nocturne</button>
+        <button data-preset="Silver"><svg viewBox="150 55 700 360" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><use href="#scene"/></svg>Silver</button>
+      </div>
+    </section>
+    <section>
+      <h2 id="framing">Framing</h2>
+      <div class="options" role="group" aria-labelledby="framing">
+        <button data-frame="Wide"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/></svg>Wide</button>
+        <button data-frame="Portrait"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/></svg>Portrait</button>
+        <button data-frame="Detail"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/><circle cx="12" cy="12" r="3"/></svg>Detail</button>
+      </div>
+    </section>
+    <section>
+      <div class="row">
+        <label for="prompt">Prompt</label>
+        <button class="text" id="rebuild" hidden>Rebuild</button>
+        <button class="text" id="copy">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2"/><path d="M5 16H3V3h12v2"/></svg>
+          Copy
+        </button>
+      </div>
+      <textarea id="prompt" rows="5" maxlength="4000" placeholder="Add a subject or write your prompt here."></textarea>
+    </section>
+    <aside id="suggestion" aria-live="polite" hidden>
+      <label for="result">Model suggestion</label>
+      <textarea id="result" rows="4" readonly></textarea>
+      <p id="too-long" hidden>This suggestion exceeds 4,000 characters. Copy the part you want before closing.</p>
+      <div class="actions">
+        <button id="dismiss" class="text">Dismiss</button>
+        <button id="apply">Use result</button>
+      </div>
+    </aside>
+    <div class="actions">
+      <button id="refine">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4q1 9 9 9-8 1-9 9-1-8-9-9 8 0 9-9zm9-3v6m-3-3h6"/></svg>
+        Refine with AI
+      </button>
+      <button id="save">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14v18l-7-5-7 5z"/></svg>
+        Save prompt
+      </button>
+    </div>
+    <div class="row" id="feedback" hidden>
+      <span id="status" role="status"></span>
+      <button id="undo" class="text" hidden>Undo</button>
+    </div>
+    <p class="muted" id="preview" hidden>Open Darkroom in Bloom to keep your collection and review model tasks.</p>
+  </main>
+  <dialog aria-labelledby="title">
+    <div class="row">
+      <h2 id="title">Collection</h2>
+      <button class="text" id="close" aria-label="Close collection">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19"/></svg>
+      </button>
+    </div>
+    <div id="entries"></div>
+    <button id="restore" class="text" hidden>Undo removal</button>
+  </dialog>
+</body>
+</html>

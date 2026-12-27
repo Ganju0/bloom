@@ -1,0 +1,253 @@
+:root {
+  color-scheme: dark;
+  --night: #09152b;
+  --ink: #fff8eb;
+  --gold: #ffdb94;
+  --muted: #b8d1dd;
+  --line: #7995a7;
+  --glass: linear-gradient(100deg, #1e4253e8, #152941ec 80%);
+  --gutter: 16px;
+  --title: 24px;
+  --body: 20px;
+  --answer: 17px;
+  --tap: 52px;
+  --gap: 12px;
+  --radius: 10px;
+  --bottom: max(16px, env(safe-area-inset-bottom));
+  --top: max(8px, env(safe-area-inset-top));
+  font: 16px Georgia, 'Times New Roman', serif;
+  color: var(--ink);
+  background: var(--night);
+}
+* { box-sizing: border-box }
+[hidden] { display: none }
+body {
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: var(--top) max(var(--gutter), env(safe-area-inset-right)) var(--bottom) max(var(--gutter), env(safe-area-inset-left));
+}
+#stage { position: absolute; z-index: -1; inset: 0; overflow: hidden; pointer-events: none }
+#coast, #liora { position: absolute; width: 100% }
+#coast { height: calc(100% - 148px); top: 0 }
+#liora {
+  width: 145%;
+  --room: calc(100% - var(--panel-height, 300px) - var(--top) - var(--bottom) - 40px);
+  height: min(calc(100% - 140px), var(--portrait));
+  --portrait: max(142px, calc(var(--room) * 1.55));
+  left: 50%;
+  top: calc(var(--top) + 40px);
+  transform: translateX(-50%);
+  overflow: visible;
+}
+main::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  --fade: clamp(56px, calc(24dvh - 80px), 132px);
+  inset: calc(-1 * var(--fade)) auto calc(-1 * var(--bottom)) 50%;
+  width: 100vw;
+  transform: translateX(-50%);
+  background: linear-gradient(transparent, #08152ad9 var(--fade), #09152bf7 calc(var(--fade) + 108px), var(--night));
+  pointer-events: none;
+}
+.expression { visibility: hidden }
+[data-mood=curious] .curious, [data-mood=hopeful] .hopeful, [data-mood=worried] .worried { visibility: visible }
+#head { transform-origin: 290px 287px; transform: rotate(-3deg) }
+[data-mood=hopeful] #head { transform: rotate(4deg) translateY(-5px) }
+[data-mood=worried] #head { transform: rotate(-7deg) translateY(6px) }
+[data-mood=hopeful] #coast { filter: saturate(1.25) }
+[data-mood=worried] #coast { filter: hue-rotate(22deg) brightness(.8) }
+
+header, .name, form, button { display: flex; align-items: center }
+header { justify-content: center; position: relative; min-height: 44px }
+h1, h2 { font-weight: normal; margin: 0; color: var(--gold) }
+h1 {
+  font-size: var(--title);
+  letter-spacing: .17em;
+  display: flex;
+  align-items: center;
+  text-transform: uppercase;
+  text-shadow: 0 2px 8px var(--night);
+  color: #fff2ce;
+}
+h1 svg { width: 1.65em; margin-right: .5em; color: var(--gold) }
+h1 svg:last-child { transform: scaleX(-1); margin: 0 0 0 .33em }
+button, input {
+  border: none;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+button {
+  border-radius: var(--radius);
+  color: var(--gold);
+  justify-content: center;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+button:disabled { cursor: default }
+button svg {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#journal { color: var(--ink); position: absolute; right: -8px; background: #0b162f66; border-radius: 50% }
+main {
+  width: min(100%, 600px);
+  margin: auto auto 0;
+  isolation: isolate;
+  position: relative;
+  padding-top: 8px;
+  display: grid;
+  gap: var(--gap);
+}
+.name { gap: var(--gap); justify-content: space-between; text-shadow: 0 1px 6px var(--night) }
+h2 { font-size: 28px; letter-spacing: .035em }
+.name span { position: relative; flex: 1; height: 1px; background: linear-gradient(90deg, var(--gold), #ffd89855) }
+.name span::before { content: ""; position: absolute; width: 6px; height: 6px; transform: translateY(-45%) rotate(45deg); background: var(--gold) }
+small {
+  font: 600 11px/1.4 system-ui, sans-serif;
+  letter-spacing: .17em;
+  text-transform: uppercase;
+  color: #f4e6ca;
+}
+#dialogue, #log {
+  font-size: var(--body);
+  line-height: 1.38;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--line) transparent;
+  scrollbar-width: thin;
+}
+#dialogue {
+  min-height: 2lh;
+  max-height: max(3lh, min(32dvh, calc(100dvh - 436px)));
+  text-shadow: 0 2px 3px var(--night);
+  margin-top: -4px;
+}
+#status { color: var(--gold); font: 14px/1.4 system-ui, sans-serif }
+#status:empty { display: none }
+#answers { display: grid; gap: 8px }
+#answers button {
+  min-height: var(--tap);
+  border: 1px solid var(--line);
+  background: var(--glass);
+  box-shadow: inset 0 1px 0 #ffffff17, 0 3px 12px #0002;
+  padding: 8px 12px 8px 16px;
+  gap: 12px;
+  font-size: var(--answer);
+  line-height: 1.3;
+  text-align: left;
+}
+#answers span { color: var(--ink); flex: 1 }
+#answers .next { width: 18px; height: 18px }
+#answers button:disabled { opacity: .55 }
+form {
+  background: #081025c7;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  min-height: var(--tap);
+  padding: 0 4px 0 16px;
+}
+input { flex: 1; font: 16px system-ui, sans-serif }
+input::placeholder { color: var(--muted); opacity: 1 }
+#send:disabled { color: var(--muted) }
+#send:enabled { background: var(--gold); color: var(--night); border-radius: 8px }
+:focus-visible, form:focus-within { outline: 2px solid var(--gold); outline-offset: 2px }
+input:focus-visible { outline: 0 }
+@media (hover: hover) {
+  #answers button:enabled:hover, #journal:hover, #close:hover { background: #245361; border-color: var(--gold) }
+  #send:enabled:hover { background: var(--ink) }
+}
+button:enabled:active { transform: translateY(1px) }
+dialog {
+  width: min(560px, calc(100% - 24px));
+  padding: 12px 20px 20px;
+  background: #0e2039;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--ink);
+}
+dialog::backdrop { background: #06132fc9; backdrop-filter: blur(6px) }
+#log { max-height: 64dvh; font-size: var(--answer) }
+#log p { border-top: 1px solid #74849c77; padding-top: 12px; margin: 12px 0 0 }
+#log strong { display: block; font: 600 14px/1.8 system-ui, sans-serif; color: var(--gold) }
+
+@media (min-width: 540px) {
+  :root { --gutter: 24px; --title: 28px; --body: 22px; --answer: 19px; --bottom: max(24px, env(safe-area-inset-bottom)) }
+  #liora { width: 112% }
+}
+@media (max-width: 380px), (max-height: 720px) {
+  :root { --title: 20px; --body: 18px; --tap: 46px; --gap: 8px; --answer: 16px }
+  h2 { font-size: 24px }
+  #liora { height: min(calc(100% - 120px), var(--portrait)) }
+}
+@media (max-width: 340px), (max-height: 580px) {
+  :root { --title: 18px; --gutter: 12px; --body: 17px; --bottom: max(8px, env(safe-area-inset-bottom)) }
+  h1 svg { width: 1.28em }
+  #liora { height: min(calc(100% - 156px), var(--portrait)) }
+  #dialogue { max-height: min(24dvh, 5lh) }
+  #answers button { min-height: 44px }
+}
+@media (min-aspect-ratio: 6/5) and (min-width: 640px) {
+  :root { --gutter: 7vw; --top: 5vh; --bottom: 5vh; --body: clamp(19px, 1.8vw, 32px); --title: clamp(24px, 2.6vw, 42px) }
+  #coast { height: 100% }
+  #liora { top: 2%; width: 72%; height: 116%; left: 74% }
+  #stage::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, #071129f5, #09142ccb 34%, transparent 64%), linear-gradient(transparent 76%, #09152bee) }
+  header { justify-content: flex-start }
+  #journal { right: calc(28px - var(--gutter)) }
+  main { width: min(43vw, 680px); margin: auto 0 }
+  main::before { display: none }
+  h2 { font-size: calc(1.38 * var(--body)) }
+  #dialogue { max-height: 38dvh }
+}
+@media (min-width: 1120px) and (min-height: 720px) {
+  :root { --tap: 60px; --gap: 20px; --answer: 22px }
+  #answers { gap: 12px }
+  form { padding-right: 8px }
+  input { font-size: 18px }
+}
+@media (max-height: 490px) {
+  :root { --gap: 8px; --body: 17px; --top: max(4px, env(safe-area-inset-top)); --bottom: max(8px, env(safe-area-inset-bottom)); --tap: 44px }
+  #dialogue { max-height: min(4lh, 21dvh) }
+  #answers { gap: 4px }
+  #liora { height: 114%; top: 0 }
+  main { padding-top: 0 }
+}
+@media (max-height: 490px) and (max-width: 639px) {
+  #liora { width: 106%; top: 36px; height: var(--portrait) }
+  #coast { height: 100% }
+  #dialogue { max-height: 3lh }
+  main::before { --fade: 32px }
+}
+@media (prefers-reduced-motion: no-preference) {
+  #head { transition: transform .7s ease-in-out }
+  #eyes { transform-origin: 275px 219px; animation: blink 6.8s linear infinite }
+  #earring { transform-origin: 395px 236px; animation: sway 3.6s ease-in-out infinite alternate }
+  #breeze { transform-origin: 286px 182px; animation: drift 5s ease-in-out infinite alternate }
+  #liora { animation: breathe 3.4s ease-in-out infinite alternate; transition: height .35s ease-out }
+  .twinkle { animation: twinkle 2.4s ease-in-out infinite alternate }
+  #coast { transition: filter .8s }
+  @keyframes blink { 0%, 45%, 48%, 92%, 95%, 100% { transform: none } 46.5%, 93.5% { transform: scaleY(.08) } }
+  @keyframes sway { from { transform: rotate(-5deg) } to { transform: rotate(7deg) } }
+  @keyframes drift { to { transform: skewX(5deg) translateY(-9px) } }
+  @keyframes breathe { to { transform: translate(-50%, -4px) } }
+  @keyframes twinkle { from { opacity: .45 } to { opacity: 1 } }
+}
