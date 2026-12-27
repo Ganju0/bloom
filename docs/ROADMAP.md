@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**27 December · Owner clarification · Web Apps from a folder remain planned** · Restore the original §6.1 goal of independent local projects. A first proof should launch a browser build with large assets, survive an update and use one existing Bloom model through the bridge. The Vault experiments proved installed HTML apps. Keep the final readability pass after this work. See the Project Plan topic **Web Apps from a folder**.
+
 **27 December · Owner priority shipped in B** · Window release and resizing, automatic room colors, branch-aware checklists and one installed app behind Dialogue. Verify the tour on real phone and laptop hardware next. The comparison layout is now available in Studio. Further group chat changes remain deferred.
 
 **Bloom B · Implemented prototype** · Chat, Studio and Dialogue share a conversation and a composer. Each reply has its own browser draft. Comparison, chat switching, preview, recoverable drafts and in-place full screen have browser coverage. See [handoff](HANDOFF.md) for remaining physical checks. General app rewind and changes to the permission model remain outside this work.

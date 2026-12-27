@@ -131,7 +131,7 @@ export function PiCanvas({ item, rooms, expanded, expand, reload, onPromote, sen
         <section className="stack compact piReview" aria-label="Review Canvas result">
           <strong>Review for Pi · {model || 'Choose a model'}</strong>
           <pre>{value}</pre>
-          {pinned && <small>Unpin the Web App to share with Pi.</small>}
+          {pinned && <small>Unpin the HTML App to share with Pi.</small>}
           <div className="row">
             <button type="button" disabled={saving} onClick={() => void action('piCanvasDismiss', { resultId })}>Dismiss</button>
             <i />

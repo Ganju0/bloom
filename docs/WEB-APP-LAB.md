@@ -1,6 +1,6 @@
 # Testing a desktop made of apps
 
-Use **Project Plan → Document → Web App lab**. Install adds an app to this room. Open uses a matching title, including a copy you edited. The shared demo supplies sample data and scripted responses. Use the full installation for a real model and for editing code. No model request runs simply because you installed an example.
+Use **Project Plan → Document → HTML App lab**. Install adds an app to this room. Open uses a matching title, including a copy you edited. The shared demo supplies sample data and scripted responses. Use the full installation for a real model and for editing code. No model request runs simply because you installed an example.
 
 | Experiment | What to try | Where to look |
 | --- | --- | --- |
@@ -8,11 +8,19 @@ Use **Project Plan → Document → Web App lab**. Install adds an app to this r
 | [Darkroom](examples/darkroom/) | Install both apps. Share a treasure from Wayfarer, pick Darkroom, choose Share once and accept the subject. Review a refinement and save it. | The task receives the approved text. The image prompt collection stays in the app. This example stops before image generation. |
 | [Starfall](examples/starfall/) | Choose a line or type one. Let the answer finish. Open the journal, then return from a second device. | A dedicated App chat holds the prompt and reply. The scene stores its expression and the latest 24 exchanges within the save limit. A first-click handoff preserves the player’s line when creating that chat remounts the app. |
 
+## Scope of the lab
+
+The original blueprint describes an external apps directory. The three current examples are explicitly named in `server/web-app-examples.mjs`. Installing one copies its entry page and two assets into the Vault. Editing the folder later does not update an installed copy.
+
+A temporary Bloom B database was started with a sample project in `apps/sample/` containing a manifest, an entry page and a script. It never appeared in the launcher. A Vault import of the same script worked. The importer rejected a WebAssembly module, a binary data asset and a 270,000-byte script. See `server/canvas.mjs` for allowed formats and the size limits of 32 secondary files, 256 KiB each, 1 MiB total plus a 512 KiB HTML entry.
+
+The next proof is to run a separate browser-ready project without changing Bloom source or rebuilding Bloom. Load local assets and use a named action, a save and a model request. A browser build and a backend process have different startup requirements. For this proof, load an already built directory and keep any backend launch explicit.
+
 ## What to keep separate
 
 A chat Canvas and an installed app can both publish values, declare named actions and report a failure category. A Canvas belongs to a conversation. An installed app has an identity and code history of its own. It can receive a reply, propose a separate model task and offer data to another app. A saved app starts with its ordinary room save. Branch linking, a shared world save and sharing the same code across rooms remain explicit choices. Switching branches never implies a rollback of app code, a host file or an external action.
 
-Use `bloom.save` for private app progress and `bloom.expose` for a small selection the character should be able to read. Use `bloom.action` for the operations a model may request. Validate the arguments in the app and return what actually changed. The [shared authoring hints](../server/app-authoring.mjs) and the three source folders show the calls. These examples need no shell access. Enable **Settings → AI Access → Web Apps** to let a character delegate builds or edit these apps. Leave **Pi Agent & shell** off for app-only work.
+Use `bloom.save` for private app progress and `bloom.expose` for a small selection the character should be able to read. Use `bloom.action` for the operations a model may request. Validate the arguments in the app and return what actually changed. The [shared authoring hints](../server/app-authoring.mjs) and the three source folders show the calls. These examples need no shell access. Enable **Settings → AI Access → HTML Apps** to let a character delegate builds or edit these apps. Leave **Pi Agent & shell** off for app-only work.
 
 ## Take an app with you
 

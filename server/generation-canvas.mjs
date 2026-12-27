@@ -12,7 +12,7 @@ export function createCanvasTool({ issues, presenter, transaction, installedApps
       payload = { error: parseError };
       entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
     } else if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
-      payload = { error: 'Web apps and Canvas are paused.' };
+      payload = { error: 'HTML apps and Canvas are paused.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
     } else if (overBudget) {
       payload = { error: 'Tool call limit reached for this turn.' };

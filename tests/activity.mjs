@@ -66,7 +66,7 @@ export async function checkActivity(p, core, shot, requests) {
   // Inspect active tools directly on Settings -> AI Access (no circular read-only duplicate Permissions screen)
   const aiPage = p.locator('.page[aria-label="AI Access"]:visible').first();
   await aiPage.waitFor();
-  const web = 'Web Apps';
+  const web = 'HTML Apps';
   const host = 'Pi Agent & shell';
   const switchFor = (name, checked) => aiPage.getByRole('switch', { name, exact:true, checked });
   const toggle = async (name, checked) => {

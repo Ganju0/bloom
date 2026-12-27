@@ -10,7 +10,7 @@ Baseline `81ce624`, [cleanup sprint](CLEANUP-SPRINT.md) lane C. Firefox 146.0.1 
 
 ## Measurements and evidence
 
-Each built-in app was opened from Apps at 1280×800 and 1920×1080 with chat visible. Initial widths at those two sizes were **640/640** except Models **530/530**, Settings **410/410**, Media Studio **700/700** and Project Plan **808/880**. Each was dragged to **320** at 1280, tiled into two columns beside chat (**407** each), and maximized at 1920 (**1460**). Home launches at 320×568 and 390×844 gave **320×510** and **390×786** app windows. A saved Web App matched the 640 defaults, tile, maximum and phone sizes. Dragging the right edge near its title bar also reached 320.
+Each built-in app was opened from Apps at 1280×800 and 1920×1080 with chat visible. Initial widths at those two sizes were **640/640** except Models **530/530**, Settings **410/410**, Media Studio **700/700** and Project Plan **808/880**. Each was dragged to **320** at 1280, tiled into two columns beside chat (**407** each), and maximized at 1920 (**1460**). Home launches at 320×568 and 390×844 gave **320×510** and **390×786** app windows. A saved HTML App matched the 640 defaults, tile, maximum and phone sizes. Dragging the right edge near its title bar also reached 320.
 
 Uppercase flags name scenarios in the Firefox suite. Run `npm run test:matrix -- SETTINGS DESKTOP_CLEANUP` or substitute the relevant checks below to collect new captures. The geometry survey covered initial states. Populated tasks used selected sizes. The local Project Plan report includes paired captures from the cleanup checkout. Captures are excluded from the published repository.
 
@@ -65,7 +65,7 @@ Traced through `src/menus.tsx`, `notes-access.tsx`, `apps-manager.tsx`, `theme.t
 
 | Controls | Storage, scope and overlap |
 | --- | --- |
-| Web Apps and its coding model, Pi Agent & shell, Unlimited tool calls, AI Horde | `room_tool_options` per room. Horde grant tied to provider base URL. Standalone Pi's `piDirectSave` and session drafts `piDrafts` are separate device choices. |
+| HTML Apps and its coding model, Pi Agent & shell, Unlimited tool calls, AI Horde | `room_tool_options` per room. Horde grant tied to provider base URL. Standalone Pi's `piDirectSave` and session drafts `piDrafts` are separate device choices. |
 | Shared Files, Room notes | `file_grants`, `app_grants` for notes. UI writes room-wide grants or clears them. Legacy chat selections can affect effective status. Files span rooms, notes belong to one room. |
 | Memory, Character card editing, ComfyUI and Ask before running | Room `room_profiles`, `app_grants` for character, `comfy_grants`. Profile and Memory in the card editor also edit card access and memory respectively. Studio provider setup (`comfy_config`, `sm_config`, `horde_config`) is installation-wide. |
 | Live views, Desktop styling, installed tool Pause | Same installation-wide `installed_apps.paused` via `appPause`. Individual branch views and scoped appearance data are separate. Register and remove affect the tool registry. |

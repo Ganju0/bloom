@@ -53,10 +53,10 @@ const actions = {
   pi_write: 'Write host file',
   pi_edit: 'Edit host file',
   pi_task: 'Delegate Pi task',
-  pi_list_webapps: 'List room web apps',
-  pi_read_webapp: 'Read room web app',
-  pi_edit_webapp: 'Edit room web app',
-  pi_build_webapp: 'Build web app via Pi',
+  pi_list_webapps: 'List room HTML apps',
+  pi_read_webapp: 'Read room HTML app',
+  pi_edit_webapp: 'Edit room HTML app',
+  pi_build_webapp: 'Build HTML app via Pi',
 };
 
 const valueReasons = {

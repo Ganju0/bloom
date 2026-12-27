@@ -11,7 +11,7 @@ const names = body => (body.tools || []).map(tool => tool.function.name);
 const offered = body => names(body).filter(name => name.startsWith('pi_'));
 const grant = (f, options) => f.act('roomToolOptions', { room: f.room, ...options });
 
-test('Web Apps and host access are independent in settings, inspection, token accounting and requests', async t => {
+test('HTML Apps and host access are independent in settings, inspection, token accounting and requests', async t => {
   const f = await fixture(t);
   async function check(expected) {
     const room = f.profileRoom();
@@ -48,7 +48,7 @@ test('Web Apps and host access are independent in settings, inspection, token ac
   await grant(f, {piHost:true, piWebApps:true});
   const unsupported = await f.act('inspect', {...f.prompt(), profile:{...f.profile,model:'basic'}});
   assert.ok(!unsupported.piWebAppsEnabled && !unsupported.piHostEnabled);
-  assert.ok(unsupported.omissions.some(s => s.includes('Web Apps omitted')));
+  assert.ok(unsupported.omissions.some(s => s.includes('HTML Apps omitted')));
   assert.ok(unsupported.omissions.some(s => s.includes('Pi Agent & shell omitted')));
 });
 
@@ -70,7 +70,7 @@ test('new rooms and imported characters cannot supply either grant through their
   assert.equal(f.profileRoom().piHost, true);
 });
 
-test('Web Apps alone blocks unsolicited host calls, general Pi and foreign app reads', async t => {
+test('HTML Apps alone blocks unsolicited host calls, general Pi and foreign app reads', async t => {
   const f = await fixture(t);
   const {app} = await f.act('vaultSaveApp', {room:f.other, title:'Private counter',html:'<p>Hidden number 987</p>'});
   await grant(f, {piWebApps:true});
@@ -109,7 +109,7 @@ test('revoking a grant during inference blocks even a previously offered call, l
   }
 });
 
-test('Canvas Pause blocks Web Apps without changing the stored choice or host access', async t => {
+test('Canvas Pause blocks HTML Apps without changing the stored choice or host access', async t => {
   const f = await fixture(t);
   await grant(f, {piHost:true, piWebApps:true});
   f.script(async body => {

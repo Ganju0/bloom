@@ -520,8 +520,8 @@ export function assemble(
     );
   }
   if (pi?.piWebApps && mode !== 'continue') {
-    if (pi.toolsUnsupported) omissions.push('Web Apps omitted · this model does not report tool support.');
-    else add('Web Apps',
+    if (pi.toolsUnsupported) omissions.push('HTML Apps omitted · this model does not report tool support.');
+    else add('HTML Apps',
       'Use the exact appId from app_read or pi_list_webapps for installed apps in this room. Use pi_build_webapp to create an app or delegate a revision (action edit with appId). Pi reads the source itself. For a small direct patch use pi_read_webapp then pi_edit_webapp. Source cannot reveal running state. Confirm saves from this turn’s results.');
   }
   if (pi?.piHost && mode !== 'continue') {

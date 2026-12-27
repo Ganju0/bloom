@@ -11,10 +11,10 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
       payload = { error: parseError };
       entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
     } else if (grant === 'piWebApps' && installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
-      payload = { error: 'Web apps and Canvas are paused.' };
+      payload = { error: 'HTML apps and Canvas are paused.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
     } else if (grant && (!task.piAccess?.[grant] || !piGrants(toolOptions(chat.room))[grant])) {
-      payload = { error: grant === 'piHost' ? 'Pi Agent & shell is off for this character.' : 'Web Apps are off for this character.' };
+      payload = { error: grant === 'piHost' ? 'Pi Agent & shell is off for this character.' : 'HTML Apps are off for this character.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
     } else if (overBudget) {
       payload = { error: 'Tool call limit reached for this turn.' };
@@ -102,7 +102,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
             updatedAt: r.updated_at,
           }));
           payload = { count: appsList.length, webApps: appsList };
-          entryLog = { tool: fn, status: 'ok', summary: `${appsList.length} web app${appsList.length === 1 ? '' : 's'}`, at: Date.now() };
+          entryLog = { tool: fn, status: 'ok', summary: `${appsList.length} HTML app${appsList.length === 1 ? '' : 's'}`, at: Date.now() };
         } else if (fn === 'pi_read_webapp') {
           payload = piAgent.readRoomWebApp({
             room: chat.room,
@@ -112,7 +112,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
             offset: args.offset,
             limit: args.limit,
           });
-          entryLog = { tool: fn, status: 'ok', summary: `Read web app · ${payload.title} (${payload.file})`, at: Date.now() };
+          entryLog = { tool: fn, status: 'ok', summary: `Read HTML app · ${payload.title} (${payload.file})`, at: Date.now() };
         } else if (fn === 'pi_edit_webapp') {
           const roomCard = getRoom(chat.room).card;
           const updatedApp = piAgent.editRoomWebApp({
@@ -136,7 +136,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           entryLog = {
             tool: fn,
             status: 'saved',
-            summary: `Edited web app · ${updatedApp.title} (v${updatedApp.version})`,
+            summary: `Edited HTML app · ${updatedApp.title} (v${updatedApp.version})`,
             at: Date.now(),
           };
         } else if (fn === 'pi_build_webapp') {
@@ -167,10 +167,10 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
             status: delegated.status === 'installed' ? 'saved' : delegated.status === 'proposed' ? 'proposed' : 'ok',
             summary:
               delegated.status === 'installed'
-                ? `${delegated.kind === 'create' ? 'Installed web app' : 'Updated web app'} · ${delegated.title}`
+                ? `${delegated.kind === 'create' ? 'Installed HTML app' : 'Updated HTML app'} · ${delegated.title}`
                 : delegated.status === 'proposed'
-                  ? `${delegated.kind === 'create' ? 'Proposed web app' : 'Proposed update'} · ${delegated.title}`
-                  : 'Pi finished without saving a web app',
+                  ? `${delegated.kind === 'create' ? 'Proposed HTML app' : 'Proposed update'} · ${delegated.title}`
+                  : 'Pi finished without saving an HTML app',
             at: Date.now(),
           };
         } else {

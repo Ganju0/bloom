@@ -29,11 +29,11 @@ export const PI_DEFAULT_PERSONA =
 const PI_SYSTEM_PROMPT = [
   PI_DEFAULT_PERSONA,
   'You operate inside Bloom as an independent workspace and coding assistant.',
-  'You have standard general-purpose host shell and filesystem tools (bash, read, write, edit) on this machine, alongside Bloom workspace tools (rooms_list, multi-file Web App tools, Shared Files, and Room Notes).',
+  'You have standard general-purpose host shell and filesystem tools (bash, read, write, edit) on this machine, alongside Bloom workspace tools (rooms_list, multi-file HTML App tools, Shared Files, and Room Notes).',
   'You do not have access to private room chat transcripts, character card secrets, or character memories.',
   'Use read, write, and edit for inspecting and modifying files on disk, and bash for running commands, scripts, builds, git, system checks, or background jobs (pass background: true for long-running processes so the turn returns immediately with a pid and log_path).',
   webAppGuide,
-  'For multi-file Web Apps, call webapp_map first to inspect files and symbols, and prefer webapp_patch_file for targeted edits instead of rewriting large files.',
+  'For multi-file HTML Apps, call webapp_map first to inspect files and symbols, and prefer webapp_patch_file for targeted edits instead of rewriting large files.',
 ].join(' ');
 
 export const piSchema = `
@@ -349,7 +349,7 @@ export function createPiAgent({
   function ensureCanvasActive() {
     check(
       !isCanvasPaused(),
-      'Web apps and Canvas are paused in Settings → Apps & Jobs. Resume them before creating or editing web apps.',
+      'HTML apps and Canvas are paused in Settings → Apps & Jobs. Resume them before creating or editing HTML apps.',
     );
   }
 
@@ -393,7 +393,7 @@ export function createPiAgent({
   function setCodingModel({ room, selection, expected }) {
     check(typeof room === 'string', 'Choose a character.');
     const options = one('SELECT pi_webapps, pi_model FROM room_tool_options WHERE room=?', room);
-    check(options?.pi_webapps, 'Enable Web Apps for this character first.');
+    check(options?.pi_webapps, 'Enable HTML Apps for this character first.');
     check((options.pi_model ?? 'null') === JSON.stringify(expected),
       'The coding model changed on another device. Reopen Settings.');
     let saved = null;
@@ -454,21 +454,21 @@ export function createPiAgent({
         kind: 'create',
         room,
         id: null,
-        title: String(target.title || '').trim().slice(0, 80) || 'New Web App',
+        title: String(target.title || '').trim().slice(0, 80) || 'New HTML App',
         description: String(target.description || '').trim().slice(0, 240),
         html: '',
         version: 0,
       };
     }
     const version = Number(target.version);
-    check(appId && Number.isInteger(version) && version >= 1, 'Invalid web app selection.');
+    check(appId && Number.isInteger(version) && version >= 1, 'Invalid HTML app selection.');
     const appRow = one(
       'SELECT id, room, title, description, html, version, state FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',
       appId,
       room,
     );
-    check(appRow, 'Selected web app was not found in that room.');
-    check(appRow.version === version, 'Selected web app changed to a newer version. Re-select it before running.');
+    check(appRow, 'Selected HTML app was not found in that room.');
+    check(appRow.version === version, 'Selected HTML app changed to a newer version. Re-select it before running.');
     return { ...appRow, kind: 'edit' };
   }
 
@@ -560,8 +560,12 @@ export function createPiAgent({
   }
 
   function findOrCreateRoomSession(roomName) {
-    const wanted = `${String(roomName || 'Room').trim().slice(0, 56)} · Web Apps`;
-    const existing = one('SELECT id, title, created_at AS createdAt, updated_at AS updatedAt FROM pi_sessions WHERE title=? ORDER BY updated_at DESC LIMIT 1', wanted);
+    // This session contains both app builds and general delegated tasks.
+    // Reuse older session titles without renaming anyone’s saved history.
+    const name = String(roomName || 'Room').trim().slice(0, 56);
+    const wanted = `${name} · Pi tasks`;
+    const existing = one(`SELECT id, title, created_at AS createdAt, updated_at AS updatedAt
+      FROM pi_sessions WHERE title IN (?,?) ORDER BY updated_at DESC LIMIT 1`, wanted, `${name} · Web Apps`);
     if (existing && !activeRuns.has(existing.id)) return existing;
     return createSession(wanted);
   }
@@ -633,10 +637,10 @@ export function createPiAgent({
   /**
    * Builds tools for Pi Agent:
    * - If `strictTargetOnly` is true (used by character-delegated `runDelegated` or pinned single-target calls),
-   *   scopes strictly to that target Web App / room.
-   * - Otherwise (`strictTargetOnly = false`, standalone Pi Agent default), exposes workspace-wide Web Apps across
+   *   scopes strictly to that target HTML App / room.
+   * - Otherwise (`strictTargetOnly = false`, standalone Pi Agent default), exposes workspace-wide HTML Apps across
    *   all active rooms, Shared Files (.md/.txt), and Room Notes without requiring dropdown pre-attachment!
-   * - When `directSave` is true, Web App creates/updates save immediately (with version rollback history)
+   * - When `directSave` is true, HTML App creates/updates save immediately (with version rollback history)
    *   and record an `'applied'` receipt card; when `directSave` is false, stages `'pending'` proposals for manual review.
    */
   function buildWorkspaceTools({
@@ -672,7 +676,7 @@ export function createPiAgent({
           room: appRow.room,
           appId: appRow.id,
           expectedVersion: appRow.version,
-          title: appRow.title || 'Web App',
+          title: appRow.title || 'HTML App',
           description: appRow.description || '',
           html: appRow.html || '',
           files,
@@ -693,7 +697,7 @@ export function createPiAgent({
           room,
           appId: randomUUID(),
           expectedVersion: 0,
-          title: String(titleHint || initialTarget?.title || 'New Web App').trim().slice(0, 80) || 'New Web App',
+          title: String(titleHint || initialTarget?.title || 'New HTML App').trim().slice(0, 80) || 'New HTML App',
           description: String(initialTarget?.description || '').trim().slice(0, 240),
           html: '',
           files: new Map(),
@@ -722,7 +726,7 @@ export function createPiAgent({
           'SELECT id, room, title, description, html, version, state FROM vault_apps WHERE id=? AND deleted_at IS NULL AND room NOT IN (SELECT room FROM room_trash)',
           reqAppId,
         );
-        check(appRow, `Web app not found: ${reqAppId}. Call rooms_list to check available app IDs.`);
+        check(appRow, `HTML app not found: ${reqAppId}. Call rooms_list to check available app IDs.`);
         return makeDraftForExisting(appRow);
       }
       if (!forCreate && targetSpec?.kind === 'edit') {
@@ -741,12 +745,12 @@ export function createPiAgent({
       const buf = Buffer.from(String(rawContent ?? ''), 'utf8');
       check(buf.length <= MAX_BUNDLE_FILE_BYTES, `${safePath} exceeds the 256 KB per-file limit.`);
       const nextCount = draft.files.has(safePath) ? draft.files.size : draft.files.size + 1;
-      check(nextCount <= MAX_BUNDLE_FILES, 'A web app bundle can contain at most 32 files.');
+      check(nextCount <= MAX_BUNDLE_FILES, 'An HTML app bundle can contain at most 32 files.');
       let total = buf.length;
       for (const [k, v] of draft.files.entries()) {
         if (k !== safePath) total += v.content.length;
       }
-      check(total <= MAX_BUNDLE_TOTAL_BYTES, 'Total web app bundle size exceeds 1 MB.');
+      check(total <= MAX_BUNDLE_TOTAL_BYTES, 'Total HTML app bundle size exceeds 1 MB.');
       draft.files.set(safePath, { mime: safeMime, content: buf });
       draft.filesTouched = true;
       return { path: safePath, mime: safeMime, bytes: buf.length };
@@ -776,13 +780,13 @@ export function createPiAgent({
       // Source writes and patches already normalize new HTML. Leave an existing
       // entry byte-for-byte intact when the model edited only a script or style.
       const html = draft.html;
-      check(html && html.trim().length > 0, 'Web app requires a complete index.html document.');
+      check(html && html.trim().length > 0, 'HTML app requires a complete index.html document.');
       check(Buffer.byteLength(html, 'utf8') <= MAX_VAULT_HTML_BYTES, 'HTML exceeds the 512 KB app limit.');
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
-      draft.title = extractCanvasTitle(html, draft.title || 'Web App').slice(0, 80);
+      draft.title = extractCanvasTitle(html, draft.title || 'HTML App').slice(0, 80);
       if (titleOverride) draft.title = String(titleOverride).trim().slice(0, 80) || draft.title;
       if (descOverride) draft.description = String(descOverride).trim().slice(0, 240);
-      const summary = String(summaryRaw || '').trim().slice(0, 300) || (draft.kind === 'create' ? 'Created web app' : 'Updated web app');
+      const summary = String(summaryRaw || '').trim().slice(0, 300) || (draft.kind === 'create' ? 'Created HTML app' : 'Updated HTML app');
       // The app editor owns one in-memory draft until the user applies it.
       // It never writes intermediate changes or creates a separate Pi session.
       if (previewOnly || (deferSave && !commit)) {
@@ -812,10 +816,10 @@ export function createPiAgent({
             draft.appId = app.id;
           } else {
             const cur = one('SELECT id, version, description, deleted_at FROM vault_apps WHERE id=? AND room=?', draft.appId, draft.room);
-            check(cur && !cur.deleted_at, 'Target web app was removed.');
+            check(cur && !cur.deleted_at, 'Target HTML app was removed.');
             check(
               cur.version === draft.expectedVersion,
-              'Selected web app changed to a newer version. Re-select it before running.',
+              'Selected HTML app changed to a newer version. Re-select it before running.',
             );
             app = canvas.saveVaultApp({
               roomId: draft.room,
@@ -945,7 +949,7 @@ export function createPiAgent({
 
     const appIdProp = strictTargetOnly
       ? {}
-      : { appId: { type: 'string', description: 'Target installed web app ID (from rooms_list). Omit if focused or creating.' } };
+      : { appId: { type: 'string', description: 'Target installed HTML app ID (from rooms_list). Omit if focused or creating.' } };
     const roomProp = strictTargetOnly
       ? {}
       : { room: { type: 'string', description: 'Target character room ID (from rooms_list; defaults to the active room).' } };
@@ -1101,8 +1105,8 @@ export function createPiAgent({
       if (!strictTargetOnly) {
         tools.push({
           name: 'rooms_list',
-          label: 'List rooms and web apps',
-          description: 'List all active character rooms and their installed Web Apps (IDs, titles, versions, descriptions, and bundle file counts).',
+          label: 'List rooms and HTML apps',
+          description: 'List all active character rooms and their installed HTML Apps (IDs, titles, versions, descriptions, and bundle file counts).',
           parameters: { type: 'object', properties: {}, additionalProperties: false },
           execute: async () => {
             signal.throwIfAborted();
@@ -1132,8 +1136,8 @@ export function createPiAgent({
       if (!strictTargetOnly || targetSpec?.kind === 'edit') {
         tools.push({
           name: 'vault_inspect_app',
-          label: 'Inspect web app',
-          description: 'Read index.html, title, version, and the list of secondary bundle files for a web app.',
+          label: 'Inspect HTML app',
+          description: 'Read index.html, title, version, and the list of secondary bundle files for an HTML app.',
           parameters: {
             type: 'object',
             properties: { ...appIdProp },
@@ -1141,7 +1145,7 @@ export function createPiAgent({
           },
           execute: async (_callId, params) => {
             const draft = resolveDraft(params, false);
-            check(draft.kind === 'edit', 'Select or pass appId of an installed web app to inspect.');
+            check(draft.kind === 'edit', 'Select or pass appId of an installed HTML app to inspect.');
             return {
               content: [
                 {
@@ -1170,7 +1174,7 @@ export function createPiAgent({
       tools.push(
         {
           name: 'webapp_map',
-          label: 'Map web app structure',
+          label: 'Map HTML app structure',
           description:
             'Return a compact code map of index.html and all bundle files (.js, .mjs, .css, .json, .svg), including DOM IDs, script/style links, CSS classes, and JS function/class symbols.',
           parameters: {
@@ -1189,8 +1193,8 @@ export function createPiAgent({
         },
         {
           name: 'webapp_read_file',
-          label: 'Read web app file',
-          description: 'Read index.html or a bundle file (such as app.js or styles.css) from a web app.',
+          label: 'Read HTML app file',
+          description: 'Read index.html or a bundle file (such as app.js or styles.css) from an HTML app.',
           parameters: {
             type: 'object',
             properties: {
@@ -1238,9 +1242,9 @@ export function createPiAgent({
         },
         {
           name: 'webapp_write_file',
-          label: 'Write web app file',
+          label: 'Write HTML app file',
           description:
-            'Create or replace index.html or a text bundle file (.js, .mjs, .css, .json, .svg, .txt, .md) in a web app.',
+            'Create or replace index.html or a text bundle file (.js, .mjs, .css, .json, .svg, .txt, .md) in an HTML app.',
           parameters: {
             type: 'object',
             properties: {
@@ -1275,7 +1279,7 @@ export function createPiAgent({
         },
         {
           name: 'webapp_patch_file',
-          label: 'Patch web app file',
+          label: 'Patch HTML app file',
           description:
             'Apply 1–16 exact non-overlapping find/replace edits to index.html or an existing text bundle file without rewriting the whole file.',
           parameters: {
@@ -1330,7 +1334,7 @@ export function createPiAgent({
         {
           name: 'webapp_delete_file',
           label: 'Remove bundle file',
-          description: 'Delete a secondary asset file from a web app bundle (index.html cannot be deleted).',
+          description: 'Delete a secondary asset file from an HTML app bundle (index.html cannot be deleted).',
           parameters: {
             type: 'object',
             properties: {
@@ -1361,16 +1365,16 @@ export function createPiAgent({
       if (!strictTargetOnly || targetSpec?.kind === 'create') {
         tools.push({
           name: 'webapp_propose_create',
-          label: directSave ? 'Create web app' : 'Propose new web app',
+          label: directSave ? 'Create HTML app' : 'Propose new HTML app',
           description:
-            'Create a single-file or multi-file Web App in the target room (saves directly when Direct save is enabled, or stages a proposal for review).',
+            'Create a single-file or multi-file HTML App in the target room (saves directly when Direct save is enabled, or stages a proposal for review).',
           parameters: {
             type: 'object',
             properties: {
               ...roomProp,
-              title: { type: 'string', description: 'Web app title.' },
+              title: { type: 'string', description: 'HTML app title.' },
               description: { type: 'string', description: 'Short one-line description (optional).' },
-              summary: { type: 'string', description: 'Concise summary of what this web app does.' },
+              summary: { type: 'string', description: 'Concise summary of what this HTML app does.' },
               html: { type: 'string', description: 'Complete index.html document (optional if already written via webapp_write_file).' },
               files: {
                 type: 'array',
@@ -1409,9 +1413,9 @@ export function createPiAgent({
       if (!strictTargetOnly || targetSpec?.kind === 'edit') {
         tools.push({
           name: 'vault_propose_edit',
-          label: directSave ? 'Save web app update' : 'Propose web app update',
+          label: directSave ? 'Save HTML app update' : 'Propose HTML app update',
           description:
-            'Update an existing web app (index.html plus any updated bundle files). Saves a new version directly when Direct save is enabled, or stages a proposal when Review first is selected.',
+            'Update an existing HTML app (index.html plus any updated bundle files). Saves a new version directly when Direct save is enabled, or stages a proposal when Review first is selected.',
           parameters: {
             type: 'object',
             properties: {
@@ -1438,7 +1442,7 @@ export function createPiAgent({
           },
           execute: async (_callId, params) => {
             const draft = resolveDraft(params, false);
-            check(draft.kind === 'edit', 'Select or pass appId of an installed web app to update.');
+            check(draft.kind === 'edit', 'Select or pass appId of an installed HTML app to update.');
             if (params?.html !== undefined) {
               const html = normalizeCandidateHtml(params.html);
               check(html && html.trim().length > 0, 'Proposal did not contain a complete HTML document.');
@@ -1748,7 +1752,7 @@ export function createPiAgent({
 
   function send(p) {
     check(isPiSdkAvailable(), 'Pi SDK runtime is unavailable on this server.');
-    if (p.resultId) check(!p.target && p.sessionId, 'Unpin the Web App before sending a Canvas result.');
+    if (p.resultId) check(!p.target && p.sessionId, 'Unpin the HTML App before sending a Canvas result.');
     const session = p.sessionId ? ensureSession(p.sessionId) : createSession();
     const promptText = p.resultId ? canvases.resultText(p) : String(p.text || '').trim();
     check(promptText.length > 0 && promptText.length <= 12000, 'Enter a message for Pi (up to 12,000 characters).');
@@ -1863,8 +1867,8 @@ export function createPiAgent({
 
     const userPromptForAgent = target
       ? target.kind === 'create'
-        ? `[Focused room: ${target.room}. Create a self-contained Web App and call webapp_propose_create.]\n\n${promptText}`
-        : `[Focused Web App: "${target.title}" (room: ${target.room}, appId: ${target.id}, version: v${target.version})]\n\n${promptText}`
+        ? `[Focused room: ${target.room}. Create a self-contained HTML App and call webapp_propose_create.]\n\n${promptText}`
+        : `[Focused HTML App: "${target.title}" (room: ${target.room}, appId: ${target.id}, version: v${target.version})]\n\n${promptText}`
       : promptText;
 
     const entry = { jobId, controller, target: targetSpec, done: null };
@@ -1969,9 +1973,9 @@ export function createPiAgent({
   }
 
   /**
-   * Executes a character-delegated Web App build/edit in the chat slot or a chosen model's slot.
+   * Executes a character-delegated HTML App build/edit in the chat slot or a chosen model's slot.
    * By default (`directSave = true` per owner decision for simple On/Off character permissions), saves
-   * the created or updated Web App directly with full version rollback history.
+   * the created or updated HTML App directly with full version rollback history.
    */
   async function runDelegated({
     room,
@@ -1998,16 +2002,16 @@ export function createPiAgent({
     let targetInput;
     if (mode === 'edit') {
       const cleanAppId = String(appId || '').trim();
-      check(cleanAppId, 'appId is required when editing an existing web app.');
+      check(cleanAppId, 'appId is required when editing an existing HTML app.');
       const existing = one(
         'SELECT id, version, title FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',
         cleanAppId,
         room,
       );
-      check(existing, 'Web app not found in this room. Call pi_list_webapps first.');
+      check(existing, 'HTML app not found in this room. Call pi_list_webapps first.');
       targetInput = { room, appId: existing.id, version: existing.version };
     } else {
-      targetInput = { room, mode: 'create', title: String(title || '').trim().slice(0, 80) || 'Web App' };
+      targetInput = { room, mode: 'create', title: String(title || '').trim().slice(0, 80) || 'HTML App' };
     }
     const target = validateTarget(targetInput);
     const selection = codingModel && JSON.parse(codingModel);
@@ -2072,8 +2076,8 @@ export function createPiAgent({
 
     const promptForPi =
       target.kind === 'create'
-        ? `Create a complete, polished, mobile- and desktop-friendly Web App titled "${target.title}" for this goal:\n${cleanGoal}\n\nYou can write single-file HTML via webapp_propose_create, or create modular files (e.g. styles.css, app.js, index.html) with webapp_write_file and finalize with webapp_propose_create.`
-        : `Update the Web App "${target.title}" (v${target.version}) for this goal:\n${cleanGoal}\n\nStart with webapp_map (or vault_inspect_app) to understand the current structure, prefer webapp_patch_file for surgical edits, and finalize with vault_propose_edit.`;
+        ? `Create a complete, polished, mobile- and desktop-friendly HTML App titled "${target.title}" for this goal:\n${cleanGoal}\n\nYou can write single-file HTML via webapp_propose_create, or create modular files (e.g. styles.css, app.js, index.html) with webapp_write_file and finalize with webapp_propose_create.`
+        : `Update the HTML App "${target.title}" (v${target.version}) for this goal:\n${cleanGoal}\n\nStart with webapp_map (or vault_inspect_app) to understand the current structure, prefer webapp_patch_file for surgical edits, and finalize with vault_propose_edit.`;
 
     const forwardAbort = () => controller.abort(signal?.reason);
     signal?.addEventListener('abort', forwardAbort, { once: true });
@@ -2085,7 +2089,7 @@ export function createPiAgent({
       controller.signal.throwIfAborted();
       validateTarget(targetSpec);
       const options = one('SELECT pi_webapps, pi_model FROM room_tool_options WHERE room=?', room);
-      check(options?.pi_webapps && options.pi_model === codingModel, 'Web App access or coding model changed. Try again.');
+      check(options?.pi_webapps && options.pi_model === codingModel, 'HTML App access or coding model changed. Try again.');
       checkConnection(coding.conn, selection.model);
       const current = resolveCodingModel(selection);
       check(current.updated === coding.updated && current.conn.router === coding.conn.router,
@@ -2116,7 +2120,7 @@ export function createPiAgent({
         changed(chatId || '');
       }
       const result = await runPiAgentTurn({
-        systemPrompt: 'You are the delegated developer for one Bloom Web App. Use only its supplied app tools. Writes are staged. Finish after submitting the completed app once. Bloom saves the whole draft when you finish. '+webAppGuide,
+        systemPrompt: 'You are the delegated developer for one Bloom HTML App. Use only its supplied app tools. Writes are staged. Finish after submitting the completed app once. Bloom saves the whole draft when you finish. '+webAppGuide,
         history: [],
         prompt: promptForPi,
         tools,
@@ -2160,7 +2164,7 @@ export function createPiAgent({
           randomUUID(),
           session.id,
           'assistant',
-          result.text || (propId ? 'Completed web app task.' : 'Finished without saving a web app.'),
+          result.text || (propId ? 'Completed HTML app task.' : 'Finished without saving an HTML app.'),
           result.toolLog.length ? JSON.stringify(result.toolLog) : null,
           doneAt,
         );
@@ -2180,7 +2184,7 @@ export function createPiAgent({
         return {
           status: 'no_app_saved',
           sessionId: session.id,
-          note: (result.text || 'Pi did not produce a valid HTML web app.').slice(0, 280),
+          note: (result.text || 'Pi did not produce a valid HTML app.').slice(0, 280),
         };
       }
       const savedRow = queryProposals('WHERE p.id = ?', propId)[0];
@@ -2358,13 +2362,13 @@ export function createPiAgent({
   function readRoomWebApp({ room, appId, file = 'index.html', map = false, offset = 1, limit = 250 }) {
     ensureCanvasActive();
     const cleanId = String(appId || '').trim();
-    check(cleanId, 'appId is required. Call pi_list_webapps to list installed web apps in this room.');
+    check(cleanId, 'appId is required. Call pi_list_webapps to list installed HTML apps in this room.');
     const appRow = one(
       'SELECT id, room, title, description, version, html, updated_at FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',
       cleanId,
       room,
     );
-    check(appRow, 'Installed web app not found in this room. Call pi_list_webapps first.');
+    check(appRow, 'Installed HTML app not found in this room. Call pi_list_webapps first.');
     const filesMap = loadBundleFilesMap(appRow.id);
     const bundlePaths = [...filesMap.keys()].sort();
     const allFiles = ['index.html', ...bundlePaths];
@@ -2376,7 +2380,7 @@ export function createPiAgent({
       sourceText = appRow.html || '';
     } else {
       const safePath = normalizeBundlePath(rawFile);
-      check(safePath && filesMap.has(safePath), `File "${rawFile}" not found in web app "${appRow.title}". Available files: ${allFiles.join(', ')}`);
+      check(safePath && filesMap.has(safePath), `File "${rawFile}" not found in HTML app "${appRow.title}". Available files: ${allFiles.join(', ')}`);
       const entry = filesMap.get(safePath);
       check(isTextMime(entry.mime), `File "${safePath}" (${entry.mime}) is binary and cannot be read as UTF-8 text.`);
       targetFile = safePath;
@@ -2419,7 +2423,7 @@ export function createPiAgent({
       cleanId,
       room,
     );
-    check(appRow, 'Installed web app not found in this room. Call pi_list_webapps first.');
+    check(appRow, 'Installed HTML app not found in this room. Call pi_list_webapps first.');
 
     const filesMap = loadBundleFilesMap(appRow.id);
     let nextHtml = appRow.html || '';
@@ -2429,7 +2433,7 @@ export function createPiAgent({
     let patchInfo = null;
 
     if (isEntry) {
-      check(!deleteFile, 'Cannot delete index.html from a web app.');
+      check(!deleteFile, 'Cannot delete index.html from an HTML app.');
       if (content !== undefined && content !== null) {
         const candidate = normalizeCandidateHtml(String(content));
         check(candidate, 'Supply a complete HTML document (<!doctype html><html>...</html>) when replacing index.html.');
@@ -2455,7 +2459,7 @@ export function createPiAgent({
         check(mime, `Unsupported bundle file extension for "${safePath}".`);
         const buf = Buffer.from(String(content), 'utf8');
         check(buf.length <= MAX_BUNDLE_FILE_BYTES, `Bundle file "${safePath}" exceeds 256 KB limit.`);
-        if (!filesMap.has(safePath)) check(filesMap.size < MAX_BUNDLE_FILES, `Web app cannot exceed ${MAX_BUNDLE_FILES} bundle files.`);
+        if (!filesMap.has(safePath)) check(filesMap.size < MAX_BUNDLE_FILES, `HTML app cannot exceed ${MAX_BUNDLE_FILES} bundle files.`);
         filesMap.set(safePath, { mime, content: buf });
       } else {
         check(filesMap.has(safePath), `Bundle file "${safePath}" not found in "${appRow.title}".`);
@@ -2478,7 +2482,7 @@ export function createPiAgent({
     for (const f of filesMap.values()) totalBundleBytes += f.content.length;
     check(totalBundleBytes <= MAX_BUNDLE_TOTAL_BYTES, 'Total bundle files exceed 1 MB limit.');
 
-    const nextTitle = String(title || '').trim().slice(0, 80) || extractCanvasTitle(nextHtml) || appRow.title || 'Web App';
+    const nextTitle = String(title || '').trim().slice(0, 80) || extractCanvasTitle(nextHtml) || appRow.title || 'HTML App';
     const cleanSummary =
       String(summary || '').trim().slice(0, 200) ||
       (deleteFile ? `Removed ${targetFile}` : `Updated ${targetFile}`);
@@ -2587,7 +2591,7 @@ export function createPiAgent({
     if (!appRow || appRow.deleted_at || appRow.version !== prop.expected_version) {
       run("UPDATE pi_proposals SET status='stale', updated_at=? WHERE id=?", Date.now(), prop.id);
       changed(prop.source_chat || '');
-      throw Error('Target web app changed since this proposal was created. Nothing was applied.');
+      throw Error('Target HTML app changed since this proposal was created. Nothing was applied.');
     }
     const updated = transaction(() => {
       const app = canvas.saveVaultApp({

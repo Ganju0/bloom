@@ -92,7 +92,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   // Pausing an installed app is global. Per-character switches must never resume it.
   const pausedNames = [
-    paused.canvas && 'Web Apps', paused.files && 'Shared Files', paused.notes && 'Room notes',
+    paused.canvas && 'HTML Apps', paused.files && 'Shared Files', paused.notes && 'Room notes',
     paused.memory && 'Memory', paused.character && 'Character editing', paused.comfy && 'Media Studio',
   ].filter(Boolean);
   const allOptionalOn =
@@ -229,17 +229,17 @@ export function AppPermissions({ access }: { access: AccessProps }) {
       </div>
 
       {error && <small role="alert">{error}</small>}
-      {!separateGrants && <small role="alert">Update the server and reload to manage Web Apps and shell access separately.</small>}
+      {!separateGrants && <small role="alert">Update the server and reload to manage HTML Apps and shell access separately.</small>}
 
       {!!pausedNames.length && (
         <small role="status">Paused in Apps &amp; Jobs · {pausedNames.join(', ')}</small>
       )}
       <div className="group toolGrants characterGrants">
         <Switch
-          label="Web Apps"
+          label="HTML Apps"
           icon="AppWindow"
           disabled={busy || !separateGrants || paused.canvas}
-          detail="Read, build and edit this room’s apps. Changes save directly with version history."
+          detail="Build and edit HTML apps in this room. Changes save directly with version history."
           checked={piWebAppsOn}
           change={(piWebApps) => void togglePi({ piWebApps })}
         />

@@ -20,7 +20,7 @@ export function createPresenter({one,all,run,canvas,installedApps,history,record
     const key=value.trim().toLowerCase();
     const builtin=Object.entries(launchNames).find(([id,title])=>id===key || title.toLowerCase()===key);
     if (builtin) return {key:builtin[0],title:builtin[1]};
-    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Web apps and Canvas are paused.');
+    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'HTML apps and Canvas are paused.');
     const apps=roomApps(room);
     const exact=apps.find(a=>a.id===key || 'vault-'+a.id===key);
     const named=apps.filter(a=>a.title.toLowerCase()===key);
@@ -31,7 +31,7 @@ export function createPresenter({one,all,run,canvas,installedApps,history,record
   // Caller owns the transaction. Only create a separate, local v1. Repeated
   // requests for the same source can reopen it but never replace saved work.
   function install(chat, turn, html, title = '') {
-    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Web apps and Canvas are paused.');
+    ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'HTML apps and Canvas are paused.');
     const prior=one('SELECT id,title,version FROM vault_apps WHERE room=? AND source_turn=? AND deleted_at IS NULL',chat.room,turn);
     if (prior) {
       ensure(canvas.isAvailableInRoom(prior.id,chat.room),'This linked app is unavailable in this room.');

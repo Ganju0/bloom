@@ -98,7 +98,7 @@ export async function runAppTool({fn,args,offered,overBudget}, {workspace,one,ch
     ensure(!frame.uncertain,'The last action was not confirmed. Ask the user to check the app before trying again.');
     const check=()=>{
       signal.throwIfAborted();
-      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Web apps and Canvas are paused.');
+      ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'HTML apps and Canvas are paused.');
       if (frame.kind==='app') {
         const app=installed(one,chat,frame);
         ensure(app,'App changed. Check the active app again.');

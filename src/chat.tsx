@@ -328,14 +328,14 @@ function PiWebAppReview({
     setPreview(false);
   };
   return (
-    <div className="chatMediaJob stack compact" aria-label={`Web app proposal: ${prop.title}`}>
+    <div className="chatMediaJob stack compact" aria-label={`HTML app proposal: ${prop.title}`}>
       <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
         <strong>
           {prop.status === 'applied'
             ? `${prop.title} (v${prop.expectedVersion + 1})`
             : isCreate
-              ? `New web app: ${prop.title}`
-              : `Web app update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
+              ? `New HTML app: ${prop.title}`
+              : `HTML app update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
         </strong>
         <i />
         <small>

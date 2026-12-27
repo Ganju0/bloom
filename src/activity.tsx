@@ -29,7 +29,7 @@ const names: Record<string, string> = {
   canvas: 'Canvas',
   app: 'Live apps',
   desktop: 'Desktop styling',
-  piWebApps: 'Web Apps',
+  piWebApps: 'HTML Apps',
   piHost: 'Pi Agent & shell',
   job: 'Job diagnostics',
   unknown: 'Other',

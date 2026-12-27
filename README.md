@@ -4,23 +4,30 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 **Continuing development?** Start with the [handoff](docs/HANDOFF.md) for the next proposed change, shipped features, remaining work, code map and real-device test list. The reconciled [project plan](docs/PROJECT-PLAN.md) and [application controls](docs/APPLICATION-CONTROLS.md) travel with this repository.
 
+## What can I install?
+
+- **Canvas** stays with a message and can be opened in a window.
+- **HTML app** installs in the Vault. Use Files → Upload → Install app with an HTML file or a small multi-file `.bloom.json` bundle. The aquarium and the lab examples use this path.
+- **Web App** is the planned name for a separate project in an app folder. Bloom B does not yet discover these folders or launch WebAssembly packages. See **Project Plan → Web Apps from a folder**.
+- **Built-in app** ships with Bloom. Notes and Models are examples.
+
 ## Try the latest changes
 
 [Ten steps with screenshots](public/ten-steps.html) includes the local aquarium trial, phone and laptop layouts, and what still needs a physical test.
 
-1. **Refresh Bloom on both devices.** In **Settings → AI Access**, enable **Web Apps** for the character who should build or edit installed apps. **Coding model** chooses an existing model or preset for delegated builds. It defaults to **Same as chat**. Leave **Pi Agent & shell** off for app work alone. It gives broad host and cross-room access, including through general Pi tasks. Existing combined grants on numbered databases stay enabled as two switches.
+1. **Refresh Bloom on both devices.** In **Settings → AI Access**, enable **HTML Apps** for the character who should build or edit installed apps. **Coding model** chooses an existing model or preset for delegated builds. It defaults to **Same as chat**. Leave **Pi Agent & shell** off for app work alone. It gives broad host and cross-room access, including through general Pi tasks. Existing combined grants on numbered databases stay enabled as two switches.
 2. Open an installed app. **App menu → Save progress** shows how it saves. **Per room** keeps one save across chats. Choose **Save per branch** for a story or game. Play a turn, branch, make a change and return. Existing continuations keep their progress. A restored tree gets its own chat and branch saves. Code, room saves, shared worlds, host changes and other apps stay where they are.
 3. In **Chat menu → Activity → Live apps**, look for **App confirmed** after asking a character to operate an app. An unconfirmed operation may already have happened. Inspect the app before trying again.
 
-### Web App lab
+### HTML App lab
 
-Open **Project Plan → Document → Web App lab**. Install one example at a time in the current room. **Open** uses an existing app with that name. The scripted demo already has all three.
+Open **Project Plan → Document → HTML App lab**. Install one example at a time in the current room. **Open** uses an existing app with that name. The scripted demo already has all three.
 
 - In **Wayfarer**, open Dialogue over the satchel and ask “Add two Moon Pearls”. The count should change in the satchel.
 - Install **Darkroom** in the same room. In Wayfarer, select the pearl and choose **Share with Darkroom → Darkroom → Share once**. Open Darkroom, accept the subject, pick a look, refine it and save the prompt. This step uses a separate model task.
 - In **Starfall**, choose a line. Watch Liora reply and check the journal after reopening. Its app conversation stays separate.
 
-To move a Web App, use **App menu → Download app**. On the full installation, open **Files → Upload**, select the uploaded HTML or .bloom.json file, and choose **Install app**. **Open** runs a fresh copy in the current room. Existing saves and chat links stay with the original.
+To move an HTML App, use **App menu → Download app**. On the full installation, open **Files → Upload**, select the uploaded HTML or .bloom.json file, and choose **Install app**. **Open** runs a fresh copy in the current room. Existing saves and chat links stay with the original.
 
 On the full installation, open **App menu → Edit app**. Try “Give only the item named Moon Pearl its own icon”. Preview a new item and compare it with Pearl Shell. **Repair app** can start from a reported script failure. Applying a draft updates the code. **Versions** restores code without rewinding your inventory. See [the examples and test notes](docs/WEB-APP-LAB.md).
 

@@ -11,10 +11,10 @@ export async function checkSettingsApps(p, shot) {
   const win = p.locator('.glass.window').last();
   // Only the explicitly broad shortcut changes both Pi grants together.
   await win.getByRole('button', { name: 'Enable tools and shell', exact: true }).click();
-  for (const name of ['Web Apps', 'Pi Agent & shell'])
+  for (const name of ['HTML Apps', 'Pi Agent & shell'])
     await win.getByRole('switch', { name, exact:true, checked:true }).waitFor();
   await win.getByRole('button', { name: 'Restrict access', exact: true }).click();
-  for (const name of ['Web Apps', 'Pi Agent & shell'])
+  for (const name of ['HTML Apps', 'Pi Agent & shell'])
     await win.getByRole('switch', { name, exact:true, checked:false }).waitFor();
 
   await win.getByRole('button', { name: 'Apps & Jobs', exact: true }).click();

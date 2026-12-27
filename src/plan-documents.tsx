@@ -76,9 +76,9 @@ function AppLab({room, refresh, launch}: LabProps) {
       setPending('');
     }
   }
-  return <section className="planLab" aria-label="Web App lab">
+  return <section className="planLab" aria-label="HTML App lab">
     <div className="labIntro">
-      <h2>Web App lab</h2>
+      <h2>HTML App lab</h2>
       {demo ? <p>Shared demo · Responses are scripted. Use sample data. Try the full installation to edit an app with a model.</p>
         : <p>Try these apps in <strong>{room.card.name}</strong>. Installing adds a copy to Home.
           Existing apps with the same name stay as they are.</p>}
@@ -194,7 +194,7 @@ export function PlanDocuments({ children, ...lab }: LabProps & { children: React
           >
             <option value="">Topics &amp; comments</option>
             <option value="tour">Try Bloom B</option>
-            <option value="lab">Web App lab</option>
+            <option value="lab">HTML App lab</option>
             <option value="print">Printable plan</option>
             {[false, true].map((uploaded) => {
               const group = files.filter((item) => item.upload === uploaded);

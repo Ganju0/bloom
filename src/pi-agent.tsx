@@ -7,7 +7,7 @@ import { RunLog, SessionSearch, SessionSettings, sessionSnapshot, type PiContext
 import './pi-agent.css';
 
 const workspaceLabel = 'Host shell + all rooms, apps, files & notes';
-const newAppLabel = (room: Room) => 'New web app in ' + room.card.name;
+const newAppLabel = (room: Room) => 'New HTML app in ' + room.card.name;
 
 export type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
 
@@ -433,19 +433,19 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
               <Icon name="ChevronDown" size={14} />
             </div>
             <select
-              aria-label="Target web app or room"
+              aria-label="Target HTML app or room"
               title={targetLabel}
               value={attachedKey}
               onChange={(e) => setAttachedKey(e.target.value)}
             >
               <option value="">{workspaceLabel}</option>
-              <optgroup label="Focus: create new web app">
+              <optgroup label="Focus: create new HTML app">
                 {orderedRooms.map((r) => (
                   <option key={r.id} value={`create:${r.id}`}>{newAppLabel(r)}</option>
                 ))}
               </optgroup>
               {webAppChoices.length > 0 && (
-                <optgroup label="Focus: edit installed web app">
+                <optgroup label="Focus: edit installed HTML app">
                   {webAppChoices.map((v) => (
                     <option key={v.key} value={v.key}>{v.label}</option>
                   ))}
@@ -473,8 +473,8 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             onClick={() => setDirectSave(!directSave)}
             title={
               directSave
-                ? 'Direct save is on: web app updates install immediately (rollback in Versions)'
-                : 'Direct save is off: web app updates stage a preview for review first'
+                ? 'Direct save is on: HTML app updates install immediately (rollback in Versions)'
+                : 'Direct save is off: HTML app updates stage a preview for review first'
             }
           >
             <span>Direct save</span>
@@ -513,7 +513,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             >
               <strong>Pi Agent</strong>
               <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
-              <small>Ask for an interactive Canvas, a Web App or a file edit. Pi can run shell commands on this host.</small>
+              <small>Ask for an interactive Canvas, an HTML App or a file edit. Pi can run shell commands on this host.</small>
             </div>
           )}
 
@@ -593,7 +593,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                         {prop.status === 'applied'
                           ? `${prop.title} (v${prop.expectedVersion + 1})`
                           : isCreate
-                            ? `New web app: ${prop.title}`
+                            ? `New HTML app: ${prop.title}`
                             : `Proposed update: ${prop.title} (v${prop.expectedVersion} → v${prop.expectedVersion + 1})`}
                       </strong>
                       <i />
@@ -658,7 +658,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           placeholder={
             canSteer ? 'Steer this run or queue a follow-up…' : choices.length
               ? createRoom
-                ? `Describe the web app to create in ${createRoom.card.name}…`
+                ? `Describe the HTML app to create in ${createRoom.card.name}…`
                 : attached
                   ? `Describe what to change in ${attached.title}…`
                   : 'Message Pi…'

@@ -136,13 +136,13 @@ export async function checkPiAgent(p, core, shot) {
   await stopBtn.click();
   await piRoot.getByText('Stopped').waitFor();
 
-  // Select installed web app, switch to "Review first" mode, and run inspect + propose (no internal Vault/SDK jargon on screen)
+  // Select installed HTML app, switch to "Review first" mode, and run inspect + propose (no internal Vault/SDK jargon on screen)
   assert.equal(await piRoot.getByText(/SDK v/i).count(), 0, 'internal SDK version jargon should not appear');
   const directSwitch = piRoot.getByRole('switch', { name: 'Direct save' });
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'true');
   await directSwitch.click();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
-  const attachSelect = piRoot.getByLabel('Target web app or room');
+  const attachSelect = piRoot.getByLabel('Target HTML app or room');
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await piInput.fill('Fix Dice Broken');
   await piRoot.getByRole('button', { name: /^Send$/i }).click();
@@ -244,7 +244,7 @@ export async function checkPiAgent(p, core, shot) {
     await shot(`pi-landscape-${width}x${height}`);
   }
 
-  // Apply proposal explicitly and confirm Web App upgraded to v2 while preserving description and offering 1-tap Open app
+  // Apply proposal explicitly and confirm HTML App upgraded to v2 while preserving description and offering 1-tap Open app
   await p.setViewportSize({ width: 1280, height: 820 });
   await p.waitForTimeout(100);
   await piRoot.getByRole('button', { name: /Apply v2/i }).click();
@@ -261,14 +261,14 @@ export async function checkPiAgent(p, core, shot) {
 
   // Delegate a multi-file app from chat while the character's host access stays off.
   await p.getByRole('button', { name: /^Settings$/i }).first().click();
-  const piBuilderSwitch = p.getByRole('switch', { name: 'Web Apps', exact: true });
+  const piBuilderSwitch = p.getByRole('switch', { name: 'HTML Apps', exact: true });
   const hostSwitch = p.getByRole('switch', { name: 'Pi Agent & shell', exact: true });
   await piBuilderSwitch.waitFor();
   assert.equal(await piBuilderSwitch.getAttribute('aria-checked'), 'false');
   assert.equal(await hostSwitch.getAttribute('aria-checked'), 'false');
   await piBuilderSwitch.click();
   await p.waitForFunction(
-    () => document.querySelector('[role="switch"][aria-label="Web Apps"]')?.getAttribute('aria-checked') === 'true',
+    () => document.querySelector('[role="switch"][aria-label="HTML Apps"]')?.getAttribute('aria-checked') === 'true',
   );
   assert.equal(await hostSwitch.getAttribute('aria-checked'), 'false');
   const declarations = await p.locator('.toolNames code').textContent();
@@ -319,11 +319,11 @@ export async function checkPiAgent(p, core, shot) {
   assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
   await p.locator('.composer textarea').fill('Build us a Radio Deck web app');
   await p.locator('.composer').getByRole('button', { name: /^Send$/i }).click();
-  const inlineCard = p.getByLabel('Web app proposal: Radio Deck');
+  const inlineCard = p.getByLabel('HTML app proposal: Radio Deck');
   await inlineCard.waitFor();
   await inlineCard.getByText(/index\.html, deck\.js/i).waitFor();
   await inlineCard.getByRole('button', { name: /^Open app$/i }).waitFor();
-  const delegated = (await core.action('piState', {})).sessions.find(s => s.title.endsWith(' · Web Apps'));
+  const delegated = (await core.action('piState', {})).sessions.find(s => s.title.endsWith(' · Pi tasks'));
   assert.equal(delegated.latestJob.label, customModel.name + ' · ' + connection.name);
   await shot('pi-chat-delegated-1280');
 }

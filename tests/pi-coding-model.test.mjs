@@ -33,7 +33,7 @@ test('Delegated creates and updates use a per-character preset, independent of c
       authorNote: 'SECRET_AUTHOR', chat_template: 'SECRET_TEMPLATE', grammar: 'SECRET_GRAMMAR' } });
   const selection = { connection, model: 'two', url, preset: customModel.id };
   const choose = (selection, expected = null) => f.act('piCodingModel', { room, selection, expected });
-  await assert.rejects(choose(selection), /Enable Web Apps/);
+  await assert.rejects(choose(selection), /Enable HTML Apps/);
   await f.act('roomToolOptions', { room, piWebApps: true });
   await assert.rejects(choose({ ...selection, model: 'one' }), /Coding model unavailable/);
   await assert.rejects(choose({ connection, model: 'basic', url }), /tool support/);
@@ -44,6 +44,8 @@ test('Delegated creates and updates use a per-character preset, independent of c
   assert.equal(f.core().state().rooms.find(r => r.id === f.other).piCodingModel, null);
   await assert.rejects(choose(null), /another device/);
 
+  const savedName = f.profileRoom().card.name + ' · Web Apps';
+  const legacy = await f.act('piCreateSession', { title: savedName });
   const receipts = [];
   let appId;
   f.script(body => {
@@ -84,7 +86,10 @@ test('Delegated creates and updates use a per-character preset, independent of c
     }
   }
   const pi = await f.act('piState', {});
-  assert.equal(pi.sessions.find(s => s.latestJob)?.latestJob.label, 'Developer · Coding');
+  const used = pi.sessions.find(s => s.latestJob);
+  assert.equal(used.latestJob.label, 'Developer · Coding');
+  assert.equal(used.id, legacy.id, 'continue in the existing Pi session after the label change');
+  assert.equal(used.title, savedName);
   assert.doesNotMatch(JSON.stringify([pi, f.core().state(), f.requests]), /private-coder-key|never-store-me/);
 
   await f.act('disconnect', { id: connection });

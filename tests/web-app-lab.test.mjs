@@ -14,7 +14,7 @@ async function eventually(check) {
   assert.fail('Expected the job to reach its next step.');
 }
 
-test('Web App lab installs only chosen apps and leaves existing apps alone', async t => {
+test('HTML App lab installs only chosen apps and leaves existing apps alone', async t => {
   const f = await fixture(t);
   const { room } = f;
   assert.throws(() => exampleBundle('../starters'), /Unknown example/);
@@ -219,7 +219,7 @@ test('An unfinished tool loop cannot apply the last partial patch',async t=>{
   assert.equal(f.core().vaultEditPreview({...f.scope,editId}),null);
 });
 
-test('A saved Web App patch keeps the receipt and retires only superseded source pages',async t=>{
+test('A saved HTML App patch keeps the receipt and retires only superseded source pages',async t=>{
   const f=await fixture(t);
   const {room}=f;
   await f.act('roomToolOptions',{room,piWebApps:true});
