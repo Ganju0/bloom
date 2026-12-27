@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const defaultRuns = fileURLToPath(new URL('../data/diagnostic-runs/', import.meta.url));
-const surfaces = ['chat','agents','ovis','rooms','media','chats','models','system','files','notes','settings','pi',
+const surfaces = ['chat','agents','ovis','rooms','media','chats','models','system','files','notes','themes','settings','pi',
   'llamaswap','plan','lorebooks','canvas','diagnostics','app','shell'];
 const signals = ['input','scroll','frameGap','error','online','offline','visible','hidden','focus',
   'request','response','failed','connected','disconnected','checkpoint','replyFrame','restored','transcript','fallback','resize','switch','keyboard'];

@@ -11,7 +11,7 @@ import { deviceReport } from '../server/device-diagnostics.mjs';
 const report = {
   version:1, issue:'history', width:390, height:844, engine:'Safari', pixelRatio:3,
   keyboard:'ok', checks:{barHeight:34, bottomGap:0, typingP95:21},
-  events:[[0,'visible','diagnostics',0],[200,'input','ovis',32]],
+  events:[[0,'visible','diagnostics',0],[200,'input','ovis',32],[300,'switch','themes',0]],
 };
 
 function fixture(t, on = true) {

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { call, fixture, reply, results, tools } from './app-fixture.mjs';
 import { resolveDesktopAppearance, readableSurface, surfaceStyle } from '../src/desktop-appearance.mjs';
+import { themeCSSGuide } from '../server/theme-css.mjs';
+import { themeLibrary } from '../server/theme-library.mjs';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -148,6 +150,108 @@ async function modelTools(t) {
   return { ...f, invoke };
 }
 
+test('desktop materials inherit across scopes and survive presets, restart, history and saved layouts', async t => {
+  const { act, invoke, core, chat, room, other, restart } = await modelTools(t);
+  const target = { room, chat, scope: 'chat' };
+  const choose = (scope, theme) => act('desktopAppearance', { room, chat, scope, theme });
+  const read = async () => (await invoke('desktop_read')).appearance;
+  const resolved = (id = room) => resolveDesktopAppearance({
+    data: core().state(), room: { id }, chatId: id === room ? chat : undefined,
+  }).theme;
+  assert.equal((await read()).material, 'glass');
+  const glass = await act('desktopConfigSave', { ...target, name: 'Original' });
+  await choose('room', { material: 'matte', surfaces: { taskbar: { material: 'glass', blur: 19 } } });
+  const defaults = await act('desktopSaveDefaultTheme', { ...target, sourceScope: 'room' });
+  assert.equal(resolved(other).material, 'matte');
+  assert.deepEqual(resolved(other).surfaces.taskbar, { material: 'glass', blur: 19 });
+  await choose('room', { material: 'terminal' });
+  await choose('chat', { material: 'glass', surfaces: { taskbar: { material: 'matte' } } });
+  assert.equal(resolved().material, 'glass');
+  assert.deepEqual(resolved().surfaces.taskbar, { material: 'matte', blur: 19 });
+  await choose('chat', { material: null, surfaces: { taskbar: { material: null } } });
+  assert.equal(resolved().material, 'terminal');
+  assert.deepEqual(resolved().surfaces.taskbar, { material: 'glass', blur: 19 });
+  assert.ok((await invoke('desktop_update', { preset: 'nord' })).ok);
+  const saved = await act('desktopConfigSave', { ...target, name: 'Console' });
+  assert.equal(saved.config.theme.material, 'terminal');
+  const change = await invoke('desktop_update', { style: { material: 'matte' } });
+  assert.equal((await read()).material, 'matte');
+  await act('desktopUndo', { chat, room, entryId: change.historyId, mode: 'undo' });
+  assert.equal(resolved().material, 'terminal');
+  await act('resetDesktopAppearance', { room, scope: 'room' });
+  assert.equal((await read()).material, 'matte');
+  await restart();
+  await act('desktopConfigApply', { ...target, id: saved.config.id });
+  assert.equal(resolved().material, 'terminal');
+  assert.equal(resolved().surface, '#2e3440');
+  await choose('chat', { surface: '', popup: '' });
+  assert.equal(resolved().surface, '');
+  assert.equal(resolved().popup, '');
+  assert.equal(resolved().material, 'terminal');
+  await invoke('desktop_update', { preset: 'nord' });
+  await invoke('desktop_update', { preset: 'auto' });
+  assert.equal(resolved().surface, '');
+  assert.equal(resolved().popup, '');
+  assert.equal(resolved().material, 'terminal');
+  await act('desktopConfigApply', { ...target, id: glass.config.id });
+  assert.equal((await read()).material, 'glass');
+  await act('resetDesktopAppearance', target);
+  assert.equal((await read()).material, 'matte');
+  await act('desktopResetDefaultTheme', { expectedRevision: defaults.revision });
+  assert.equal((await read()).material, 'glass');
+});
+
+test('characters inspect, customize and reset individual desktop surfaces without affecting other controls', async t => {
+  const { act, invoke, core, room, chat, other, requests } = await modelTools(t);
+  const addApp = async (id, title) => (await act('vaultSaveApp', { room: id, title, html: '<html>Hi</html>' })).app;
+  const app = await addApp(room, 'Weather');
+  const foreign = await addApp(other, 'Private');
+  const key = 'vault-' + app.id;
+  const apply = style => invoke('desktop_update', { style });
+  const read = () => invoke('desktop_read');
+  const saved = () => core().state().desktopAppearances.chats[chat];
+  const surfaces = {
+    windows: { material: 'matte' }, notes: { material: 'terminal', color: '#562a84' },
+    dialogue: { material: 'paper', opacity: 93 }, composer: { color: '#0e1324' },
+    popup: { blur: 20 }, taskbar: { material: 'terminal' }, [key]: { color: '#113355' },
+  };
+  const available = await read();
+  const schema = requests[0].tools.find(t => t.function.name === 'desktop_update').function.parameters;
+  assert.deepEqual(schema.properties.style.properties.material.enum, ['glass', 'matte', 'paper', 'terminal']);
+  assert.deepEqual(available.materials, schema.properties.style.properties.material.enum);
+  assert.equal(available.roomApps.find(a => a.id === app.id).surface, key);
+  for (const id of ['windows', 'notes', 'dialogue', 'composer', 'popup', 'taskbar']) {
+    assert.ok(available.surfaceTargets.includes(id));
+  }
+  assert.ok((await apply({ material: 'paper' })).ok);
+  assert.ok((await apply({ accent: '#4e261e', surfaces })).ok);
+  const customized = (await read()).appearance;
+  assert.equal(customized.material, 'paper');
+  assert.equal(saved().data.look.accent, '#4e261e');
+  assert.deepEqual(customized.surfaces, surfaces);
+  const before = saved();
+  for (const invalid of [
+    { material: 'unknown' }, { surfaces: [] }, { surfaces: { foo: null } },
+    { surfaces: { dialogue: { material: 'unknown' } } }, { surfaces: { notes: { opacity: 10 } } },
+    { surfaces: { popup: { color: '#123456', css: 'x' } } },
+    { surfaces: { ['vault-' + foreign.id]: { color: '#eeeeee' } } },
+  ]) {
+    assert.ok((await apply({ accent: '#cc3377', ...invalid })).error);
+    assert.deepEqual(saved(), before);
+  }
+  await assert.rejects(act('desktopAppearance', { room, chat, scope: 'chat', theme: { material: 'unknown' } }));
+  await assert.rejects(act('desktopAppearance', { room, chat, scope: 'chat',
+    theme: { surfaces: { dialogue: { material: 'unknown' } } } }));
+  assert.deepEqual(saved(), before);
+  assert.ok((await apply({ surfaces: { dialogue: null, notes: { material: null }, [key]: null } })).ok);
+  assert.deepEqual((await read()).appearance.surfaces, {
+    windows: surfaces.windows, notes: { color: '#562a84' }, composer: surfaces.composer,
+    popup: surfaces.popup, taskbar: surfaces.taskbar,
+  });
+  assert.ok((await invoke('desktop_update', { surfaceStyle: { target: 'dialogue', material: 'terminal' } })).ok);
+  assert.equal((await read()).appearance.surfaces.dialogue.material, 'terminal');
+});
+
 test('desktop_update targets one native surface and rejects malformed input atomically', async t => {
   const { invoke, core, chat } = await modelTools(t);
   const update = surfaceStyle => invoke('desktop_update', { surfaceStyle });
@@ -161,6 +265,143 @@ test('desktop_update targets one native surface and rejects malformed input atom
   assert.deepEqual(styles().notes, { color: '#110022', blur: 4 });
   await update({ target: 'notes', reset: true });
   assert.deepEqual(styles(), { taskbar: { opacity: 93 } });
+});
+
+test('theme source inherits by scope, stays out of normal tool replies and rejects invalid changes atomically', async t => {
+  const { invoke, act, room, chat, core, restart, thread } = await modelTools(t);
+  const original = '.taskbar { color: #ffffee; }';
+  const custom = '.taskbar { color: #fffaaa; }';
+  const read = () => invoke('desktop_read', { css: true });
+  const update = css => invoke('desktop_update', { style: { css } });
+  const state = () => core().state().desktopAppearances;
+  const initial = await read();
+  assert.equal(initial.guide, themeCSSGuide);
+  assert.equal(initial.css, '');
+  assert.equal(initial.source, 'default');
+  await act('desktopAppearance', { scope: 'room', room, theme: { css: original } });
+  const global = await act('desktopSaveDefaultTheme', { room, sourceScope: 'room' });
+  assert.equal(global.data.theme.css, original);
+  await act('resetDesktopAppearance', { scope: 'room', room });
+  assert.equal((await read()).source, 'global');
+  await act('desktopAppearance', { scope: 'room', room, theme: { css: original } });
+  assert.ok((await update(custom)).ok);
+  await restart();
+  assert.equal((await read()).css, custom);
+  assert.equal((await invoke('desktop_read', { css: true, scope: 'room' })).css, original);
+  const summary = await invoke('desktop_read');
+  assert.equal(summary.appearance.hasCSS, true);
+  assert.equal(summary.appearance.room.theme.hasCSS, true);
+  assert.equal(summary.appearance.chat.theme.hasCSS, true);
+  assert.doesNotMatch(JSON.stringify(summary), /#ffffee|#fffaaa|\.taskbar \{/);
+  assert.doesNotMatch(JSON.stringify(thread().recentActions), /#ffffee|#fffaaa|\.taskbar \{/);
+  const before = state();
+  for (const css of [true, '.taskbar { display:none }', '/*' + 'é'.repeat(8191) + '*/']) {
+    assert.ok((await invoke('desktop_update', { style: { css, accent: '#ff2233' }, decoration: '<p>New</p>' })).error);
+    await assert.rejects(act('desktopAppearance', { scope: 'chat', room, chat, theme: { css } }));
+    assert.deepEqual(state(), before);
+    assert.ok(!core().decoration(room, 'chat', chat));
+  }
+  assert.ok((await update('')).ok);
+  assert.equal((await read()).css, '');
+  assert.equal((await read()).source, 'chat');
+  assert.equal((await invoke('desktop_read')).appearance.hasCSS, false);
+  assert.ok((await update(null)).ok);
+  assert.equal((await read()).css, original);
+  assert.equal((await read()).source, 'room');
+  assert.ok((await invoke('desktop_update', { preset: 'auto' })).ok);
+  assert.equal((await read()).css, '');
+});
+
+test('library themes apply by name or ID, allow edits and clear only their own palette on a material switch', async t => {
+  const { invoke, core, chat, restart } = await modelTools(t);
+  const state = () => core().state().desktopAppearances.chats[chat].data;
+  const { library } = await invoke('desktop_read');
+  assert.deepEqual(library, themeLibrary.map(({ name, id }) => ({ name, id })));
+  assert.equal(new Set(library.map(entry => entry.id)).size, library.length);
+  const surfaces = { composer: { material: 'matte', color: '#441122' } };
+  assert.ok((await invoke('desktop_update', { style: { surfaces } })).ok);
+  for (const [index, entry] of themeLibrary.entries()) {
+    const preset = index % 2 ? entry.id : entry.name.toUpperCase();
+    assert.ok((await invoke('desktop_update', { preset })).ok, entry.name);
+    const { theme, look } = state();
+    assert.deepEqual(theme, {
+      material: entry.material, css: entry.css, surface: entry.surface, popup: entry.popup, surfaces,
+    });
+    assert.deepEqual(look, { accent: entry.accent, autoTint: false });
+  }
+  const selected = themeLibrary.find(entry => entry.material === 'paper');
+  assert.ok((await invoke('desktop_update', { preset: selected.name, style: { accent: '#cc3191' } })).ok);
+  const name = 'Edited library theme';
+  const saved = await invoke('desktop_config', { action: 'save', name });
+  await restart();
+  assert.equal((await invoke('desktop_read', { css: true })).css, selected.css);
+  assert.ok((await invoke('desktop_update', { style: { material: 'terminal' } })).ok);
+  assert.deepEqual(state().theme, { material: 'terminal', css: '', surface: '', popup: '', surfaces });
+  assert.deepEqual(state().look, { accent: '#cc3191', autoTint: false });
+  assert.ok((await invoke('desktop_config', { action: 'style', name, revision: saved.revision })).ok);
+  assert.equal(state().theme.css, selected.css);
+  assert.equal(state().look.accent, '#cc3191');
+  const custom = '.taskbar { color: #ffffee; }';
+  assert.ok((await invoke('desktop_update', { preset: selected.id, style: { css: custom } })).ok);
+  assert.equal(state().theme.css, custom);
+  assert.ok((await invoke('desktop_update', { style: { material: 'glass' } })).ok);
+  assert.equal(state().theme.surface, '');
+  assert.equal(state().theme.css, '');
+  assert.equal(state().look.autoTint, true);
+  const previous = state();
+  assert.ok((await invoke('desktop_update', { preset: 'Missing preset', style: { css: custom } })).error);
+  assert.deepEqual(state(), previous);
+});
+
+test('applying a saved style and undoing it preserves the current workspace and artwork revisions', async t => {
+  const { act, invoke, room, chat, core, restart, thread } = await modelTools(t);
+  const target = { room, chat, scope: 'chat' };
+  const css = '.taskbar { color: #ffffee; }';
+  const theme = { material: 'paper', css, surface: '#323444', popup: '#202122',
+    surfaces: { notes: { material: 'matte' }, taskbar: { color: '#837b53' } } };
+  const palette = { accent: '#efba98', autoTint: false };
+  const desktop = () => core().state().desktopAppearances.chats[chat];
+  await act('desktopAppearance', { ...target, look: { ...palette, size: 24, frames: { mobile: { x: 71 } } }, theme });
+  await act('desktopDecoration', { ...target, html: '<i>Old</i>' });
+  const { config } = await act('desktopConfigSave', {
+    ...target, name: 'Harbour', windows: [{ id: 'notes' }], presentation: { mode: 'dialogue', desktopApp: null },
+  });
+  const look = { size: 18, cards: true, font: 'Georgia', frames: { mobile: { x: 27 }, desktop: { y: 65 } } };
+  const current = { material: 'terminal', css: '.taskbar { color: #fffaaa; }', surfaces: { files: { blur: 9 } } };
+  await act('desktopAppearance', { ...target, look, theme: current, replace: true });
+  await act('desktopDecoration', { ...target, html: '<i>Current</i>' });
+  await act('wallpaper', { ...target, view: 'mobile', image });
+  await restart();
+  const background = () => {
+    const state = core().state();
+    return [state.scopedWallpapers, state.desktopDecorations, state.desktopConfigs];
+  };
+  const original = background();
+  const before = thread().chat.leaf;
+  const apply = extra => act('desktopConfigApply', {
+    ...target, id: config.id, expectedUpdated: config.updatedAt, styleOnly: true,
+    currentWindows: [{ id: 'files' }], currentPresentation: { mode: 'studio', desktopApp: null }, ...extra,
+  });
+  await assert.rejects(apply({ styleOnly: 'true' }));
+  await assert.rejects(apply({ expectedUpdated: config.updatedAt - 1 }));
+  const result = await apply();
+  assert.equal(result.windows, undefined);
+  assert.equal(result.presentation, undefined);
+  assert.equal(thread().chat.leaf, before);
+  assert.deepEqual(desktop().data.theme, theme);
+  assert.deepEqual(desktop().data.look, { ...look, ...palette });
+  assert.deepEqual(background(), original);
+  await act('desktopUndo', { ...target, entryId: result.historyId });
+  assert.deepEqual(background(), original);
+  assert.deepEqual(desktop().data, { look, theme: current });
+  const [saved] = (await invoke('desktop_read')).configs;
+  const restore = extra => invoke('desktop_config', { action: 'style', name: saved.name, revision: saved.revision, ...extra });
+  assert.ok((await restore({ revision: 'old' })).error);
+  assert.ok((await restore()).ok);
+  assert.deepEqual(desktop().data.theme, theme);
+  assert.deepEqual(desktop().data.look, { ...look, ...palette });
+  assert.deepEqual(background(), original);
+  assert.ok(thread().recentActions.some(item => item.summary === 'Apply style'));
 });
 
 test('a character saves and applies a visual desktop, Undo restores the right bytes, names and scope', async t => {

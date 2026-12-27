@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bloom B · Desktop styles</title>
+<link rel="stylesheet" href="../../src/materials.css">
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:16px;max-width:820px;background:#0e171e;color:#f1f4f7;font:15px/1.5 system-ui}
+h1{font-weight:540}main{--b-solid:#192c37;--b-deep:#101d24;--b-accent:#a8dbda;--b-text:#f8fafc;--b-muted:#d2e0e8;--b-line:#ffffff35;--b-rule:1px solid var(--b-line);--ui:1;--b-small:12px;--b-hit:44px}
+section{max-width:460px;padding:16px;background:var(--b-solid)}button{font:inherit;color:inherit}
+h2{font-size:16px}p{max-width:60ch}table{border-collapse:collapse}td,th{padding:8px;text-align:left;border-block-end:var(--b-rule)}
+</style>
+<main class="bloomB">
+<h1>Desktop styles</h1>
+<p>Open Themes from Home or Apps. Library shows 36 designs alongside the four starting styles. Customize opens with the taskbar. Saved keeps reusable desktops and history. <a style="color:#a8dbda" href="../../public/desktop-styles.html">Compare designs on both devices</a></p>
+<p>Choose the feel of a room. Keep the same colors or select another palette. The material can also apply to a single part of the room, such as the taskbar.</p>
+<section class="interior">
+<h2>Desktop style</h2>
+<div class="materialPicker" role="group" aria-label="Desktop style">
+<button aria-pressed="true"><span aria-hidden="true" class="materialSwatch glassSample"><i></i></span>Glass</button>
+<button aria-pressed="false"><span aria-hidden="true" class="materialSwatch matteSample"><i></i></span>Matte</button>
+<button aria-pressed="false"><span aria-hidden="true" class="materialSwatch paperSample"><i></i></span>Paper</button>
+<button aria-pressed="false"><span aria-hidden="true" class="materialSwatch terminalSample"><i></i></span>Terminal</button>
+</div>
+</section>
+<h2>From a control to the desktop</h2>
+<table><tr><th>Style</th><th>Frame and taskbar</th><th>Reading</th></tr>
+<tr><td>Glass</td><td>Frosted panels with rounded edges</td><td>Serif prose over the scene</td></tr>
+<tr><td>Matte</td><td>Solid panels with quiet dividers</td><td>Sans serif with a solid background</td></tr>
+<tr><td>Paper</td><td>Book paper, warm rules and dark ink</td><td>Serif prose on light sheets</td></tr>
+<tr><td>Terminal</td><td>Square corners, fine outlines and a high contrast cursor</td><td>Monospace over dark ink</td></tr></table>
+<p>Glass and Matte follow room artwork. Terminal and Paper have their own ink. All four accept custom colors. Active icons have a marker. Pin controls appear on focus or hover. On a phone, keep the five positions and the chat grip. On a laptop, reserve the middle of the bar for running apps.</p>
+<script>const buttons=document.querySelectorAll('button');for(const button of buttons)button.onclick=()=>{for(const other of buttons)other.setAttribute('aria-pressed',String(other===button))}</script>
+</main></html>

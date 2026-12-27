@@ -1,0 +1,193 @@
+/* A material changes rendering. Palettes, artwork, positioning and saved colors
+   remain independent so switching styles is reversible. */
+.bloomB .materialPicker{
+  display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:8px;
+}
+.bloomB .materialPicker button{
+  min-width:0; min-height:var(--b-hit); display:flex; flex-direction:column; align-items:center;
+  gap:8px; padding:4px 4px 8px; font-size:clamp(12px,calc(13px * var(--ui)),15px);
+  color:var(--b-muted); background:transparent; border:1px solid transparent; border-radius:12px;
+}
+.bloomB .materialPicker button[aria-pressed=true]{
+  border-color:var(--b-accent); color:var(--b-text);
+  background:color-mix(in srgb,var(--b-accent) 12%,transparent);
+}
+.materialSwatch{
+  position:relative;display:block;overflow:hidden;isolation:isolate;border-radius:8px;
+  width:100%;height:56px;
+  background:radial-gradient(circle at 75% 35%,#f9f2de 0 6px,transparent 6.5px),
+    linear-gradient(150deg,var(--b-accent),color-mix(in srgb,var(--b-accent) 54%,var(--b-solid)));
+}
+.materialSwatch:before,.materialSwatch:after{
+  content:'';position:absolute;inset:34% 0 0;background:var(--b-solid);opacity:.54;
+  clip-path:polygon(0 28%,24% 0,70% 60%,100% 28%,100% 100%,0 100%);
+}
+.materialSwatch:after{inset:56% 0 0;clip-path:polygon(0 44%,52% 14%,79% 32%,100% 0,100% 100%,0 100%)}
+.materialSwatch i{
+  display:block;position:absolute;inset:16% 39% 10% 8%;z-index:1;
+  background:color-mix(in srgb,var(--b-solid) 60%,transparent);
+  -webkit-backdrop-filter:blur(2px);backdrop-filter:blur(2px);
+  border:1px solid #ffffff70;border-radius:6px;
+}
+.materialSwatch i:before,.materialSwatch i:after{
+  content:'';position:absolute;left:12%;top:22%;width:52%;height:2px;
+  background:var(--b-accent);border-radius:1px;
+}
+.materialSwatch i:after{width:72%;top:44%;background:#ffffffa8;box-shadow:0 5px #ffffff70}
+.matteSample i,.terminalSample i{background:var(--b-solid);border:0;-webkit-backdrop-filter:none;backdrop-filter:none}
+.matteSample i{box-shadow:0 2px 4px #0004;border-radius:4px}
+.terminalSample i{background:var(--b-deep);border:1px solid var(--b-accent);border-radius:0}
+.terminalSample i:before{width:5px;height:5px;transform:rotate(45deg);border:solid var(--b-accent);border-width:2px 2px 0 0;background:none}
+.terminalSample i:after{left:38%;top:22%;width:5px;height:8px;background:var(--b-accent);box-shadow:none}
+.materialSwatch.paperSample i{background:#fff5df;border:3px double #89613b;border-radius:2px;backdrop-filter:none}
+.materialSwatch.paperSample i:before{background:#753723}
+.materialSwatch.paperSample i:after{background:#675443;box-shadow:0 5px #76512f}
+.materialSwatch.terminalSample{--b-deep:#06190c;--b-accent:#8fffab}
+.materialSwatch.terminalSample i{border-color:var(--b-accent)}
+.bloomB .materialHeading{font-weight:600;color:var(--b-text);font-size:calc(14px * var(--ui))}
+.bloomB .themeChoices{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,138px),1fr));gap:12px;margin-top:12px}
+.bloomB .themeChoices button{
+  display:flex;flex-direction:column;position:relative;align-items:stretch;min-width:0;
+  padding:4px 4px 8px;gap:8px;white-space:normal;font-size:var(--b-small);line-height:1.25;
+  text-align:left;background:var(--b-wash);border:1px solid var(--b-line)
+}
+.bloomB .themeChoices button[aria-pressed=true]{border-color:var(--b-accent)}
+.themeChoices button svg{flex:none;color:var(--b-accent)}
+.themeMini{
+  position:relative;isolation:isolate;overflow:hidden;height:86px;background:var(--swatch-base);
+  border-radius:6px;border:1px solid #80808050;line-height:1
+}
+.themeMini i,.themeMini b{display:block;position:absolute;left:8%;top:10%;width:56%;height:62%;border:1px solid var(--swatch-ink);
+  border-radius:4px;background:var(--swatch);box-shadow:2px 3px 4px #0003}
+.themeMini i:before,.themeMini b:before{content:'';display:block;background:var(--swatch-top);height:10px;border-radius:2px 2px 0 0;border-bottom:1px solid color-mix(in srgb,var(--swatch-ink) 35%,transparent)}
+.themeMini b{left:45%;width:46%;top:20%}
+.themeMini b:after{content:'Aa';display:block;padding:4px 8px;font:600 19px/1 var(--preview-font);color:var(--swatch-ink)}
+.themeMini[data-kind=paper] b:after{font-family:Georgia,serif;font-style:italic}
+.themeMini[data-kind=terminal] b:after{content:'>_';font-family:monospace}
+.themeMini[data-kind=terminal] :is(i,b){border-radius:0;box-shadow:none}
+.themeMini[data-kind=glass]{background:linear-gradient(130deg,var(--swatch-ink),var(--swatch-base) 80%)}
+.themeMini[data-kind=glass] :is(i,b){opacity:.87}
+.themeMini em{position:absolute;inset:auto 0 0;height:15%;background:var(--swatch-bar);border-top:1px solid var(--swatch-ink)}
+.themeMini em:after{content:'';display:block;width:9%;height:2px;margin:4px 6%;background:var(--swatch-line);box-shadow:16px 0 var(--swatch-line)}
+.bloomB .themeRescue textarea{width:100%;min-height:160px;font:14px/1.5 monospace;resize:vertical}
+.bloomB .themeRescue .row,.bloomB .savedDesktopRow,.bloomB .savedDesktopActions{flex-wrap:wrap}
+.bloomB .themeRescue p{font-size:calc(13px * var(--ui));line-height:1.55;overflow-wrap:anywhere}
+.bloomB .savedDesktopName{min-width:min(132px,100%)}
+.bloomB .savedDesktopActions{max-width:100%}
+.bloomB .savedDesktopActions button{white-space:normal;min-height:var(--b-hit);font-size:var(--b-small)}
+.bloomB .themeDot.artworkDot{background:linear-gradient(125deg,var(--b-accent) 50%,var(--b-deep) 50%)}
+main.bloomB .interior .themesApp .themePreset{padding:6px 8px;gap:6px;font-size:calc(13px * var(--ui))}
+main.bloomB .themePresets{grid-template-columns:repeat(auto-fit,minmax(min(100%,126px),1fr));gap:8px}
+main.bloomB .themePreset span:last-child{white-space:normal;overflow-wrap:anywhere}
+.bloomB .surfaceControls select{max-width:100%;width:100%}
+.bloomB .materialReset{font-size:var(--b-small);min-height:var(--b-hit)}
+.bloomB .materialPicker .materialSwatch{flex:none}
+.bloomB .materialPicker button[aria-pressed=true] .materialSwatch:after{
+  inset:0 0 auto auto;clip-path:none;opacity:1;display:grid;place-items:center;
+  width:18px;height:18px;color:#fff;background:#0f202a;border-bottom-left-radius:8px;content:'✓'
+}
+/* In a plain sheet or a terminal, inactive glass values stay in storage.
+   No blur filters run on the opaque surfaces. */
+main.bloomB[data-glass] .glass.window:is([data-finish=matte],[data-finish=terminal]),
+main.bloomB[data-glass] > nav:is([data-finish=matte],[data-finish=terminal]),
+main.bloomB:is([data-popup-style=matte],[data-popup-style=terminal]) .shade .glass.pop {
+  background:var(--base);backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+main.bloomB:is([data-material=matte],[data-material=terminal]) .chat:not(.compact),
+main.bloomB:is([data-dialogue-style=matte],[data-dialogue-style=terminal]) .chat.compact {
+  background:var(--menu-bg);backdrop-filter:none;-webkit-backdrop-filter:none;
+}
+main.bloomB:is([data-dialogue-style=matte],[data-dialogue-style=terminal]) .chat.compact{background:var(--dialogue-base)}
+main.bloomB[data-dialogue-style=glass][data-dialogue-custom] .chat.compact{
+  background:color-mix(in srgb,var(--dialogue-base) var(--dialogue-alpha),transparent);
+  backdrop-filter:blur(var(--dialogue-soften));-webkit-backdrop-filter:blur(var(--dialogue-soften))
+}
+main.bloomB:is([data-composer-style=matte],[data-composer-style=terminal]) .chat .composer{
+  background:var(--composer-base);backdrop-filter:none;-webkit-backdrop-filter:none
+}
+main.bloomB:is([data-material=matte],[data-material=terminal]) .chat .stream :is(article.card,article.bubble .body){
+  background:var(--b-wash);border:1px solid var(--b-line);border-radius:12px;
+  backdrop-filter:none;-webkit-backdrop-filter:none
+}
+main.bloomB:is([data-material=matte],[data-material=terminal]) .chat .stream :is(article.user.card,article.user.bubble .body){
+  background:color-mix(in srgb,var(--b-accent) 12%,transparent)
+}
+main.bloomB[data-material=matte] .chat:not(.compact),
+main.bloomB[data-dialogue-style=matte] .chat.compact,
+main.bloomB[data-popup-style=matte] .shade .glass.pop,
+main.bloomB[data-glass] .glass.window[data-finish=matte] {
+  --b-reading-font:var(--interface-font);
+  border-color:#ffffff29;box-shadow:0 8px 24px #0004;border-radius:12px;
+}
+main.bloomB[data-material=matte] .chat:not(.compact)>.bChatHead,
+main.bloomB .window[data-finish=matte]>header{
+  background:var(--b-wash);border-bottom:1px solid var(--b-line);
+}
+main.bloomB[data-material=matte] .chat .stream article:not(.user).card{
+  background:transparent;border:1px solid transparent;
+}
+main.bloomB[data-material=matte] .chat .stream article.user.card{border-radius:14px 14px 4px 14px}
+main.bloomB[data-composer-style=matte] .chat .composer{border-radius:10px;border-color:#ffffff47}
+main.bloomB[data-composer-style=matte] .chat .composer .bSend{border-radius:8px}
+main.bloomB [data-finish=terminal],
+main.bloomB[data-popup-style=terminal] .shade .glass.pop,
+main.bloomB[data-material=terminal] :is(.homegrid,.toast,.chat:not(.compact)>:not(.composer)),
+main.bloomB[data-dialogue-style=terminal] .chat.compact>:not(.composer),
+main.bloomB[data-composer-style=terminal] .chat .composer {
+  --b-accent:var(--terminal-active);
+  --b-deep:#05120c;
+  --b-solid:var(--base,var(--terminal-ink));
+  --b-text:color-mix(in srgb,var(--b-accent) 54%,white);
+  --b-muted:color-mix(in srgb,var(--b-accent) 44%,#bac3bd);
+  --b-on-accent:#041108;
+  --b-reading-font:var(--room-font,ui-monospace,'Courier New',monospace);
+  --b-reading:clamp(14px,calc(var(--size) * 1.05),42px);
+  --b-line:color-mix(in srgb,var(--b-accent) 32%,transparent);
+  --b-rule:1px solid var(--b-line);
+  --b-wash:color-mix(in srgb,var(--b-accent) 6%,transparent);
+  --text:var(--b-text);--muted:var(--b-muted);--accent:var(--b-accent);
+  --edge:var(--b-line);--line:var(--b-line);--tint:var(--b-wash);--soft:var(--b-wash);
+  --paper:var(--b-solid);--ink-on-accent:var(--b-on-accent);
+  font-family:ui-monospace,'Courier New',monospace;
+  color:var(--b-text);caret-color:var(--b-accent);
+  & :is(button,summary,select,textarea,input:not([type=range],[type=checkbox],[type=radio]),.group,.badge,.shortcut,.tab){
+    border-radius:2px;
+  }
+  & :is(.bMode,.scopeSeg button[aria-pressed=true]){background:var(--b-wash);border-color:var(--b-accent)}
+  & :is(.noteTitle,.fileText){font-family:inherit;background:none}
+  & :is(.glyph,.bMark,.identity,.badge){color:var(--b-accent)}
+  & button:focus-visible{outline-color:var(--b-accent)}
+}
+main.bloomB[data-material=terminal] .chat:not(.compact),
+main.bloomB[data-dialogue-style=terminal] .chat.compact,
+main.bloomB[data-popup-style=terminal] .shade .glass.pop,
+main.bloomB[data-glass] .glass.window[data-finish=terminal] {
+  border-radius:0;box-shadow:0 4px 0 #0006;
+  border:1px solid color-mix(in srgb,var(--terminal-active) 68%,transparent)
+}
+main.bloomB[data-material=terminal] .chat:not(.compact){background:var(--terminal-ink)}
+main.bloomB[data-material=terminal] .chat .stream :is(article.card,article.bubble .body){
+  border-radius:0;background:transparent;border:0;border-left:2px solid var(--b-line)
+}
+main.bloomB[data-material=terminal] .chat .stream :is(article.user.card,article.user.bubble .body){
+  border-radius:0;border:0;border-right:2px solid var(--b-accent)
+}
+main.bloomB[data-material=terminal] .chat:not(.compact)>.bChatHead,
+main.bloomB[data-dialogue-style=terminal] .chat.compact>.bChatHead,
+main.bloomB [data-finish=terminal]>header{
+  border-bottom:var(--b-rule);background:var(--b-wash);
+  & :is(.bWho strong,strong){color:var(--b-accent);letter-spacing:0}
+}
+main.bloomB[data-glass]>nav[data-finish=terminal]{border-top:1px solid var(--b-accent);box-shadow:none}
+main.bloomB[data-composer-style=terminal] .chat .composer{
+  border-radius:0;border-color:var(--terminal-active);box-shadow:none;
+  & .bSend{border-radius:0}
+}
+main.bloomB[data-composer-style=terminal] .chat .composer textarea {font-family:inherit}
+main.bloomB.phone[data-material] .glass.window[data-finish]{border-width:0;border-radius:0}
+main.bloomB.phone[data-material] .chat.peek:not(.moving){border-radius:0;border-width:0}
+
+.bloomB .themeGallery,.bloomB .themeRescue{min-width:0;margin:0;flex:none}
+.bloomB .themeRescue summary{cursor:pointer;overflow-wrap:anywhere}
+.bloomB .themeRescue{color:var(--b-text);background:var(--b-wash);border-radius:10px}
+.bloomB .themeRescue[open]{padding:0 10px 10px}

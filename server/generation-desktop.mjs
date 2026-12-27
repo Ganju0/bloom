@@ -3,7 +3,67 @@ import { decorationBindings } from './values.mjs';
 import { ensure } from './validation.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { DESKTOP_PRESETS } from './desktop-appearance.mjs';
-import { desktopSurfaces, mergeSurfaces } from './desktop-surfaces.mjs';
+import { desktopMaterials, desktopSurfaces, isSurface, materialReset, mergeSurfaces, mergeThemes } from './desktop-surfaces.mjs';
+import { themeCSSGuide } from './theme-css.mjs';
+import { themeLibrary } from './theme-library.mjs';
+
+const library = themeLibrary.map(({ id, name }) => ({ id, name }));
+
+function currentStyle(all, chat, scope) {
+  const rows = all(
+    `SELECT scope_type AS source, data FROM desktop_appearances
+     WHERE (scope_type='chat' AND scope_id=?) OR (scope_type='room' AND scope_id=?)
+        OR (scope_type='global' AND scope_id='bloom')
+     ORDER BY CASE scope_type WHEN 'global' THEN 1 WHEN 'room' THEN 2 ELSE 3 END`,
+    scope === 'chat' ? chat.id : '', chat.room);
+  const layers = rows.map(({ source, data }) => ({ source, ...JSON.parse(data) }));
+  return {
+    theme: mergeThemes(...layers.map(row => row.theme)),
+    look: Object.assign({}, ...layers.map(row => row.look)),
+    source: layers.findLast(row => typeof row.theme?.css === 'string')?.source || 'default',
+  };
+}
+
+function desktopPreset(value) {
+  const key = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  if (Object.hasOwn(DESKTOP_PRESETS, key)) return DESKTOP_PRESETS[key];
+  const entry = themeLibrary.find(item => item.id.toLowerCase() === key || item.name.toLowerCase() === key);
+  ensure(entry, 'Choose a preset or library name from desktop_read.');
+  const { accent, material, surface, popup, css } = entry;
+  return { look: { autoTint: false, accent }, theme: { material, surface, popup, css } };
+}
+
+function appearanceSummary(data) {
+  if (data?.theme?.css === undefined) return data;
+  const { css, ...theme } = data.theme;
+  return { ...data, theme: { ...theme, hasCSS: !!css } };
+}
+
+// Keep the existing single-surface syntax and multi-surface updates on the
+// same validation path. Reject the entire change if any part won't apply.
+function surfaceUpdates(multiple, single, availableApps) {
+  if (single !== undefined) {
+    ensure(multiple === undefined, 'Use style.surfaces or surfaceStyle for a single target.');
+    const { target, reset, ...patch } = single || {};
+    ensure(typeof target === 'string', 'Choose a surface from desktop_read.');
+    ensure(reset === undefined || typeof reset === 'boolean', 'Choose true or false for reset.');
+    ensure(!reset || !Object.keys(patch).length, 'Reset the surface or supply its new style.');
+    multiple = { [target]: reset ? null : patch };
+  }
+  ensure(multiple && typeof multiple === 'object' && !Array.isArray(multiple) && Object.keys(multiple).length,
+    'Use style.surfaces with a target from desktop_read.');
+  const styles = mergeSurfaces(multiple);
+  let apps;
+  for (const [id, patch] of Object.entries(multiple)) {
+    ensure(isSurface(id) && (desktopSurfaces.includes(id) || (apps ??= availableApps()).has(id)),
+      'Choose a surface target or an installed app surface from desktop_read.');
+    if (patch === null) continue;
+    ensure(typeof patch === 'object' && !Array.isArray(patch) && Object.keys(patch).length &&
+      Object.keys(patch).every(k => (k === 'material' && patch[k] === null) || patch[k] === styles[id]?.[k]),
+      'Choose material (' + desktopMaterials.join(', ') + '), color (#rrggbb), opacity (82–100), blur (0–42) or null to reset.');
+  }
+  return multiple;
+}
 
 export function createDesktopTool({
   transaction, desktopAppearance, installedApps, getRoom, media, all,
@@ -35,12 +95,21 @@ export function createDesktopTool({
           payload={status:'requested',app:target.title,note:'Opens on devices viewing this chat after the reply. Visibility is not confirmed.'};
           installedApps.recordRun(BUILTIN_APP_IDS.desktop);
           entryLog={tool:fn,status:'ok',summary:'Request app window',at:Date.now()};
+        } else if (fn === 'desktop_read' && args.css === true) {
+          ensure(args.decoration == null, 'Read CSS and decoration HTML separately.');
+          const { source, theme } = currentStyle(all, chat, args.scope === 'room' ? 'room' : 'chat');
+          payload = { source, css: theme.css || '', guide: themeCSSGuide };
+          installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+          entryLog = { tool: fn, status: 'ok', summary: 'Read theme CSS', readCSS: true, at: Date.now() };
         } else if (fn === 'desktop_read' && args.decoration != null) {
           payload = desktopAppearance.decorationPage(chat, args.decoration, args.offset);
           installedApps.recordRun(BUILTIN_APP_IDS.desktop);
           entryLog = { tool: fn, status: 'ok', summary: 'Read decoration HTML', readDecoration: true, at: Date.now() };
         } else if (fn === 'desktop_read') {
           const st = desktopAppearance.state();
+          const room = st.desktopAppearances.rooms[chat.room]?.data || null;
+          const local = st.desktopAppearances.chats[chat.id]?.data || null;
+          const theme = mergeThemes(st.desktopAppearances.global?.data.theme, room?.theme, local?.theme);
           const { decorationScope, decorationBindings } = desktopAppearance.promptAccess(chat);
           const galleryImages = media
             .listRoomMedia(chat.room, 20)
@@ -55,7 +124,12 @@ export function createDesktopTool({
             room: chat.room,
             chat: chat.id,
             presets: Object.keys(DESKTOP_PRESETS),
-            ...(!installedApps.isPaused(BUILTIN_APP_IDS.canvas) && { roomApps:presenter.roomApps(chat.room).slice(0,40) }),
+            library,
+            materials: desktopMaterials,
+            surfaceTargets: desktopSurfaces,
+            ...(!installedApps.isPaused(BUILTIN_APP_IDS.canvas) && {
+              roomApps: presenter.roomApps(chat.room).slice(0,40).map(app => ({ ...app, surface: 'vault-' + app.id })),
+            }),
             ...desktopAppearance.configNames(chat.room, args.configOffset),
             ...(decorationScope && { activeDecoration: {
               source: decorationScope,
@@ -64,8 +138,10 @@ export function createDesktopTool({
               edit: 'This result is metadata only. Read the HTML, then call desktop_update with decorationRevision and decorationEdits. view_patch only changes the separate panel; values_set updates bound data-bloom elements without editing the HTML.',
             } }),
             appearance: {
-              room: st.desktopAppearances.rooms[chat.room]?.data || null,
-              chat: st.desktopAppearances.chats[chat.id]?.data || null,
+              material: theme.material || 'glass',
+              hasCSS: !!theme.css,
+              surfaces: theme.surfaces || {},
+              room: appearanceSummary(room), chat: appearanceSummary(local),
             },
             wallpapers: {
               room: all("SELECT view,revision,mime='text/html' AS live FROM wallpapers WHERE room=?", chat.room),
@@ -86,32 +162,31 @@ export function createDesktopTool({
           });
           stateChanged = true;
           installedApps.recordRun(BUILTIN_APP_IDS.desktop);
-          const summary = args.action === 'save' ? 'Save desktop' : 'Apply desktop';
+          const summary = args.action === 'save' ? 'Save desktop' : args.action === 'style' ? 'Apply style' : 'Apply desktop';
           entryLog = { tool: fn, status: 'ok', summary, at: Date.now() };
         } else if (fn === 'desktop_update') {
           const scope = args.scope === 'room' ? 'room' : 'chat';
-          const preset = typeof args.preset === 'string' && Object.hasOwn(DESKTOP_PRESETS, args.preset)
-            ? DESKTOP_PRESETS[args.preset]
-            : null;
           const styleObj = args.style && typeof args.style === 'object' ? args.style : {};
+          let preset;
+          if (args.preset !== undefined) preset = desktopPreset(args.preset);
+          else if (typeof styleObj.material === 'string') {
+            const { theme, look } = currentStyle(all, chat, scope);
+            preset = materialReset(theme, look, styleObj.material, themeLibrary);
+          }
           const lookPatch = { ...(preset?.look || {}) };
           const themePatch = { ...(preset?.theme || {}) };
           for (const k of ['accent', 'autoTint', 'opacity', 'mobile', 'blur', 'bubble', 'frost', 'cards', 'font', 'size']) {
             if (styleObj[k] !== undefined) lookPatch[k] = styleObj[k];
           }
           if (styleObj.accent !== undefined && styleObj.autoTint === undefined) lookPatch.autoTint = false;
-          for (const k of ['surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur']) {
+          for (const k of ['material', 'css', 'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur']) {
             if (styleObj[k] !== undefined) themePatch[k] = styleObj[k];
           }
-          if (args.surfaceStyle !== undefined) {
-            const { target, reset, ...patch } = args.surfaceStyle || {};
-            ensure(desktopSurfaces.includes(target), 'Choose a desktop surface or app window.');
-            ensure(reset === undefined || typeof reset === 'boolean', 'Choose true or false for reset.');
-            const style = mergeSurfaces({ [target]: patch })[target];
-            ensure((reset === true && !Object.keys(patch).length) ||
-              (reset !== true && style && Object.keys(patch).every(k => patch[k] === style[k])),
-              'Choose a color, opacity from 82 to 100, blur from 0 to 42 or reset.');
-            themePatch.surfaces = { [target]: reset ? null : style };
+          if (styleObj.surfaces !== undefined || args.surfaceStyle !== undefined) {
+            themePatch.surfaces = surfaceUpdates(styleObj.surfaces, args.surfaceStyle, () => {
+              ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'HTML apps and Canvas are paused.');
+              return new Set(presenter.roomApps(chat.room).map(app => 'vault-' + app.id));
+            });
           }
           let wallpaperSpec = null;
           if (args.wallpaper && typeof args.wallpaper === 'object') {

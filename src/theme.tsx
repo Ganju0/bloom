@@ -1,13 +1,19 @@
 import { api, type Action, type DesktopConfig, type DesktopHistoryEntry, type DesktopPresentation,
   type DesktopScope, type Look, type MediaAsset, type SavedWindowRect, type WallFit } from './api';
 import { modeLabels } from './presentation';
-import { Switch, trackFill } from './menus';
+import { Pages, LinkRow, Switch, trackFill } from './menus';
 import { useEffect, useState } from 'react';
-import { CHROME_DEFAULTS, surfaceStyle, readableSurface } from './desktop-appearance.mjs';
+import { themeLibrary } from '../server/theme-library.mjs';
+import { ThemeGallery, ThemeEditor } from './theme-gallery';
+import { CHROME_DEFAULTS, paperColor, surfaceStyle, surfaceMaterial, readableSurface } from './desktop-appearance.mjs';
 import { glassTone } from './glass';
 
-type SurfaceStyle = { color?: string; opacity?: number; blur?: number };
-export type Chrome = typeof CHROME_DEFAULTS & { surfaces?: Record<string, SurfaceStyle | null> };
+type Material = 'glass' | 'matte' | 'paper' | 'terminal';
+const materials = ['glass','matte','paper','terminal'] as const;
+const materialNames = {glass:'Glass',matte:'Matte',paper:'Paper',terminal:'Terminal'};
+
+type SurfaceStyle = { material?: Material | null; color?: string; opacity?: number; blur?: number };
+export type Chrome = Omit<typeof CHROME_DEFAULTS,'material'|'css'> & { css?: string | null; material?: Material | null; surfaces?: Record<string, SurfaceStyle | null> };
 
 type SurfaceProps = {
   accent: string;
@@ -18,17 +24,20 @@ type SurfaceProps = {
 };
 
 function SurfaceControls({ theme, accent, windows, overrides, setSurface }: SurfaceProps) {
-  const [selected, select] = useState('windows');
+  const [selected, select] = useState('taskbar');
   const target = selected.startsWith('vault-') && !windows.some(w => w.id === selected) ? 'windows' : selected;
   const style = surfaceStyle(theme, target, true, glassTone(accent));
-  const adjusted = readableSurface(style.color, style.opacity);
+  const material = surfaceMaterial(theme,target) as Material;
+  const glass = material === 'glass';
+  const adjusted = material==='paper' ? paperColor(style.color) : readableSurface(style.color, glass ? style.opacity : 100);
   return (
     <div className="stack compact surfaceControls">
       <label>
-        Style
+        Choose a part
         <select aria-label="Style" value={target} onChange={e => select(e.target.value)}>
           <option value="windows">App windows</option>
           <option value="composer">Chat composer</option>
+          <option value="dialogue">Dialogue</option>
           <option value="taskbar">Taskbar</option>
           <option value="popup">Popup menus</option>
           <optgroup label="Individual windows">
@@ -36,12 +45,20 @@ function SurfaceControls({ theme, accent, windows, overrides, setSurface }: Surf
           </optgroup>
         </select>
       </label>
+      <label>
+        Surface style
+        <select aria-label="Surface style" value={overrides?.[target]?.material || ''}
+          onChange={e=>setSurface(target,{material:(e.target.value || null) as Material | null})}>
+          <option value="">Inherit{overrides?.[target]?.material ? '' : ' · '+materialNames[material]}</option>
+          {materials.map(id=><option key={id} value={id}>{materialNames[id]}</option>)}
+        </select>
+      </label>
       <label className="swatch">
         Color
         <input type="color" value={style.color} onChange={e => setSurface(target, { color: e.target.value })} />
       </label>
-      {adjusted !== style.color && <small>Bloom darkens this color to keep text readable.</small>}
-      {(['opacity', 'blur'] as const).map(field => {
+      {adjusted !== style.color && <small>Bloom {material==='paper' ? 'lightens' : 'darkens'} this color to keep text readable.</small>}
+      {glass && (['opacity', 'blur'] as const).map(field => {
         const [min, max] = field === 'opacity' ? [82, 100] : [0, 42];
         const label = field === 'opacity' ? 'Opacity' : 'Blur';
         return (
@@ -53,6 +70,7 @@ function SurfaceControls({ theme, accent, windows, overrides, setSurface }: Surf
           </label>
         );
       })}
+      {!!theme.css && !!theme.surfaces?.[target] && <small>These settings replace the design on this part.</small>}
       <button className="quiet" disabled={!overrides?.[target]} onClick={() => setSurface(target, null)}>
         Reset this style
       </button>
@@ -75,7 +93,8 @@ export function ScopeBar({
   hasRoom,
   onResetDesktop,
   showReset = true,
-}: ScopeInfo) {
+  caption,
+}: ScopeInfo & {caption?:string}) {
   const status =
     scope === 'chat'
       ? hasChat
@@ -83,7 +102,7 @@ export function ScopeBar({
         : 'Inheriting room default'
       : hasRoom
         ? 'Customizing room default'
-        : 'Automatic glass';
+        : 'Following Bloom default';
   const canClearScope = (scope === 'chat' && hasChat) || (scope === 'room' && hasRoom);
   return (
     <div className="stack compact scopeBar">
@@ -107,7 +126,7 @@ export function ScopeBar({
       </div>
       {showReset && (
         <div className="row scopeStatus">
-          <small>{status}</small>
+          <small title={caption || status}>{caption || status}</small>
           <i />
           {canClearScope && onResetDesktop && (
             <button type="button" className="quiet" onClick={() => onResetDesktop(scope)}>
@@ -305,10 +324,12 @@ export function DesktopHistory({
   );
 }
 export function Theme({
-  theme,
+  theme, roomName, chatOverride, open,
   windows,
   overrides,
   setSurface,
+  setMaterial,
+  ownMaterial, setCSS, editorKey, cssOverride,
   look,
   accent,
   update,
@@ -324,9 +345,17 @@ export function Theme({
   onApplyConfig,
   onDeleteConfig,
 }: SurfaceProps & {
+  roomName:string;
+  chatOverride:boolean;
+  open:(id:string)=>void;
+  setMaterial: (material:Material | null)=>void;
+  ownMaterial?: Material | null;
+  setCSS:(css:string|null)=>void;
+  editorKey:string;
+  cssOverride:boolean;
   look: Look;
   update: (v: Look) => void;
-  applyBoth: (nextTheme: Chrome, nextLook: Look) => void;
+  applyBoth: (nextTheme: Partial<Chrome>, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
   historyProps?: LayoutHistory & {
     room: string;
@@ -340,7 +369,7 @@ export function Theme({
   configs?: DesktopConfig[];
   desktopTitle?: (id: `vault-${string}`) => string;
   onSaveConfig?: (name: string) => Promise<boolean>;
-  onApplyConfig?: (config: DesktopConfig) => Promise<boolean>;
+  onApplyConfig?: (config: DesktopConfig, styleOnly?:boolean) => Promise<boolean>;
   onDeleteConfig?: (id: string) => Promise<boolean>;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
@@ -358,6 +387,7 @@ export function Theme({
   const [configBusy, setConfigBusy] = useState(false);
   const [confirmOverwrite, setConfirmOverwrite] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
+  const activeTheme=themeLibrary.find(item=>item.css===theme.css && item.material===theme.material);
   const applyPreset = (preset: ThemePreset) => {
     const nextTheme = {
       surface: preset.surface,
@@ -370,208 +400,261 @@ export function Theme({
     const nextLook = { ...look, accent: preset.accent, autoTint: false };
     applyBoth(nextTheme, nextLook);
   };
+  const activeName=activeTheme?.name || (theme.css ? 'Custom CSS' : materialNames[theme.material || 'glass']);
   return (
-    <>
-      {scopeInfo && <ScopeBar {...scopeInfo} />}
-      {historyProps && (
-        <details className="desktopHistoryBox">
-          <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
-          <DesktopHistory {...historyProps} onCount={setHistoryCount} />
-        </details>
-      )}
-      {(onSaveDefaultTheme || (hasDefaultTheme && onResetDefaultTheme)) && (
-        <div className="row defaultThemeActions" style={{ flexWrap: 'wrap', gap: 6 }}>
-          {onSaveDefaultTheme && (
-            <button
-              type="button"
-              disabled={defaultBusy}
-              aria-busy={defaultBusy || undefined}
-              onClick={() => void runDefaultAction(onSaveDefaultTheme)}
-            >
-              Save as default theme
-            </button>
-          )}
-          {hasDefaultTheme && onResetDefaultTheme && (
-            <button
-              type="button"
-              className="quiet"
-              disabled={defaultBusy}
-              aria-busy={defaultBusy || undefined}
-              onClick={() => void runDefaultAction(onResetDefaultTheme)}
-            >
-              Reset Bloom default
-            </button>
-          )}
+    <div className="themesApp">
+      {scopeInfo && <ScopeBar {...scopeInfo} caption={roomName+' · '+activeName}/>}
+      {chatOverride && <small className="chatOverride">This chat has its own theme. Choose This chat to edit what you see.</small>}
+      <Pages labels={['Library','Customize','Saved']} instant>
+        <div className="stack themeLibrary">
+          <div className="stack compact">
+            <div className="row">
+              <strong className="materialHeading">Base styles</strong><i/>
+              {ownMaterial && <button type="button" className="quiet materialReset" onClick={()=>setMaterial(null)}>
+                {scopeInfo?.scope==='chat' ? 'Follow room style' : 'Follow default style'}
+              </button>}
+            </div>
+            <div className="materialPicker" role="group" aria-label="Desktop style">
+              {materials.map(id=>
+                <button key={id} type="button" aria-pressed={id===(theme.material || 'glass')}
+                  onClick={()=>setMaterial(id)}>
+                  <span aria-hidden="true" className={'materialSwatch '+id+'Sample'}><i/></span>
+                  {materialNames[id]}
+                </button>)}
+            </div>
+          </div>
+          <ThemeGallery active={activeTheme?.name} onChoose={entry=>{
+            const {material,accent,surface,popup,css}=entry;
+            applyBoth({material:material as Material, surface,popup,css}, {...look,accent,autoTint:false});
+          }}/>
         </div>
-      )}
-      {onSaveConfig && (
-        <details className="desktopHistoryBox savedDesktops">
-          <summary>Saved desktops{configs?.length ? ' · ' + configs.length : ''}</summary>
-          <div className="stack compact" style={{ paddingTop: 6 }}>
-            <small>Save the look, windows, desktop app and chat layout for this room. App progress stays separate.</small>
-            <form
-              className="row savedDesktopForm"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = configName.trim();
-                if (!trimmed || configBusy) return;
-                const exists = (configs || []).some((c) => c.name === trimmed);
-                if (exists && confirmOverwrite !== trimmed) {
-                  setConfirmOverwrite(trimmed);
-                  return;
-                }
-                setConfigBusy(true);
-                void onSaveConfig(trimmed).then((ok) => {
-                  if (ok) {
-                    setConfigName('');
-                    setConfirmOverwrite('');
-                  }
-                }).finally(() => setConfigBusy(false));
-              }}
-            >
-              <input
-                type="text"
-                aria-label="Desktop configuration name"
-                enterKeyHint="done"
-                placeholder="Name (e.g. Radio Booth)"
-                maxLength={64}
-                value={configName}
-                disabled={configBusy}
-                onChange={(e) => {
-                  setConfigName(e.target.value);
-                  if (confirmOverwrite) setConfirmOverwrite('');
-                }}
-              />
-              <button type="submit" disabled={!configName.trim() || configBusy}>
-                {confirmOverwrite && confirmOverwrite === configName.trim() ? 'Overwrite' : 'Save'}
+        <div className="stack themeAdjust">
+          <SurfaceControls theme={theme} accent={accent} windows={windows} overrides={overrides} setSurface={setSurface} />
+          <div className="stack compact">
+            <strong className="materialHeading">Theme palette</strong>
+            <div className="themePresets" role="group" aria-label="Theme presets">
+              <button type="button" className="themePreset"
+                aria-pressed={!!look.autoTint && !theme.surface && !theme.popup}
+                onClick={() => applyBoth({surface:'',popup:'',menuOpacity:89,popOpacity:94,menuBlur:22,popBlur:24},{...look,autoTint:true})}>
+                <span className="themeDot artworkDot" aria-hidden="true" />
+                <span>Artwork</span>
               </button>
-            </form>
-            {confirmOverwrite && confirmOverwrite === configName.trim() && (
-              <div className="row savedDesktopConfirm">
-                <small>Replace "{confirmOverwrite}"?</small>
-                <i />
-                <button
-                  type="button"
-                  className="quiet"
-                  disabled={configBusy}
-                  onClick={() => setConfirmOverwrite('')}
+              {themePresets.map((preset) => {
+                const active =
+                  !look.autoTint &&
+                  look.accent.toLowerCase() === preset.accent &&
+                  theme.surface.toLowerCase() === preset.surface &&
+                  theme.popup.toLowerCase() === preset.popup;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    className="themePreset"
+                    aria-pressed={active}
+                    onClick={() => applyPreset(preset)}
+                  >
+                    <span className="themeDot" style={{ background: preset.accent }} aria-hidden="true" />
+                    <span>{preset.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+          <div className="group">
+            <Switch
+              label="Automatic accent"
+              checked={look.autoTint}
+              change={(v) => update({ ...look, autoTint: v })}
+            />
+            <label className="swatch">
+              Accent
+              <input
+                type="color"
+                value={accent}
+                onChange={(e) => update({ ...look, accent: e.target.value, autoTint: false })}
+              />
+            </label>
+          </div>
+          <ThemeEditor key={editorKey} css={theme.css||''} custom={cssOverride} save={setCSS}/>
+          <div className="group">
+            <LinkRow icon="Image" label="Wallpaper" run={()=>open('wallpaper')}/>
+            <LinkRow icon="MessageCircle" label="Chat appearance" run={()=>open('appearance')}/>
+          </div>
+        </div>
+        <div className="stack themeSaved">
+          {onSaveConfig && (
+            <section className="savedDesktops">
+              <strong className="materialHeading">Saved desktops{configs?.length ? ' · ' + configs.length : ''}</strong>
+              <div className="stack compact" style={{ paddingTop: 6 }}>
+                <small>{configs?.length
+                  ? 'Restore brings back the desktop and layout. Style only keeps your wallpaper and open windows.'
+                  : 'Save the look and open windows. App progress stays separate.'}</small>
+                <form
+                  className="row savedDesktopForm"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = configName.trim();
+                    if (!trimmed || configBusy) return;
+                    const exists = (configs || []).some((c) => c.name === trimmed);
+                    if (exists && confirmOverwrite !== trimmed) {
+                      setConfirmOverwrite(trimmed);
+                      return;
+                    }
+                    setConfigBusy(true);
+                    void onSaveConfig(trimmed).then((ok) => {
+                      if (ok) {
+                        setConfigName('');
+                        setConfirmOverwrite('');
+                      }
+                    }).finally(() => setConfigBusy(false));
+                  }}
                 >
-                  Cancel
-                </button>
+                  <input
+                    type="text"
+                    aria-label="Desktop configuration name"
+                    enterKeyHint="done"
+                    placeholder="Name this desktop"
+                    maxLength={64}
+                    value={configName}
+                    disabled={configBusy}
+                    onChange={(e) => {
+                      setConfigName(e.target.value);
+                      if (confirmOverwrite) setConfirmOverwrite('');
+                    }}
+                  />
+                  <button type="submit" disabled={!configName.trim() || configBusy}>
+                    {confirmOverwrite && confirmOverwrite === configName.trim() ? 'Overwrite' : 'Save'}
+                  </button>
+                </form>
+                {confirmOverwrite && confirmOverwrite === configName.trim() && (
+                  <div className="row savedDesktopConfirm">
+                    <small>Replace "{confirmOverwrite}"?</small>
+                    <i />
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={configBusy}
+                      onClick={() => setConfirmOverwrite('')}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                )}
+                {(configs || []).map((cfg) => (
+                  <div className="row savedDesktopRow" key={cfg.id}>
+                    <span className="savedDesktopName">
+                      {cfg.name}
+                      <small>
+                        {cfg.scope === 'room' ? 'Room' : 'Chat'}
+                        {' · '}
+                        {cfg.presentation && modeLabels[cfg.presentation.mode] + ' · '}
+                        {cfg.presentation?.desktopApp ? desktopTitle?.(cfg.presentation.desktopApp) :
+                          cfg.appearanceOnly ? 'Appearance only' : cfg.windows.length + (cfg.windows.length === 1 ? ' window' : ' windows')}
+                      </small>
+                    </span>
+                    <div className="savedDesktopActions">
+                      {confirmDeleteId === cfg.id ? (
+                        <>
+                          <button
+                            type="button"
+                            className="danger"
+                            disabled={configBusy}
+                            onClick={() => {
+                              if (!onDeleteConfig || configBusy) return;
+                              setConfigBusy(true);
+                              void onDeleteConfig(cfg.id).then((ok) => {
+                                if (ok) setConfirmDeleteId('');
+                              }).finally(() => setConfigBusy(false));
+                            }}
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            className="quiet"
+                            disabled={configBusy}
+                            onClick={() => setConfirmDeleteId('')}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          {onApplyConfig && (
+                            <button
+                              type="button"
+                              disabled={configBusy}
+                              onClick={() => {
+                                if (configBusy) return;
+                                setConfigBusy(true);
+                                void onApplyConfig(cfg).finally(() => setConfigBusy(false));
+                              }}
+                            >
+                              Restore
+                            </button>
+                          )}
+                          {onApplyConfig && <button type="button" disabled={configBusy}
+                            aria-label={'Use style from '+cfg.name}
+                            onClick={()=>{
+                              setConfigBusy(true);
+                              void onApplyConfig(cfg,true).finally(()=>setConfigBusy(false));
+                            }}>Style only</button>}
+                          {onDeleteConfig && (
+                            <button
+                              type="button"
+                              className="quiet danger"
+                              disabled={configBusy}
+                              onClick={() => setConfirmDeleteId(cfg.id)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            )}
-            {(configs || []).map((cfg) => (
-              <div className="row savedDesktopRow" key={cfg.id}>
-                <span className="savedDesktopName">
-                  {cfg.name}
-                  <small>
-                    {cfg.scope === 'room' ? 'Room' : 'Chat'}
-                    {' · '}
-                    {cfg.presentation && modeLabels[cfg.presentation.mode] + ' · '}
-                    {cfg.presentation?.desktopApp ? desktopTitle?.(cfg.presentation.desktopApp) :
-                      cfg.appearanceOnly ? 'Appearance only' : cfg.windows.length + (cfg.windows.length === 1 ? ' window' : ' windows')}
-                  </small>
-                </span>
-                <div className="savedDesktopActions">
-                  {confirmDeleteId === cfg.id ? (
-                    <>
-                      <button
-                        type="button"
-                        className="danger"
-                        disabled={configBusy}
-                        onClick={() => {
-                          if (!onDeleteConfig || configBusy) return;
-                          setConfigBusy(true);
-                          void onDeleteConfig(cfg.id).then((ok) => {
-                            if (ok) setConfirmDeleteId('');
-                          }).finally(() => setConfigBusy(false));
-                        }}
-                      >
-                        Confirm
-                      </button>
-                      <button
-                        type="button"
-                        className="quiet"
-                        disabled={configBusy}
-                        onClick={() => setConfirmDeleteId('')}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : (
-                    <>
-                      {onApplyConfig && (
-                        <button
-                          type="button"
-                          disabled={configBusy}
-                          onClick={() => {
-                            if (configBusy) return;
-                            setConfigBusy(true);
-                            void onApplyConfig(cfg).finally(() => setConfigBusy(false));
-                          }}
-                        >
-                          Restore
-                        </button>
-                      )}
-                      {onDeleteConfig && (
-                        <button
-                          type="button"
-                          className="quiet danger"
-                          disabled={configBusy}
-                          onClick={() => setConfirmDeleteId(cfg.id)}
-                        >
-                          Delete
-                        </button>
-                      )}
-                    </>
+            </section>
+          )}
+          {historyProps && (
+            <details className="desktopHistoryBox">
+              <summary>Desktop history{historyCount ? ' · ' + historyCount : ''}</summary>
+              <DesktopHistory {...historyProps} onCount={setHistoryCount} />
+            </details>
+          )}
+          <div className="stack compact bloomDefault">
+            <strong className="materialHeading">Bloom default</strong>
+            <small>Used in rooms and chats without their own theme.</small>
+              {(onSaveDefaultTheme || (hasDefaultTheme && onResetDefaultTheme)) && (
+                <div className="row defaultThemeActions" style={{ flexWrap: 'wrap', gap: 6 }}>
+                  {onSaveDefaultTheme && (
+                    <button
+                      type="button"
+                      disabled={defaultBusy}
+                      aria-busy={defaultBusy || undefined}
+                      onClick={() => void runDefaultAction(onSaveDefaultTheme)}
+                    >
+                      Save as default theme
+                    </button>
+                  )}
+                  {hasDefaultTheme && onResetDefaultTheme && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      disabled={defaultBusy}
+                      aria-busy={defaultBusy || undefined}
+                      onClick={() => void runDefaultAction(onResetDefaultTheme)}
+                    >
+                      Reset Bloom default
+                    </button>
                   )}
                 </div>
-              </div>
-            ))}
+              )}
           </div>
-        </details>
-      )}
-      <div className="stack compact">
-        <small>Presets</small>
-        <div className="themePresets" role="group" aria-label="Theme presets">
-          {themePresets.map((preset) => {
-            const active =
-              !look.autoTint &&
-              look.accent.toLowerCase() === preset.accent &&
-              theme.surface.toLowerCase() === preset.surface &&
-              theme.popup.toLowerCase() === preset.popup;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className="themePreset"
-                aria-pressed={active}
-                onClick={() => applyPreset(preset)}
-              >
-                <span className="themeDot" style={{ background: preset.accent }} aria-hidden="true" />
-                <span>{preset.name}</span>
-              </button>
-            );
-          })}
         </div>
-      </div>
-      <div className="group">
-        <Switch
-          label="Automatic accent"
-          checked={look.autoTint}
-          change={(v) => update({ ...look, autoTint: v })}
-        />
-        <label className="swatch">
-          Accent
-          <input
-            type="color"
-            value={accent}
-            onChange={(e) => update({ ...look, accent: e.target.value, autoTint: false })}
-          />
-        </label>
-      </div>
-      <SurfaceControls theme={theme} accent={accent} windows={windows} overrides={overrides} setSurface={setSurface} />
-    </>
+      </Pages>
+    </div>
   );
 }
 type GalleryPage = { items: MediaAsset[]; next: string | null };

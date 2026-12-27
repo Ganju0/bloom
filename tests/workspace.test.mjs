@@ -37,6 +37,17 @@ test('a device reports permitted saved titles. No drafts, off-limits tools, or i
   assert.ok(!names(f.requests[0]).includes('app_read'));
 });
 
+test('Themes and Settings report window names only while desktop styling is enabled',async t=>{
+  const f=await fixture(t);
+  const workspace=snapshot(f,{windows:['themes','settings'],recent:[{kind:'opened',target:'themes'}]});
+  const inspect=async()=>system({messages:providerMessages(await f.act('inspect',{...f.prompt(),workspace}))});
+  const enabled=await inspect();
+  assert.match(enabled,/"open":\["Themes","Settings"\]/);
+  assert.match(enabled,/opened · Themes/);
+  await f.act('appPause',{id:'builtin-desktop-styling',paused:true});
+  assert.doesNotMatch(await inspect(),/Current workspace|opened · Themes/);
+});
+
 test('installed apps expose only published data on demand, with no access to private saves or host commands',async t=>{
   const f=await fixture(t);
   const {app}=await f.act('vaultSaveApp',{room:f.room,title:'Watch {{user}}',html:'<html>PRIVATE_HTML</html>'});

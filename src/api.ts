@@ -1231,11 +1231,12 @@ export const appList = {
   notes: ['Notes', 'FileText', '#5be1ad'],
   system: ['System', 'Activity', '#73d7cb'],
   agents: ['Agents', 'Terminal', '#ff9874'],
-  ovis: ['Ovis', 'Terminal', '#ff9874'],
-  pi: ['Pi Agent', 'Sparkles', '#9ce6ff'],
+  ovis: ['Ovis', 'CodeXml', '#ff9874'],
+  pi: ['Pi Agent', 'Brain', '#9ce6ff'],
   plan: ['Project Plan', 'BookOpen', '#a6d9bf'],
+  themes: ['Themes', 'Palette', '#75dfd9'],
   settings: ['Settings', 'Settings', '#ff9aba'],
-  diagnostics: ['Diagnostics', 'Activity', '#80dbd1'],
+  diagnostics: ['Diagnostics', 'ChartNoAxesColumn', '#80dbd1'],
 } as const;
 export type AppId = keyof typeof appList | `vault-${string}` | `canvas-${string}`;
 export const ids = (Object.keys(appList) as (keyof typeof appList)[])

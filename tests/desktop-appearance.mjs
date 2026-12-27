@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { openThemes } from './theme-wallpaper.mjs';
 
 const PNG_RED = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
@@ -133,12 +134,11 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
-  // Open Settings -> Theme (defaults to Room default)
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await waitForPage('Theme');
-  await page.getByRole('button', { name: 'Catppuccin', exact: true }).waitFor({ state: 'visible' });
+  const themes = await openThemes(page, 'Customize');
+  const scope = themes.locator('.scopeBar');
+  const wallpaper = themes.getByRole('button', { name: 'Wallpaper', exact: true });
+  assert.equal(await scope.getByRole('button', { name: 'Room default', exact: true }).getAttribute('aria-pressed'), 'true');
+  await themes.getByRole('button', { name: 'Catppuccin', exact: true }).waitFor({ state: 'visible' });
 
   const overflowTheme320 = await page.evaluate(
     () => document.documentElement.scrollWidth > window.innerWidth,
@@ -152,8 +152,8 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
     if (response.url().endsWith('/api/desktopAppearance')) writes.push(response.status());
   };
   page.on('response', onWrite);
-  const controls = page.locator('.surfaceControls');
-  await controls.getByLabel('Style', { exact: true }).selectOption('taskbar');
+  const controls = themes.locator('.surfaceControls');
+  assert.equal(await controls.getByLabel('Style', { exact: true }).inputValue(), 'taskbar');
   const automatic = await page.locator('main').evaluate(el => el.style.getPropertyValue('--glass-tone'));
   const swatch = controls.locator('input[type=color]');
   assert.equal(await swatch.inputValue(), automatic);
@@ -168,13 +168,13 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await controls.getByRole('button', { name: 'Reset this style' }).click();
   await waitForBar('');
 
-  await page.getByRole('button', { name: 'Catppuccin', exact: true }).click();
+  await themes.getByRole('button', { name: 'Catppuccin', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#1e1e2e',
   );
 
   // Set Room default wallpaper from Gallery (index 1 = older room-wall.png)
-  await page.getByRole('button', { name: 'Wallpaper', exact: true }).first().click();
+  await wallpaper.click();
   await page.getByRole('button', { name: 'From Gallery', exact: true }).click();
   await page.locator('.artChoices button').nth(1).waitFor({ state: 'visible' });
   const overflowWall320 = await page.evaluate(
@@ -224,19 +224,16 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await shot('desktop-appearance-scope-320');
   await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
 
-  // Customize Chat Three palette to Nord via Settings -> Theme -> This chat
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await waitForPage('Theme');
-  await page.locator('.window .scopeBar').getByRole('button', { name: 'This chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Nord', exact: true }).click();
+  // Customize Chat Three's palette in Themes.
+  await openThemes(page, 'Customize');
+  await scope.getByRole('button', { name: 'This chat', exact: true }).click();
+  await themes.getByRole('button', { name: 'Nord', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#2e3440',
   );
 
   // Customize Chat Three wallpaper via Wallpaper -> This chat -> Gallery (index 0 = chat-wall.png)
-  await page.getByRole('button', { name: 'Wallpaper', exact: true }).first().click();
+  await wallpaper.click();
   await page.locator('.pop').getByRole('button', { name: 'This chat', exact: true }).click();
   await page.getByRole('button', { name: 'From Gallery', exact: true }).click();
   await page.locator('.artChoices button').first().waitFor({ state: 'visible' });
@@ -251,13 +248,8 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   assert.match(chat3Style.wallpaper, /scope=chat/);
 
   // 3. Change Room default to Gruvbox; Chats 1 & 2 follow while Chat 3 keeps Nord + chat wallpaper
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await waitForPage('Theme');
-  await page.locator('.window .page[aria-label="Theme"]').evaluate((el) => {
-    el.scrollTop = 0;
-  });
-  await page.locator('.window .scopeBar').getByRole('button', { name: 'Room default', exact: true }).click();
-  await page.getByRole('button', { name: 'Gruvbox', exact: true }).click();
+  await scope.getByRole('button', { name: 'Room default', exact: true }).click();
+  await themes.getByRole('button', { name: 'Gruvbox', exact: true }).click();
   await page.waitForFunction(async () => {
     const res = await fetch('/api/state').then((r) => r.json());
     return !!Object.values(res.desktopAppearances?.rooms || {}).find(
@@ -385,17 +377,14 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.waitForFunction(() => document.querySelector('main')?.classList.contains('desktop'));
 
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
-  await page.getByRole('button', { name: 'Theme', exact: true }).click();
-  await waitForPage('Theme');
-  await page.locator('.window .scopeBar').getByRole('button', { name: 'This chat', exact: true }).click();
-  await page.getByRole('button', { name: 'Solarized', exact: true }).click();
+  await openThemes(page, 'Customize');
+  await scope.getByRole('button', { name: 'This chat', exact: true }).click();
+  await themes.getByRole('button', { name: 'Solarized', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#073642',
   );
-  const settings = page.locator('.window').filter({has:page.locator('.scopeBar')}).first();
-  const original = await settings.elementHandle();
-  const rect = await settings.boundingBox();
+  const original = await themes.elementHandle();
+  const rect = await themes.boundingBox();
 
   // Switch primary pane to Chat One (inherits Gruvbox)
   await page.locator('.chat .tab', { hasText: 'Chat One' }).first().click();
@@ -403,10 +392,10 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#282828',
   );
 
-  assert.ok(await original.evaluate(el=>el.isConnected),'Switching chats must keep Settings mounted');
-  assert.deepEqual(await settings.boundingBox(),rect,'Window geometry survives a tab change');
+  assert.ok(await original.evaluate(el=>el.isConnected),'Switching chats must keep Themes mounted');
+  assert.deepEqual(await themes.boundingBox(),rect,'Window geometry survives a tab change');
   await shot('continuous-desktop-1280');
-  await page.locator('.window header button[aria-label^="Close"]').first().click();
+  await themes.getByRole('button', { name: 'Close Themes', exact: true }).click();
 
   // Open side-by-side split view and open Chat Three in the secondary pane
   await page.getByRole('button', { name: 'Side by side', exact: true }).click();

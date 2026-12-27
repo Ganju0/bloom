@@ -23,6 +23,8 @@ export const LOOK_DEFAULTS = {
 };
 
 export const CHROME_DEFAULTS = {
+  material: 'glass',
+  css: '',
   surface: '',
   popup: '',
   menuOpacity: 89,
@@ -57,15 +59,34 @@ function mergeLook(base, ...layers) {
   return out;
 }
 
+const isWindow = id => !['composer','dialogue','taskbar','popup'].includes(id);
+
+// Per-app styles inherit the window finish. The composer and Dialogue
+// remain independent even when the conversation floats like a window.
+export function surfaceMaterial(theme, id) {
+  return theme.surfaces?.[id]?.material ||
+    (isWindow(id) && theme.surfaces?.windows?.material) || theme.material || 'glass';
+}
+
+export function materialTone(tone, material) {
+  if (material === 'paper') return '#fbf6e9';
+  if (material !== 'terminal') return tone;
+  // Keep a hint of the room in the dark ink. Explicit colors win below.
+  return '#' + [1,3,5].map(i=>
+    (4 + Math.round(parseInt(tone.slice(i,i+2),16) * .34)).toString(16).padStart(2,'0')
+  ).join('');
+}
+
 export function surfaceStyle(theme, id, editing = false, tone = '#1d1d1d') {
   const popup = id === 'popup';
-  const window = !['composer', 'taskbar', 'popup'].includes(id);
+  const window = isWindow(id);
   const overrides = theme.surfaces?.[id];
   const base = window ? theme.surfaces?.windows : null;
-  if (!editing && !overrides && !base) return undefined;
+  const material = surfaceMaterial(theme, id);
+  if (!editing && !overrides && !base && material === 'glass') return undefined;
   return {
     // Moving just the blur or opacity slider keeps following the room.
-    color: (popup ? theme.popup : theme.surface) || tone,
+    color: (popup ? theme.popup : theme.surface) || materialTone(tone,material),
     opacity: Math.max(82, popup ? theme.popOpacity : theme.menuOpacity),
     blur: popup ? theme.popBlur : theme.menuBlur,
     ...base, ...overrides,
@@ -92,14 +113,27 @@ export function readableSurface(color, opacity) {
   return '#' + rgb.map(c => Math.floor(c * lo).toString(16).padStart(2, '0')).join('');
 }
 
+// Paper uses dark type. Preserve the hue while keeping inherited dark
+// palettes from turning the sheet black under dark ink.
+export function paperColor(color, ink = false) {
+  if (ink) return readableSurface(color,100);
+  const rgb = [1,3,5].map(i=>parseInt(color.slice(i,i+2),16));
+  const amount = Math.min(1,35/(255-Math.min(...rgb)));
+  const hex = c=>Math.round(255-(255-c)*amount).toString(16).padStart(2,'0');
+  return '#'+rgb.map(hex).join('');
+}
+
 export function surfaceVars(theme, id, prefix = '', tone) {
   const style = surfaceStyle(theme, id, false, tone);
   if (!style) return undefined;
+  const material = surfaceMaterial(theme,id);
+  const solid = material !== 'glass';
+  const opacity = solid ? 100 : style.opacity;
   return {
-    ['--' + prefix + 'base']: readableSurface(style.color, style.opacity),
-    ['--' + prefix + 'alpha']: style.opacity + '%',
-    ['--' + prefix + 'soften']: style.blur + 'px',
-    ...(!prefix && { '--text': '#f4f4f6', '--muted': '#c8cbd4' }),
+    ['--' + prefix + 'base']: material === 'paper' ? paperColor(style.color) : readableSurface(style.color, opacity),
+    ['--' + prefix + 'alpha']: opacity + '%',
+    ['--' + prefix + 'soften']: (solid ? 0 : style.blur) + 'px',
+    ...(!prefix && material !== 'paper' && { '--text': '#f4f4f6', '--muted': '#c8cbd4' }),
   };
 }
 

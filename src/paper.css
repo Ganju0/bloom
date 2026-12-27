@@ -1,0 +1,140 @@
+/* Paper. Keep the ink local to each sheet. Chat and its composer can
+   use entirely different materials, even within the same window. */
+main.bloomB [data-finish=paper],
+main.bloomB[data-popup-style=paper] .shade .glass.pop,
+main.bloomB[data-material=paper] :is(.homegrid,.toast,.chat:not(.compact) > :not(.composer)),
+main.bloomB[data-dialogue-style=paper] .chat.compact > :not(.composer),
+main.bloomB[data-composer-style=paper] .chat .composer {
+  color-scheme:light;
+  --b-text:var(--paper-ink);
+  --b-muted:#594c40;
+  --b-accent:var(--paper-accent);
+  --b-on-accent:#fffdf5;
+  --b-pink:#992d25;
+  --b-solid:var(--base,var(--paper-sheet));
+  --b-deep:var(--paper-ink);
+  --b-line:color-mix(in srgb,var(--b-accent) 25%,transparent);
+  --b-rule:1px solid var(--b-line);
+  --b-wash:color-mix(in srgb,var(--b-accent) 7%,transparent);
+  --b-panel:var(--b-solid);
+  --book-face:var(--b-reading-font,Lora,Georgia,serif);
+  --paper:var(--b-solid);
+  --lift:color-mix(in srgb,var(--paper) 50%,white);
+  --text:var(--b-text);
+  --muted:var(--b-muted);
+  --accent:var(--b-accent);
+  --ink-on-accent:var(--b-on-accent);
+  --danger:var(--b-pink);
+  --line:var(--b-line);
+  --soft:var(--b-wash);
+  --edge:color-mix(in srgb,var(--b-accent) 55%,transparent);
+  --tint:color-mix(in srgb,var(--b-accent) 11%,transparent);
+  --field:#fff8;
+  --ice:var(--b-accent);
+  --frost:0px;
+  color:var(--b-text);
+  text-shadow:none;
+  accent-color:var(--b-accent);
+  caret-color:var(--b-accent);
+
+  & :is(button,.button):not(.primary,.stop,.danger):hover { color:var(--b-accent);background-color:var(--b-wash) }
+  & :is(button[aria-pressed=true]:not(.primary,.stop),a,.glyph) { color:var(--b-accent) }
+  & :is(.actionRow,.replyHeading,.prose) strong { color:inherit }
+  & :is(.body,.identity,.prose,.tabs,.shortcut) { text-shadow:none }
+  & :is(.prose, .compactReplyBody) em { color:var(--b-accent) }
+  & :is(.prose, .compactReplyBody) .dialogue { color:inherit }
+  & :is(header > strong,.bWho strong,.materialHeading,.page h3,.noteTitle) {
+    font-family:var(--book-face);letter-spacing:0;
+  }
+  & :is(.proseCode,.prose code) { background:var(--b-wash);color:var(--b-text) }
+  & .proseCode code { background:none }
+  & :is(.actions button:has(svg),.bGrip,.muted) { color:var(--b-muted) }
+  & :is(.bMode,.bFind,.scopeSeg button,.themePreset,.desktopHistoryBox,.group) {
+    border-radius:6px;border-color:var(--b-line);
+  }
+  & :is(.bFind,.bMode,.desktopHistoryBox,.group) { background:var(--b-wash) }
+  & :is(.danger,.stop,.error) { color:var(--b-pink) }
+  & :is(summary,button,input,textarea,select,a):focus-visible { outline-color:var(--b-accent) }
+  & :is(input,textarea)::placeholder { color:var(--b-muted); opacity:1 }
+  & :is(.interior,.stream) {
+    --field:#fff9;
+    & :is(input:not([type=range],[type=checkbox],[type=radio],[type=color]),textarea,select) {
+      background-color:var(--field);border-color:var(--edge);color:var(--b-text);border-radius:5px;
+    }
+    & select option { background:var(--b-solid);color:var(--b-text) }
+    & .switchRail::before { background:#fffdf5 }
+    & .characterLibrary .gallery:not(.list) .cover span {
+      color:var(--b-text);font-family:var(--book-face);
+      background:linear-gradient(transparent,var(--paper) 48%);
+    }
+    & .bFind input { background:transparent;border-color:transparent }
+    & .fileText { background-image:none;font-family:var(--book-face) }
+    & .notebook .noteTitle { background:none;border-color:transparent }
+    & .materialPicker button:not([aria-pressed=true]) { border-color:transparent }
+  }
+}
+
+/* Warm paper edges, a pair of fine rules and a small lozenge under the title. */
+main.bloomB[data-glass] .glass.window[data-finish=paper],
+main.bloomB[data-popup-style=paper] .shade .glass.pop,
+main.bloomB[data-material=paper] :is(.chat:not(.compact),.toast),
+main.bloomB[data-dialogue-style=paper] .chat.compact {
+  --sheet-color:var(--base,var(--paper-sheet));
+  background:linear-gradient(100deg,#af7e320d,transparent 32%,#ffffff24 70%,#ad773209),var(--sheet-color);
+  border-color:color-mix(in srgb,var(--paper-accent) 44%,transparent);
+  box-shadow:inset 0 0 0 3px #fff6,0 10px 36px #24170830;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  & > :is(header,.bChatHead) {
+    position:relative;
+    background:linear-gradient(transparent, var(--b-wash));
+    border-bottom:3px double var(--b-line);
+  }
+  & > header:not([data-loading=true])::before {
+    content:'';position:absolute;z-index:1;pointer-events:none;
+    bottom:-5px;left:calc(50% - 4px);width:6px;height:6px;
+    background:var(--sheet-color);border:1px solid var(--edge);transform:rotate(45deg);
+    box-shadow:inset 0 0 0 1px var(--sheet-color),inset 0 0 0 3px var(--edge);
+  }
+  & > header > strong { font-size:calc(17px * var(--ui));color:var(--b-text) }
+}
+main.bloomB[data-dialogue-style=paper] .chat.compact { --sheet-color:var(--dialogue-base,var(--paper-sheet)) }
+main.bloomB[data-material=paper] .chat:not(.compact) {
+  & .stream :is(article.card,article.bubble .body) {
+    background:transparent;border-color:transparent;border-radius:4px;
+    box-shadow:none;-webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+  & .stream :is(article.user.card,article.user.bubble .body) {
+    background:var(--b-wash);border-inline-end:2px solid var(--b-accent)
+  }
+  & .stream article :is(.identity .idText strong,.body>.row:first-child>strong) {
+    color:var(--b-accent);font-family:var(--book-face);font-size:calc(15px * var(--ui))
+  }
+  & .stream .prose { color:var(--b-text) }
+  & .stream>article+article:not(.user) { border-block-start:var(--b-rule) }
+  & .stream .loadEarlier { background:var(--b-wash);color:var(--b-accent) }
+  & .bGrip { background:var(--edge) }
+  & .status { background:transparent }
+}
+main.bloomB[data-composer-style=paper] .chat .composer {
+  background:var(--composer-base,var(--paper-sheet));
+  border:1px solid var(--edge);border-radius:8px;box-shadow:inset 0 1px 4px #5d341512;
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  & .bSend:disabled { background:var(--b-wash);color:var(--b-muted) }
+}
+main.bloomB[data-glass] > nav[data-finish=paper] {
+  background:var(--base,var(--paper-sheet));border-top-color:var(--edge);
+  box-shadow:0 -3px 18px #341c0b16,inset 0 2px #fff7,inset 0 3px var(--b-line);
+  -webkit-backdrop-filter:none;backdrop-filter:none;
+  & button[aria-pressed=true] { background:var(--tint);color:var(--b-accent) }
+  & button.stop { color:var(--b-pink);background:#b9453512 }
+}
+main.bloomB[data-material=paper] .homegrid,
+main.bloomB[data-popup-style=paper] .shade .glass.pop .appgrid {
+  & .shortcut { color:var(--b-text);text-shadow:none }
+  & .badge {
+    color:var(--b-accent);background:var(--b-solid);border-color:var(--b-line);
+    border-radius:8px;box-shadow:inset 0 0 0 3px var(--b-solid),inset 0 0 0 4px var(--b-line);
+    -webkit-backdrop-filter:none;backdrop-filter:none;
+  }
+}
+main.bloomB[data-material=paper] .homegrid .appgrid .shortcut { background:var(--paper-sheet) }

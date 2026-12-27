@@ -27,7 +27,10 @@ import { listen, withCheckpoint, type Checkpoint, type Presentation } from './ev
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
 import { Theme, Wallpaper, type Chrome, type ScopeInfo } from './theme';
-import { resolveDesktopAppearance, surfaceVars } from './desktop-appearance.mjs';
+import { themeLibrary } from '../server/theme-library.mjs';
+import { materialReset } from '../server/desktop-surfaces.mjs';
+import { compileThemeCSS } from '../server/theme-css.mjs';
+import { resolveDesktopAppearance, surfaceMaterial, materialTone, surfaceVars, paperColor } from './desktop-appearance.mjs';
 import { mergeThemes } from '../server/desktop-surfaces.mjs';
 import { DecorationFrame } from './decoration-frame';
 import { useEffect, useLayoutEffect, useState, useRef, useMemo, type CSSProperties } from 'react';
@@ -82,6 +85,14 @@ import './style.css';
 import './menus.css';
 import './bloom-b.css';
 import './apps-b.css';
+import './materials.css';
+import './launcher.css';
+import './paper.css';
+import './themes-app.css';
+
+// Preserve pin choices and keep search order identical to the visible launcher.
+const everyday:AppId[]=['rooms','chats','notes','files','canvas','media','lorebooks','themes'];
+const launcherGroup=(id:AppId)=>everyday.includes(id)?0:id.startsWith('vault-')?1:2;
 
 type FolderApp = { id: string; name?: string; version?: string; description?: string; error?: string };
 
@@ -145,7 +156,6 @@ function Bloom() {
     'canvas',
     'notes',
     'agents',
-    ...(builtinIds.includes('ovis') ? ['ovis' as const] : []),
   ]);
   const pins = builtinIds.includes('ovis') ? savedPins :
     [...new Set(savedPins.map(id => id === 'ovis' ? 'agents' : id))];
@@ -659,6 +669,11 @@ function Bloom() {
   });
   const theme = resolved.theme as Chrome;
   const look = resolved.look as Look;
+  const customStyle = useMemo(()=>{
+    if (new URLSearchParams(location.search).get('plain')==='1') return '';
+    try { return theme.css ? compileThemeCSS(theme.css) : ''; }
+    catch { return ''; } // Ignore a malformed older local style so recovery stays reachable.
+  },[theme.css]);
   const live = !!resolved.wallpaper.live;
   const wallpaper = !room || live ? '' : resolved.wallpaper.url;
   const custom = resolved.wallpaper.custom;
@@ -1789,6 +1804,12 @@ function Bloom() {
     }
     popup('');
     const [name, selected] = value.split(':');
+    // A new editor should show the design the user sees. Resuming one keeps
+    // their chosen target, including when they are editing a room default.
+    if(name==='themes' && !wins.some(w=>w.id==='themes')){
+      const local=id && (optimisticAppear['chat:'+id] ?? data?.desktopAppearances?.chats?.[id]?.data);
+      setThemeScope(showChatLook && local && local.theme ? 'chat' : 'room');
+    }
     const originThread = !mobile && source === 'second' && other
       ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
       : thread;
@@ -1835,7 +1856,7 @@ function Bloom() {
               : key === 'media'
                 ? 700
                 : 640;
-      const defaultH = key === 'plan' ? 740 : key === 'media' ? 720 : key === 'settings' ? 650 : 540;
+      const defaultH = key === 'plan' ? 740 : key === 'media' ? 720 : key === 'themes' ? 740 : key === 'settings' ? 650 : 540;
       const w = mobile ? defaultW : Math.min(wide - 24, defaultW);
       const h = mobile ? defaultH : Math.min(innerHeight - 68, defaultH);
       const offset = (prev.length % 6) * 24;
@@ -1913,21 +1934,21 @@ function Bloom() {
   // A model test stays armed only in Studio. Dialogue and Chat always
   // address the individual model displayed on the active device.
   const primaryView = sceneOwner || (mobile ? sheet==='compact' : chatMode==='compact') ? 'dialogue' : reader;
-  // Opening Settings on a phone puts the sheet in Peek, hiding Dialogue.
-  // Capture the view Chat would bring back, even with Settings in front.
+  // Opening Themes on a phone puts the sheet in Peek, hiding Dialogue.
+  // Capture the view Chat would bring back, even with Themes in front.
   const currentPresentation: DesktopPresentation = {
     mode: (mobile ? sheet === 'peek' && lastSheetRef.current === 'compact'
       : !chatOpen && lastChatModeRef.current === 'compact') ? 'dialogue' : primaryView,
     desktopApp: desktopApp ? desktopApp as `vault-${string}` : null,
   };
-  const currentWindows = wins.filter(w => w.id !== 'settings')
+  const currentWindows = wins.filter(w => w.id !== 'settings' && w.id !== 'themes')
     .map(w => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) }));
   const roomVisit = roomVisitEpochRef.current;
   function restoreLayout(list: SavedWindowRect[], presentation?: DesktopPresentation) {
     const current = latestArrangementStateRef.current;
     if (roomVisit !== roomVisitEpochRef.current || current.roomId !== rid || current.id !== id)
       return 'Layout skipped because the active conversation changed.';
-    const allowed = new Set(current.ids.filter(key => key !== 'settings' && !(current.paused && key.startsWith('vault-'))));
+    const allowed = new Set(current.ids.filter(key => key !== 'settings' && key !== 'themes' && !(current.paused && key.startsWith('vault-'))));
     for (const win of current.wins) if (isCanvasWindowId(win.id)) allowed.add(win.id);
     let notice = '';
     const target = presentation?.desktopApp;
@@ -1952,9 +1973,9 @@ function Bloom() {
     // Keep every live editor and iframe mounted, including windows opened
     // since this snapshot was saved. Older layouts leave Settings in front.
     windows(prev => [
-      ...prev.filter(w => w.id !== 'settings' && !restored.some(r => r.id === w.id)).map(w => ({ ...w, hidden: true })),
+      ...prev.filter(w => w.id !== 'settings' && w.id !== 'themes' && !restored.some(r => r.id === w.id)).map(w => ({ ...w, hidden: true })),
       ...restored,
-      ...prev.filter(w => w.id === 'settings').map(w => presentation ? { ...w, hidden: true } : w),
+      ...prev.filter(w => w.id === 'settings' || w.id === 'themes').map(w => presentation ? { ...w, hidden: true } : w),
     ]);
     return notice.trim();
   }
@@ -2283,8 +2304,6 @@ function Bloom() {
           />
         );
       case 'settings': {
-        const themeLook = resolved.scopeLook(themeScope) as Look;
-        const themeChrome = resolved.scopeTheme(themeScope) as Chrome;
         return (
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:primaryView==='studio' && !!lineups[id],
@@ -2296,135 +2315,6 @@ function Bloom() {
             activeJobs={data.activeJobs || []}
             eventRules={data.eventRules || []}
             eventRuleRuns={data.eventRuleRuns || []}
-            theme={
-              <Theme
-                look={themeLook}
-                update={(next) => {
-                  const delta = diffLook(themeLook, next);
-                  if (delta) saveScopedAppearance(themeScope, { look: delta });
-                }}
-                theme={themeChrome}
-                accent={themeScope === 'chat' ? glass.accent : themeLook.autoTint ? glass.accent : themeLook.accent}
-                windows={ids.map(id => ({ id, title: appTitle(id) }))}
-                overrides={((optimisticAppear[scopeKeyOf(themeScope)] ?? serverEntryFor(themeScope)?.data)?.theme as Partial<Chrome>)?.surfaces}
-                setSurface={(target, style) => saveScopedAppearance(themeScope, { theme: { surfaces: { [target]: style } } })}
-                applyBoth={(nextTheme, nextLook) => {
-                  saveScopedAppearance(themeScope, {
-                    theme: nextTheme,
-                    look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
-                  });
-                }}
-                hasDefaultTheme={Boolean(
-                  (data.desktopAppearances?.global?.data?.look &&
-                    Object.keys(data.desktopAppearances.global.data.look).length > 0) ||
-                    (data.desktopAppearances?.global?.data?.theme &&
-                      Object.keys(data.desktopAppearances.global.data.theme).length > 0),
-                )}
-                onSaveDefaultTheme={
-                  rid
-                    ? async () => {
-                        const scope = themeScope === 'chat' && id ? 'chat' : 'room';
-                        const pending = [
-                          appearQueue.current.get(`room:${rid}`),
-                          scope === 'chat' && id ? appearQueue.current.get(`chat:${id}`) : undefined,
-                        ].filter(Boolean) as Promise<void>[];
-                        if (pending.length) await Promise.allSettled(pending);
-                        const baseLook = fromBloom && room?.original?.look ? room.original.look : undefined;
-                        const hasRoomEntry = Boolean(
-                          data.desktopAppearances?.rooms?.[rid] || optimisticAppear['room:' + rid],
-                        );
-                        const legacyLook = !hasRoomEntry ? looks[appearanceKey] : undefined;
-                        const legacyTheme = !hasRoomEntry ? surfaces[rid] : undefined;
-                        const snapshot =
-                          baseLook || legacyLook || legacyTheme
-                            ? {
-                                ...(baseLook ? { baseLook: { ...baseLook } } : {}),
-                                ...(legacyLook ? { look: { ...legacyLook } } : {}),
-                                ...(legacyTheme ? { theme: { ...legacyTheme } } : {}),
-                              }
-                            : undefined;
-                        const res = await act('desktopSaveDefaultTheme', {
-                          sourceScope: scope,
-                          room: rid,
-                          chat: id || undefined,
-                          expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                          ...(snapshot ? { snapshot } : {}),
-                        });
-                        if (res) {
-                          notify({
-                            text: (res as { empty?: boolean }).empty
-                              ? 'Already using Bloom Auto defaults — customize a theme first to save as default.'
-                              : 'Saved as Bloom default theme. Existing room and chat overrides stay intact.',
-                          });
-                        }
-                      }
-                    : undefined
-                }
-                onResetDefaultTheme={async () => {
-                  const res = await act('desktopResetDefaultTheme', {
-                    expectedRevision: data.desktopAppearances?.global?.revision ?? null,
-                  });
-                  if (res) notify({ text: 'Bloom default theme reset to Auto.' });
-                }}
-                configs={data.desktopConfigs?.[room.id] || []}
-                desktopTitle={key => vault.get(key)?.title || 'App unavailable'}
-                onSaveConfig={async (name) => {
-                  if (!rid) return false;
-                  try {
-                    const res = await api<{ updated?: boolean }>('desktopConfigSave', {
-                      room: rid,
-                      chat: id || undefined,
-                      scope: themeScope === 'chat' && id ? 'chat' : 'room',
-                      name,
-                      expectedUpdated: data.desktopConfigs?.[room.id]?.find(cfg => cfg.name === name)?.updatedAt ?? null,
-                      windows: currentWindows,
-                      presentation: currentPresentation,
-                    });
-                    await refresh();
-                    notify({ text: res?.updated ? `Updated desktop "${name}".` : `Saved desktop "${name}".` });
-                    return true;
-                  } catch (e: unknown) {
-                    notify({ text: e instanceof Error ? e.message : 'Could not save desktop.' });
-                    return false;
-                  }
-                }}
-                onApplyConfig={async (config) => {
-                  try {
-                    const result = await api<{ windows?: SavedWindowRect[]; presentation?: DesktopPresentation }>('desktopConfigApply', {
-                      id: config.id,
-                      expectedUpdated: config.updatedAt,
-                      room: room.id,
-                      chat: id,
-                      scope: themeScope,
-                      currentWindows,
-                      currentPresentation,
-                    });
-                    const notice = result.windows && restoreLayout(result.windows, result.presentation);
-                    await refresh();
-                    notify({ text: notice || `Restored "${config.name}".` });
-                    return true;
-                  } catch (e: unknown) {
-                    notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' });
-                    return false;
-                  }
-                }}
-                onDeleteConfig={async (cfgId) => {
-                  if (!rid) return false;
-                  const targetName = (data.desktopConfigs?.[room.id] || []).find((c) => c.id === cfgId)?.name;
-                  try {
-                    await api('desktopConfigDelete', { id: cfgId, room: rid });
-                    await refresh();
-                    notify({ text: targetName ? `Deleted desktop "${targetName}".` : 'Deleted saved desktop.' });
-                    return true;
-                  } catch (e: unknown) {
-                    notify({ text: e instanceof Error ? e.message : 'Could not delete desktop.' });
-                    return false;
-                  }
-                }}
-                scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
-                historyProps={layoutHistory}
-              />
-            }
             room={room.card.name}
             visibility={{
               roomHidden,
@@ -2437,10 +2327,157 @@ function Bloom() {
           />
         );
       }
+      case 'themes': {
+        const themeLook = resolved.scopeLook(themeScope) as Look;
+        const themeChrome = resolved.scopeTheme(themeScope) as Chrome;
+        const ownTheme = (optimisticAppear[scopeKeyOf(themeScope)] ?? serverEntryFor(themeScope)?.data)?.theme as Partial<Chrome> | undefined;
+        const flushAppearance = () => Promise.all([
+          appearQueue.current.get('room:'+rid),
+          themeScope==='chat' && id ? appearQueue.current.get('chat:'+id) : undefined,
+        ]);
+        return (
+          <Theme
+            roomName={room.card.name}
+            chatOverride={themeScope==='room' && showChatLook && !!id && !!data.desktopAppearances?.chats?.[id]?.data.theme}
+            open={open}
+            look={themeLook}
+            update={(next) => {
+              const delta = diffLook(themeLook, next);
+              if (delta) saveScopedAppearance(themeScope, { look: delta });
+            }}
+            theme={themeChrome}
+            accent={themeScope === 'chat' ? glass.accent : themeLook.autoTint ? glass.accent : themeLook.accent}
+            windows={ids.map(id => ({ id, title: appTitle(id) }))}
+            ownMaterial={ownTheme?.material}
+            setMaterial={material=>saveScopedAppearance(themeScope,material
+              ? materialReset(themeChrome,themeLook,material,themeLibrary)
+              : {theme:{material:null,css:null}})}
+            setCSS={css=>saveScopedAppearance(themeScope,{theme:{css}})}
+            cssOverride={ownTheme?.css!=null}
+            editorKey={scopeKeyOf(themeScope)}
+            overrides={ownTheme?.surfaces}
+            setSurface={(target, style) => saveScopedAppearance(themeScope, { theme: { surfaces: { [target]: style } } })}
+            applyBoth={(nextTheme, nextLook) => {
+              saveScopedAppearance(themeScope, {
+                theme: nextTheme,
+                look: { accent: nextLook.accent, autoTint: nextLook.autoTint },
+              });
+            }}
+            hasDefaultTheme={Boolean(
+              (data.desktopAppearances?.global?.data?.look &&
+                Object.keys(data.desktopAppearances.global.data.look).length > 0) ||
+                (data.desktopAppearances?.global?.data?.theme &&
+                  Object.keys(data.desktopAppearances.global.data.theme).length > 0),
+            )}
+            onSaveDefaultTheme={
+              rid
+                ? async () => {
+                    const scope = themeScope === 'chat' && id ? 'chat' : 'room';
+                    await flushAppearance();
+                    const baseLook = fromBloom && room?.original?.look ? room.original.look : undefined;
+                    const hasRoomEntry = Boolean(
+                      data.desktopAppearances?.rooms?.[rid] || optimisticAppear['room:' + rid],
+                    );
+                    const legacyLook = !hasRoomEntry ? looks[appearanceKey] : undefined;
+                    const legacyTheme = !hasRoomEntry ? surfaces[rid] : undefined;
+                    const snapshot =
+                      baseLook || legacyLook || legacyTheme
+                        ? {
+                            ...(baseLook ? { baseLook: { ...baseLook } } : {}),
+                            ...(legacyLook ? { look: { ...legacyLook } } : {}),
+                            ...(legacyTheme ? { theme: { ...legacyTheme } } : {}),
+                          }
+                        : undefined;
+                    const res = await act('desktopSaveDefaultTheme', {
+                      sourceScope: scope,
+                      room: rid,
+                      chat: id || undefined,
+                      expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+                      ...(snapshot ? { snapshot } : {}),
+                    });
+                    if (res) {
+                      notify({
+                        text: (res as { empty?: boolean }).empty
+                          ? 'Already using Bloom Auto defaults — customize a theme first to save as default.'
+                          : 'Saved as Bloom default theme. Existing room and chat overrides stay intact.',
+                      });
+                    }
+                  }
+                : undefined
+            }
+            onResetDefaultTheme={async () => {
+              const res = await act('desktopResetDefaultTheme', {
+                expectedRevision: data.desktopAppearances?.global?.revision ?? null,
+              });
+              if (res) notify({ text: 'Bloom default theme reset to Auto.' });
+            }}
+            configs={data.desktopConfigs?.[room.id] || []}
+            desktopTitle={key => vault.get(key)?.title || 'App unavailable'}
+            onSaveConfig={async (name) => {
+              if (!rid) return false;
+              try {
+                await flushAppearance();
+                const res = await api<{ updated?: boolean }>('desktopConfigSave', {
+                  room: rid,
+                  chat: id || undefined,
+                  scope: themeScope === 'chat' && id ? 'chat' : 'room',
+                  name,
+                  expectedUpdated: data.desktopConfigs?.[room.id]?.find(cfg => cfg.name === name)?.updatedAt ?? null,
+                  windows: currentWindows,
+                  presentation: currentPresentation,
+                });
+                await refresh();
+                notify({ text: res?.updated ? `Updated desktop "${name}".` : `Saved desktop "${name}".` });
+                return true;
+              } catch (e: unknown) {
+                notify({ text: e instanceof Error ? e.message : 'Could not save desktop.' });
+                return false;
+              }
+            }}
+            onApplyConfig={async (config, styleOnly=false) => {
+              try {
+                await flushAppearance();
+                const result = await api<{ windows?: SavedWindowRect[]; presentation?: DesktopPresentation }>('desktopConfigApply', {
+                  id: config.id, styleOnly,
+                  expectedUpdated: config.updatedAt,
+                  room: room.id,
+                  chat: id,
+                  scope: themeScope,
+                  currentWindows,
+                  currentPresentation,
+                });
+                const notice = result.windows && restoreLayout(result.windows, result.presentation);
+                await refresh();
+                notify({ text: styleOnly ? `Applied style “${config.name}”.` : notice || `Restored "${config.name}".` });
+                return true;
+              } catch (e: unknown) {
+                notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' });
+                return false;
+              }
+            }}
+            onDeleteConfig={async (cfgId) => {
+              if (!rid) return false;
+              const targetName = (data.desktopConfigs?.[room.id] || []).find((c) => c.id === cfgId)?.name;
+              try {
+                await api('desktopConfigDelete', { id: cfgId, room: rid });
+                await refresh();
+                notify({ text: targetName ? `Deleted desktop "${targetName}".` : 'Deleted saved desktop.' });
+                return true;
+              } catch (e: unknown) {
+                notify({ text: e instanceof Error ? e.message : 'Could not delete desktop.' });
+                return false;
+              }
+            }}
+            scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
+            historyProps={layoutHistory}
+          />
+        );
+      }
       case 'appearance': {
         const appLook = resolved.scopeLook(appearanceScope) as Look;
         return (
           <Appearance
+            glass={resolved.scopeTheme(appearanceScope).material==='glass'}
             mobile={mobile}
             frameView={view as 'desktop' | 'mobile'}
             look={appLook}
@@ -2823,7 +2860,8 @@ function Bloom() {
     );
   }
   const query = appQuery.trim().toLowerCase();
-  const shortcuts = ids.filter(k => !hidden.includes(k));
+  const shortcuts = ids.filter(k => !hidden.includes(k)).sort((a,b)=>
+    launcherGroup(a)-launcherGroup(b) || everyday.indexOf(a)-everyday.indexOf(b));
   const matches = shortcuts.filter(k => appTitle(k).toLowerCase().includes(query));
   const installedFolders = new Set(room.vaultApps?.map(app => app.webApp?.id));
   const available = folderApps.filter(folder => !installedFolders.has(folder.id));
@@ -2850,43 +2888,55 @@ function Bloom() {
     if (focus) focusWindow(key);
     else open(key);
   }
-  const grid = (launcher: boolean) => (
-    <div className="appgrid">
-      {(launcher ? matches : shortcuts)
-        .map((k) => (
-          <div key={k}>
-            <button className="shortcut" onClick={() => visitApp(k)}
-              style={vault.get(k)?.webApp ? { whiteSpace: 'normal' } : undefined}>
-              <Badge id={k} mark={vault.get(k)?.linkIcon} title={appTitle(k)} large />
-              {appTitle(k)}
-            </button>
-            {launcher && !mobile && (
-              <Btn
-                label={(pins.includes(k) ? 'Unpin ' : 'Pin ') + appTitle(k)}
-                icon={pins.includes(k) ? 'PinOff' : 'Pin'}
-                cls="pin"
-                size={12}
-                run={() => pin(pins.includes(k) ? pins.filter((p) => p !== k) : [...pins, k])}
-              />
-            )}
-          </div>
-        ))}
-      {(launcher ? folderMatches : available).map(folder => {
-        const name = folder.name || folder.id;
-        const pending = installing?.id === folder.id;
-        const action = folder.error ? 'Check folder' : pending ? 'Installing…' : 'Install';
-        return (
-          <div key={'folder-' + folder.id}>
-            <button className="shortcut" style={{ whiteSpace: 'normal' }} disabled={!!installing} aria-busy={pending}
-              title={folder.error || folder.description} onClick={() => void installFolderApp(folder)}>
-              <Badge id={`vault-${folder.id}`} title={name} large />
-              <span><strong>{action}</strong><br />{name}</span>
-            </button>
-          </div>
-        );
-      })}
-    </div>
-  );
+  const grid = (launcher: boolean) => {
+    const folders=launcher ? folderMatches : available;
+    const entries=launcher ? matches : shortcuts;
+    const tile=(k:AppId)=>(
+      <div key={k}>
+        <button className="shortcut" onClick={() => visitApp(k)} title={appTitle(k)}>
+          <Badge id={k} mark={vault.get(k)?.linkIcon} title={appTitle(k)} large />
+          <span>{appTitle(k)}</span>
+        </button>
+        {launcher && !mobile && (
+          <Btn
+            label={(pins.includes(k) ? 'Unpin ' : 'Pin ') + appTitle(k)}
+            icon={pins.includes(k) ? 'PinOff' : 'Pin'}
+            cls="pin"
+            size={12}
+            run={() => pin(pins.includes(k) ? pins.filter((p) => p !== k) : [...pins, k])}
+          />
+        )}
+      </div>
+    );
+    return (
+      <div className="appgrid">
+        {launcher && query ? entries.map(tile) :
+          ['Workspace','Room apps','System tools'].map((label,index)=>{
+            const group=entries.filter(k=>launcherGroup(k)===index);
+            return group.length>0 && <section key={label} aria-label={label}>
+              <h3>{label}</h3>{group.map(tile)}
+            </section>;
+          })}
+        {!!folders.length && <section aria-label="Web apps from folders">
+          <h3>Available to install</h3>
+          {folders.map(folder => {
+            const name = folder.name || folder.id;
+            const pending = installing?.id === folder.id;
+            const action = folder.error ? 'Check folder' : pending ? 'Installing…' : 'Install';
+            return (
+              <div key={'folder-' + folder.id}>
+                <button className="shortcut" disabled={!!installing} aria-busy={pending}
+                  title={folder.error || folder.description} onClick={() => void installFolderApp(folder)}>
+                  <Badge id={`vault-${folder.id}`} title={name} large />
+                  <span><strong>{action}</strong><br />{name}</span>
+                </button>
+              </div>
+            );
+          })}
+        </section>}
+      </div>
+    );
+  };
   const generating = data.jobs.some((j) => j.status === 'running') ||
       (data.comfy?.jobs || []).some((j) => j.status === 'running');
   const busy = generating || !!initiative.pending;
@@ -2934,6 +2984,14 @@ function Bloom() {
   const vars = {
     ...glass.vars,
     ...surface('composer', 'composer-'),
+    ...surface('dialogue', 'dialogue-'),
+    '--terminal-ink': theme.surface || '#06120d',
+    '--terminal-active': look.autoTint ? '#79ff9d' : glass.vars['--control-accent'],
+    '--paper-sheet': paperColor(theme.surface || '#fbf6e9'),
+    '--paper-ink':'#2d211a',
+    '--paper-accent':look.autoTint ? '#844024' : paperColor(look.accent,true),
+    '--room-font':roomFont || undefined,
+    '--interface-font':roomFont || prefs.font + ', system-ui,sans-serif',
     ...surface('popup', 'popup-'),
     fontFamily: roomFont || prefs.font + ', system-ui,sans-serif',
     ...(fromBloom && {
@@ -2990,7 +3048,14 @@ function Bloom() {
       data-split={!!other||undefined}
       data-compact-chat={!mobile&&chatMode==='compact'||undefined}
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
-      data-composer={theme.surfaces?.composer ? 'custom' : undefined}
+      data-material={theme.material || 'glass'}
+      data-popup-style={surfaceMaterial(theme,'popup')}
+      data-composer-style={surfaceMaterial(theme,'composer')}
+      data-dialogue-style={surfaceMaterial(theme,'dialogue')}
+      data-own-composer={!!theme.surfaces?.composer||undefined}
+      data-own-popup={!!theme.surfaces?.popup||undefined}
+      data-dialogue-custom={theme.surfaces?.dialogue ? 'true' : undefined}
+      data-composer={theme.surfaces?.composer || theme.material!=='glass' ? 'custom' : undefined}
       data-recording={recording || undefined}
       data-sheet={mobile ? sheet : undefined}
       onPointerDownCapture={(e) => {
@@ -3014,6 +3079,7 @@ function Bloom() {
       data-reduced={prefs.reduced || undefined}
       data-ios-inputs={prefs.iosInputs || undefined}
     >
+      {customStyle && <style data-room-css>{customStyle}</style>}
       {!!data.fonts?.length && <style>{customFontCss(data.fonts)}</style>}
       {live ? (
         <iframe
@@ -3075,6 +3141,8 @@ function Bloom() {
             title={appTitle(w.id)}
             mark={vault.get(w.id)?.linkIcon}
             themeColor={vault.get(w.id)?.themeColor}
+            ownStyle={!!(theme.surfaces?.windows || theme.surfaces?.[isCanvasWindowId(w.id)?'canvas':w.id])}
+            finish={surfaceMaterial(theme,isCanvasWindowId(w.id) ? 'canvas' : w.id)}
             surface={surface(isCanvasWindowId(w.id) ? 'canvas' : w.id)}
             win={w.id === desktopApp ? {
               ...w, hidden: mobile && !!active, maximized: false,
@@ -3123,10 +3191,11 @@ function Bloom() {
       </div>
       </div>
       {mobile ? (
-        <nav className="mobile" style={barStyle}>
+        <nav className="mobile" style={barStyle} data-own-style={!!theme.surfaces?.taskbar||undefined} data-finish={surfaceMaterial(theme,'taskbar')}>
           <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')}>Recents</Btn>
           <Btn
             label="Home"
+            active={!active && sheet==='peek' && (!desktopApp || pop==='home')}
             icon="House"
             run={() => {
               scanFolders(n => n + 1);
@@ -3151,13 +3220,13 @@ function Bloom() {
           {busy ? stop : active && (sheet==='peek' || sheet==='half')
             ? <Btn label="Close app" icon="SquareX" run={()=>close(active.id)}>Close</Btn>
             : desktopApp && !active && (sheet==='peek' || sheet==='compact')
-              ? <Btn label="Return to window" icon="AppWindow" run={()=>open(desktopApp)}>Window</Btn>
+              ? <Btn label="Return to window" hint={appTitle(desktopApp)} icon="AppWindow" run={()=>open(desktopApp)}>Restore</Btn>
             : sheet==='peek'
               ? <Btn label="Wallpaper" icon="Image" run={()=>open('wallpaper')}>Wallpaper</Btn>
               : <Btn label="Settings" icon="Settings" run={()=>open('settings')}>Settings</Btn>}
         </nav>
       ) : (
-        <nav className="taskbar" style={barStyle}>
+        <nav className="taskbar" style={barStyle} data-own-style={!!theme.surfaces?.taskbar||undefined} data-finish={surfaceMaterial(theme,'taskbar')}>
           <Btn label="Apps" icon="LayoutGrid" active={pop === 'apps'} run={() => open('apps')}>
             Apps
           </Btn>
@@ -3182,7 +3251,8 @@ function Bloom() {
                   key={key}
                   title={label}
                   aria-label={label}
-                  className={win ? 'running' : ''}
+                  className={key===desktopApp ? 'desktopReturn' : win ? 'running' : ''}
+                  data-focused={win&&!win.hidden && win===wins.filter(w=>!w.hidden).at(-1) && !front || undefined}
                   aria-pressed={key === desktopApp || (!!win && !win.hidden)}
                   draggable={pins.includes(key)}
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', key)}
@@ -3206,7 +3276,7 @@ function Bloom() {
                   {key === desktopApp
                     ? <Icon name="AppWindow" />
                     : <Badge id={key} mark={vault.get(key)?.linkIcon} title={appTitle(key)} />}
-                  <span className="bAppTitle">{key === desktopApp ? 'To window' : appTitle(key)}</span>
+                  <span className="bAppTitle">{key === desktopApp ? 'Restore '+appTitle(key) : appTitle(key)}</span>
                 </button>
               );
             })}
@@ -3224,9 +3294,9 @@ function Bloom() {
           <Btn label="Ask assistant (Alt+K)" icon="Sparkles" cls="popupAssistantTrigger" active={askOpen}
             run={()=>setAskOpen(v=>!v)}>Ask</Btn>
           {busy&&stop}
-          <Btn label="Settings" icon="Settings" run={()=>open('settings')}/>
+          {!wins.some(w=>w.id==='settings') && !pins.includes('settings') &&
+            <Btn label="Settings" icon="Settings" run={()=>open('settings')}/>}
           <hr/>
-          <span className="bBuild">Bloom B</span>
           <TaskbarClock />
         </nav>
       )}
@@ -3257,7 +3327,7 @@ function Bloom() {
                 disabled={shooting}
                 run={() => void takeScreenshot()}
               >
-                Shot
+                Screenshot
               </Btn>
               <Btn
                 icon="Sparkles"
@@ -3279,7 +3349,7 @@ function Bloom() {
               stopRecording();
               open('diagnostics');
             }}>Finish recording</button>}
-            {!mobile && <small>Recent apps</small>}
+            {!mobile && wins.length>0 && <small>Recent apps</small>}
             {!wins.length && <small>No open apps</small>}
             {wins
               .slice()

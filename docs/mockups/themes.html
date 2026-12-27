@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Themes · Bloom B layout study</title><link rel="stylesheet" href="../../src/materials.css">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101e26;color:#eff6fb;font:15px/1.5 system-ui}main{max-width:1320px;padding:16px;margin:auto}section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(315px,100%),1fr));gap:24px}
+article{min-width:0}h1{font:36px Georgia,serif}h2{font-size:18px}h3{font-size:15px}p{max-width:65ch;color:#c2d4e1}
+aside{background:#1d303c;min-width:0;padding:12px;border-radius:16px;display:grid;gap:12px}
+button,input{font:inherit;color:inherit;background:#2a3e4a;min-width:0;min-height:44px;border:1px solid #809bae;border-radius:8px;padding:6px}header{display:flex;flex-wrap:wrap;gap:4px}header>*{flex:auto}
+button[aria-pressed=true]{background:#b1d7f2;color:#16252d}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}button b{display:block;height:74px;margin:auto auto 6px;background:linear-gradient(120deg,#343437,#244b51);border-radius:6px}
+button:nth-of-type(2) b{background:#16191c}button:nth-of-type(3) b{background:#f9edcf}button:nth-of-type(4) b{background:#0c291f}
+</style>
+<main><h1>Themes</h1><p>Switch the look of Sakura’s room while keeping a draft open. The old route ran through Settings. Both designs put Themes on Home. The same colors and scope appear in each.</p>
+<section><article><h2>Browse by task</h2><p>The library opens first. Custom colors and saved designs have their own tabs.</p>
+<aside><strong>Sakura · Glass</strong><header><button>This chat</button><button aria-pressed="true">Room default</button></header>
+<header><button aria-pressed="true">Library</button><button>Customize</button><button>Saved</button></header>
+<input type="search" placeholder="Find a theme" aria-label="Find a theme">
+<div class="grid"><button><b></b>Sea Glass</button><button><b></b>Graphite</button><button><b></b>Spellbook</button><button><b></b>Sonar</button></div></aside></article>
+<article><h2>Browse by material</h2><p>Choose a material first. A single scrolling page keeps fine tuning below the styles.</p>
+<aside><strong>Sakura · Glass</strong><header><button>This chat</button><button aria-pressed="true">Room default</button></header>
+<header><button aria-pressed="true">Glass</button><button>Matte</button><button>Paper</button><button>Terminal</button></header>
+<button>Sea Glass</button><button>Stained Glass</button><button>Lantern Festival</button>
+<h3>Taskbar</h3><button>Change color</button><button>Save desktop</button></aside></article></section>
+<p>The trial uses the first layout. It keeps the full collection in view and puts history one tap away. Do you want to see all designs when the app opens, or only the current material?</p></main>
+<script>window.SHOTS=[320,360,768,1280,1920].map(w=>['layouts-'+w,w]);</script></html>

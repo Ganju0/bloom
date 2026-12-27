@@ -283,6 +283,32 @@ test('Ask explains the current Settings tabs, model connections and character ac
   assert.equal(f.requests.length, 0);
 });
 
+test('Ask points to Themes for desktop styling and keeps chat history private', async (t) => {
+  const { fixture } = await import('./app-fixture.mjs');
+  const { assistantGuide } = await import('../server/assistant-help.mjs');
+  const f = await fixture(t);
+  const ask = (question, activeApp = 'home') => f.act('assistantAsk', { chat: f.chat, question, activeApp });
+  for (const [question, app] of [
+    ['Where are Themes?', 'settings'], ['How do I access Themes?'], ['Where is the Themes shortcut?'],
+    ['Change my wallpaper'], ['Taskbar settings'], ['Edit CSS'],
+    ['Where are my saved desktops?'], ['Desktop history'], ['Style only'], ['What can I do here?', 'themes'],
+  ]) {
+    const result = await ask(question, app);
+    assert.deepEqual(result.jumpTarget, { app: 'themes', label: 'Open Themes' }, question);
+    assert.equal(result.answer, assistantGuide(question, app));
+    assert.equal(result.conversationLoaded, false);
+    assert.equal(result.operatorPrivileges, false);
+  }
+  const { answer } = await ask('Settings → Theme');
+  for (const text of ['Library', 'Glass, Matte, Paper or Terminal', '36 designs', 'Customize', 'Wallpaper',
+    'Saved desktops', 'Desktop history', 'Style only']) assert.ok(answer.includes(text), text);
+  const history = await ask('Show desktop history and chat history', 'themes');
+  assert.match(history.answer, /never loads your conversation/);
+  assert.equal(history.jumpTarget, undefined);
+  assert.equal((await ask('Desktop styling permissions', 'themes')).jumpTarget.app, 'settings');
+  assert.equal(f.requests.length, 0);
+});
+
 test('local Ask can explain presentations and recovering a reply draft without loading conversation data', async () => {
   const { answerAssistantQuestion } = await import('../server/assistant-help.mjs');
   for (const [question, expected] of [

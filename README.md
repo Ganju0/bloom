@@ -13,6 +13,8 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
+Open **Themes** from Home or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
+
 [Ten steps with screenshots](public/ten-steps.html) includes the local aquarium trial, phone and laptop layouts, and what still needs a physical test.
 
 1. **Refresh Bloom on both devices.** In **Settings → AI Access**, enable **HTML Apps** for the character who should build or edit installed apps. **Coding model** chooses an existing model or preset for delegated builds. It defaults to **Same as chat**. Leave **Pi Agent & shell** off for app work alone. It gives broad host and cross-room access, including through general Pi tasks. Existing combined grants on numbered databases stay enabled as two switches.
@@ -84,7 +86,7 @@ Bloom B uses port 3004 and its own database and files under `~/.bloom-b`. Bloom 
 - In **Agents**, tap the back arrow to return to Sessions. Tapping the conversation title opens a switcher. Selecting a row opens it in the main pane. Usage depends on the connected CLI.
 - **Chat menu → Thinking** and **Samplers → Reasoning tokens** adjust the current branch for the selected model. Reset returns to the shared setting in Models.
 - **Ask** starts with local help. The Sakura introduction is optional. Model uses saved guidance. **Review messages** previews exactly which eligible dialogue will be shared. Request a correction to one item, review, apply or undo.
-- **Settings → Theme** separates the composer, taskbar, popups and individual apps. **Apps & Jobs → Visible apps** separates the chat and room lists. **Notes → Trash** recovers deleted text in its room.
+- **Themes → Customize** separates the composer, taskbar, popups and individual apps. **Apps & Jobs → Visible apps** separates the chat and room lists. **Notes → Trash** recovers deleted text in its room.
 - **Media Studio → Gallery → Reactions** previews and saves video loops. Start with an existing clip or import a video. A prompt can go to Create for a new generation. Save to stage uses the current clip.
 - **Pi Agent** can work on multiple canvases in an unpinned session. Use **Context & skills** to fork a transcript, manage instructions and write a recap. [Scope and host access](docs/PI-AGENT.md) and [verification ledger](docs/GOAL-LEDGER.md).
 

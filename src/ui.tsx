@@ -102,18 +102,15 @@ export function Btn({
 }
 export function Badge({ id, title, mark, large = false }: { id: AppId; title?: string; mark?: string; large?: boolean }) {
   if (id.startsWith('vault-')) {
-    const colors = ['#75e2ce','#ffb799','#aeccff','#eeafff','#ffe48d','#adafff'];
-    const hash = Array.from(id).reduce((n,c) => (n * 31 + c.charCodeAt(0)) >>> 0, 0);
-    const color = colors[hash % colors.length];
     const initials = (title || 'HTML').split(/\s+/).slice(0,2).map(word => Array.from(word)[0]).join('');
     return <span className={large ? 'badge' : 'glyph'} aria-hidden="true"
-      style={{color, borderColor:color+'60', fontSize:large ? 17 : 12, fontWeight:700}}>
+      style={{fontSize:large ? 17 : 12, fontWeight:700}}>
       {mark || initials.toUpperCase()}
     </span>;
   }
-  const [, icon, color] = appList[(id.startsWith('canvas-') ? 'canvas' : id) as keyof typeof appList];
+  const [, icon] = appList[(id.startsWith('canvas-') ? 'canvas' : id) as keyof typeof appList];
   return (
-    <span className={large ? 'badge' : 'glyph'} style={{ color, borderColor: color + '60' }}>
+    <span className={large ? 'badge' : 'glyph'} aria-hidden="true">
       <Icon name={icon} size={large ? 22 : 16} />
     </span>
   );
@@ -243,6 +240,8 @@ export function Window({
   headerExtra,
   themeColor,
   surface,
+  finish,
+  ownStyle,
   zIndex,
 }: {
   win: Win;
@@ -259,6 +258,8 @@ export function Window({
   headerExtra?: ReactNode;
   themeColor?: string;
   surface?: React.CSSProperties;
+  finish?: string;
+  ownStyle?: boolean;
   zIndex?: number;
 }) {
   const frame = useRef<HTMLElement>(null);
@@ -309,6 +310,8 @@ export function Window({
       <section
         className={'glass window' + (win.fullscreen && !win.hidden ? ' fullscreen' : '')}
         ref={frame}
+        data-finish={finish}
+        data-own-style={ownStyle||undefined}
         data-surface={win.id.startsWith('vault-') ? 'app' : win.id.startsWith('canvas-') ? 'canvas' : win.id}
         aria-label={title}
         style={{

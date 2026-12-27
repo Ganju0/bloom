@@ -834,6 +834,7 @@ export function ModelList({
 }
 
 export function Appearance({
+  glass,
   look,
   accent,
   mobile,
@@ -846,6 +847,7 @@ export function Appearance({
   reducedMotion,
   clearDecoration,
 }: {
+  glass: boolean;
   look: Look;
   accent: string;
   mobile: boolean;
@@ -971,7 +973,7 @@ export function Appearance({
             onChange={(e) => set({ ...look, accent: e.target.value, autoTint: false })}
           />
         </div>
-        {sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
+        {glass && sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
       </div>
       <div className="stack compact">
         <div className="fontRow">

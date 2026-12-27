@@ -81,6 +81,23 @@ test('desktop_open resolves local launchers, rejects host controls, foreign apps
   assert.equal(f.profileRoom().vaultApps.length,1);
 });
 
+test('desktop_open resolves Themes by name or ID even with HTML apps paused',async t=>{
+  const opened=[];
+  const f=await fixture(t,{changed:(_chat,_status,patch)=>{
+    if (patch?.presentation) opened.push(patch.presentation.app);
+  }});
+  await f.act('appPause',{id:'builtin-canvas',paused:true});
+  for (const app of ['Themes','themes']) {
+    f.script(body=>results(body).length ? reply : tools(call('desktop_open',{app},'open')));
+    await f.send();
+    await f.done();
+    const [result]=results(f.requests.at(-1));
+    assert.equal(result.status,'requested');
+    assert.equal(result.app,'Themes');
+  }
+  assert.deepEqual(opened,['themes','themes']);
+});
+
 test('an opening request reaches current clients once and never replays on reconnect',t=>{
   const events=eventStream();
   t.after(()=>events.close());

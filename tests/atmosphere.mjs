@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
+import { openThemes } from './theme-wallpaper.mjs';
 
 // Keep the original scenario flag. The glass/filter pickers were retired in
 // favor of scoped surface controls. Existing appearances must stay recoverable.
-export async function checkAtmosphere(p, shot, core, waitForPage) {
+export async function checkAtmosphere(p, shot, core) {
   await core.action('connect', { name: 'Test', url: 'https://desktop.invalid/v1' });
   const { id: chat, room } = core.state().chats[0];
   await p.setViewportSize({ width: 320, height: 640 });
@@ -16,13 +17,10 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   }, room);
   await p.reload();
   const button = name => p.getByRole('button', { name, exact: true }).first();
-  const open = async () => {
-    await button('Home').tap();
-    await button('Settings').tap();
-    await button('Theme').tap();
-    await waitForPage('Theme');
-  };
-  const panel = p.locator('.surfaceControls');
+  const win = '.window[data-surface=themes]';
+  const themes = p.locator(win);
+  const scope = themes.locator('.scopeBar');
+  const panel = themes.locator('.surfaceControls');
   const select = id => panel.getByLabel('Style', { exact: true }).selectOption(id);
   const stored = async (target, field, value) => {
     await p.waitForFunction(async args => {
@@ -36,18 +34,17 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   await p.waitForSelector('.atmosphere[data-scene=hearth]');
   assert.equal(await p.locator('main').getAttribute('data-glass'), 'classic');
   await p.locator('.composer textarea').fill('Draft in progress');
-  await open();
-  await p.locator('.window .scopeBar').getByRole('button', { name: 'Reset desktop' }).waitFor();
+  await openThemes(p, 'Customize');
+  await scope.getByRole('button', { name: 'Reset desktop' }).waitFor();
   await panel.scrollIntoViewIfNeeded();
   assert.equal(await p.locator('.scenePills,.glass-options').count(), 0);
   const color = panel.getByLabel('Color');
   const presetBar = await style('nav.mobile', '--base');
-  await select('settings');
+  await select('themes');
   await color.fill('#172735');
-  await stored('settings', 'color', '#172735');
+  await stored('themes', 'color', '#172735');
   assert.equal(await style('main', '--menu-bg'), '#191930');
   assert.equal(await p.locator('main').getAttribute('data-glass'), 'classic');
-  const win = '.window[data-surface=settings]';
   assert.equal(await style(win, '--base'), '#172735');
   assert.equal(await style('nav.mobile', '--base'), presetBar);
   await select('taskbar');
@@ -66,7 +63,8 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   assert.notEqual(await style('main', '--composer-base'), '#ffffff');
   assert.equal(await style(win, '--base'), '#172735');
   assert.equal(await style('nav.mobile', '--base'), '#112334');
-  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth));
+  const overflow = await panel.evaluate(el => el.scrollWidth - el.clientWidth);
+  assert.ok(overflow <= 0, 'Surface controls overflow by ' + overflow + 'px at 320px');
   await shot('surfaces-320');
   await button('Close app').tap();
   await button('Chat').tap();
@@ -79,7 +77,7 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   await p.reload();
   await p.waitForSelector('.composer textarea');
   assert.equal(await style('nav.mobile', '--base'), '#112334');
-  await open();
+  await openThemes(p, 'Customize');
   await select('composer');
   await panel.getByRole('button', { name: 'Reset this style' }).tap();
   await stored('composer', 'color', undefined);
@@ -94,8 +92,8 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   assert.equal(await style(win, '--base'), '#172735');
   assert.notEqual(await style('.window[data-surface=notes]', '--base'), '#172735');
   await shot('surfaces-1280');
-  await p.locator('nav.taskbar .pins button[aria-label="Settings"]').click();
-  await p.locator('.window .scopeBar').getByRole('button', { name: 'Reset desktop' }).click();
+  await p.locator('nav.taskbar .pins button[aria-label="Themes"]').click();
+  await scope.getByRole('button', { name: 'Reset desktop' }).click();
   await p.waitForFunction(() => !document.querySelector('.atmosphere'));
   assert.notEqual(await style(win, '--base'), '#172735');
   assert.notEqual(await style('nav.taskbar', '--base'), '#112334');
@@ -120,18 +118,17 @@ export async function checkAtmosphere(p, shot, core, waitForPage) {
   assert.equal(await style('main', '--menu-bg'), '#2e3440');
   const leaf = core.thread(chat).chat.leaf;
   await composer.fill('Keep this draft');
-  await open();
-  await p.locator('.savedDesktops summary').tap();
-  await p.locator('.savedDesktopName', { hasText: 'Studio' }).waitFor();
-  await p.locator('.desktopHistoryBox:not(.savedDesktops) summary').tap();
-  const history = p.locator('.window .historyRow').first();
+  await openThemes(p, 'Saved');
+  await themes.locator('.savedDesktopName', { hasText: 'Studio' }).waitFor();
+  await themes.locator('.desktopHistoryBox summary').tap();
+  const history = themes.locator('.historyRow').first();
   await history.getByText('Restored "Studio"', { exact: true }).waitFor();
   await shot('config-history-360');
   await history.getByRole('button', { name: 'Undo' }).tap();
   await p.locator('iframe.decoration').waitFor({ state:'detached' });
   assert.equal(await style('main', '--menu-bg'), '#282828');
-  await p.locator('.window .scopeBar').getByRole('button', { name: 'This chat' }).tap();
-  await p.locator('.savedDesktopRow').getByRole('button', { name: 'Restore' }).tap();
+  await scope.getByRole('button', { name: 'This chat' }).tap();
+  await themes.locator('.savedDesktopRow').getByRole('button', { name: 'Restore' }).tap();
   await p.waitForSelector('iframe.decoration');
   assert.equal(await style('main', '--menu-bg'), '#2e3440');
   assert.equal(core.thread(chat).chat.leaf, leaf);

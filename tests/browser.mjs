@@ -2638,7 +2638,9 @@ async function checkPlan() {
     assert.ok(await home.evaluate((el) => el.scrollWidth <= el.clientWidth));
     const first = home.locator('.shortcut').first();
     const last = home.locator('.shortcut').last();
-    assert.ok(Math.abs((await first.boundingBox()).y - grid.y) < 16);
+    const group = await home.locator('section > h3').first().boundingBox();
+    assert.ok(Math.abs(group.y - grid.y) < 16, 'first group starts at top of Home');
+    assert.ok(Math.abs((await first.boundingBox()).y - group.y - group.height) < 8);
     if (height === 280) {
       assert.ok(await home.evaluate((el) => el.scrollHeight > el.clientHeight));
       await first.hover();
@@ -3157,7 +3159,7 @@ try {
   else if (process.env.CHECK_DIAGNOSTICS) await checkDiagnostics(p, service.core, shot, waitForPage);
   else if (process.env.CHECK_APPS) await checkSettingsApps(p, shot);
   else if (process.env.CHECK_LLAMASWAP) await checkLlamaSwap(p, service.core, shot, waitForPage);
-  else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot, service.core, waitForPage);
+  else if (process.env.CHECK_ATMOSPHERE) await (await import('./atmosphere.mjs')).checkAtmosphere(p, shot, service.core);
   else if (process.env.CHECK_GRID) await (await import('./desktop-grid.mjs')).checkDesktopGrid(p, shot);
   else if (process.env.CHECK_PI) await (await import('./pi-agent-browser.mjs')).checkPiAgent(p, service.core, shot);
   else if (process.env.CHECK_MENUS) await checkMenus();

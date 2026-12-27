@@ -5,6 +5,33 @@ const PNG_1X1 = Buffer.from(
   'base64',
 );
 
+// Independent clients have their own page tracks. Wait for horizontal scrolling
+// to finish before tapping controls on the selected page.
+export async function selectThemeTab(page, name, action = 'click') {
+  const themes = page.locator('.window[data-surface=themes]');
+  await themes.locator('.pageNames').getByRole('button', { name, exact: true })[action]();
+  await page.waitForFunction(label => {
+    const panel = document.querySelector('.window[data-surface=themes] .page:not([inert])');
+    if (!panel?.clientWidth || panel.getAttribute('aria-label') !== label) return false;
+    const track = panel.parentElement;
+    return track.scrollLeft === [...track.children].indexOf(panel) * track.clientWidth;
+  }, name);
+}
+
+export async function openThemes(page, tab) {
+  const nav = page.locator('main > nav');
+  const mobile = await nav.evaluate(el => el.classList.contains('mobile'));
+  const action = mobile ? 'tap' : 'click';
+  await nav.getByRole('button', { name: mobile ? 'Home' : 'Apps', exact: true })[action]();
+  // Home also opens in a launcher when an HTML app is the desktop.
+  const grid = page.locator(mobile ? '.appgrid' : '.bLauncher .appgrid');
+  await grid.getByRole('button', { name: 'Themes', exact: true })[action]();
+  const themes = page.locator('.window[data-surface=themes]');
+  await themes.locator('.scopeBar').waitFor();
+  if (tab) await selectThemeTab(page, tab, action);
+  return themes;
+}
+
 export async function checkThemeWallpaper(page, core, shot) {
   const room = core.state().rooms[0];
   core.uploadMedia(room.id, 'stage.png', PNG_1X1, 'image/png');
@@ -14,22 +41,31 @@ export async function checkThemeWallpaper(page, core, shot) {
   await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
-  // Open Settings -> Theme
+  // Settings keeps device preferences and shortcuts, while Themes owns the editor.
   await page.getByRole('button', { name: 'Home', exact: true }).first().click();
   await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
   await page.getByRole('button', { name: 'Theme', exact: true }).click();
+  const settings = page.locator('.window[data-surface=settings] .page[aria-label=Theme]:not([inert])');
+  await settings.getByLabel('UI scale', { exact: true }).waitFor();
+  assert.equal(await settings.locator('.materialPicker,.themePresets,.surfaceControls,.scopeBar,.savedDesktops').count(), 0);
+  await settings.getByRole('button', { name: 'Wallpaper', exact: true }).click();
+  await page.locator('.pop').getByRole('button', { name: 'From Gallery', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await settings.getByRole('button', { name: 'Open Themes', exact: true }).click();
+  const themes = page.locator('.window[data-surface=themes]');
+  await themes.locator('.page[aria-label=Library]:not([inert]) .materialPicker').waitFor();
+  await selectThemeTab(page, 'Customize');
 
-  for (const name of ['Catppuccin', 'Gruvbox', 'Nord', 'Dracula', 'Tokyo Night', 'One Dark', 'Solarized']) {
-    await page.getByRole('button', { name, exact: true }).waitFor({ state: 'visible' });
+  const presets = themes.getByRole('group', { name: 'Theme presets', exact: true });
+  const preset = name => presets.getByRole('button', { name, exact: true });
+  for (const name of ['Artwork', 'Catppuccin', 'Gruvbox', 'Nord', 'Dracula', 'Tokyo Night', 'One Dark', 'Solarized']) {
+    await preset(name).waitFor({ state: 'visible' });
   }
   const overflowTheme = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflowTheme, false, 'Theme presets must not overflow at 320px');
 
-  await page.getByRole('button', { name: 'Catppuccin', exact: true }).click();
-  assert.equal(
-    await page.getByRole('button', { name: 'Catppuccin', exact: true }).getAttribute('aria-pressed'),
-    'true',
-  );
+  await preset('Catppuccin').click();
+  assert.equal(await preset('Catppuccin').getAttribute('aria-pressed'), 'true');
   const catVars = await page.evaluate(() => {
     const s = document.querySelector('main')?.style;
     return { menu: s?.getPropertyValue('--menu-bg'), pop: s?.getPropertyValue('--pop-bg') };
@@ -37,14 +73,16 @@ export async function checkThemeWallpaper(page, core, shot) {
   assert.equal(catVars.menu, '#1e1e2e');
   assert.equal(catVars.pop, '#181825');
 
-  await page.getByRole('button', { name: 'Nord', exact: true }).click();
-  assert.equal(await page.getByRole('button', { name: 'Nord', exact: true }).getAttribute('aria-pressed'), 'true');
+  await preset('Nord').click();
+  assert.equal(await preset('Nord').getAttribute('aria-pressed'), 'true');
   const nordMenu = await page.evaluate(() => document.querySelector('main')?.style.getPropertyValue('--menu-bg'));
   assert.equal(nordMenu, '#2e3440');
+  await presets.scrollIntoViewIfNeeded();
   await shot('theme-presets-320');
 
-  // Open Wallpaper popup from Settings -> Theme
-  await page.getByRole('button', { name: 'Wallpaper', exact: true }).first().click();
+  // Open Wallpaper from Themes -> Customize.
+  const wallpaper = themes.getByRole('button', { name: 'Wallpaper', exact: true });
+  await wallpaper.click();
 
   await page.getByRole('button', { name: 'From Gallery', exact: true }).click();
   const pickBtn = page.locator('.artChoices button').first();
@@ -54,7 +92,7 @@ export async function checkThemeWallpaper(page, core, shot) {
 
   await pickBtn.click();
   await page.locator('.pop').waitFor({ state: 'detached' });
-  await page.getByRole('button', { name: 'Wallpaper', exact: true }).first().click();
+  await wallpaper.click();
   await page.waitForFunction(() => document.body.innerText.includes('Phone · Custom image'));
 
   // Adjust Phone Fit to Contain and custom X/Y/Zoom

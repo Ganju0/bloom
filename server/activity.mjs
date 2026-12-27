@@ -85,8 +85,9 @@ export function appHistory({all,run}) {
       if (status==='error') status='unconfirmed';
     }
     if(status==='ok') {
-      if(tool==='desktop_config' && ['Save desktop','Apply desktop'].includes(detail.summary)) summary=detail.summary;
+      if(tool==='desktop_config' && ['Save desktop','Apply desktop','Apply style'].includes(detail.summary)) summary=detail.summary;
       if(tool==='desktop_read' && detail.readDecoration) summary='Read decoration HTML';
+      if(tool==='desktop_read' && detail.readCSS) summary='Read theme CSS';
       if(tool==='desktop_update' && ['Edit chat decoration','Edit room decoration','Clear chat decoration',
         'Clear room decoration','Decoration unchanged','Update desktop settings'].includes(detail.summary)) summary=detail.summary;
       if(tool==='memory_search') summary+=' · '+detail.results.length+' found';

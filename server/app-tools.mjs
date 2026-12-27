@@ -1,4 +1,4 @@
-import { desktopSurfaces } from './desktop-surfaces.mjs';
+import { desktopMaterials } from './desktop-surfaces.mjs';
 
 // Shared declarations for model requests, token accounting and the owner UI.
 // No handler, document or grant data is included in a model tool schema.
@@ -181,18 +181,18 @@ export const valueTools=[
 const desktopScope = { ...text, enum: ['chat', 'room'] };
 export const desktopTools = [
   definition('desktop_open',
-    'Open a Bloom window by name (e.g. Notes, Media Studio, Settings) or room app title/ID from desktop_read. Launch only.',
+    'Open a window by name (Notes, Themes, Settings) or app ID from desktop_read. Launch only.',
     { app: {...text,maxLength:120} }, ['app']),
   definition(
     'desktop_read',
-    'Read appearance, Gallery IDs and saved names (configOffset for more). With decoration, read only its HTML and revision. Page via offset.',
-    { decoration: desktopScope, offset, configOffset: offset },
+    'Read desktop, library, Gallery IDs and configs. css:true reads current CSS and guide. decoration reads HTML and revision.',
+    { css: { type: 'boolean' }, scope: desktopScope, decoration: desktopScope, offset, configOffset: offset },
   ),
   definition(
     'desktop_config',
-    'Save appearance under a new name or apply one by name and revision from desktop_read. Includes wallpapers and decoration. Preserves windows and access.',
+    'Use save to create a named desktop. To recall one from desktop_read, apply restores it, style recalls only colors and styling.',
     {
-      action: { ...text, enum: ['save', 'apply'] },
+      action: { ...text, enum: ['save', 'apply', 'style'] },
       name: { ...text, minLength: 1, maxLength: 64 },
       scope: desktopScope,
       revision: text,
@@ -201,21 +201,22 @@ export const desktopTools = [
   ),
   definition(
     'desktop_update',
-    'Style desktop with Undo. style accepts accent (#rrggbb),autoTint,surface,popup,opacity,mobile,blur,bubble,frost,menuOpacity,popOpacity,menuBlur,popBlur,cards,font,size.',
+    'Set material or preset. style also takes accent (#rrggbb),autoTint,surface,popup,opacity,mobile,blur,bubble,frost,menuOpacity,popOpacity,menuBlur,popBlur,cards,font,size.',
     {
       scope: desktopScope,
-      preset: { ...text, enum: ['catppuccin', 'gruvbox', 'nord', 'dracula', 'tokyo-night', 'one-dark', 'solarized', 'auto'] },
-      style: { type: 'object' },
-      surfaceStyle: {
-        type: 'object', additionalProperties: false, required: ['target'],
+      preset: { ...text, description: 'Name or ID from desktop_read, or auto.' },
+      style: {
+        type: 'object',
         properties: {
-          target: { ...text, enum: desktopSurfaces },
-          color: { ...text, pattern: '^#[a-fA-F0-9]{6}$' },
-          opacity: { type: 'integer', minimum: 82, maximum: 100 },
-          blur: { type: 'integer', minimum: 0, maximum: 42 },
-          reset: { type: 'boolean' },
+          material: { ...text, enum: desktopMaterials },
+          css: { ...text, description: 'Replace CSS. Get syntax via desktop_read({css:true}).' },
+          surfaces: {
+            type: 'object',
+            description: 'Patch windows, composer, taskbar, popup, dialogue or roomApps[].surface. Example: {"taskbar":{"material":"matte","color":"#142837"},"notes":null}. Null resets.',
+          },
         },
       },
+      surfaceStyle: { type: 'object', description: 'Single target alias: target, material, color, opacity (82-100), blur (0-42) or reset:true.' },
       wallpaper: {
         type: 'object',
         properties: {

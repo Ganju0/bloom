@@ -1,6 +1,7 @@
 import { createHash, randomUUID as uid } from 'node:crypto';
 import { decorationBindings } from './values.mjs';
-import { mergeThemes, mergeSurfaces } from './desktop-surfaces.mjs';
+import { desktopMaterials, mergeThemes, mergeSurfaces } from './desktop-surfaces.mjs';
+import { validateThemeCSS } from './theme-css.mjs';
 
 export const desktopAppearanceSchema = `
 CREATE TABLE IF NOT EXISTS desktop_appearances (
@@ -117,7 +118,7 @@ export const DESKTOP_PRESETS = {
   },
   auto: {
     look: { autoTint: true, adaptive: true, scene: '' },
-    theme: { surface: '', popup: '', menuOpacity: 89, popOpacity: 94, menuBlur: 22, popBlur: 24 },
+    theme: { surface: '', popup: '', css: '', menuOpacity: 89, popOpacity: 94, menuBlur: 22, popBlur: 24 },
   },
 };
 
@@ -195,6 +196,18 @@ function sanitizeTheme(raw, base = {}) {
   if (!raw || typeof raw !== 'object') return base;
   /** @type {Record<string, unknown>} */
   const next = { ...base };
+  // Omission preserves an override. Null clears only this layer's material.
+  const surfaces = raw.surfaces && typeof raw.surfaces === 'object' ? raw.surfaces : {};
+  for (const style of [raw, ...Object.values(surfaces)]) {
+    if (style?.material != null && !desktopMaterials.includes(style.material)) {
+      throw Error('Choose a desktop style (' + desktopMaterials.join(', ') + ').');
+    }
+  }
+  if (raw.material === null) delete next.material;
+  else if (raw.material !== undefined) next.material = raw.material;
+  // An empty sheet masks inherited rules. Clearing the field resumes inheritance.
+  if (raw.css === null) delete next.css;
+  else if (raw.css !== undefined) next.css = validateThemeCSS(raw.css);
   for (const k of ['surface', 'popup']) {
     if (typeof raw[k] === 'string' && validHex(raw[k].trim())) {
       next[k] = raw[k].trim();
@@ -211,8 +224,8 @@ function sanitizeTheme(raw, base = {}) {
       next[k] = clamp(Number(raw[k]), min, max);
     }
   }
-  const surfaces = mergeSurfaces(base.surfaces, raw.surfaces);
-  if (Object.keys(surfaces).length) next.surfaces = surfaces;
+  const merged = mergeSurfaces(base.surfaces, surfaces);
+  if (Object.keys(merged).length) next.surfaces = merged;
   else delete next.surfaces;
   return next;
 }
@@ -444,14 +457,25 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       scopeId,
     );
     checkRevision(existing, p.expectedRevision);
-    const before = captureSnapshot(scopeType, scopeId, roomId);
     const prev = existing ? JSON.parse(existing.data || '{}') : {};
+    // Reusing a style (including its Undo) leaves the current artwork,
+    // framing, reading preferences and windows completely untouched.
+    const palette = ['accent', 'autoTint'];
+    const capture = data => meta.styleOnly
+      ? { styleOnly: { look: pickKeys(data.look, palette), theme: data.theme || null } }
+      : captureSnapshot(scopeType, scopeId, roomId);
+    const before = capture(prev);
     const nextData = {};
-    const look = p.look === null
+    let look = p.look === null
       ? undefined
       : p.look !== undefined
         ? sanitizeLook(p.look, p.replace ? {} : prev.look || {})
         : prev.look;
+    if (meta.styleOnly) {
+      const keep = { ...prev.look };
+      for (const key of palette) delete keep[key];
+      look = { ...keep, ...pickKeys(look, palette) };
+    }
     const theme = p.theme === null
       ? undefined
       : p.theme !== undefined
@@ -464,7 +488,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const updated = Date.now();
     if (!Object.keys(nextData).length) {
       run('DELETE FROM desktop_appearances WHERE scope_type=? AND scope_id=?', scopeType, scopeId);
-      const after = captureSnapshot(scopeType, scopeId, roomId);
+      const after = capture(nextData);
       const historyId = recordHistory({
         scopeType,
         scopeId,
@@ -488,7 +512,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       revision,
       updated,
     );
-    const after = captureSnapshot(scopeType, scopeId, roomId);
+    const after = capture(nextData);
     const historyId = recordHistory({
       scopeType,
       scopeId,
@@ -854,6 +878,11 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const mode = p.mode === 'restore' ? 'restore' : 'undo';
     const targetSnap = JSON.parse(mode === 'restore' ? row.after_json : row.before_json);
     if (Object.hasOwn(targetSnap, 'savedConfig')) return undoConfigSave(row, mode, targetSnap);
+    if (targetSnap.styleOnly) {
+      return save({
+        room: room.id, scope: row.scope_type, chat: row.scope_id, replace: true, ...targetSnap.styleOnly,
+      }, { styleOnly: true, action: mode, summary: mode === 'restore' ? 'Restored style' : 'Undid style' });
+    }
     const currentBefore = captureSnapshot(row.scope_type, row.scope_id, room.id);
     if (Array.isArray(targetSnap.windows) && Array.isArray(p.currentWindows)) currentBefore.windows = sanitizeWindows(p.currentWindows);
     if (targetSnap.presentation && p.currentPresentation)
@@ -1068,7 +1097,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     'size', 'font', 'accent', 'icons', 'cards', 'scene', 'sceneStrength',
   ];
   const GLOBAL_THEME_CHROME_KEYS = [
-    'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur', 'surfaces',
+    'material', 'css', 'surface', 'popup', 'menuOpacity', 'popOpacity', 'menuBlur', 'popBlur', 'surfaces',
   ];
 
   function pickKeys(obj, keys) {
@@ -1303,7 +1332,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const frames = mergeFrames(gData.look?.frames, rData.look?.frames, cData.look?.frames);
     if (frames) look.frames = frames;
     else delete look.frames;
-    const theme = mergeThemes(gData.theme, rData.theme, cData.theme);
+    // Capture the original glass even if a different default is chosen later.
+    const theme = mergeThemes({ material: 'glass', css: '' }, gData.theme, rData.theme, cData.theme);
     const dec = readDecoration(scope, target.scopeId, target.roomId) || readDecoration('room', target.roomId, target.roomId);
     const automatic = meta.actorKind === 'ai';
     const existing = one('SELECT id,created_at,updated_at FROM desktop_configs WHERE room=? AND name=?', target.roomId, name);
@@ -1312,7 +1342,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       'This desktop changed on another device. Check the latest version before saving.');
     // Characters can change presentation only. An absent window list leaves
     // device-local arrangements untouched, even during a later manual restore.
-    const windows = automatic ? null : sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter(w => w?.id !== 'settings') : []);
+    const windows = automatic ? null : sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter(w => w?.id !== 'settings' && w?.id !== 'themes') : []);
     const layout = !automatic && p.presentation !== undefined
       ? { windows, presentation: presentationFor(target.roomId, p.presentation, true) }
       : windows;
@@ -1344,6 +1374,14 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     ensure(p.expectedUpdated === undefined || p.expectedUpdated === row.updated_at,
       'This desktop changed on another device. Check the latest version before restoring.');
     const config = formatConfig(row);
+    ensure(p.styleOnly === undefined || typeof p.styleOnly === 'boolean', 'Choose whether to apply just the style.');
+    if (p.styleOnly) {
+      const saved = save({
+        scope, room: target.roomId, chat: p.chat, expectedRevision: p.expectedRevision,
+        replace: true, look: config.look, theme: config.theme,
+      }, { ...meta, styleOnly: true, action: 'configStyle', summary: `Applied style “${row.name}”` });
+      return { applied: true, styleOnly: true, config, ...saved };
+    }
     const before = captureSnapshot(scope, target.scopeId, target.roomId);
     const data = {};
     if (Object.keys(config.look).length) data.look = sanitizeLook(config.look);
@@ -1355,7 +1393,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       decoration: row.decoration_html ? storeBlob('text/html', Buffer.from(row.decoration_html)) : null,
     };
     if (!config.appearanceOnly && meta.actorKind !== 'ai') {
-      if (Array.isArray(p.currentWindows)) before.windows = sanitizeWindows(p.currentWindows.filter(w => w?.id !== 'settings'));
+      if (Array.isArray(p.currentWindows)) before.windows = sanitizeWindows(p.currentWindows.filter(w => w?.id !== 'settings' && w?.id !== 'themes'));
       after.windows = sanitizeWindows(config.windows);
       if (config.presentation) {
         if (p.currentPresentation) before.presentation = presentationFor(target.roomId, p.currentPresentation);
@@ -1386,7 +1424,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     ensure(args && Object.keys(args).every(k => ['action', 'name', 'scope', 'revision'].includes(k)),
       'Only a saved desktop name, action, scope and optional revision are supported.');
     const { action, scope = 'chat', revision } = args;
-    ensure(['save', 'apply'].includes(action), 'Choose save or apply.');
+    ensure(['save', 'apply', 'style'].includes(action), 'Choose save, apply or style.');
     ensure(['chat', 'room'].includes(scope), 'Choose this chat or its room default.');
     ensure(typeof args.name === 'string' && args.name.trim() && args.name.length <= 64 && !/[\x00-\x1f\x7f]/.test(args.name),
       'Choose a desktop name up to 64 characters on one line.');
@@ -1399,7 +1437,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       ensure(row, 'That name is not saved in this room. Check desktop_read.');
       ensure(revision === undefined || revision === row.id + ':' + row.updated_at,
         'This desktop changed. Check desktop_read for its latest revision.');
-      saved = applyConfig({ ...p, id: row.id }, meta);
+      saved = applyConfig({ ...p, id: row.id, styleOnly: action === 'style' }, meta);
     }
     return { ok: true, action, name, scope, historyId: saved.historyId,
       revision: saved.config.id + ':' + saved.config.updatedAt };

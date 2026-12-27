@@ -477,7 +477,7 @@ main.bloomB .interior .settingsPages :where(.desktopHistoryBox, .toolNames, deta
   color: var(--accent);
 }
 main.bloomB .interior .settingsPages .toolNames code { overflow-wrap: anywhere; }
-main.bloomB .interior .settingsPages .themePreset { min-height: var(--app-target); border-radius: 10px; }
+main.bloomB .interior .themesApp .themePreset { min-height: var(--app-target); border-radius: 10px; }
 main.bloomB .interior .settingsPages :where(.pageSizeSetting, .chatDefaults form) > small { font-size: var(--app-detail); }
 @container (max-width: 460px) {
   main.bloomB .interior .settingsPages > .pageNames {

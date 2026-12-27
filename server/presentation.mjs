@@ -8,7 +8,7 @@ import { ensure } from './validation.mjs';
 export const launchNames = {
   rooms:'Characters', models:'Models', llamaswap:'llama-swap', chats:'Chats', media:'Media Studio',
   canvas:'Canvas', lorebooks:'Lorebooks', files:'Files', notes:'Notes', system:'System',
-  plan:'Project Plan', settings:'Settings',
+  plan:'Project Plan', themes:'Themes', settings:'Settings',
 };
 
 export function createPresenter({one,all,run,canvas,installedApps,history,recordCanvasRun}) {

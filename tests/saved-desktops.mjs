@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { openThemes } from './theme-wallpaper.mjs';
 
 export async function checkSavedDesktops(page, core) {
   const room = core.state().rooms[0].id;
@@ -26,12 +27,9 @@ export async function checkSavedDesktops(page, core) {
   const composer = (p, mode) => p.locator('.panes .chat[data-layout=' + mode + '] .composer textarea');
   const row = (p, name) => p.locator('.savedDesktopRow', { hasText: name });
   const open = async p => {
-    if (p.viewportSize().width < 600) await button(p, 'Home').tap();
-    await button(p, 'Settings').click();
-    if (!await p.locator('.savedDesktops').isVisible()) await button(p, 'Theme').click();
-    const saved = p.locator('.savedDesktops');
-    await saved.waitFor();
-    if (!await saved.evaluate(el => el.open)) await saved.locator('summary').click();
+    const themes = await openThemes(p, 'Saved');
+    const saved = themes.locator('.savedDesktops');
+    await saved.getByLabel('Desktop configuration name').waitFor();
     return saved;
   };
   const save = async (p, name) => {
@@ -97,8 +95,8 @@ export async function checkSavedDesktops(page, core) {
     await desktop(laptop).waitFor({ state: 'detached' });
     assert.equal(await composer(laptop, 'studio').inputValue(), 'Independent draft');
     await open(laptop);
-    await laptop.locator('.desktopHistoryBox:not(.savedDesktops) summary').click();
-    const latest = laptop.locator('.window .historyRow').first();
+    await laptop.locator('.window[data-surface=themes] .desktopHistoryBox summary').click();
+    const latest = laptop.locator('.window[data-surface=themes] .historyRow').first();
     await latest.getByText('Restored "Workbench"', { exact: true }).waitFor();
     await latest.getByRole('button', { name: 'Undo' }).click();
     await desktop(laptop).waitFor();

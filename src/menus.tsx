@@ -13,6 +13,7 @@ export function Pages({
   navigate,
   onPage,
   searchSettings = false,
+  instant = false,
 }: {
   labels: string[];
   children: ReactNode[];
@@ -20,6 +21,7 @@ export function Pages({
   navigate?: React.Ref<(index: number) => void>;
   onPage?: (label: string) => void;
   searchSettings?: boolean;
+  instant?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -32,7 +34,9 @@ export function Pages({
     el.scrollTo({
       left: el.clientWidth * i,
       behavior:
-        el.closest('[data-reduced=true]') ||
+        // A direct Settings jump must settle before a control receives focus.
+        // Firefox can otherwise snap to the adjacent pane during a tap.
+        instant || searchSettings || el.closest('[data-reduced=true]') ||
         matchMedia('(prefers-reduced-motion: reduce)').matches
           ? 'instant'
           : 'smooth',
@@ -525,7 +529,6 @@ export function Settings({
   activeJobs = [],
   eventRules = [],
   eventRuleRuns = [],
-  theme,
   room,
   visibility,
   prefs,
@@ -537,7 +540,6 @@ export function Settings({
   activeJobs?: ActiveJob[];
   eventRules?: EventRule[];
   eventRuleRuns?: EventRuleRun[];
-  theme: ReactNode;
   room: string;
   visibility: VisibilityProps;
   prefs: typeof uiDefaults;
@@ -577,8 +579,8 @@ export function Settings({
         <VisibleApps key={access.chat.id} access={access} {...visibility} />
       </div>
       <div className="stack">
-        <h3>Theme · {room}</h3>
-        {theme}
+        <LinkRow icon="Palette" label="Open Themes" detail="Library, colors and saved desktops" run={() => open('themes')} />
+        <h3>On this device</h3>
         <details>
           <summary>Interface font</summary>
           <label>

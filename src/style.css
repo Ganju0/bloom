@@ -1993,7 +1993,6 @@ article.card.user,
     overflow: hidden auto;
     overscroll-behavior: contain;
     touch-action: pan-y pinch-zoom;
-    mask-image: linear-gradient(transparent, black 14px, black calc(100% - 14px), transparent);
   }
   main.phone:not([data-sheet='peek']) .homegrid {
     display: none;
