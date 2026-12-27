@@ -30,6 +30,12 @@ export function eventStream() {
   }
 
   function changed(chat, event = 'change', patch) {
+    // Never replay delayed turns to a reconnecting or second browser.
+    if (event==='check-back') {
+      const tab=tabs.get(patch.client);
+      if (tab) write(tab.res, 'data: ' + JSON.stringify({chat,event,patch}) + '\n\n');
+      return;
+    }
     const id = prefix + ++seq;
     const record = frame(id, chat, event, patch);
     // Checkpoints include all text so far. Bound both event count and UTF-8 payload.

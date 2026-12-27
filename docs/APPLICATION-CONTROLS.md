@@ -1,5 +1,7 @@
 # How characters should operate Bloom
 
+**27 December · Owner direction · Initiative** · A deliberate move in a participating app should reach the current conversation. Preserve separate app chat and reviewed sharing. Implemented [Initiative](WEB-APP-LAB.md#initiative) with Moonrise Café, one choice under Chat menu and a bounded foreground check-in. The independent app chat and reviewed results keep their existing behavior. Verify intentional gestures, untrusted scripts, grant preservation, fresh state and cancellation.
+
 **27 December · Owner terminology** · A Canvas belongs to one message. HTML Apps are installed in the Vault, including multi-file packages. [Web Apps](WEB-APPS.md) are independent folder projects. They use Bloom’s existing bridge for live actions, shared selections, saved progress and approved model tasks. Current `pi_*webapp*` tools and `piWebApps` grants still refer to HTML Apps. The same Canvas pause applies to both kinds of installed apps. Keep its folder and compiled assets outside HTML editing.
 
 **27 December · Save, delegate and verify · Implemented in B** · Keep the room save independent of story progress. Test fork, regenerate, return and restore for the saved data and the published selection. A separate HTML Apps choice allows delegated app work with the selected model while keeping unrelated host tools off. Verify the actual functions sent and revocation while running.

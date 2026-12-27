@@ -150,6 +150,10 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
       if (e.lastEventId) lastId = e.lastEventId;
       const { chat, event, patch, id } = JSON.parse(e.data);
       if (event === 'ping') return;
+      if (event === 'check-back' || event === 'cancel-checks') {
+        window.dispatchEvent(new CustomEvent('bloom-'+event,{detail:{chat,...patch}}));
+        return;
+      }
       if (event === 'app-cancel') return commands.get(id)?.abort();
       if (event === 'app-command') {
         // Never retry an action or reset the transcript stream on failure.

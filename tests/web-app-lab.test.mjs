@@ -27,7 +27,8 @@ test('HTML App lab installs only chosen apps and leaves existing apps alone', as
   const again = await f.act('vaultBundleImport', {room, example:'wayfarer'});
   assert.equal(again.app.id,app.id);
   const installed = await installExamples(f.core(), room);
-  assert.equal(f.profileRoom().vaultApps.length, 3);
+  assert.equal(f.profileRoom().vaultApps.length, 4);
+  assert.equal(installed.moonrise.title,'Moonrise Café');
   assert.equal(installed.wayfarer.id,app.id);
   assert.equal(f.core().vaultApp(app.id,room).html, revised);
   for (const slug of Object.keys(installed)) {

@@ -99,6 +99,21 @@ function sceneExample(query) {
   if (/\bmap\b/i.test(query)) return ['Here’s the ferry log.',map];
 }
 
+function initiativeReply(last, query, result, offered) {
+  if (last.role === 'tool' && last.name === 'check_back')
+    return result?.error ? 'I couldn’t schedule that. Try 5 to 300 seconds.' : 'I’ll check back shortly.';
+  if (last.role !== 'user') return;
+  if (query.includes('[Desktop · Scheduled check-in')) return 'I’m back. How’s the coffee?';
+  const seconds = query.match(/check back in (\d+) seconds/i)?.[1];
+  const next = /check back when I open (?:an|the next) app/i.test(query);
+  if (seconds || next) {
+    if (!offered('check_back')) return 'Choose Proactive in the Chat menu to let me check back.';
+    return callTool('check_back', seconds ? {seconds:Number(seconds)} : {when:'next_app'});
+  }
+  if (query.includes('[Desktop · Opened Moonrise Café]')) return 'I’ll take the counter. What can I make you?';
+  if (query.includes('[Desktop · Opened ')) return 'What are we looking at?';
+}
+
 const fetcher = async (url, options) => {
   if (url.endsWith('/models')) return Response.json({data:voices.map(id=>({id,context_length:16384}))});
   if (!url.endsWith('/chat/completions')) return Response.json({});
@@ -111,7 +126,23 @@ const fetcher = async (url, options) => {
   let content,example;
   const result=last.role==='tool' ? JSON.parse(query) : null;
   const choices=/\b(checked|selected)\b/i;
-  if (query.startsWith('Starfall · Bellwater')) {
+  const initiative=initiativeReply(last,query,result,offered);
+  const order=body.messages.findLast(m=>m.role==='user')?.content;
+  const drink=typeof order==='string' && order.match(/\[Moonrise Café · Ordered a (cappuccino|matcha latte|honey chai)\]/)?.[1];
+  if (initiative instanceof Response) return initiative;
+  if (initiative) {
+    content=initiative;
+  } else if (drink && (last.role==='user'||last.role==='tool')) {
+    const app='Moonrise Café';
+    if (last.role==='user' && offered('app_read')) return callTool('app_read',{app});
+    if (last.name==='app_read' && result?.app===app && result.selection?.drink===drink &&
+        result.selection.status==='ordered' && offered('app_action'))
+      return callTool('app_action',{app,action:'serveDrink',args:{drink}});
+    content=last.name==='app_action' && result?.app===app && result.action==='serveDrink' &&
+      result.status==='completed' && result.result?.drink===drink && result.result.status==='served' ?
+      'I slide a warm cup across the counter. One '+drink+' for you.' :
+      'I couldn’t serve that order. Check the counter in Moonrise Café.';
+  } else if (query.startsWith('Starfall · Bellwater')) {
     content=query.includes('You just said') ?
       query.includes('own voice') ? 'Then it remembers you. The bell sank a hundred years ago, but last night it rang with your voice.' :
         'My mother taught me that song before Bellwater sank. Listen for a second voice beneath mine.' :
@@ -188,7 +219,7 @@ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
   .replace('<html lang="en">','<html lang="en" data-demo>')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
 const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/ten-steps.html','/project-plan.html',
-  '/sample-wayfarer.jpg','/sample-darkroom.jpg','/sample-starfall.jpg',
+  '/sample-wayfarer.jpg','/sample-darkroom.jpg','/sample-starfall.jpg','/sample-moonrise.jpg',
   ...'state thread events turn-bodies webApps system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k), '/api/vault-download']);
 const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave webAppInstall vaultSaveApp vaultSaveState vaultSetBranchLinked vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{

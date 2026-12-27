@@ -2,6 +2,42 @@
 // inside their sandbox and never has access to a provider or the host.
 export const appActionBridge = `<script>
 (()=>{
+  // This script runs before the app. Keep the port and the original DOM
+  // getters private so later script cannot manufacture a user interaction.
+  const {port1,port2}=new MessageChannel();
+  const send=port1.postMessage.bind(port1);
+  const enqueue=queueMicrotask.bind(window);
+  const trim=Function.call.bind(String.prototype.trim);
+  const getter=(proto,key)=>Function.call.bind(Object.getOwnPropertyDescriptor(proto,key).get);
+  const phase=getter(Event.prototype,'eventPhase');
+  const key=getter(KeyboardEvent.prototype,'key');
+  const repeat=getter(KeyboardEvent.prototype,'repeat');
+  const button=getter(MouseEvent.prototype,'button');
+  parent.postMessage({type:'bloom:gesture'},'*',[port2]);
+
+  // A tap can deliver both pointerup and click. Activating a button by
+  // keyboard can deliver a click between keydown and keyup. Spend it once.
+  let active,used=false,pointer=false;
+  addEventListener('pointerdown',e=>{if(e.isTrusted){pointer=true;used=false}},true);
+  // Firefox can deliver just mouse events on a hybrid device. Ignore the
+  // compatibility mousedown after touch pointerup until its click arrives.
+  addEventListener('mousedown',e=>{if(e.isTrusted&&!pointer)used=false},true);
+  addEventListener('pointerup',e=>{if(e.isTrusted&&button(e)===0)active=e},true);
+  addEventListener('click',e=>{if(e.isTrusted){pointer=false;active=e}},true);
+  const activation=e=>e.isTrusted&&(key(e)==='Enter'||key(e)===' ');
+  addEventListener('keydown',e=>{
+    if(activation(e)&&!repeat(e)){used=false;active=e}
+  },true);
+  addEventListener('keyup',e=>{if(activation(e))active=e},true);
+  window.bloom.interact=text=>{
+    if(!active?.isTrusted||!phase(active)||used||typeof text!=='string'||text.length>240||!trim(text))return false;
+    used=true;
+    // expose() queues a microtask even when the button calls it after
+    // interact(). Yield once to that publish without arming a delayed timer.
+    enqueue(()=>enqueue(()=>send(trim(text))));
+    return true;
+  };
+
   const handlers=new Map();
   const announce=()=>parent.postMessage({type:'bloom:actions',actions:Array.from(handlers,([name,h])=>({name,description:h.description}))},'*');
   window.bloom.action=(name,description,run)=>{

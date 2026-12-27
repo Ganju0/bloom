@@ -617,6 +617,11 @@ main.bloomB .pop .interior .menuRows :is(.thinkingReset, .thinkingSeg button, .t
 main.bloomB .pop .interior .menuRows .thinkingSeg input { width: var(--app-target); }
 main.bloomB .pop .interior .menuRows .regenCount button { font-size: calc(18px * var(--ui, 1)); }
 main.bloomB .pop .interior .menuRows .thinkingSelect { max-width: 96px; }
+main.bloomB .pop .interior .menuRows .thinkingSelect.initiative {
+  max-width: none;
+  background: var(--field);
+  color: inherit;
+}
 main.bloomB .pop .interior .menuRows .thinkingSeg { background: var(--field); }
 main.bloomB .pop .interior .menuRows .settingRow.thinkingRow > span { display: block; }
 main.bloomB .pop .interior .menuRows .thinkingRow > span small { white-space: normal; }

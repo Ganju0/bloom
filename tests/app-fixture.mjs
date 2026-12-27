@@ -9,7 +9,7 @@ const tools=(...tool_calls)=>({content:null,tool_calls});
 const reply={content:'Finished'};
 const results=body=>body.messages.filter(m=>m.role==='tool').map(m=>JSON.parse(m.content));
 
-async function fixture(t,{sendAppCommand}={}) {
+async function fixture(t,{sendAppCommand,changed}={}) {
   const directory=mkdtempSync(join(tmpdir(),'bloom-grant-'));
   const requests=[];
   let respond=()=>reply;
@@ -21,7 +21,7 @@ async function fixture(t,{sendAppCommand}={}) {
     const {finish_reason,...message}=await respond(body,options.signal);
     return Response.json({choices:[{message,finish_reason:finish_reason ?? (message.tool_calls?'tool_calls':'stop')}]});
   };
-  const start=()=>createCore(join(directory,'test.db'),{directory,fetcher,sendAppCommand});
+  const start=()=>createCore(join(directory,'test.db'),{directory,fetcher,sendAppCommand,changed});
   let core=start();
   const restart=async()=>{await core.close(); core=start();};
   t.after(async()=>{await core.close();rmSync(directory,{recursive:true,force:true});});

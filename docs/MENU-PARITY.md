@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**27 December · Owner direction · Implemented in B** · Chat menu → Initiative. Interactive responds to messages and deliberate app moves. Reactive adds opening apps. Proactive adds a later check-in requested by the model. Verify this choice on phone and laptop with a draft and without a second chat.
+
 **27 December · Owner terminology** · Settings → AI Access → HTML Apps and Project Plan → Document → HTML App lab refer to Vault apps. The Web App trial adds an Install shortcut in the existing app grid and Update from folder in the installed window. Existing session titles may still say Web Apps.
 
 **27 December · Owner’s ten-step plan · Steps 2–6 implemented in B** · App menu → Save progress groups the room, story and shared world choices. Open app chat navigates. Share a reply opens review. Settings → AI Access separates app building from shell access and offers a coding model. Compare in Studio. Switch ordinary Chat replies with arrows. Check the phone first, then a second browser.

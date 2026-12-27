@@ -4,6 +4,7 @@ export const examples = {
   wayfarer: {title:'Wayfarer',description:'Carry and equip treasures from Cape Orin.'},
   darkroom: {title:'Darkroom',description:'Build a collection of image prompts and refine them with a model.'},
   starfall: {title:'Starfall',description:'Speak to Liora beneath the falling stars.'},
+  moonrise: {title:'Moonrise Café',description:'Order a drink and let your character serve it at the counter.'},
 };
 
 // Sample apps use exactly the same bundle format and permissions as other apps.

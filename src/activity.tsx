@@ -36,6 +36,7 @@ const names: Record<string, string> = {
 };
 
 function toolGroup(tool: string) {
+  if (tool==='check_back') return 'app';
   return piToolGrant(tool) || tool.split('_')[0];
 }
 

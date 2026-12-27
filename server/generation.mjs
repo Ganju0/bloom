@@ -1,4 +1,5 @@
 // @ts-check
+import { planCheck } from './initiative.mjs';
 import { runAppTool } from './workspace.mjs';
 import { decodeArguments, argumentHint } from './tool-arguments.mjs';
 import { saveMetrics, mergeUsage } from './metrics.mjs';
@@ -36,11 +37,11 @@ export function createGenerator({
   fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
   toolOptions, checkConnection, fetcher, probe, modelCatalog, picture, installedApps, memory,
   studioGrant, viewer, shutdown, finishJob, markFilesChanged, beginGeneration, executeDesktop,
-  executeCanvas, executePi, executeStudio, executeMemory, presenter, one, sendAppCommand,
+  executeCanvas, executePi, executeStudio, executeMemory, presenter, one, sendAppCommand, initiative,
 }) {
   return async function generate(chat, options, batch, canvasResult, vaultRequest) {
     const {
-      info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
+      modelKey, info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
       permission, naming, appTools, workspace,
     } = beginGeneration(chat, options, batch, canvasResult, vaultRequest);
@@ -178,7 +179,8 @@ export function createGenerator({
       const failedActions = [];
       let roundTools = activeTools;
       // Enabling mid-turn cannot extend this reply. Turning off takes effect immediately.
-      let unlimited = !!toolOptions(chat.room)?.unlimited;
+      let checkBack;
+      let unlimited = !options.trigger && !!toolOptions(chat.room)?.unlimited;
       const MAX_ROUNDS = 4, MAX_CALLS = 8;
       let rounds = 0, totalCalls = 0;
       let providerMs = 0, toolMs = 0, modelRounds = 0;
@@ -488,7 +490,7 @@ export function createGenerator({
               const isValuesTool=fn.startsWith('values_');
               const isPiTool=fn.startsWith('pi_');
               const isCanvasTool=fn.startsWith('canvas_');
-              const isAppTool=fn==='app_read'||fn==='app_action';
+              const isAppTool=fn==='app_read'||fn==='app_action'||fn==='check_back';
               if (parseError && offered) {
                 payload = { error: parseError, code: 'invalid_arguments' };
                 entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -523,6 +525,11 @@ export function createGenerator({
                     installedApps.recordRun(BUILTIN_APP_IDS.files);
                   }
                 }
+              } else if (fn==='check_back') {
+                payload = !offered ? {error:'Check-ins are unavailable for this turn.'}
+                  : checkBack ? {error:'One check-in per turn.'} : planCheck(args);
+                if (!payload.error) checkBack=payload;
+                recordCall({tool:fn,status:payload.error?'error':'ok',at:Date.now()});
               } else if (isAppTool) {
                 ({payload,entryLog}=await runAppTool(request,{
                   workspace,one,chat,installedApps,sendAppCommand,signal:controller.signal,task,
@@ -691,6 +698,8 @@ export function createGenerator({
           live.delete(chat.id);
           // A finished helper request has no new chat reply to announce.
           changed(chat.id, auxiliary ? 'change' : status, presentation ? {presentation} : undefined);
+          if (status==='done' && !truncated && checkBack && !controller.signal.aborted)
+            changed(chat.id,'check-back',initiative.schedule(chat.id,answer,workspace,checkBack,modelKey));
         }
       }
     })();

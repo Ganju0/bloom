@@ -345,9 +345,12 @@ main.phone[data-ios-inputs='true'] .planFiles select {
 }
 .planLab button { min-height: 44px; width: 100%; white-space: normal; color: var(--plan-ink); }
 @container planner (min-width: 610px) {
-  .planLab > .labApps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; }
+  .planLab > .labApps { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; }
   .planLab article { flex-direction: column; align-items: stretch; }
   .planLab img { width: min(100%, 162px); margin: 0 auto; }
   .planLab article > div { display: flex; flex-direction: column; }
   .planLab button { margin-top: auto; }
+}
+@container planner (min-width: 850px) {
+  .planLab > .labApps { grid-template-columns: repeat(4,minmax(0,1fr)); }
 }

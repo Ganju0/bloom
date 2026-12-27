@@ -1,3 +1,4 @@
+import type { Initiative } from './initiative';
 import { useChatDraft, type DraftSource } from './drafts';
 import { BloomMark, PresentationPicker, modeLabels, modeIcons, type PresentationMode, type Placement } from './presentation';
 import { GpuLabel } from './system-readings';
@@ -76,6 +77,7 @@ export type ChatProps = {
   choices: ModelChoice[];
   canSwitch: boolean;
   chatTheme?: { active: boolean; toggle: () => void };
+  initiative?:{level:Initiative;pending:string;change:(value:Initiative)=>void};
   resetThinking?:()=>void;
   changeThinking: (v: string, effort?: string) => void;
   model: string;
@@ -416,7 +418,8 @@ function Message({
     !user && room.group && turn.speakerId
       ? room.group.members.find((m) => m.id === turn.speakerId)
       : undefined;
-  const author = user ? chat.persona : turn.speakerName || turnMember?.name || room.card.name;
+  const activity=user && turn.model==='bloom:activity';
+  const author = activity ? 'Desktop' : user ? chat.persona : turn.speakerName || turnMember?.name || room.card.name;
 
   const parent = user ? turn.id : turn.parent;
   const siblings = replies.replies.get(parent) || [];
@@ -458,11 +461,12 @@ function Message({
   const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
   // Streaming updates replace the thread. Reuse unchanged prose while keeping message actions current.
   const body = useMemo(() => {
+    if(activity) return <div className="prose">{turn.content.replace(/^\[(?:Desktop · )?|\]$/g,'')}</div>;
     const text = user ? turn.content : visibleReply(turn.content)
       .replace(/{{char}}/gi, () => author)
       .replace(/{{user}}/gi, () => chat.persona);
     return text && <div className="prose">{prose(text)}</div>;
-  }, [user, turn.content, author, chat.persona]);
+  }, [user, activity, turn.content, author, chat.persona]);
   const canRegenerate = !opening && (!user || (turn.id === chat.leaf && !recovery));
   const retryLabel = user ? 'Retry' : 'Regenerate';
   const quickRegen = canRegenerate && (latest || p.layout === 'studio' || comparison);
@@ -530,7 +534,7 @@ function Message({
       : '~' + Math.ceil(turn.content.length / 3);
   const portrait = chat.personaSettings?.portrait;
   const avatarUrl = user ? portrait && portraitUrl(portrait) : turnMember?.art ? groupMemberArt(turnMember.id) : art(room);
-  const avatar = avatarUrl ? <img src={avatarUrl} alt="" /> : <b>{author[0]}</b>;
+  const avatar = activity ? <Icon name="Sun" /> : avatarUrl ? <img src={avatarUrl} alt="" /> : <b>{author[0]}</b>;
   const identityButton = (
     <button
       className="identity"
@@ -585,7 +589,7 @@ function Message({
           <button className="studioInfo" aria-label={'Message details #' + (index+1)}
             onClick={()=>show('Message details')}>
             <strong title={studioAnswer ? displayModel || author : author}>
-              {studioAnswer ? displayModel || author : user ? 'Prompt' : author}
+              {studioAnswer ? displayModel || author : user && !activity ? 'Prompt' : author}
             </strong>
             {studioAnswer ? <span className="studioMeta">
               {(count > 1 || group) && <small className="studioCurrent">
@@ -808,7 +812,7 @@ function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens
   return (
     <div className="settingRow thinkingRow">
       <Icon name="RotateCcw" size={16} />
-      <span className="regenLabel">Number of regens<small>New replies per model</small></span>
+      <span className="regenLabel">Regenerate<small>Replies per model</small></span>
       <div className="thinkingSeg regenCount">
         <button aria-label="Fewer regens" disabled={regens <= 1} onClick={() => step(-1)}>−</button>
         <input type="number" inputMode="numeric" min={1} max={maxRegens}
@@ -2111,6 +2115,24 @@ export function ChatPane(props: ChatProps) {
                     </div>
                   )}
                 </div>
+              )}
+              {p.initiative && (
+                <label className="settingRow thinkingRow">
+                  <Icon name="Sun" />
+                  <span>Initiative<small className="thinkingScope">
+                    {p.initiative.pending || ({
+                      interactive:'Messages and choices in apps',
+                      reactive:'Also reacts when you open apps',
+                      proactive:'Can also check back once',
+                    })[p.initiative.level]}
+                  </small></span>
+                  <select className="thinkingSelect initiative" aria-label="Initiative" value={p.initiative.level}
+                    onChange={e=>p.initiative!.change(e.target.value as Initiative)}>
+                    <option value="interactive">Interactive</option>
+                    <option value="reactive">Reactive</option>
+                    <option value="proactive">Proactive</option>
+                  </select>
+                </label>
               )}
               <div className="viewLinks">
                 <LinkRow icon="SlidersHorizontal" label="Samplers" run={() => go('quick')} />

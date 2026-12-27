@@ -1,5 +1,6 @@
 // @ts-check
 import { ensure, clean } from './validation.mjs';
+import { activityModel } from './initiative.mjs';
 import { currentWorkspace } from './workspace.mjs';
 import { BUILTIN_APP_IDS, piGrants, workspaceTools } from './app-tools.mjs';
 import { availableFields } from './providers.mjs';
@@ -20,7 +21,7 @@ export function createGenerationStart({
   studioGrant, access, fileToolsAccess, edits, getTurn, views, valuesAccess, desktopAppearance,
   toolOptions, picture, append, select, checkBranchVersion, summaryPreview, getRoom, canvas, tests,
   run, getChat, attach, scopeFor, withBooks, copyTurn, tree, transaction, history, viewer,
-  eventRules, sendAppCommand,
+  eventRules, sendAppCommand, initiative,
 }) {
   return function beginGeneration(chat, options, batch, canvasResult, vaultRequest) {
     const comparing = !!batch?.task.comparison;
@@ -101,12 +102,18 @@ export function createGenerationStart({
     const profile = preparedTurn.profile;
     const extensionEffects = preparedTurn.extensionEffects;
     const appTools = !isGroupRoom && !batch && !auxiliary && !continuing && !canvasResult && !vaultRequest;
-    const memProfile = appTools ? memory.profile(chat.room) : null;
-    const comfyGrant = appTools ? studioGrant(chat.room) : null;
+    const trigger=options.trigger;
+    if (trigger) ensure(appTools && mode==='send' && !options.branchOrigin && !options.keepComparison && !options.image,
+      'An app can only start a reply in the current solo chat.');
+    // A sandbox move or automatic check is not a typed request to use
+    // host files, consume a one-use grant, edit a card or start an external job.
+    const direct=appTools && !trigger;
+    const memProfile = direct ? memory.profile(chat.room) : null;
+    const comfyGrant = direct ? studioGrant(chat.room) : null;
     const comfyActive = comfyGrant?.active;
-    const notePermission = appTools ? access.grant(chat) : null;
-    const filePermission = appTools ? fileToolsAccess.grant(chat) : null;
-    const permission = appTools ? edits.grant(chat.room) : null;
+    const notePermission = direct ? access.grant(chat) : null;
+    const filePermission = direct ? fileToolsAccess.grant(chat) : null;
+    const permission = direct ? edits.grant(chat.room) : null;
     const characterPermission = permission && {...permission,base:edits.revision(chat.room)};
     // Regeneration inherits the parent, including when editing an older reply.
     const viewBase=appTools && ['regen','correct','guided'].includes(mode)
@@ -115,15 +122,28 @@ export function createGenerationStart({
     let viewGrant=appTools ? views.access(chat,viewBase) : null;
     let valuesGrant=appTools ? valuesAccess(chat,viewBase,viewGrant?.scene) : null;
     const desktopGrant = appTools ? desktopAppearance.promptAccess(chat) : null;
-    const piGrant = appTools ? piGrants(toolOptions(chat.room)) : null;
+    const piGrant = direct ? piGrants(toolOptions(chat.room)) : null;
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     const branchHasCanvas = (leafId) =>
       Boolean(leafId && beforeSend(leafId).some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content))));
-    let canvasGrant = appTools && branchHasCanvas(viewBase || before) ? { enabled: true } : null;
+    let canvasGrant = direct && branchHasCanvas(viewBase || before) ? { enabled: true } : null;
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
     let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, pi: piForPrompt, canvas: canvasForPrompt, tools: activeTools } =
       promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piGrant, canvasGrant);
     let workspace = null;
+    const modelKey=JSON.stringify([conn.id,profile.model,profile.preset]);
+    const supportsTools=!supported || supported.includes('tools');
+    function snapshot(path) {
+      // A persistent selection may identify the open journal or text file.
+      // Never consume or silently use a one-reply permission for a title.
+      const persistent=grant=>grant?.scope==='once' ? null : grant;
+      const observe=trigger && trigger.kind!=='interact' && supportsTools;
+      return currentWorkspace(options.workspace,{one,chat,path,canvas,
+        desktop:desktopForPrompt,
+        notes:observe ? persistent(access.grant(chat)) : notesForPrompt,
+        files:observe ? persistent(fileToolsAccess.grant(chat)) : filesForPrompt,
+        paused:installedApps.pausedBuiltins(),commands:supportsTools && !!sendAppCommand});
+    }
     function prepare() {
       if (batch) {
         const { parent, report } = batch.plan;
@@ -182,7 +202,13 @@ export function createGenerationStart({
       const card = getRoom(chat.room).card;
       let id = options.turn || before;
       if (mode === 'send') {
-        const text = canvasResult ? canvas.text(chat,canvasResult) : clean(options.text);
+        let text;
+        if (trigger) {
+          workspace=snapshot(beforeSend(before));
+          text=initiative.describe(chat,workspace,trigger,modelKey);
+          workspace.trigger=true;
+          if (!supportsTools) { workspace.proactive=false; workspace.textOnly=true; }
+        } else text=canvasResult ? canvas.text(chat,canvasResult) : clean(options.text);
         ensure(
           before === options.leaf,
           'This conversation changed on another device. Review it before sending.',
@@ -236,10 +262,10 @@ export function createGenerationStart({
           }
         }
         if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-        id = append(chat.id, parentTurn, 'user', text);
+        id = append(chat.id, parentTurn, 'user', text, trigger ? activityModel : '');
         if (canvasResult) canvas.claim(canvasResult.result,id);
         if (options.image) attach(id, options.image);
-        if (chat.title === 'New chat')
+        if (!trigger && chat.title === 'New chat')
           run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
       }
       if (mode === 'speak') {
@@ -300,12 +326,10 @@ export function createGenerationStart({
         }
         groupContext = { speaker, members: allMembers };
       }
-      if (appTools && mode==='send' && !options.branchOrigin && options.workspace &&
-          (!supported || supported.includes('tools'))) {
-        workspace=currentWorkspace(options.workspace,{one,chat,path,canvas,
-          desktop:desktopForPrompt,notes:notesForPrompt,files:filesForPrompt,
-          paused:installedApps.pausedBuiltins(),commands:!!sendAppCommand});
-        if (workspace?.frames.length) activeTools=[...(activeTools||[]),...workspaceTools(workspace)];
+      if (appTools && mode==='send' && !options.branchOrigin && options.workspace && supportsTools) {
+        workspace ??= snapshot(path);
+        const liveTools=workspaceTools(workspace);
+        if (liveTools.length) activeTools=[...(activeTools||[]),...liveTools];
       }
       const report = assemble(
         card,
@@ -414,7 +438,7 @@ export function createGenerationStart({
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
       const share = vaultRequest ? viewer.grant(getChat(chat.id),vaultRequest,job) : undefined;
       if (vaultRequest) history.record(chat.id,job,id,'vault_send','shared');
-      if (mode === 'send' && !canvasResult && !vaultRequest) {
+      if (mode === 'send' && !canvasResult && !vaultRequest && !trigger) {
         eventRules.onSend({
           trigger: 'phrase_match', room: chat.room, chat: chat.id,
           text: clean(options.text), eventId: `send:${chat.id}:${id}`,
@@ -422,8 +446,9 @@ export function createGenerationStart({
       }
       return { ...prepared, job, share };
     });
+    if (!auxiliary) initiative.started(chat.id,trigger);
     return {
-      info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
+      modelKey, info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
       permission, naming, appTools, workspace,
     };

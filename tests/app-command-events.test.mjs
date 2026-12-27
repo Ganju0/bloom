@@ -136,3 +136,16 @@ test('app replies require the Bloom POST header and enforce the smaller wire lim
   assert.deepEqual(await post('private input'), { status: 400, body: { error: 'Invalid app response.' } });
   assert.deepEqual(await post('{}'), { status: 200, body: { ok: false } });
 });
+
+test('a check-in goes only to the sender, outside shared event history',t=>{
+  const stream=eventStream();
+  t.after(()=>stream.close());
+  const phone=connect(stream),laptop=connect(stream);
+  stream.changed('thread','done');
+  const cursor=phone.events.at(-1).cursor;
+  const patch={client:phone.client,key:randomUUID(),request:randomUUID(),leaf:'reply',delay:5000};
+  stream.changed('thread','check-back',patch);
+  assert.equal(phone.events.at(-1).patch.key,patch.key);
+  assert.equal(laptop.events.at(-1).event,'done');
+  assert.deepEqual(connect(stream,phone.client,cursor).events,[]);
+});

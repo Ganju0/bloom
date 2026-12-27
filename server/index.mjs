@@ -421,7 +421,8 @@ else ready();
             "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'",
           ].join('; '),
         });
-        return res.end(injectHead(source,sdk.replace(/^<!doctype html>/i,'')));
+        // Initialize the private interaction port before any application script.
+        return res.end(sdk + source);
       }
       if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {
         let assetAppId = id;

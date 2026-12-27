@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**27 December · Owner direction · Step 7 trial implemented** · Make the desktop responsive through Interactive, Reactive and Proactive. Start with a café order, opening Notes, and a single check-in on a visible desktop. Test Stop, branching and two devices before expanding the event set.
+
 **27 December · Owner clarification · Web Apps from a folder in progress** · Restore the original §6.1 goal of independent local projects. Freedoom runs inside Bloom. Local Qwen 4 set launch options through the app. A separate TypeScript build exercised an approved model task, updates and rollback. [Test the folder route](WEB-APPS.md). Physical phone checks, large persistent saves and archives remain open. The Vault experiments proved installed HTML apps. Keep the final readability pass after this work. See the Project Plan topic **Web Apps from a folder**.
 
 **27 December · Owner priority shipped in B** · Window release and resizing, automatic room colors, branch-aware checklists and one installed app behind Dialogue. Verify the tour on real phone and laptop hardware next. The comparison layout is now available in Studio. Further group chat changes remain deferred.

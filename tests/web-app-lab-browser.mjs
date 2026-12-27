@@ -105,7 +105,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     }
     await lab(p);
     await shot(p,'lab');
-    for(const title of ['Wayfarer','Darkroom','Starfall']){
+    for(const title of ['Wayfarer','Darkroom','Starfall','Moonrise Café']){
       await click(p,'Install '+title);
       await p.getByRole('button',{name:'Open '+title,exact:true}).waitFor({state:'attached'});
     }

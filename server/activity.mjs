@@ -29,6 +29,7 @@ const actions = {
   view_patch: 'Update live view',
   values_read: 'Read display values',
   values_set: 'Set display values',
+  check_back: 'Request a check-in',
   app_read: 'Read shared app data',
   app_action: 'Run an app action',
   canvas_result: 'Offer Canvas result',

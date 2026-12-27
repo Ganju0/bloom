@@ -74,11 +74,12 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
           host.expose({name,number});
         };
         document.querySelector('#name').onclick = () => host.proposeTask('Describe '+name);
+        document.querySelector('#visit').onclick = () => host.interact('Visited '+name);
         addEventListener('bloom:task',({detail})=>{if(detail.status==='done')document.querySelector('p').textContent=detail.text});
         document.querySelector('h1').textContent=name+' '+${JSON.stringify(version)};
       `,loader:'ts'},format:'esm',outfile:join(folder,'assets/main.mjs')});
       writeFileSync(join(folder,'assets/names.mjs'),'export const target="Mars"');
-      writeFileSync(join(folder,'index.html'),'<!doctype html><html><head><script type="module" src="./assets/main.mjs"></script></head><body><h1></h1><output></output><button id="observe">Observe</button><button id="name">Describe</button><p></p></body></html>');
+      writeFileSync(join(folder,'index.html'),'<!doctype html><html><head><script type="module" src="./assets/main.mjs"></script></head><body><h1></h1><output></output><button id="observe">Observe</button><button id="name">Describe</button><button id="visit">Visit</button><p></p></body></html>');
       writeFileSync(join(folder,'manifest.json'),JSON.stringify({id:'orbit',name:'Orbit',version}));
     };
     await release('one');
@@ -118,6 +119,11 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await orbit.getByText('Mars one').waitFor();
     await ui(laptop).getByText('2',{exact:true}).waitFor();
     assert.equal(read().version,3);
+    await button(ui(laptop),'Visit').click();
+    for(let i=0;i<100&&prompts.length<2;i++)await delay(40);
+    assert.equal(prompts.length,2);
+    assert.equal(prompts[1].at(-1).content,'[Orbit · Visited Mars]');
+    assert.ok(!JSON.stringify(prompts[1]).includes('red lantern'));
     assert.deepEqual(errors,[]);
   });
 

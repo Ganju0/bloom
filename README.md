@@ -19,9 +19,17 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 2. Open an installed app. **App menu → Save progress** shows how it saves. **Per room** keeps one save across chats. Choose **Save per branch** for a story or game. Play a turn, branch, make a change and return. Existing continuations keep their progress. A restored tree gets its own chat and branch saves. Code, room saves, shared worlds, host changes and other apps stay where they are.
 3. In **Chat menu → Activity → Live apps**, look for **App confirmed** after asking a character to operate an app. An unconfirmed operation may already have happened. Inspect the app before trying again.
 
+### Choose when a character speaks
+
+In the primary solo chat, open **Chat menu → Initiative**. The choice follows that chat in this browser. A fresh chat starts at **Interactive**. Reactions use the current model, count as ordinary generations and leave unsent drafts alone.
+
+- **Interactive** responds to your messages and deliberate moves in participating apps. Open **Moonrise Café**, choose a drink and keep the counter in view. The order and reply appear in your existing chat. A tool-capable character can serve the drink.
+- **Reactive** also responds when you open an eligible app. Try opening Notes. Quickly switching through several apps produces at most one reaction in 15 seconds.
+- **Proactive** also lets the character request one follow-up. Try “Check back in 7 seconds” or “Check back when I open an app”. Use **Cancel check-in** to clear a pending request or **Stop** to interrupt an active reply. The model needs to actually request the check-in. See [how it works](docs/WEB-APP-LAB.md#initiative).
+
 ### HTML App lab
 
-Open **Project Plan → Document → HTML App lab**. Install one example at a time in the current room. **Open** uses an existing app with that name. The scripted demo already has all three.
+Open **Project Plan → Document → HTML App lab**. Install one example at a time in the current room. **Open** uses an existing app with that name. The scripted demo already has all four.
 
 - In **Wayfarer**, open Dialogue over the satchel and ask “Add two Moon Pearls”. The count should change in the satchel.
 - Install **Darkroom** in the same room. In Wayfarer, select the pearl and choose **Share with Darkroom → Darkroom → Share once**. Open Darkroom, accept the subject, pick a look, refine it and save the prompt. This step uses a separate model task.

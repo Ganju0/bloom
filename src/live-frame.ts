@@ -1,3 +1,5 @@
+import { bindGesture } from './gesture';
+import type { Initiative, Trigger } from './initiative';
 import { useLayoutEffect, type RefObject } from 'react';
 import type { Chat } from './api';
 import { canvasIssues } from '../server/canvas-issues.mjs';
@@ -12,7 +14,8 @@ type Action={name:string;description:string};
 type Frame={
   instance:string; element:HTMLIFrameElement; scope:Surface; actions:Action[]; issue?:string;
 };
-type Desktop={room:string;chat:string;leaf:string;mobile:boolean;windows:string[];paused:boolean};
+type Desktop={room:string;chat:string;leaf:string;mobile:boolean;windows:string[];paused:boolean;
+  initiative:Initiative;interact:(instance:string,text:string)=>void};
 type Event={kind:string;target:string;at:number};
 type Command={chat:string;instance:string;action:string;args:object;request:string};
 const frames=new Set<Frame>();
@@ -20,7 +23,7 @@ let current:Desktop|undefined;
 let recent:Event[]=[];
 // A ticket may outlive its window. Keep only identifiers, never the iframe or its callbacks.
 type Target = Pick<Surface,'kind'|'id'|'room'|'version'|'branchLinked'> & {instance:string};
-let ticket:{request:string;chat:string;leaf:string;reply?:string;frames:Target[]}|undefined;
+let ticket:{canCheck:boolean;request:string;chat:string;leaf:string;reply?:string;frames:Target[]}|undefined;
 
 function record(kind:string,target:string){
   if (recent[0]?.target===target && recent[0].kind===kind) recent.shift();
@@ -29,8 +32,9 @@ function record(kind:string,target:string){
 
 export function updateDesktop(next:Desktop) {
   if (current?.chat!==next.chat||current?.room!==next.room||current?.leaf!==next.leaf) recent=[];
-  if (ticket && (next.chat!==ticket.chat || next.paused ||
+  if (ticket && (next.chat!==ticket.chat ||
       (ticket.reply && next.leaf!==ticket.leaf && next.leaf!==ticket.reply))) ticket=undefined;
+  if (ticket && next.paused) ticket.frames=[];
   if (current && current.chat===next.chat && current.leaf===next.leaf) {
     for(const id of next.windows) if (!current.windows.includes(id)) record('opened',id);
   }
@@ -65,10 +69,21 @@ export function useLiveFrame(ref:RefObject<HTMLIFrameElement|null>,scope:Surface
         record(value===null?'cleared selection':'selection changed',frame.instance);
       }
     }
+    const unbind=bindGesture(element,text=>{
+      const desk=current;
+      if(!desk || document.hidden || !frames.has(frame) || !available(frame,desk)) return;
+      const {chat,room,leaf}=desk;
+      // Let synchronous save and expose messages enter the write queue.
+      setTimeout(()=>{
+        if(current && current.chat===chat && current.room===room && current.leaf===leaf &&
+            !document.hidden && frames.has(frame) && available(frame,current)) current.interact(frame.instance,text);
+      },0);
+    });
     const onFocus=()=>record('used',frame.instance);
     element.addEventListener('focus',onFocus);
     window.addEventListener('message',receive);
     return ()=>{
+      unbind();
       frames.delete(frame);
       element.removeEventListener('focus',onFocus);
       window.removeEventListener('message',receive);
@@ -89,20 +104,40 @@ function available(f:Frame,desktop:Desktop) {
   return rect.bottom>0&&rect.top<innerHeight&&rect.right>0&&rect.left<innerWidth;
 }
 
-export function snapshotWorkspace(chat:Pick<Chat,'id'|'room'|'leaf'>,send=false) {
+export function cancelCheck() {
+  if (ticket) ticket.canCheck=false;
+}
+
+export function matchesWorkspace(request:string,chat:string) {
+  return ticket?.canCheck && ticket.request===request && ticket.chat===chat;
+}
+
+export async function flushInteraction(trigger:Trigger) {
+  if (trigger.kind!=='interact') return;
+  const f=[...frames].find(f=>f.instance===trigger.instance);
+  if(!f || !current || !available(f,current)) throw Error('Reopen the app to play in this chat.');
+  await f.scope.flush?.();
+}
+
+export function snapshotWorkspace(chat:Pick<Chat,'id'|'room'|'leaf'>,send=false,trigger?:Trigger) {
   const desk=current;
   if(!desk||desk.room!==chat.room||desk.chat!==chat.id||desk.leaf!==(chat.leaf||'')) return;
   const windows=desk.windows.filter(w=>!w.startsWith('vault-')&&!w.startsWith('canvas-')&&
     !['agents','ovis','pi','diagnostics'].includes(w));
+  const priority=(f:Frame)=>trigger?.kind==='interact' ? f.instance===trigger.instance :
+    trigger?.target==='vault-'+f.scope.id;
   const active=[...frames].filter(f=>available(f,desk)).sort((a,b)=>
+    Number(priority(b))-Number(priority(a)) ||
     Number(b.element===document.activeElement)-Number(a.element===document.activeElement) ||
     Number(!!b.element.closest('[data-desktop]'))-Number(!!a.element.closest('[data-desktop]'))).slice(0,4);
-  if (!windows.length && !active.length) return;
+  if (trigger?.kind==='interact' && !active.some(priority)) return;
+  if (trigger && trigger.kind!=='interact' && trigger.target && !windows.includes(trigger.target) && !active.some(priority)) return;
+  if (!windows.length && !active.length && desk.initiative!=='proactive') return;
   const request=uid();
-  if (send) ticket={request,chat:chat.id,leaf:desk.leaf,
+  if (send) ticket={canCheck:desk.initiative==='proactive',request,chat:chat.id,leaf:desk.leaf,
     frames:active.map(({scope:{kind,id,room,version,branchLinked},instance})=>({kind,id,room,version,branchLinked,instance}))};
   const visible=new Set([...windows,...active.map(f=>f.instance)]);
-  return {client:liveClient,request,room:desk.room,chat:desk.chat,leaf:desk.leaf,
+  return {client:liveClient,request,initiative:desk.initiative,room:desk.room,chat:desk.chat,leaf:desk.leaf,
     device:desk.mobile?'phone':'desktop',windows,
     note:windows.includes('notes')?document.querySelector<HTMLElement>('[data-open-note]')?.dataset.openNote:undefined,
     file:windows.includes('files')?document.querySelector<HTMLElement>('[data-open-file]')?.dataset.openFile:undefined,

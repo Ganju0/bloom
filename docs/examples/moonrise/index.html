@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Moonrise Café</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <svg class="scene" viewBox="0 0 400 320" aria-hidden="true">
+    <defs>
+      <linearGradient id="sky" x2="0" y2="1">
+        <stop stop-color="#0e2636"/><stop offset=".48" stop-color="#3b6b78"/><stop offset="1" stop-color="#ffb16f"/>
+      </linearGradient>
+      <radialGradient id="glow">
+        <stop stop-color="#fdd188" stop-opacity=".65"/><stop offset="1" stop-color="#fdd188" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="fur" x2="0" y2="1">
+        <stop stop-color="#efad59"/><stop offset="1" stop-color="#da6c33"/>
+      </linearGradient>
+      <linearGradient id="wood" x2="0" y2="1">
+        <stop stop-color="#cc7750"/><stop offset=".65" stop-color="#8b4431"/><stop offset="1" stop-color="#492e28"/>
+      </linearGradient>
+      <linearGradient id="edge">
+        <stop stop-color="#0d212b"/><stop offset=".18" stop-color="#0d212b" stop-opacity="0"/>
+        <stop offset=".82" stop-color="#0d212b" stop-opacity="0"/><stop offset="1" stop-color="#0d212b"/>
+      </linearGradient>
+      <path id="star" fill="#fff0bd" d="M0-7 1.4-1.4 6 0 1.4 1.4 0 7-1.4 1.4-6 0-1.4-1.4Z"/>
+      <g id="lamp">
+        <circle r="54" fill="url(#glow)"/>
+        <circle r="9" fill="#ffda85"/><circle r="6" fill="#fff6cc"/>
+        <path fill="#25414a" d="M-5-7v-8H5v8Z"/>
+      </g>
+      <g id="cup">
+        <ellipse fill="#512f29" opacity=".64" cy="22" rx="45" ry="9"/>
+        <ellipse fill="#b77857" cy="18" rx="43" ry="9"/><ellipse fill="#ffe3b2" cy="15" rx="43" ry="9"/>
+        <ellipse fill="#ca9476" cy="15" rx="31" ry="5"/>
+        <path fill="none" stroke="#ffe8c3" stroke-width="5" d="M23-8Q46-15 39-1Q36 6 20 7"/>
+        <path fill="#efac70" d="M-29-12Q-28 16-10 17H10Q28 16 29-12Z"/>
+        <path fill="#fff2cf" d="M-29-12Q-26 14-9 14H6Q20 11 21-12Z"/>
+        <ellipse cy="-12" rx="29" ry="7" fill="#fff5de"/>
+        <ellipse cy="-11" rx="25" ry="5" fill="currentColor"/>
+        <path fill="#ffedc0" d="M0-7Q-20-15-6-14Q-1-14 0-12Q4-16 10-14Q17-12 0-7"/>
+        <path fill="none" stroke="#fff5de" stroke-linecap="round" stroke-width="2.5" d="M-6-26q-6-6 0-14t0-15M5-24q-5-4 1-10t0-12"/>
+      </g>
+      <path id="leaf" d="M0 0Q-1-27 37-27Q31-7 0 0" />
+    </defs>
+    <path fill="url(#sky)" d="M0 0h400v239H0Z"/>
+    <circle cx="294" cy="97" r="98" fill="url(#glow)"/>
+    <circle cx="294" cy="97" r="42" fill="#ffda99"/>
+    <circle cx="294" cy="95" r="40" fill="#fff0b9"/>
+    <g fill="#aec5bb" opacity=".55">
+      <path d="M218 83h37l23 3-45 1Zm91 30 49-6 19 6-63 3Zm-248 3 32-8 30 3 21 7Zm168 16 28-3 55 6Z"/>
+    </g>
+    <use href="#star" x="195" y="54"/><use href="#star" x="90" y="85"/><use href="#star" x="237" y="97"/>
+    <use href="#star" x="358" y="80"/><use href="#star" x="61" y="131"/>
+    <path fill="#305361" d="M0 152l48-24 63 29 65-34 96 44 36-22 29 8 63-27v105H0Z"/>
+    <path fill="#193443" d="M0 169h52v-18h9v11l13 8v10h27v-13l32-20 39 30 125 13v-22l22-14v-14h8v14l20 13v-5h25v-24h28v96H0Z"/>
+    <path fill="#ffc579" d="M32 178h8v11h-8Zm22 0h8v11h-8Zm31 10h5v13h-5Zm224-10h6v11h-6Zm19 0h6v11h-6Zm0 21h6v10h-6Zm22-15h7v15h-7Z"/>
+    <path fill="none" stroke="#142d37" stroke-width="3" d="M-2 3Q192 57 402 3"/>
+    <use href="#lamp" x="48" y="30"/><use href="#lamp" x="128" y="42"/>
+    <use href="#lamp" x="274" y="41"/><use href="#lamp" x="362" y="27"/>
+    <g fill="#478e77">
+      <use href="#leaf" x="14" y="182"/><use href="#leaf" x="15" y="200"/><use href="#leaf" transform="translate(391 189) scale(-1 1)"/>
+      <use href="#leaf" transform="translate(391 209) scale(-1.4 1.2)"/>
+    </g>
+    <!-- The little café keeper -->
+    <path fill="url(#fur)" stroke="#412d2b" stroke-width="3" d="M107 248q6-68 69-70 62 0 66 70Z"/>
+    <path fill="#fee1b4" d="M136 238q5-46 39-43t38 43"/>
+    <path fill="#1f625e" d="M135 198l11-3 5 22h45l8-22 10 5-5 21 9 29h-89l11-31Z"/>
+    <path fill="url(#fur)" stroke="#412d2b" stroke-width="3" stroke-linejoin="round"
+      d="M104 133Q99 95 108 73Q116 62 151 94Q176 88 201 94Q241 61 246 77Q253 106 248 136C267 170 244 207 176 207S82 171 104 133Z"/>
+    <path fill="#f48a70" d="M115 120q-4-21 0-36l24 17Zm99-18 21-17q6 15 2 34Z"/>
+    <path fill="#b55930" d="M151 94l12-2q1 48-12 2Zm17-2h15q-6 62-15 0Zm19 0 12 2q-13 45-12-2Zm-89 55 25 8-27 3Zm0 16 23 1-19 8Zm154-16-24 9 27 1Zm0 16-23 1 20 8Z"/>
+    <path fill="#fff0ce" d="M106 181q24 0 47-23t48 0q20 21 44 23c-24 32-112 32-139 0"/>
+    <g fill="none" stroke="#412d2b" stroke-width="3" stroke-linecap="round">
+      <path d="M175 163q-6 13-14 5m14-5q7 13 15 5M117 168l-34-5m35 11-31 8m148-14 34-5m-35 11 31 8"/>
+      <path id="eyes" d="M130 147q8-11 17 0m57 0q8-11 17 0" stroke-width="5"/>
+    </g>
+    <path fill="#733831" d="M168 158q7-3 14 0l-7 7Z"/>
+    <g fill="#ff9975"><ellipse cx="140" cy="158" rx="9" ry="4"/><ellipse cx="211" cy="158" rx="9" ry="4"/></g>
+    <path fill="#b83d34" d="M176 213q-33-18-25 8 2 7 25-4 32 16 24-5-2-10-24 1"/>
+    <circle cx="175" cy="215" r="6" fill="#ffce69"/>
+    <path fill="url(#wood)" d="M0 235h400v64H0Z"/>
+    <path fill="#ffb866" d="M0 235h400v3H0Zm56 28 73-3h34Zm83 14 44-2 93 1Zm104-32 45-2h35Zm-210 5 39-2h24Z"/>
+    <g fill="#ffe4ac" stroke="#412d2b" stroke-width="3">
+      <path d="M107 244q-7-25 20-24 24-1 17 24-13 8-37 0Zm99 0q-6-26 20-23 24 0 17 23-14 8-37 0Z"/>
+      <path d="M119 247v-6m13 6v-6m87 6v-6m12 6v-6" stroke-linecap="round"/>
+    </g>
+    <ellipse cx="297" cy="261" rx="58" ry="11" fill="#492f28"/>
+    <ellipse cx="297" cy="258" rx="57" ry="11" fill="#e1a762"/>
+    <ellipse cx="297" cy="258" rx="51" ry="9" fill="#35645a"/>
+    <use id="served" href="#cup" x="297" y="235"/>
+    <g id="ready">
+      <use href="#star" x="255" y="196"/><use href="#star" x="335" y="183"/><use href="#star" x="308" y="166"/>
+    </g>
+    <path fill="#0d212b" d="M0 293h400v27H0Z"/>
+    <path fill="url(#edge)" d="M0 0h400v300H0Z"/>
+  </svg>
+  <section>
+    <h1>Moonrise Café</h1>
+    <p role="status">Pick a drink to order in this chat.</p>
+    <div class="menu">
+      <button type="button" value="cappuccino" aria-label="Order a cappuccino">
+        <svg viewBox="-50 -60 100 100" aria-hidden="true"><use href="#cup"/></svg>
+        <span>Cappuccino<small>Espresso &amp; velvet foam</small></span>
+      </button>
+      <button type="button" value="matcha latte" aria-label="Order a matcha latte">
+        <svg viewBox="-50 -60 100 100" aria-hidden="true"><use href="#cup"/></svg>
+        <span>Matcha latte<small>Green tea &amp; oat milk</small></span>
+      </button>
+      <button type="button" value="honey chai" aria-label="Order a honey chai">
+        <svg viewBox="-50 -60 100 100" aria-hidden="true"><use href="#cup"/></svg>
+        <span>Honey chai<small>Cardamom &amp; honey</small></span>
+      </button>
+    </div>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

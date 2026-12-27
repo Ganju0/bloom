@@ -82,6 +82,7 @@ Bloom injects `window.bloom` before app scripts. The same API works for installe
 
 - **Save** stores small JSON progress in Bloom. Only call it when something changes. Large game files need another storage strategy.
 - **Expose** publishes a small object up to 4 KiB. The character can read it through the existing live app tools. Use null to clear it. Publication does not prompt the character.
+- **Interact** starts one character response in the current primary conversation from a real player gesture. Call `bloom.interact('Picked Mars')` from the click handler. Leave it out of shared render and action code. A sandbox returning to a new document needs a host reload to reconnect. See [Initiative](WEB-APP-LAB.md#initiative) for scope and examples.
 - **Action** declares one of up to eight live controls. Validate arguments, make the change, and return a small confirmation. A click, pointer lock, or audio start can still require the person’s gesture.
 - **Propose task** asks the person to review a prompt and select a model in Bloom. The result arrives as a bloom:task event. The frame receives no provider credentials. For character conversations use the existing app chat, reply sharing and links as in [Starfall and Darkroom](WEB-APP-LAB.md).
 - Pausing Canvas stops model interaction. The HTML Apps source editor and its Pi tools cannot write these folders. A person or a separately authorized host coding agent builds and updates the project.

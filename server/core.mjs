@@ -1,4 +1,5 @@
 // @ts-check
+import { createInitiative } from './initiative.mjs';
 import { createWorkspaceState } from './workspace-state.mjs';
 import { createThreadState } from './thread-state.mjs';
 import { createCatalogRefresh } from './catalog-refresh.mjs';
@@ -740,7 +741,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     baseline, one, tree, tests, live, views, summaryPreview, consistency, withBooks, canvas,
     valuesAccess, edits, fileToolsAccess, piAgent, access, history, media, extensions,
   });
+  const initiative=createInitiative();
   const beginGeneration = createGenerationStart({
+    initiative,
     groups, one, resolveGroupMemberProfile, resolveModel, installedApps, extensions, pathTo, memory,
     studioGrant, access, fileToolsAccess, edits, getTurn, views, valuesAccess, desktopAppearance,
     toolOptions, picture, append, select, checkBranchVersion, summaryPreview, getRoom, canvas, tests,
@@ -761,6 +764,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   });
   const executeMemory = createMemoryTool({ transaction, installedApps, memory });
   const generate = createGenerator({
+    initiative,
     presenter, one, sendAppCommand,
     modelQueue, live, prompts, changed, run, tree, getChat, getTurn, transaction, access,
     fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
@@ -1009,6 +1013,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'stop') {
       const allJobs = !Object.hasOwn(p, 'job');
       ensure(allJobs || (typeof p.job === 'string' && p.job.trim()), 'Choose a job to stop.');
+      if (allJobs) {
+        initiative.clear();
+        changed('', 'cancel-checks');
+      }
       let stopped = 0;
       if (!allJobs && p.kind === 'comfy') {
         const res = await media.stopJob(p.job);

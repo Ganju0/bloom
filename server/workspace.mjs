@@ -28,7 +28,7 @@ export function currentWorkspace(raw,{one,chat,path,canvas,desktop,notes,files,p
   if (!record(raw) || !token(raw.client) || !token(raw.request) || raw.chat!==chat.id ||
       raw.room!==chat.room || (raw.leaf||'')!==(chat.leaf||'') ||
       !['phone','desktop'].includes(raw.device)) return null;
-  const windows = desktop?.enabled && !desktop.toolsUnsupported
+  const windows = desktop?.enabled && (!desktop.toolsUnsupported || raw.initiative==='reactive' || raw.initiative==='proactive')
     ? list(raw.windows,16).filter(id=>typeof id==='string' && Object.hasOwn(launchNames,id) &&
         (id!=='canvas'||!paused.canvas) && (id!=='notes'||!paused.notes) && (id!=='files'||!paused.files)) : [];
   const frames = [];
@@ -52,7 +52,9 @@ export function currentWorkspace(raw,{one,chat,path,canvas,desktop,notes,files,p
       reportedIssue:canvasIssues.includes(f.issue)?f.issue:undefined,
       actions:commands?actions(f.actions):[]});
   }
-  if (!windows.length && !frames.length) return null;
+  const initiative=['reactive','proactive'].includes(raw.initiative) ? raw.initiative : 'interactive';
+  const proactive=initiative==='proactive';
+  if (!windows.length && !frames.length && !proactive) return null;
   const apps=frames.map((f,i)=>({
     app:'#'+(i+1), name:f.title, type:f.kind, ...(f.desktop&&{desktop:true}),
     ...(f.selection!==null&&{shared:true}), ...(f.reportedIssue&&{error:f.reportedIssue}),
@@ -75,7 +77,7 @@ export function currentWorkspace(raw,{one,chat,path,canvas,desktop,notes,files,p
     if (label) recent.push(event.kind+' · '+label);
   }
   if (recent.length) data.recent=recent;
-  return {data,frames,client:raw.client,request:raw.request};
+  return {data,frames,windows,initiative,proactive,client:raw.client,request:raw.request};
 }
 
 function selectedFrame(workspace,app) {

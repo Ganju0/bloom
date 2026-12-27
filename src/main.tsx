@@ -1,4 +1,5 @@
-import { updateDesktop, noteWindowUse, snapshotWorkspace, acceptWorkspace } from './live-frame';
+import { useInitiative, type Trigger } from './initiative';
+import { flushInteraction, updateDesktop, noteWindowUse, snapshotWorkspace, acceptWorkspace } from './live-frame';
 import { pausedBuiltins as pausedApps } from '../server/app-tools.mjs';
 import { SystemReadings, GpuLabel } from './system-readings';
 import { hydratePage, mergeHydrated, rememberThread } from './thread-cache';
@@ -1030,6 +1031,13 @@ function Bloom() {
     // A temporary excursion to landscape must preserve a deliberately raised phone chat.
     desktopAppFocused.current = false;
   }, [mobile, active, setSheet]);
+  const initiative=useInitiative({
+    chat:id,leaf:thread?.chat.leaf||'',model,
+    available:!!thread && !!choice && !room?.group && online && !firstPreview.origin && !firstPreview.loading,
+    job:data?.jobs.find(j=>j.chat===id),
+    report:text=>notify({text}),
+    send:(trigger,valid)=>requestReply(thread,'generate',{mode:'send',profile:profileFor(thread)},false,false,trigger,valid),
+  });
   const visibleApps = useRef<AppId[]>([]);
   visibleApps.current = mobile
     ? active
@@ -1039,6 +1047,7 @@ function Bloom() {
   if (!mobile && desktopApp) visibleApps.current.push(desktopApp);
   useLayoutEffect(()=>{
     updateDesktop({room:rid,chat:id,leaf:thread?.chat.leaf||'',mobile,
+      initiative:initiative.level,interact:initiative.interact,
       windows:visibleApps.current.filter(k=>!hidden.includes(k)),paused:!!pausedApps(data?.installedApps).canvas});
   });
   const floating = !!desktop.frames[0] && !other;
@@ -1333,6 +1342,7 @@ function Bloom() {
     else if (!roomId && room) setRoom(room.id);
   }, [roomId, room?.id, data?.trashedRooms]);
   const perform = async (type: string, input: object = {}, secondary = false) => {
+    if(type==='stop' && !Object.hasOwn(input,'job')) initiative.cancel();
     const originEpoch = roomVisitEpochRef.current;
     const originNav = navigation.current;
     const originSecondaryNav = secondaryNavigation.current;
@@ -2004,7 +2014,7 @@ function Bloom() {
   // Capture the pane and destination at submission, before reading an
   // attachment or waiting on the host. A later navigation never owns this send.
   async function requestReply(t: Thread, type: 'compare'|'generate', input: object,
-    useDraft: boolean, advance: boolean) {
+    useDraft: boolean, advance: boolean, trigger?:Trigger, valid?:()=>boolean) {
     const { chat } = t;
     const key = draftKey(chat.id, chat.leaf);
     const draft = useDraft ? drafts.source.get(key) : undefined;
@@ -2021,10 +2031,14 @@ function Bloom() {
     if (draft) drafts.begin(key, draft);
     try {
       alert('');
+      if (!trigger && !secondary) initiative.cancel();
+      if (trigger) await flushInteraction(trigger);
       await flushSelections(chat.id);
-      const workspace=type==='generate'&&useDraft&&!branchOrigin&&!secondary ? snapshotWorkspace(chat,true) : undefined;
+      if (valid && !valid()) return;
+      const workspace=type==='generate'&&(useDraft||trigger)&&!branchOrigin&&!secondary ? snapshotWorkspace(chat,true,trigger) : undefined;
+      if (trigger && !workspace) return;
       const response = await api<{leaf?: string; parent?: string; comparison?: string}>(type, {
-        workspace,
+        workspace,trigger,
         ...input, chat: chat.id, ...selection(t), branchOrigin, includeTarget: true,
         ...(draft && {
           text: draft.text.trim() ? draft.text : 'Describe this image.',
@@ -2605,6 +2619,7 @@ function Bloom() {
       : resolved.wallpaper;
     return (
       <ChatPane
+        initiative={!secondary && !room?.group ? initiative : undefined}
         streams={streams}
         overApp={mobile && !!active}
         onHideDialogue={sceneOwner && !secondary ? ()=>setSceneOwner('') : undefined}
@@ -2828,12 +2843,19 @@ function Bloom() {
       if (visit === roomVisitEpochRef.current) errorOf(error);
     }
   }
+  function visitApp(key:AppId,focus=false) {
+    if (!visibleApps.current.includes(key) &&
+        (['notes','files','media','lorebooks','canvas'].includes(key) || vault.has(key)))
+      initiative.opened(key);
+    if (focus) focusWindow(key);
+    else open(key);
+  }
   const grid = (launcher: boolean) => (
     <div className="appgrid">
       {(launcher ? matches : shortcuts)
         .map((k) => (
           <div key={k}>
-            <button className="shortcut" onClick={() => open(k)}
+            <button className="shortcut" onClick={() => visitApp(k)}
               style={vault.get(k)?.webApp ? { whiteSpace: 'normal' } : undefined}>
               <Badge id={k} mark={vault.get(k)?.linkIcon} title={appTitle(k)} large />
               {appTitle(k)}
@@ -2865,10 +2887,14 @@ function Bloom() {
       })}
     </div>
   );
-  const busy =
-      data.jobs.some((j) => j.status === 'running') ||
+  const generating = data.jobs.some((j) => j.status === 'running') ||
       (data.comfy?.jobs || []).some((j) => j.status === 'running');
-  const stop = (
+  const busy = generating || !!initiative.pending;
+  const stop = !generating && initiative.pending ? (
+    <Btn label="Cancel check-in" icon="X" size={15} hint={initiative.pending} run={initiative.cancel}>
+      {mobile?'Cancel':'Cancel check-in'}
+    </Btn>
+  ) : (
     <Btn label="Hard Stop" icon="Square" size={15} active={busy} cls="stop" run={() => act('stop')}>{mobile?'Stop':'Stop all'}</Btn>
   );
   const roomFont = chatFontFamily(look.font, data.fonts || []);
@@ -3173,8 +3199,8 @@ function Bloom() {
                       ? !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
                         && !(front && chatOpen && (floating || chatMode==='compact' || wide===innerWidth))
                         ? patch(key, { hidden: true })
-                        : focusWindow(key)
-                      : open(key)
+                        : visitApp(key,true)
+                      : visitApp(key)
                   }
                 >
                   {key === desktopApp
@@ -3191,7 +3217,7 @@ function Bloom() {
             icon="Cpu"
             run={() => open(hasLlamaSwap ? 'llamaswap' : 'system')}
           >
-            <GpuLabel fallback={busy ? 'Generating' : hasLlamaSwap ? 'llama-swap' : 'System'} />
+            <GpuLabel fallback={generating ? 'Generating' : hasLlamaSwap ? 'llama-swap' : 'System'} />
           </Btn>
           <Btn label="Side by side" icon="Columns2" active={!!other} run={toggleSplit}/>
           <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')}/>
@@ -3215,7 +3241,7 @@ function Bloom() {
             <input autoFocus={!mobile} type="search" placeholder="Find an app" aria-label="Find an app" value={appQuery}
               onKeyDown={event=>{
                 if(event.key!=='Enter'||event.nativeEvent.isComposing)return;
-                if (matches.length) open(matches[0]);
+                if (matches.length) visitApp(matches[0]);
                 else if (query && folderMatches.length) void installFolderApp(folderMatches[0]);
               }} onChange={e=>setAppQuery(e.target.value)}/>
             {!mobile && !appQuery && <kbd>Ctrl K</kbd>}
@@ -3260,7 +3286,7 @@ function Bloom() {
               .reverse()
               .map((w) => (
                 <div className="row" key={w.id}>
-                  <button className="line" onClick={() => { popup(''); focusWindow(w.id); }}>
+                  <button className="line" onClick={() => { popup(''); visitApp(w.id,true); }}>
                     <Badge id={w.id} mark={vault.get(w.id)?.linkIcon} title={appTitle(w.id)} />
                     {appTitle(w.id)}{w.id === desktopApp && ' · Return to window'}
                   </button>
@@ -3502,7 +3528,7 @@ function Bloom() {
             } else {
               const c = toast.id ? data.chats.find((c) => c.id === toast.id) : undefined;
               if (c) {
-                enter(c.room);
+                if (c.room!==rid) enter(c.room);
                 void openChatIntent(c.id, c.room);
               }
             }

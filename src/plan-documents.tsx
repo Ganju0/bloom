@@ -54,21 +54,22 @@ function Report({ id, title }: { id: string; title: string }) {
 export type LabProps = { room: Room; refresh: () => Promise<unknown>; launch: (id: string) => void };
 
 const examples = [
-  ['Wayfarer', 'Keep the satchel open. Ask “Add two Moon Pearls”. Select a treasure and share it with Darkroom.'],
-  ['Darkroom', 'Accept a shared subject or type one. Pick a look, refine with a model and save the prompt.'],
-  ['Starfall', 'Choose a line or write your own. Watch Liora answer in the scene. Open the journal to revisit your choices.'],
+  ['wayfarer', 'Wayfarer', 'Keep the satchel open. Ask “Add two Moon Pearls”. Select a treasure and share it with Darkroom.'],
+  ['darkroom', 'Darkroom', 'Accept a shared subject or type one. Pick a look, refine with a model and save the prompt.'],
+  ['starfall', 'Starfall', 'Choose a line or write your own. Watch Liora answer in the scene. Open the journal to revisit your choices.'],
+  ['moonrise', 'Moonrise Café', 'Pick a drink to order in your current chat. Keep the café open so your character can serve it.'],
 ];
 
 function AppLab({room, refresh, launch}: LabProps) {
   const demo = document.documentElement.hasAttribute('data-demo');
   const [pending, setPending] = useState('');
   const [error, setError] = useState('');
-  async function install(title: string) {
+  async function install(slug: string) {
     if (pending) return;
-    setPending(title);
+    setPending(slug);
     setError('');
     try {
-      await api('vaultBundleImport', { room: room.id, example: title.toLowerCase() });
+      await api('vaultBundleImport', { room: room.id, example: slug });
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Check this room’s apps before trying again.');
@@ -84,15 +85,15 @@ function AppLab({room, refresh, launch}: LabProps) {
           Existing apps with the same name stay as they are.</p>}
     </div>
     <div className="labApps">
-      {examples.map(([title, description]) => {
+      {examples.map(([slug, title, description]) => {
         const app = room.vaultApps?.find(a => a.title === title);
         return <article key={title}>
-          <img width="390" height="800" src={'/sample-' + title.toLowerCase() + '.jpg'} alt="" />
+          <img width="390" height="800" src={'/sample-' + slug + '.jpg'} alt="" />
           <div>
             <h3>{title}</h3>
             <p>{description}</p>
-            <button disabled={!!pending} onClick={() => app ? launch(app.id) : void install(title)}>
-              {pending === title ? 'Installing…' : (app ? 'Open ' : 'Install ') + title}
+            <button disabled={!!pending} onClick={() => app ? launch(app.id) : void install(slug)}>
+              {pending === slug ? 'Installing…' : (app ? 'Open ' : 'Install ') + title}
             </button>
           </div>
         </article>;
