@@ -326,7 +326,10 @@ async function liveTrial(options, task, fetcher, key) {
       const body = JSON.parse(init.body);
       if (body.model !== model || body.reasoning_effort !== effort) throw new Problem('profile-mismatch');
       if (body.tools?.some(t => !allowed.includes(t.function.name))) throw new Problem('unexpected-tools');
-      if (allowed.length && !body.tools?.length) throw new Problem('tools-unavailable');
+      // After the action budget is spent Bloom requests a text-only closing
+      // answer. Require declarations on each initial request, including turn two.
+      if (allowed.length && !body.tools?.length && !body.messages?.some(m => m.role === 'tool'))
+        throw new Problem('tools-unavailable');
       if (comparison) sent.push({ seed: body.seed, temperature: body.temperature });
       requests++;
       const response = await fetcher(url, {

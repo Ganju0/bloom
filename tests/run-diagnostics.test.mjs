@@ -253,6 +253,9 @@ test('desktop trials require the same bound reading to change across two real ge
       if (users.length === 1) {
         if (!results.length) return call('desktop_update', { scope: 'chat', decoration: '<b data-bloom="tide">—</b>' });
         if (results.length === 1) return call('values_set', { revision: 0, set: { tide: '1.2 m' } });
+        // Exhaust all four tool rounds. The closing response has no declarations.
+        if (!stale && results.length < 4) return call('desktop_read', {});
+        if (!stale) assert.equal(body.tools, undefined);
       } else if (!results.length && !stale) {
         return call('values_set', { revision: 1, set: { tide: 1.8 } });
       }
@@ -264,7 +267,7 @@ test('desktop trials require the same bound reading to change across two real ge
     assert.equal(row.turns, 2);
     if (stale) assert.equal(row.reason, 'stale-reading');
     else {
-      assert.equal(row.receipts, 3);
+      assert.equal(row.receipts, 5);
       if (render) {
         assert.deepEqual(row.renderedWidths, [390, 1366]);
         assert.equal(row.restored, true);
