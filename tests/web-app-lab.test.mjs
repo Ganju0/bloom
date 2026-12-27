@@ -218,3 +218,78 @@ test('An unfinished tool loop cannot apply the last partial patch',async t=>{
   assert.equal(f.read(),f.js);
   assert.equal(f.core().vaultEditPreview({...f.scope,editId}),null);
 });
+
+test('A saved Web App patch keeps the receipt and retires only superseded source pages',async t=>{
+  const f=await fixture(t);
+  const {room}=f;
+  await f.act('roomToolOptions',{room,piWebApps:true});
+  const oldText='<!--'+ 'A'.repeat(6500)+'-->';
+  const newText='<!--'+ 'B'.repeat(6500)+'-->';
+  const html='<!doctype html><title>Lookup</title>\n'+oldText+'\n<p>Codes</p>';
+  const {app}=await f.act('vaultSaveApp',{room,title:'Lookup',html});
+  const {app:second}=await f.act('vaultSaveApp',{room,title:'Guide',html:'<p>Keep this source</p>'});
+  const appId=app.id;
+  f.script(body=>{
+    if(f.requests.length===1)return tools(call('pi_read_webapp',{appId},'a'),call('pi_read_webapp',{appId:second.id},'b'));
+    if(f.requests.length===2)return tools(call('pi_edit_webapp',{appId,oldText,newText},'c'));
+    return reply;
+  });
+  await f.send({text:'Change the comment in Lookup',profile:{...f.profile,context:12288}});
+  await f.done();
+  const before=f.requests[1].messages.filter(m=>m.role==='tool');
+  assert.ok(JSON.parse(before[0].content).content.includes(oldText));
+  const after=f.requests[2].messages.filter(m=>m.role==='tool');
+  assert.deepEqual(after.map(m=>m.tool_call_id),['a','b','c']);
+  assert.equal(JSON.parse(after[0].content).supersededBy,2);
+  assert.ok(!after[0].content.includes(oldText));
+  assert.equal(after[1].content,before[1].content);
+  assert.equal(JSON.parse(after[2].content).status,'installed');
+  assert.equal(f.core().vaultApp(appId,room).html,html.replace(oldText,newText));
+});
+
+test('Files copies HTML and complete apps without private state, chat bindings or title collisions', async t=>{
+  const f=await fixture(t);
+  const {room,chat}=f;
+  const core=f.core();
+  const upload=(name,text)=>core.uploadFile(name,Buffer.from(text));
+  const install=file=>f.act('vaultBundleImport',{room,file});
+  const html='<!doctype html><html><head><title>Codebook</title></head><body>Guide</body></html>';
+  const file=upload('table.HTML',html);
+  const {app}=await install(file);
+  assert.equal(app.title,'Codebook');
+  assert.deepEqual(core.vaultDownload(app.id),{filename:'Codebook.html',html});
+  await assert.rejects(install({...file,at:file.at-1000}),/changed/i);
+  assert.equal((await install(file)).app.title,'Codebook (2)');
+  const first=(await f.act('vaultBundleImport',{room,example:'wayfarer'})).app;
+  const scope={room,appId:first.id};
+  await f.act('vaultSaveState',{...scope,version:1,state:{secret:'private diary'}});
+  await f.act('vaultBindChat',{...scope,chat});
+  const downloaded=core.vaultDownload(first.id);
+  assert.equal(downloaded.filename,'Wayfarer.bloom.json');
+  const bundle=JSON.parse(downloaded.html);
+  assert.ok(!downloaded.html.includes('private diary') && !downloaded.html.includes(chat));
+  const saved=upload(downloaded.filename,downloaded.html);
+  const {app:copy}=await install(saved);
+  assert.equal(copy.title,'Wayfarer (2)');
+  const exported=await f.act('vaultBundleExport',{room,appId:copy.id});
+  assert.deepEqual(exported.bundle,{...bundle,title:copy.title});
+  const fresh=core.vaultApp(copy.id,room);
+  assert.ok(!fresh.state && !fresh.chat_id);
+  assert.equal(JSON.parse(core.vaultApp(first.id,room).state).secret,'private diary');
+  assert.equal((await install(upload(downloaded.filename,downloaded.html))).app.title,'Wayfarer (3)');
+});
+
+test('Files rejects corrupt transfers without installing a partial app',async t=>{
+  const f=await fixture(t);
+  const {room}=f;
+  const install=(text,name='Trial.bloom.json')=>f.act('vaultBundleImport',{room,file:f.core().uploadFile(name,Buffer.from(text))});
+  await assert.rejects(install('bad','wrong.txt'),/choose/i);
+  await assert.rejects(install('<html>\x00','wrong.htm'),/utf-8/i);
+  await assert.rejects(install('{'),/incomplete/i);
+  const bundle={format:'bloom-vault-bundle',version:1,entry:'index.html',title:'Test',html:'<p>Test</p>'};
+  const asset={path:'ok.js',encoding:'base64',content:'YWJj'};
+  for (const invalid of [asset,{...asset,path:'../file'},{...asset,path:'bad.exe'},{...asset,path:'b.js',content:'?'}]){
+    await assert.rejects(install(JSON.stringify({...bundle,files:[asset,invalid]})),/path|damaged|unsupported/i);
+    assert.equal(f.profileRoom().vaultApps.length,0);
+  }
+});

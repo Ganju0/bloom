@@ -487,9 +487,9 @@ else ready();
       }
       if (path === '/api/canvas-download' || path === '/api/vault-download') {
         const file = path === '/api/canvas-download' ? core.canvasDownload(id) : core.vaultDownload(id);
-        if (!file) return json({ error: 'HTML download unavailable.' }, 404);
+        if (!file) return json({ error: 'App download unavailable.' }, 404);
         res.writeHead(200, {
-          'Content-Type': 'text/html; charset=utf-8',
+          'Content-Type': file.filename.endsWith('.bloom.json') ? 'application/json; charset=utf-8' : 'text/html; charset=utf-8',
           'Content-Disposition': `attachment; filename="${file.filename}"`,
           'X-Content-Type-Options': 'nosniff',
         });

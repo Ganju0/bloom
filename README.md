@@ -12,6 +12,8 @@ Open **Project Plan → Document → Web App lab**. Install one example at a tim
 - Install **Darkroom** in the same room. In Wayfarer, select the pearl and choose **Share with Darkroom → Darkroom → Share once**. Open Darkroom, accept the subject, pick a look, refine it and save the prompt. This step uses a separate model task.
 - In **Starfall**, choose a line. Watch Liora reply and check the journal after reopening. Its app conversation stays separate.
 
+To move a Web App, use **App menu → Download app**. On the full installation, open **Files → Upload**, select the uploaded HTML or .bloom.json file, and choose **Install app**. **Open** runs a fresh copy in the current room. Existing saves and chat links stay with the original.
+
 On the full installation, open **App menu → Edit app**. Try “Give only the item named Moon Pearl its own icon”. Preview a new item and compare it with Pearl Shell. **Repair app** can start from a reported script failure. Applying a draft updates the code. **Versions** restores code without rewinding your inventory. See [the examples and test notes](docs/WEB-APP-LAB.md).
 
 Open **Project Plan → Document → Try Bloom B** or [the standalone guide](public/try-bloom.html) for matched theme captures, a sample checklist and the local Qwen 4 test.

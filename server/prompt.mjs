@@ -527,7 +527,7 @@ export function assemble(
         'Pi Agent & host shell',
         [
           piHostCharacterTools.length ? 'Host tools offered: '+piHostCharacterTools.map(t=>t.function.name).join(', ')+'. Never claim you lack shell, terminal, filesystem, or HTML editing access on the basis of old messages. Check the tools offered this turn.' : '',
-          piWebApps.webApps !== false ? 'For installed room Web Apps, call pi_list_webapps to list them, pi_read_webapp + pi_edit_webapp to read and patch their source, or pi_build_webapp to delegate creation or editing. Reading source cannot reveal running state.' : '',
+          piWebApps.webApps !== false ? 'Find installed Web App IDs with pi_list_webapps. When asked to have Pi build or revise an app, call pi_build_webapp directly (action edit with appId for changes). Pi reads the source itself. For a small direct patch use pi_read_webapp + pi_edit_webapp. Reading source cannot reveal running state.' : '',
           'Only report a check or change after a successful result this turn.',
         ].filter(Boolean).join(' '),
       );

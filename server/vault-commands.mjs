@@ -3,9 +3,48 @@ import { exampleBundle } from './web-app-examples.mjs';
 import { ensure } from './validation.mjs';
 import { validateHtmlCandidate } from './vault-edit.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { extractCanvasTitle, normalizeBundlePath } from './canvas.mjs';
+import { isUtf8 } from 'node:buffer';
+
+function uploadedBundle(files, file, titles) {
+  const htmlFile = /\.html?$/i.test(file?.name);
+  ensure(htmlFile || /\.bloom(?: \(\d+\))?\.json$/i.test(file?.name), 'Choose an HTML file or a .bloom.json app.');
+  // Allow JSON escaping of 512 KB of HTML plus 1 MB of base64-encoded assets.
+  const limit = htmlFile ? 512 * 1024 : 5 * 1024 * 1024;
+  ensure(file.bytes <= limit, htmlFile ? 'Choose HTML up to 512 KB.' : 'Choose a package up to 5 MB.');
+  const source = files.readRaw(file.name);
+  ensure(file.at === source.at && file.bytes === source.bytes.length, 'File changed. Reopen it before installing.');
+  ensure(isUtf8(source.bytes) && !source.bytes.includes(0), 'Choose a UTF-8 app file.');
+  const text = source.bytes.toString('utf8').replace(/^\uFEFF/, '');
+  let bundle;
+  if (htmlFile) {
+    const title = extractCanvasTitle(text, source.name.replace(/\.html?$/i, ''));
+    bundle = { format:'bloom-vault-bundle', version:1, title, html:text, files:[] };
+  } else {
+    try { bundle = JSON.parse(text); } catch { throw Error('Incomplete or invalid Bloom app package.'); }
+    ensure(bundle?.format === 'bloom-vault-bundle' && bundle.version === 1 && bundle.entry === 'index.html'
+      && typeof bundle.html === 'string' && typeof bundle.title === 'string' && Array.isArray(bundle.files)
+      && bundle.files.length <= 32, 'Choose a package saved with Download app.');
+    const paths = new Set(['index.html']);
+    for (const entry of bundle.files) {
+      const path = normalizeBundlePath(entry?.path);
+      ensure(path && path === entry.path && !paths.has(path), 'Invalid or duplicate package file path.');
+      paths.add(path);
+      ensure(entry.encoding === 'base64' && typeof entry.content === 'string' &&
+        Buffer.from(entry.content, 'base64').toString('base64') === entry.content, 'Damaged app file in package.');
+    }
+  }
+  const title = bundle.title.trim().slice(0, 80);
+  bundle.title = title;
+  for (let n = 2; titles.has(bundle.title); n++) {
+    const suffix = ' (' + n + ')';
+    bundle.title = title.slice(0, 80 - suffix.length) + suffix;
+  }
+  return bundle;
+}
 
 export function vaultCommands({
-  getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
+  files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
   getChat, run, values, installedApps, cancel, live, publish,
 }) {
   return {
@@ -247,10 +286,14 @@ export function vaultCommands({
     },
     vaultBundleImport(p) {
       getRoom(p.room);
-      const bundle = p.example === undefined ? p.bundle : exampleBundle(p.example);
+      let bundle = p.bundle;
       if (p.example !== undefined) {
+        bundle = exampleBundle(p.example);
         const found = tasks.launchers().find(a => a.room === p.room && a.title === bundle.title);
         if (found) return { app: found, existing: true };
+      } else if (p.file !== undefined) {
+        const titles = new Set(tasks.launchers().filter(a => a.room === p.room).map(a => a.title));
+        bundle = uploadedBundle(files, p.file, titles);
       }
       const imported = transaction(() => canvas.importVaultBundle(p.room, bundle));
       changed();

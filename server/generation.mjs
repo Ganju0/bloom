@@ -11,6 +11,24 @@ import { complete, StreamInterrupted } from './inference.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { extractCanvasHtml } from './canvas.mjs';
 
+// Keep each tool call paired with its result. Once a patch is saved, the
+// previous source pages are stale and can crowd the receipt out of context.
+function retireEditedSource(rounds, receipt, call) {
+  for (const item of rounds) {
+    if (item.role !== 'tool' || item.name !== 'pi_read_webapp') continue;
+    const { appId, file, version, content } = JSON.parse(item.content);
+    if (appId !== receipt.appId || file !== receipt.file || version >= receipt.version || !content) continue;
+    item.content = JSON.stringify({ appId, file, version, supersededBy: receipt.version,
+      message: 'Earlier source omitted after save. Read the current version before further edits.' });
+  }
+  // A full replacement can itself be larger than the remaining input budget.
+  // Shorten only the already-executed call in the next model request.
+  if (call.function.arguments.length > 2048) {
+    const { appId, file, summary } = receipt;
+    call.function.arguments = JSON.stringify({ appId, file, summary, sourceOmittedAfterSave: true });
+  }
+}
+
 // Own the asynchronous lifetime of an accepted turn. Only the database transaction
 // that finishes the job may publish a staged tool result.
 export function createGenerator({
@@ -538,6 +556,9 @@ export function createGenerator({
                   failedActions.push({ tool: fn, code: typeof payload.code === 'string' ? payload.code : 'blocked' });
                   if (failedActions.length > 8) failedActions.shift();
                 }
+              }
+              if (fn === 'pi_edit_webapp' && payload?.status === 'installed') {
+                retireEditedSource(conversation.slice(messages.length), payload, call);
               }
               conversation.push({
                 role: 'tool',

@@ -14,6 +14,15 @@ A chat Canvas and an installed app can both publish values, declare named action
 
 Use `bloom.save` for private app progress and `bloom.expose` for a small selection the character should be able to read. Use `bloom.action` for the operations a model may request. Validate the arguments in the app and return what actually changed. The [shared authoring hints](../server/app-authoring.mjs) and the three source folders show the calls. These examples need no shell access. The existing **Pi Agent & shell** permission for delegation also grants host operations to the character. Leave it off if you only want to use the installed editor.
 
+## Take an app with you
+
+1. Open the app menu and choose **Download app**. A single document stays HTML. An app with separate assets comes as one `.bloom.json` file. Leave the extension in place.
+2. On the full installation, choose **Files → Upload** and then the file. If the file is already there, just select it.
+3. Check the room name and choose **Install app**. Uploading and installing leave the app closed. **Open** starts the new copy. Repeated names get a number. A broken package leaves your other copies alone.
+4. Look for the fresh copy on Home from another device. Return to the same room to use the same copy. Installing it again starts another save.
+
+The download carries the current source, including whatever the author put in it. Review it before sharing. Separate saves, version history, chat links and permissions stay behind. A script can still contain private text. Only open apps you trust. The Bloom interface for saves, actions and chat runs inside Bloom. A browser tab opened directly on the downloaded HTML may show only the visual part.
+
 ## A useful change to try
 
 1. Put a Moon Pearl in Wayfarer. Check the Pearl Shell icon too.

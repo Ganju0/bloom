@@ -1466,7 +1466,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       roomId,
       title: bundle.title || 'Imported App',
       description: bundle.description || '',
-      note: 'Imported multi-file bundle',
+      note: files.length ? 'Imported multi-file bundle' : 'Imported HTML',
       html: bundle.html,
     });
     for (const f of files) {

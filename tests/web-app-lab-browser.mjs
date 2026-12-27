@@ -15,7 +15,7 @@ import { tools, call, results, reply } from './app-fixture.mjs';
 
 const engines={chromium,webkit,firefox};
 for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
-  test(name+' install, share, follow a story and reject a broken repair', {timeout:65000}, async t=>{
+  test(name+' install, share, follow a story, repair and transfer an app', {timeout:90000}, async t=>{
     const directory=mkdtempSync(join(tmpdir(),'bloom-device-'));
     const key=randomUUID(), requests=[], errors=[];
     let failedRepair=true;
@@ -42,7 +42,12 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const shot=async(p,stage)=>{
       if(process.env.SHOTS) await p.screenshot({path:join(process.env.SHOTS,name+'-'+stage+'.png')});
     };
-    const {server}=lanServer(directory,(req,res)=>req.headers['x-workspace']===key?service.handle(req,res):res.writeHead(403).end());
+    // Browser download managers can omit Playwright's extra request headers.
+    const {server}=lanServer(directory,(req,res)=>{
+      const download=req.url.startsWith('/api/vault-download?') && req.headers.cookie==='workspace='+key;
+      if(req.headers['x-workspace']===key || download)return service.handle(req,res);
+      res.writeHead(403).end();
+    });
     let browser;
     t.after(async()=>{
       await browser?.close();
@@ -176,6 +181,43 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await click(frame('Bell'),'Ring');
     await until(()=>save('Bell').count===9);
     assert.equal(data('Bell').version,2);
+    await p.setViewportSize({width:360,height:720});
+    await click(p,'Chat');await click(p,'Chat layout');await click(p,'Dialogue');
+    const menu=p.getByRole('region',{name:'Bell',exact:true});
+    await p.context().addCookies([{url:address+'/api/',name:'workspace',value:key,secure:true,httpOnly:true}]);
+    await click(menu,'App menu');
+    const [download]=await Promise.all([
+      p.waitForEvent('download'),
+      p.getByRole('menuitem',{name:/Download app/}).click(),
+    ]);
+    const buffer=readFileSync(await download.path());
+    assert.equal(download.suggestedFilename(),'Bell.bloom.json');
+    const pack=JSON.parse(buffer.toString());
+    assert.equal(pack.files[0].path,'app.js');
+    assert.doesNotMatch(buffer.toString(),/red lantern/);
+    await click(p,'Home');await click(p,'Files');
+    const upload=p.getByLabel('Upload files',{exact:true});
+    await upload.setInputFiles({name:download.suggestedFilename(),mimeType:'application/json',buffer});
+    await p.locator('.fileApp .settingRow').filter({hasText:'Bell.bloom.json'}).tap();
+    assert.equal(data('Bell (2)'),undefined);
+    await p.setViewportSize({width:320,height:568});
+    const install=p.locator('.fileInstall');
+    await install.getByText('Install app',{exact:true}).waitFor();
+    assert.ok(await install.evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+    await shot(p,'install-file');
+    await install.getByRole('button',{name:'Install app'}).tap();
+    await install.getByText('Open Bell (2)',{exact:true}).waitFor();
+    assert.equal(await p.locator('iframe[title="Bell (2)"]').count(),0);
+    await click(install,'Open Bell (2)');
+    await frame('Bell (2)').getByText('3',{exact:true}).waitFor();
+    await click(frame('Bell (2)'),'Ring');
+    await until(()=>save('Bell (2)').count===4);
+    assert.equal(save('Bell').count,9);
+    const second=await open(1366,860);
+    await click(second,'Apps');
+    await second.locator('.launcher').getByRole('button',{name:'Bell (2)',exact:true}).first().click();
+    await second.frameLocator('iframe[title="Bell (2)"]').first().getByText('4',{exact:true}).waitFor();
+    await second.close();
     assert.deepEqual(errors,[]);
   });
 }

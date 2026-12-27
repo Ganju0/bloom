@@ -1225,7 +1225,8 @@ function ChatBar({
             onClick={() => setMenuOpen(false)}
           >
             <Icon name="Download" size={14} />
-            <span>Download HTML</span>
+            <span>Download app</span>
+            <small>Code only</small>
           </a>
           <button
             type="button"

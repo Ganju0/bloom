@@ -31,3 +31,8 @@ main.bloomB.phone[data-sheet=full] .window:has(.standaloneHtml[data-desktop]) {
 main.bloomB[data-desktop-app] .window:has(.standaloneHtml[data-desktop]) > :is(header, .edge) {
   display: none;
 }
+
+/* Keep the last menu actions reachable over an expanded Dialogue sheet. */
+main.bloomB.phone[data-app-menu][data-sheet=compact] .windows {
+  z-index: 3;
+}

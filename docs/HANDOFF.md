@@ -4,6 +4,18 @@
 
 The three views share ChatPane, one stream and one draft for each chat and reply. See [how to try them](../README.md#try-a-sample-conversation). The sample ferry runs on 3005 with scripted voices and fresh temporary data. The full installation is separate. Running a model, calling an external API or acting on host files can have effects outside either database.
 
+## 27 December · Moving a Web App through Files
+
+**Implemented in B after an owner trial.** Use the installed app menu → Download app. A single document remains HTML. A multi-file app travels as a .bloom.json package. The shared demo allows download. On the full installation, select the file in Files and choose Install app, then Open. Choosing a fresh copy preserves the old one and its save. The menu now sits above expanded phone Dialogue. See the [walkthrough](WEB-APP-LAB.md#take-an-app-with-you).
+
+**Local model check.** With the host tools removed from a disposable test process, Qwen 4 built and revised a searchable single-file item codebook and a multi-file fish tank via Bloom. The generated apps are local examples in Files on the test host. No app-specific code or installation hook was added to Bloom. See Project Plan → Document → Two apps built inside Bloom.html on that host.
+
+**Observed failure.** A direct edit committed before the next request exceeded context. After saving a patch, Bloom now retires previous source reads for that same app and file, shortens large executed patch arguments and retains the save receipt. Qwen completed a two-page read and edit after the change. This does not prevent overflow during unrelated work or a large initial read.
+
+**Remaining risk.** Twice in the development chat the model claimed a feeding without a corresponding action. A fresh room produced three verified live actions including one with the app as desktop. One manual tap and those three calls produced four meals. Check the app’s published selection and the prompt inspector’s App activity. A generated reply by itself is unreliable evidence. Consider making the existing confirmed activity easier to see before adding other tools.
+
+**Verification.** Build, both type checks and all 562 Node tests passed. The combined repair, download, upload, fresh install and second browser walkthrough passed Chromium, Firefox and WebKit. Files, Project Plan and Canvas/Vault passed on all three. WebKit's Canvas/Vault run needed an isolated retry after an access-control console message during navigation. Read back both files, the local report and a demo download over LAN HTTPS. Real touch keyboards, device sleep, switching networks and physical phone-to-laptop handoff still need a device pass.
+
 ## 27 December · Web App lab and recoverable edits
 
 **Owner trial · Shipped in B** · Start at Project Plan → Document → Web App lab. The full installation offers one install per example in the current room. The shared demo on 3005 has all three with scripted replies. [Try the apps and reproduce the checks](WEB-APP-LAB.md). The illustrated field test is a host report under Project Plan → Document → Web App field test.html. It uses synthetic data and stays out of Git.

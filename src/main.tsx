@@ -2155,7 +2155,7 @@ function Bloom() {
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
           refresh={async () => { await Promise.all([refresh(), load(id), ...(other ? [load(other)] : [])]); }}/>;
       case 'files':
-        return <Files revision={data.filesRevision}/>;
+        return <Files revision={data.filesRevision} room={room} refresh={refresh} launch={id=>open('vault-'+id)}/>;
       case 'notes':
         return (
           <Notes
@@ -2876,6 +2876,7 @@ function Bloom() {
       style={vars}
       className={'bloomB ' + (mobile ? 'phone' : 'desktop')}
       data-chat-front={front || undefined}
+      data-app-menu={mobile && active && appMenus[active.id] || undefined}
       data-desktop-app={desktopApp}
       data-scene-dialogue={!!sceneOwner || undefined}
       data-dock={offsetX ? 'left' : floating ? 'float' : 'right'}

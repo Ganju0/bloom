@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type Note } from './api';
+import { api, type Note, type Room } from './api';
 import { Btn, Icon } from './ui';
 import './files.css';
 
@@ -12,6 +12,7 @@ const stamp = (at:number) => new Date(at).toLocaleString(undefined,{dateStyle:'m
 const filename = (name:string) => /\.[^.]+$/.test(name.trim()) ? name.trim() : name.trim()+'.md';
 const copyName = (name:string) => name.replace(/(\.(?:md|txt))$/i,' copy$1');
 const isPreviewImage = (mime?: string) => !!mime && /^image\/(png|jpeg|webp|gif|avif)$/.test(mime);
+const isAppFile = (name:string) => /\.(?:html?|bloom(?: \(\d+\))?\.json)$/i.test(name);
 function saveShortcut(e: KeyboardEvent, canSave: boolean, save: () => void) {
   if ((!e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
   e.preventDefault();
@@ -72,13 +73,17 @@ function Preview({body,markdown}:{body:string;markdown:boolean}) {
   return <>{nodes}</>;
 }
 
-export function Files({revision}:{revision:string}) {
+export function Files({revision,room,refresh,launch}:{
+  revision:string; room:Room; refresh:()=>Promise<unknown>; launch:(id:string)=>void;
+}) {
   const upload=useRef<HTMLInputElement>(null);
   const directUpload=useRef<HTMLInputElement>(null);
   const [view,go]=useState<'files'|'edit'|'asset'|'trash'|'history'>('files');
   const [base,setBase]=useState<Document>(empty);
   const [draft,set]=useState<Document>(empty);
   const [asset,setAsset]=useState<Entry>();
+  const [installed,setInstalled]=useState('');
+  const app=room.vaultApps?.find(item=>item.id===installed);
   const [dirty,mark]=useState(false);
   const [preview,show]=useState(false);
   const [snapshot,review]=useState<Document>();
@@ -233,7 +238,7 @@ export function Files({revision}:{revision:string}) {
     <div className="row">
       {back(()=>{setAsset(undefined);navigate('files');})}
       <strong title={asset.name}>{asset.name}</strong>
-      <button className="primary" disabled={!!busy} onClick={()=>downloadRaw(asset.name)}>Download</button>
+      <button className={isAppFile(asset.name)?'':'primary'} disabled={!!busy} onClick={()=>downloadRaw(asset.name)}>Download</button>
     </div>
     <div className="row fileTools">
       <small>{formatSize(asset.bytes)} · {stamp(asset.at)}</small>
@@ -249,7 +254,21 @@ export function Files({revision}:{revision:string}) {
     </div>
     {notice}
     {list?.folder && <small className="filePathHint">Server path: {list.folder}/{asset.name}</small>}
-    {isPreviewImage(asset.mime) ? (
+    {isAppFile(asset.name) ? <section className="fileInstall">
+      {app ? <>
+        <p>Installed in {room.card.name}. You can also open it from Home.</p>
+        <button className="primary" disabled={!!busy} onClick={()=>launch(app.id)}>Open {app.title}</button>
+      </> : <>
+        <strong>Install in {room.card.name}</strong>
+        <p>This adds a fresh copy to Home. It starts with a new save. Only open apps you trust.</p>
+        <button className="primary" disabled={!!busy} onClick={()=>void run('Installing…',async()=>{
+          const {name,bytes,at}=asset;
+          const result=await api<{app:{id:string}}>('vaultBundleImport',{room:room.id,file:{name,bytes,at}});
+          setInstalled(result.app.id);
+          await refresh();
+        })}>Install app</button>
+      </>}
+    </section> : isPreviewImage(asset.mime) ? (
       <div className="filePreviewBox">
         <img
           className="filePreviewImg"
@@ -319,7 +338,7 @@ export function Files({revision}:{revision:string}) {
           onClick={()=>void run('Opening…',async()=>{
             if(item.id) review(await api<Document>('fileVersion',{id:item.id}));
             else if(item.editable !== false) open(await api<Document>('readFile',{name:item.name}));
-            else { setAsset(item); go('asset'); }
+            else { setInstalled(''); setAsset(item); go('asset'); }
           })}>
           <Icon name={history?'RotateCcw':item.editable===false?(isPreviewImage(item.mime)?'Image':'Folder'):'FileText'}/>
           <span><strong>{history?stamp(item.at):item.name}</strong>

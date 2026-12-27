@@ -3,3 +3,13 @@
   max-width: 78ch;
   align-self: center;
 }
+.fileInstall {
+  max-width: 44ch;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.fileInstall button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}

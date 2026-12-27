@@ -816,7 +816,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }),
     diagnosticsCommands({ getRoom, diagnostics, all, connections, one, fetcher, changed, publish }),
     vaultCommands({
-      getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
+      files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
       getChat, run, values, installedApps, cancel, live, publish,
     }),
     piCommands({ piAgent, tasks, appEdits, changed }),
@@ -1339,7 +1339,10 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     vaultDownload: (appId) => {
       const app = canvas.getVaultApp(appId, '', { allowHomeFallback: true });
       if (!app || app.deleted_at) return null;
-      return { filename: sanitizeDownloadFilename(app.title, 'vault-app'), html: app.html };
+      const filename = sanitizeDownloadFilename(app.title, 'vault-app');
+      const bundle = canvas.exportVaultBundle(app.room, app.id);
+      if (!bundle.files.length) return { filename, html: app.html };
+      return { filename: filename.replace(/\.html$/i, '.bloom.json'), html: JSON.stringify(bundle) };
     },
     picture,
     portrait: personas.portrait,
