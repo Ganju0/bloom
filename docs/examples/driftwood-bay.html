@@ -1,0 +1,32 @@
+<!doctype html><title>Driftwood Bay</title>
+<style>
+body{margin:0;text-align:center;color:#fff3db;background:#0d2337;font:14px system-ui}
+svg{position:fixed;inset:0;width:100%;height:100%;z-index:-1}
+main{padding-top:clamp(12px,6vh,60px)}small{letter-spacing:.22em;font:600 11px monospace}
+h1{font:normal clamp(32px,7vw,65px)/1.2 Georgia;margin:9px 0 18px}
+button{background:#ffe7b5;color:#2a3543;border:none;border-radius:30px;padding:0 22px;height:44px;font:600 15px system-ui}
+button[aria-pressed=true]{background:#132838a8;color:#ffefbc;outline:1px solid #ffd98b}
+body:has(button[aria-pressed=false]) #beacon{display:none}
+</style>
+<svg viewBox="0 0 820 690" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#10344b"/><stop offset=".46" stop-color="#47818b"/><stop offset=".64" stop-color="#f8b585"/><stop offset=".64" stop-color="#296175"/><stop offset="1" stop-color="#0d2337"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#fff5ae"/><stop offset="1" stop-color="#f6a44e" stop-opacity="0"/></radialGradient>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h820v690H0z"/>
+  <path stroke="#fff2ca" stroke-width="2" stroke-linecap="round" d="M64 196h0M156 81h0M280 157h0M173 201h0M628 55h0M681 98h0M714 245h0M297 40h0M501 207h0M630 186h0"/>
+  <circle fill="#ffe0a6" cx="299" cy="326" r="44"/>
+  <path fill="#4b7277" d="M0 292l130 71 34-10 80 49 23-8 57 30 72-33 35 3 54-22 85 5 100-67 48 9 102-54v177H0z"/>
+  <path fill="#254456" d="M0 358l135 39 68 8 56 30H0zM820 319l-73 27-29-2-78 55-45 12-61 35h286z"/>
+  <path fill="#0e2a41" d="M280 479l38-21 40-5 27-31 28-8 38 8 22 17 28-2 40 32 18 5z"/>
+  <path fill="#fdd09b" d="M408 313h29l13 114h-58z"/><path fill="#ac5246" d="M404 346h38l3 25h-45z"/>
+  <path fill="#172d3c" d="M397 319v-8h48v8zm6-27 19-17 18 17zM414 417v-19h12v19zM405 292h33v20h-33z"/>
+  <g id="beacon">
+    <path fill="#ffe5a2" opacity=".25" d="M422 300 0 276v110zm0 0 398-42v114z"/>
+    <circle fill="url(#glow)" cx="422" cy="300" r="64"/><path fill="#fff2a2" d="M410 293h22v17h-22z"/>
+  </g>
+  <path stroke="#feb181" opacity=".8" stroke-width="2" d="M207 454h80m-50 16h71m-30 13h45m-60 15h44m-12 19h19m-63 16h68m259-54h84m-31 38h70m-580-25h77"/>
+  <path fill="#0c202f" d="M0 440l107 58 90 24 73 63 149 71 108-42 87-74 76-31 49-53 81-11v245H0z"/>
+</svg>
+<main><small>OUTER ISLES · 18:42</small><h1>Driftwood Bay</h1>
+<button aria-pressed="false" onclick="this.ariaPressed=this.ariaPressed==='true'?'false':'true';this.textContent=this.ariaPressed==='true'?'Extinguish beacon':'Light beacon'">Light beacon</button></main>

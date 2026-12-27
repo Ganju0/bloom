@@ -4,9 +4,21 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 **Continuing development?** Start with the [handoff](docs/HANDOFF.md) for the next proposed change, shipped features, remaining work, code map and real-device test list. The reconciled [project plan](docs/PROJECT-PLAN.md) and [application controls](docs/APPLICATION-CONTROLS.md) travel with this repository.
 
+## Try the latest changes
+
+Open **Project Plan → Document → Try Bloom B** or [the standalone guide](public/try-bloom.html) for matched theme captures, a sample checklist and the local Qwen 4 test.
+
+- In Chat, ask for a plain HTML Canvas checklist with `data-bloom-choice` on each checkbox. Check two rows and ask what is checked. Expand the selection line to review or clear the values. Branch from that reply and try different choices. Older HTML needs to opt in. A fork keeps its own selection and result. Host file operations and an installed app’s private save have separate lifetimes.
+- Choose **Chat → Window** and resize from any edge or corner. Release over an HTML app. Docked Chat still uses a divider.
+- Choose **App menu → Use as desktop** in an installed HTML app. Switch Chat to **Dialogue**. Return with **To window** on a laptop or **Window** on a phone. Placement is local to the room and browser. A reload restores only the app’s saved data.
+
 ## Try a sample conversation
 
 Run `npm run demo` in this folder with Node 22.13+ and OpenSSL. Use the printed HTTPS address on a trusted network. The demo uses its own temporary folder on port 3005. Anyone on the private network can use this shared demo without a password. Use sample text only. Restarting starts fresh. Its two voices are scripted. Host agents, live providers and the two saved installations are unavailable here.
+
+For the new examples send **lighthouse**, choose **App menu → Use as desktop** and switch Chat to **Dialogue**. Send **checklist**, check Lark and Tern, then ask **What’s checked?** to see 14 GiB. The demo uses the real Canvas read tool with a scripted response. Both sample documents are in [docs/examples](docs/examples).
+
+For a longer conversation try the ferry.
 
 1. Send **map** and choose **Radio room** in the ferry log.
 2. On desktop use **Canvas menu → Fullscreen HTML**. On a phone use **Open in Canvas app → Fullscreen HTML**. The speech bubble raises the real composer. Try a reply, then close Dialogue. The radio room should still be selected.

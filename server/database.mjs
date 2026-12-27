@@ -275,7 +275,35 @@ function libraryIndexes({db}) {
 
 // Append upgrades in order. Each must also work when starting from an empty file.
 // Startup recovery of interrupted jobs belongs in the services, on every open.
-const upgrades = [adoptLegacy, libraryIndexes];
+function canvasBranches({db}) {
+  // Keep every old receipt, including pending reviews and dismissed events.
+  // A copied checklist can use the same HTML event IDs on a different path.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS canvas_selections (
+      turn TEXT NOT NULL REFERENCES turns ON DELETE CASCADE,
+      revision TEXT NOT NULL, leaf TEXT NOT NULL REFERENCES turns ON DELETE CASCADE,
+      value TEXT, PRIMARY KEY(turn, revision, leaf)
+    );
+    CREATE INDEX IF NOT EXISTS selection_leaf ON canvas_selections(leaf);
+    CREATE TABLE IF NOT EXISTS canvas_copies (
+      turn TEXT PRIMARY KEY REFERENCES turns ON DELETE CASCADE,
+      original TEXT NOT NULL
+    );
+    ALTER TABLE canvas_results RENAME TO previous_canvas_results;
+    CREATE TABLE canvas_results (
+      id TEXT PRIMARY KEY, chat TEXT REFERENCES chats ON DELETE CASCADE,
+      turn TEXT REFERENCES turns ON DELETE CASCADE, revision TEXT NOT NULL,
+      event TEXT NOT NULL, leaf TEXT REFERENCES turns ON DELETE CASCADE,
+      contextId TEXT, value TEXT NOT NULL, status TEXT NOT NULL, message TEXT
+    );
+    INSERT INTO canvas_results SELECT * FROM previous_canvas_results ORDER BY rowid;
+    DROP TABLE previous_canvas_results;
+    CREATE UNIQUE INDEX canvas_event ON canvas_results(turn,revision,leaf,ifnull(contextId,''),event);
+    CREATE INDEX canvas_chat ON canvas_results(chat);
+    CREATE INDEX canvas_scope ON canvas_results(turn,revision,leaf,contextId);
+  `);
+}
+const upgrades = [adoptLegacy, libraryIndexes, canvasBranches];
 export const schemaVersion = upgrades.length;
 
 function version(db) {

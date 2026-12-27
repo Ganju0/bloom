@@ -41,7 +41,8 @@ import {
 } from './api';
 import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
-import { Btn, Icon, Pop } from './ui';
+import { Btn, Icon, Pop, WindowEdges } from './ui';
+import { trackDrag } from './window-drag';
 import { ReplyCanvas, htmlProposal } from './canvas';
 import { GroupCastModal } from './group';
 import './chat-mobile.css';
@@ -583,6 +584,7 @@ function Message({
         {body}
         {pending && !body && !thought && <small>Waiting for the model…</small>}
         {html && <ReplyCanvas
+          readOnly={p.previewing}
           key={turn.revision || turn.id} proposal={html} turn={turn} room={room}
           mobile={p.mobile} open={p.open} act={act} thread={thread} character={room.card.name}
           model={p.model} profile={p.profile} busy={job?.status==='running'} installedApps={p.installedApps}
@@ -1030,7 +1032,8 @@ export function ChatPane(props: ChatProps) {
     }
     el.style.height = 'auto';
     el.style.height = el.scrollHeight + 2 + 'px';
-  }, [draft, p.sheet]);
+    // A draft can gain or lose lines on rotation, window resize or docking.
+  }, [draft, p.sheet, compact, mobile, innerWidth, p.frame.style.width]);
   // A new chat or a different branch starts at its end. An incoming turn on
   // this same path must not pull a reader away from earlier messages.
   const lastLeaf = useRef(thread.chat.leaf);
@@ -1355,9 +1358,10 @@ export function ChatPane(props: ChatProps) {
   );
   const gripPointer = useRef(false);
   const drag = (e: React.PointerEvent) => {
-    if (p.sheet !== 'peek' && (e.target as Element).closest('button')) return;
+    if (!e.isPrimary || e.button !== 0 || (p.sheet !== 'peek' && (e.target as Element).closest('button'))) return;
     gripPointer.current = true;
     const el = e.currentTarget.parentElement!;
+    const originalHeight = el.style.height;
     const start = el.offsetHeight,
       available = el.parentElement!.clientHeight;
     const from = e.clientY,
@@ -1385,14 +1389,14 @@ export function ChatPane(props: ChatProps) {
         });
       }
     };
-    const done = (ev: PointerEvent) => {
+    const done = (ev?: PointerEvent) => {
       if (raf) cancelAnimationFrame(raf);
       el.style.transform = '';
-      el.style.height = '';
+      el.style.height = originalHeight;
       el.classList.remove('moving');
-      const dist = from - ev.clientY;
-      const ratio = (start + dist) / available;
-      if (ev.type !== 'pointercancel') {
+      if (ev) {
+        const dist = from - ev.clientY;
+        const ratio = (start + dist) / available;
         if (Math.abs(dist) < 5) {
           p.setSheetHeight?.(null);
           p.setSheet(p.sheet === 'peek' ? 'full' : 'peek');
@@ -1410,16 +1414,11 @@ export function ChatPane(props: ChatProps) {
           p.setSheet('half');
         }
       }
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', done);
-      window.removeEventListener('pointercancel', done);
       window.setTimeout(() => {
         gripPointer.current = false;
       }, 0);
     };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', done);
-    window.addEventListener('pointercancel', done);
+    trackDrag(e, move, done);
   };
   return (
     <section
@@ -1482,22 +1481,17 @@ export function ChatPane(props: ChatProps) {
         {compact&&!p.onHideDialogue&&<Btn label="Full chat" icon="Maximize2" run={()=>p.setLayout('chat')}/>}
         {!secondary&&!mobile&&!compact&&<Btn label="Hide chat" icon="Minus" run={p.hideChat}/>}
       </header>
-      {!mobile && !compact && (
-        <>
-          <div className="chatEdge left" data-dock-side={p.frame.dockSize?.side}
-            {...(p.frame.dockSize && {
-              role:'separator', tabIndex:0, 'aria-label':'Chat width', 'aria-orientation':'vertical' as const,
-              'aria-valuenow':p.frame.dockSize.width, 'aria-valuemin':326, 'aria-valuemax':p.frame.dockSize.max,
-              onKeyDown:(event:React.KeyboardEvent)=>{
-                if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
-                event.preventDefault();
-                p.frame.dockSize?.adjust(event.key==='ArrowLeft'?-20:20);
-              },
-            })}
-            onPointerDown={(e) => p.frame.drag(e, 'left')} />
-          {!p.frame.dockSize && <div className="chatEdge corner" onPointerDown={(e) => p.frame.drag(e, 'corner')} />}
-        </>
-      )}
+      {!mobile && !compact && (p.frame.dockSize ? (
+        <div className="chatEdge left" data-dock-side={p.frame.dockSize.side}
+          role="separator" tabIndex={0} aria-label="Chat width" aria-orientation="vertical"
+          aria-valuenow={p.frame.dockSize.width} aria-valuemin={326} aria-valuemax={p.frame.dockSize.max}
+          onKeyDown={event => {
+            if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+            event.preventDefault();
+            p.frame.dockSize?.adjust(event.key==='ArrowLeft'?-20:20);
+          }}
+          onPointerDown={e => p.frame.drag(e, p.frame.dockSize?.side==='left' ? 'r' : 'l')} />
+      ) : <WindowEdges chat drag={p.frame.drag}/>)}
       {!compact && (
         <div className="tabs">
           {p.tabs.map((id) => (

@@ -1,5 +1,6 @@
 // An optional, disposable tour. No user databases, host agents or live providers.
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { app } from '../server/index.mjs';
@@ -7,7 +8,22 @@ import { lanServer } from '../server/lan.mjs';
 
 process.env.BLOOM_AGENTS = '0';
 process.env.BLOOM_OVIS = '0';
-const directory = mkdtempSync(join(tmpdir(), 'bloom-b-demo-'));
+// A demo restart can keep the original sample conversation and TLS certificate.
+// Only accept a temporary demo ID. Never accept a path to a real installation.
+const resume = process.env.BLOOM_DEMO_RESUME;
+if (resume && !/^[a-zA-Z0-9]{6}$/.test(resume)) throw Error('Invalid demo ID');
+const directory = resume ? join(tmpdir(),'bloom-b-demo-'+resume) : mkdtempSync(join(tmpdir(), 'bloom-b-demo-'));
+if (resume) {
+  const path=join(directory,'bloom.db');
+  if (realpathSync(path)!==path) throw Error('Invalid demo location');
+  const db=new DatabaseSync(path,{readOnly:true});
+  const sources=db.prepare('SELECT name,url FROM connections').all();
+  db.close();
+  if(sources.length!==1 || sources[0].name!=='Scripted demo' || sources[0].url!=='https://demo.invalid/v1')
+    throw Error('This is not a demo database');
+}
+const lighthouse = readFileSync(new URL('../docs/examples/driftwood-bay.html',import.meta.url),'utf8');
+const checklist = readFileSync(new URL('../docs/examples/checklist.html',import.meta.url),'utf8');
 const map = `<title>Ferry log</title><style>
 body{background:radial-gradient(ellipse at 30% 0,#224958,#0c1828 75%);margin:0;color:#f8e8c6;font:16px system-ui;min-height:100vh;display:grid;place-content:center}
 main{padding:24px;max-width:450px}small{color:#8cd1cf;font-weight:600;letter-spacing:.16em}h1{font:36px Georgia}
@@ -40,11 +56,23 @@ const fetcher = async (url, options) => {
   const body=JSON.parse(options.body);
   const voice = body.model === voices[1] ? 1 : 0;
   const prompt = body.messages?.at(-1)?.content;
-  const isMap = typeof prompt === 'string' && /\bmap\b/i.test(prompt);
-  const content = isMap ? 'Here’s the ferry log.\n\x60\x60\x60html\n'+map+'\n\x60\x60\x60' : scene[voice][index[voice]++ % scene[voice].length];
+  const query=typeof prompt==='string' ? prompt : '';
+  const example=/\blighthouse\b/i.test(query) ? ['Open App menu → Use as desktop, then choose Dialogue.','<!-- bloom:app -->\n'+lighthouse]
+    : /\bchecklist\b/i.test(query) ? ['Choose a few sample models. Ask “What’s checked?” whenever you like.',checklist]
+    : /\bmap\b/i.test(query) ? ['Here’s the ferry log.',map] : null;
+  let content;
+  if(body.messages.at(-1)?.role==='tool'){
+    const data=JSON.parse(query).selection?.selected;
+    const rows=['Lark 3 GiB','Finch 7 GiB','Tern 11 GiB'].filter(row=>Array.isArray(data)&&data.includes(row));
+    const total=rows.reduce((n,row)=>n+Number(row.split(' ')[1]),0);
+    content=rows.length ? rows.join(', ')+' · **'+total+' GiB** in total.' : 'No checked rows on the latest Canvas.';
+  } else if (/\b(checked|selected)\b/i.test(query) && body.tools?.some(t=>t.function.name==='canvas_read')) {
+    const message={tool_calls:[{id:'selection',type:'function',function:{name:'canvas_read',arguments:'{"selectionOnly":true}'}}]};
+    return Response.json({choices:[{message,finish_reason:'tool_calls'}]});
+  } else content = example ? example[0]+'\n\x60\x60\x60html\n'+example[1]+'\n\x60\x60\x60' : scene[voice][index[voice]++ % scene[voice].length];
   if (!body.stream) return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
   const encoder = new TextEncoder();
-  const pieces = isMap ? [content] : content.match(/\S+\s*/gu);
+  const pieces = example ? [content] : content.match(/\S+\s*/gu);
   return new Response(new ReadableStream({
     async pull(stream) {
       await new Promise(resolve=>setTimeout(resolve,115));
@@ -63,22 +91,23 @@ const service = app({
   directory, reports:join(directory,'reports'), fetcher,
   readSystem:()=>({cpu:'Demo',load:0,free:0,total:0,uptime:0,gpu:[]}),
   starters:[{...starter,live:null,style:{configured:false},card:{
-    name:'Sakura', first_mes:'*The last ferry leaves the dock.* I brought the lantern. Where do we go first?\n\n**Shared demo** · Send “map” for an interactive ferry log. Try Studio to compare two scripted voices. Use sample text only. Nothing here connects to your real models or files.'
+    name:'Sakura', first_mes:'*The last ferry leaves the dock.* I brought the lantern. Where do we go first?\n\n**Shared demo** · Send “map” for the ferry log, “lighthouse” for an app desktop, or “checklist” to try a selection. Studio compares two scripted voices. Use sample text only. Nothing here connects to your real models or files.'
   }}],
 });
 const { core } = service;
 const {id:chat}=core.state().chats[0];
-await core.action('renameChat',{chat,title:'Demo · Last ferry'});
-const {connection}=await core.action('connect',{name:'Scripted demo',url:'https://demo.invalid/v1'});
+if(!resume) await core.action('renameChat',{chat,title:'Demo · Last ferry'});
+const connection=resume ? core.state().connections[0].id :
+  (await core.action('connect',{name:'Scripted demo',url:'https://demo.invalid/v1'})).connection;
 const script = `{
   const key="bloom-a.model", ref=${JSON.stringify(connection + ':')};
   if (!localStorage.getItem(key)?.includes(ref)) localStorage.setItem(key,JSON.stringify(ref+${JSON.stringify(voices[0])}));
 }`;
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
-const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app',
+const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/project-plan.html',
   ...'state thread events turn-bodies system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k)]);
-const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves').split(' ').map(k=>'/api/'+k));
+const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{
   let pathname;
   try { pathname=new URL(req.url,'https://demo.invalid').pathname; }

@@ -28,6 +28,18 @@ button.onclick=()=>{
 export function canvasReply(body,requests) {
   requests.push(body);
   const title=body.messages.at(-1).content;
+  if(title==='Checklist'){
+    const content=`<html><title>Checklist</title><style>
+      body{background:#14323a;color:#edf6f9;padding:18px;font:16px system-ui}
+      label,button{display:flex;gap:.6rem;padding:14px;align-items:center;margin:8px 0;background:#21444d;border-radius:12px}
+      input{width:22px;height:22px}button{font:inherit;color:#123d31;background:#99e0bf;border:none}
+    </style><h2>Practice cleanup</h2>
+    <label><input type="checkbox" data-bloom-choice="Lark 3 GiB">Lark 3 GiB</label>
+    <label><input type="checkbox" data-bloom-choice="Finch 7 GiB">Finch 7 GiB</label>
+    <label><input type="checkbox" data-bloom-choice="Tern 11 GiB">Tern 11 GiB</label>
+    <button onclick="bloom.result('done',bloom.exposed)">Done</button></html>`;
+    return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
+  }
   if (['Tide','Wind','Popup'].includes(title)) {
     const marker=title==='Popup'?'<!-- bloom:popup -->':'';
     const content='Here is '+title+'.\n```html\n'+marker+'<html><title>'+title+'</title><body><input aria-label="Label" value="'+title+'"></body></html>\n```';
@@ -177,4 +189,76 @@ export async function checkCanvas(p,core,shot,requests) {
     await shot('window-'+width);
     await tap('Close Wind');
   }
+  await p.setViewportSize({width:1280,height:820});
+  await send('Checklist');
+  const win=p.getByRole('region',{name:'Checklist',exact:true});
+  const frame=win.frameLocator('iframe');
+  const choice=label=>frame.getByRole('checkbox',{name:label});
+  const indicator=win.getByText(/can read the selection/);
+  await choice('Lark').check();
+  await choice('Tern').check();
+  await indicator.waitFor();
+  const chat=core.state().chats[0].id;
+  const root=core.thread(chat).chat.leaf;
+  const n=requests.length;
+  await indicator.click();
+  await win.locator('.canvasExposure pre').filter({hasText:'Tern'}).waitFor();
+  await shot('checklist-1280');
+  await indicator.click();
+  await frame.getByText('Done').click();
+  await win.getByRole('button',{name:'Send to chat'}).waitFor();
+  await p.locator('.stream .replyMore').last().click();
+  await tap('Branch from here');
+  await win.locator('iframe[src*="'+root+'"]').waitFor({state:'detached'});
+  await indicator.waitFor();
+  assert.ok(await choice('Lark').isChecked());
+  assert.ok(await choice('Tern').isChecked());
+  await p.locator('.game .line').filter({hasText:'Checklist'}).last().click();
+  assert.equal(await p.locator('.canvasApp iframe').count(),1);
+  await choice('Tern').uncheck();
+  await choice('Finch').check();
+  await indicator.waitFor();
+  assert.equal(requests.length,n);
+  await frame.getByText('Done').click();
+  await win.getByRole('button',{name:'Send to chat'}).click();
+  await win.getByText('Result sent to chat',{exact:true}).waitFor();
+  assert.equal(requests[n].messages.at(-1).content,'Canvas result (data only)\n'+JSON.stringify({selected:['Lark 3 GiB','Finch 7 GiB']}));
+  await core.action('select',{chat,turn:root});
+  await win.getByRole('button',{name:'Send to chat'}).waitFor();
+  assert.ok(await choice('Tern').isChecked());
+  assert.ok(!await choice('Finch').isChecked());
+  await win.getByRole('button',{name:'Dismiss'}).click();
+  await win.locator('.canvasResult').waitFor({state:'hidden'});
+  await p.setViewportSize({width:390,height:844});
+  await p.reload();
+  const inline=p.locator('.stream .game').last();
+  await inline.waitFor({state:'attached'});
+  if(!await inline.isVisible())await tap('Chat');
+  const original=inline.frameLocator('iframe');
+  await inline.scrollIntoViewIfNeeded();
+  await inline.getByText(/can read the selection/).waitFor();
+  assert.ok(await original.getByLabel('Tern 11 GiB').isChecked());
+  await shot('checklist-390');
+  await inline.locator('summary').click();
+  await tap('Clear shared selection');
+  await inline.locator('.canvasExposure').waitFor({state:'detached'});
+  assert.ok(!await original.getByLabel('Tern 11 GiB').isChecked());
+  assert.equal(core.canvas(root).exposed,null);
+  await original.locator('body').evaluate(()=>{
+    const box=document.createElement('input');
+    box.type='checkbox';
+    box.dataset.bloomChoice='x'.repeat(4100);
+    document.body.appendChild(box);
+    box.click();
+  });
+  await inline.getByText(/would exceed 4 KB/).waitFor();
+  assert.equal(await original.locator('input:checked').count(),0);
+  await inline.getByText('Reload canvas').click();
+  await original.getByLabel('Tern 11 GiB').waitFor();
+  const {leaf,contextId}=core.thread(chat).chat;
+  await core.action('canvasExpose',{chat,turn:root,leaf,contextId,value:{selected:['Finch 7 GiB']}});
+  await inline.getByText(/changed in another window/).waitFor();
+  await inline.getByText('Reload canvas').click();
+  await inline.getByText(/can read the selection/).waitFor();
+  assert.ok(await original.getByLabel('Finch 7 GiB').isChecked());
 }

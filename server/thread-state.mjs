@@ -46,6 +46,7 @@ export function createThreadState({
       chat: withBooks(chat),
       thinking: tree.thinking(chat),
       canvasVersion: canvas.version(chat),
+      canvasCopies: canvas.copies(chat),
       liveView,
       displayValues: valuesAccess(chat, chat.leaf, liveView.scene),
       characterEdits: edits.list(chat),

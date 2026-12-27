@@ -541,6 +541,7 @@ export type ConsistencyTrial = {
 };
 export type BranchThinking = Pick<Tuning,'thinking'|'reasoning_effort'|'reasoning_budget'>;
 export type Thread = {
+  canvasCopies?: Record<string,string>;
   thinking?: Record<string,{revision:string;value:BranchThinking}>;
   pagedSettings?: boolean;
   pagedBodies?: boolean;

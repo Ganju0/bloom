@@ -57,14 +57,15 @@ function mergeLook(base, ...layers) {
   return out;
 }
 
-export function surfaceStyle(theme, id, editing = false) {
+export function surfaceStyle(theme, id, editing = false, tone = '#1d1d1d') {
   const popup = id === 'popup';
   const window = !['composer', 'taskbar', 'popup'].includes(id);
   const overrides = theme.surfaces?.[id];
   const base = window ? theme.surfaces?.windows : null;
   if (!editing && !overrides && !base) return undefined;
   return {
-    color: (popup ? theme.popup : theme.surface) || '#191b25',
+    // Moving just the blur or opacity slider keeps following the room.
+    color: (popup ? theme.popup : theme.surface) || tone,
     opacity: Math.max(82, popup ? theme.popOpacity : theme.menuOpacity),
     blur: popup ? theme.popBlur : theme.menuBlur,
     ...base, ...overrides,
@@ -91,8 +92,8 @@ export function readableSurface(color, opacity) {
   return '#' + rgb.map(c => Math.floor(c * lo).toString(16).padStart(2, '0')).join('');
 }
 
-export function surfaceVars(theme, id, prefix = '') {
-  const style = surfaceStyle(theme, id);
+export function surfaceVars(theme, id, prefix = '', tone) {
+  const style = surfaceStyle(theme, id, false, tone);
   if (!style) return undefined;
   return {
     ['--' + prefix + 'base']: readableSurface(style.color, style.opacity),

@@ -7,6 +7,7 @@ import { EditPanel } from './vault-edit';
 import { VaultFrame } from './canvas';
 import { Btn, Icon, pushEscapeLayer } from './ui';
 import type { PromptProfile } from './inspector';
+import './app-desktop.css';
 
 type Props = TaskProps & {
   app: VaultLauncher;
@@ -24,6 +25,8 @@ type Props = TaskProps & {
   profile: PromptProfile;
   fullscreen: boolean;
   setFullscreen: (open: boolean) => void;
+  desktop: boolean;
+  onUseDesktop: () => void;
   menuOpen: boolean;
   setMenuOpen: (open: boolean) => void;
   onAlertChange?: (alert: boolean) => void;
@@ -54,7 +57,7 @@ export function StandaloneApp(props: Props) {
       .finally(() => setReloadKey((k) => k + 1));
   }, [props.sync]);
   return (
-    <div className="standaloneHtml">
+    <div className="standaloneHtml" data-desktop={props.desktop || undefined}>
       {props.paused && (
         <div className="vaultChat vaultChatOverlay">
           <small>Chat sharing paused in Settings → Apps</small>
@@ -97,6 +100,7 @@ function ChatBar({
   inbox,
   fullscreen,
   setFullscreen,
+  onUseDesktop,
   menuOpen,
   setMenuOpen,
   onAlertChange,
@@ -882,6 +886,20 @@ function ChatBar({
             <Icon name={fullscreen ? 'Minimize2' : 'Maximize'} size={14} />
             <span>{fullscreen ? 'Exit full screen' : 'Full screen'}</span>
           </button>
+          {!paused && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vaultMenuItem"
+              onClick={() => {
+                setMenuOpen(false);
+                onUseDesktop();
+              }}
+            >
+              <Icon name="Monitor" size={14} />
+              <span>Use as desktop</span>
+            </button>
+          )}
           {app.shared && (
             <small className="vaultSharedBadge">
               Shared{homeRoomName ? ` · from ${homeRoomName}` : ''}

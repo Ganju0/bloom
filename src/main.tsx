@@ -62,7 +62,7 @@ import { PiAgent } from './pi-agent';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
 import { SceneDialogue } from './scene-dialogue';
-import { CanvasFullscreenControls } from './canvas';
+import { CanvasFullscreenControls, canvasOnPath, flushSelections } from './canvas';
 import { ModelLineup, type Placement, type PresentationMode } from './presentation';
 import { Badge, Btn, Icon, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
@@ -224,6 +224,19 @@ function Bloom() {
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
   const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
     [`vault-${app.id}` as AppId, app])), [room?.vaultApps]);
+  // This is a local placement, independent of the room wallpaper and the app's saved data.
+  const [desktopApps, setDesktopApps] = usePref<Record<string, AppId>>('b.desktopApps', {});
+  const selectedDesktop = room && desktopApps[room.id];
+  const desktopApp = selectedDesktop && vault.has(selectedDesktop) ? selectedDesktop : undefined;
+  useEffect(() => {
+    if (room && selectedDesktop && !desktopApp) {
+      setDesktopApps(prev => {
+        const next = { ...prev };
+        delete next[room.id];
+        return next;
+      });
+    }
+  }, [room?.id, selectedDesktop, desktopApp]);
   const ids: AppId[] = [...builtinIds, ...vault.keys()];
   const installed = (id: AppId) =>
     builtinIds.includes(id as keyof typeof builtins) || vault.has(id) || isCanvasWindowId(id);
@@ -242,13 +255,9 @@ function Bloom() {
     }
     if (origin) {
       const live = threads[origin.chatId];
-      if (
-        live &&
-        (!origin.leaf || live.chat.leaf === origin.leaf) &&
-        hasHydratedTurn(live)
-      ) {
-        return live;
-      }
+      // Keep the window in its original chat. Within that chat use the
+      // selected path, including a fork of this exact document.
+      if (live) return live;
       if (hasHydratedTurn(snap)) return snap;
     }
     if (hasHydratedTurn(splitThread)) return splitThread;
@@ -269,19 +278,26 @@ function Bloom() {
       const turnId = canvasTurnFromWindowId(id);
       const origin = canvasOriginMeta[id];
       const originThread = resolveCanvasThread(id, turnId);
-      const originHit = originThread?.turns.find((x) => x.id === turnId);
+      const originHit = originThread && canvasOnPath(originThread,turnId);
       if (originHit) return titleOfHtml(originHit.content, origin?.title || 'Canvas');
       if (origin?.title) return origin.title;
       return 'Canvas';
     }
     return builtins[id as keyof typeof builtins][0];
   };
-  const wins = allWindows.filter(w => installed(w.id) && (!isCanvasWindowId(w.id) ||
+  const installedWindows = allWindows.filter(w => installed(w.id) && (!isCanvasWindowId(w.id) ||
     !canvasOriginMeta[w.id]?.chatId || data?.chats.some(c=>c.id===canvasOriginMeta[w.id].chatId)));
   useEffect(() => {
-    if (room && wins.length !== allWindows.length)
-      windows(wins);
+    if (room && installedWindows.length !== allWindows.length)
+      windows(installedWindows);
   }, [vault, allWindows, data?.chats]);
+  // Keep the same keyed Window mounted. Its ordinary rectangle remains available
+  // for restore, with a slot for phones that don't load a desktop arrangement.
+  const wins = desktopApp
+    ? installedWindows.map(w => w.id === desktopApp ? { ...w, hidden: true, fullscreen: false } : w)
+    : installedWindows;
+  if (desktopApp && !wins.some(w => w.id === desktopApp))
+    wins.push({ id: desktopApp, hidden: true, rect: { x: 20, y: 20, w: 640, h: 540 } });
   useEffect(() => {
     for (const w of wins) {
       if (!isCanvasWindowId(w.id)) continue;
@@ -671,6 +687,13 @@ function Bloom() {
     if (scope === 'room') return r ? store.rooms?.[r] || null : null;
     return c ? store.chats?.[c] || null : null;
   };
+  // A fast follow-up edit may land after the previous response but before
+  // React commits setData. Keep the acknowledged revision through that gap.
+  useLayoutEffect(() => {
+    for (const key of appearRev.current.keys()) {
+      if (!appearPending.current.get(key) && !optimisticAppear[key]) appearRev.current.delete(key);
+    }
+  }, [optimisticAppear]);
   const saveScopedAppearance = (
     scope: DesktopScope,
     patch: { look?: Record<string, unknown>; theme?: Partial<Chrome> },
@@ -683,7 +706,7 @@ function Bloom() {
     const serverEntry = serverEntryFor(scope, targetRoomId, targetChatId);
     // The first room edit migrates any device-only appearance. Keep the local
     // fallback for failed saves and Undo. Explicit Reset clears both copies.
-    if (scope === 'room' && !serverEntry && !appearPending.current.get(key)) {
+    if (scope === 'room' && !serverEntry && !appearPending.current.get(key) && !appearRev.current.has(key)) {
       patch = mergeOpt({ look: looks[appearanceKey], theme: surfaces[targetRoomId] }, patch);
     }
     setOptimisticAppear((prev) => ({
@@ -737,7 +760,6 @@ function Bloom() {
           const remaining = (appearPending.current.get(key) || 1) - 1;
           appearPending.current.set(key, Math.max(0, remaining));
           if (remaining <= 0) {
-            appearRev.current.delete(key);
             setOptimisticAppear((prev) => {
               if (!(key in prev)) return prev;
               const next = { ...prev };
@@ -975,8 +997,9 @@ function Bloom() {
   visibleApps.current = mobile
     ? active
       ? [active.id]
-      : []
+      : desktopApp ? [desktopApp] : []
     : wins.filter((w) => !w.hidden).map((w) => w.id);
+  if (!mobile && desktopApp) visibleApps.current.push(desktopApp);
   const floating = !!desktop.frames[0] && !other;
   const reserved = chatOpen && !(chatMode==='compact' && !other) && !floating;
   const right = reserved ? width + 24 + (other ? 376 : 0) : 0;
@@ -1278,6 +1301,7 @@ function Bloom() {
       const originInvalidation = localCursorInvalidationRef.current;
       const originSeq = localCursor ? ++localCursorNextSeqRef.current : 0;
       const originChatId = originSplit;
+      if (type === 'branch' || type === 'select') await flushSelections((input as {chat?:string}).chat);
       const preview = secondary ? secondPreview : firstPreview;
       const selectionGuard = type === 'select' && preview.thread && preview.thread.chat.id === (input as {chat?:string}).chat
         ? { ...selection(preview.thread), branchOrigin: preview.origin } : {};
@@ -1604,7 +1628,25 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
+  const placeDesktop = (key?: AppId) => {
+    setDesktopApps(prev => {
+      const next = { ...prev };
+      if (key) next[room.id] = key;
+      else delete next[room.id];
+      return next;
+    });
+    if (!key) return;
+    // Replacing a desktop minimizes the old one, retaining its live iframe.
+    windows(wins.map(w => w.id === key ? { ...w, hidden: true, fullscreen: false }
+      : mobile ? { ...w, hidden: true } : w));
+    if (mobile) {
+      mobileReturnToChat.current = null;
+      setSheetHeight(null);
+      setSheet('peek');
+    }
+  };
   const focusWindow = (key: AppId) => {
+    if (key === desktopApp) return open(key);
     if (!mobile) { desktopAppFocused.current = true; setFront(false); }
     if (mobile) {
       if (sheet !== 'peek') {
@@ -1621,6 +1663,7 @@ function Bloom() {
     });
   };
   const close = (key: AppId) => {
+    if (key === desktopApp) placeDesktop();
     if (key === 'models' && !canLeaveModels()) return;
     if ((key === 'notes' || key === 'files') && !canLeaveEditor(key)) return;
     if (key === 'lorebooks' && !canLeaveBooks()) return;
@@ -1684,16 +1727,20 @@ function Bloom() {
     }
     popup('');
     const [name, selected] = value.split(':');
-    const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
+    const originThread = !mobile && source === 'second' && other
+      ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
+      : thread;
+    const canvasId = name === 'canvas' && selected && !mobile;
+    // A fork already displayed in its original window should focus it.
+    const existingCanvas = canvasId && installedWindows.find(w=>isCanvasWindowId(w.id) &&
+      canvasOnPath(originThread,canvasTurnFromWindowId(w.id))?.id===selected);
+    const key = (existingCanvas ? existingCanvas.id : canvasId ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
+    if (key === desktopApp) placeDesktop();
     if (!mobile) { desktopAppFocused.current = true; setFront(false); }
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (isCanvasWindowId(key) && selected) {
-      const originThread =
-        !mobile && source === 'second' && other
-          ? (splitLeaf && splitThread ? splitThread : otherThread) || thread
-          : thread;
       const hit = originThread?.turns.find((x) => x.id === selected);
       setCanvasOriginMeta((prev) => ({
         ...prev,
@@ -1871,6 +1918,7 @@ function Bloom() {
     if (draft) drafts.begin(key, draft);
     try {
       alert('');
+      await flushSelections(chat.id);
       const response = await api<{leaf?: string; parent?: string; comparison?: string}>(type, {
         ...input, chat: chat.id, ...selection(t), branchOrigin, includeTarget: true,
         ...(draft && {
@@ -1943,6 +1991,8 @@ function Bloom() {
         canFollow={boundChat ? !!boundChat.leaf : thread.turns.some(t=>t.id===thread.chat.leaf && !!t.parent && t.role==='assistant')}
         fullscreen={!!win?.fullscreen}
         setFullscreen={v=>patch(key,{fullscreen:v})}
+        desktop={desktopApp===key}
+        onUseDesktop={()=>placeDesktop(key)}
         menuOpen={!!appMenus[key]}
         setMenuOpen={v=>setAppMenus(prev=>({...prev,[key]:v}))}
         onAlertChange={v=>setAppAlerts(prev=>prev[key]===v?prev:{...prev,[key]:v})}
@@ -1953,16 +2003,18 @@ function Bloom() {
     if (key !== 'appearance' && isCanvasWindowId(key)) {
       const turnId = canvasTurnFromWindowId(key);
       const pinnedThread = resolveCanvasThread(key, turnId) || threads[id];
+      const activeCanvas = canvasOnPath(pinnedThread,turnId);
       return (
         <Canvas
           key={key}
           roomId={room.id}
-          selected={turnId}
+          selected={activeCanvas?.id || turnId}
           pinned
           onFullscreen={()=>patch(key,{fullscreen:true})}
           menuOpen={!!appMenus[key]}
           libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
           thread={pinnedThread}
+          readOnly={pinnedThread.chat.leaf!==threads[pinnedThread.chat.id]?.chat.leaf}
           character={room.card.name}
           act={act}
           profile={requestProfile}
@@ -2084,6 +2136,7 @@ function Bloom() {
         );
       case 'canvas':
         return <Canvas roomId={room.id} selected={canvas} onFullscreen={()=>patch('canvas',{fullscreen:true})}
+          readOnly={canvasThread.chat.leaf!==threads[canvasThread.chat.id]?.chat.leaf}
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={profileFor(canvasThread)} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
@@ -2759,11 +2812,13 @@ function Bloom() {
       },
     });
   };
-  const barStyle = surfaceVars(theme, 'taskbar') as CSSProperties | undefined;
+  const surface = (id: string, prefix = '') =>
+    surfaceVars(theme, id, prefix, glass.vars['--glass-tone']) as CSSProperties | undefined;
+  const barStyle = surface('taskbar');
   const vars = {
     ...glass.vars,
-    ...surfaceVars(theme, 'composer', 'composer-'),
-    ...surfaceVars(theme, 'popup', 'popup-'),
+    ...surface('composer', 'composer-'),
+    ...surface('popup', 'popup-'),
     fontFamily: roomFont || prefs.font + ', system-ui,sans-serif',
     ...(fromBloom && {
       '--bg': glass.neutralize(original.palette.bg, 72),
@@ -2812,6 +2867,7 @@ function Bloom() {
       style={vars}
       className={'bloomB ' + (mobile ? 'phone' : 'desktop')}
       data-chat-front={front || undefined}
+      data-desktop-app={desktopApp}
       data-scene-dialogue={!!sceneOwner || undefined}
       data-dock={offsetX ? 'left' : floating ? 'float' : 'right'}
       data-split={!!other||undefined}
@@ -2822,7 +2878,9 @@ function Bloom() {
       data-sheet={mobile ? sheet : undefined}
       onPointerDownCapture={(e) => {
         if (mobile) return;
-        const pane = (e.target as Element).closest('.window, .chat');
+        const target = e.target as Element;
+        if (desktopApp && target.closest('.standaloneHtml[data-desktop]')) return;
+        const pane = target.closest('.window, .chat');
         if (pane) {
           desktopAppFocused.current = pane.classList.contains('window');
           setFront(!desktopAppFocused.current);
@@ -2856,6 +2914,7 @@ function Bloom() {
       {look.scene && (
         <div className="atmosphere" data-scene={look.scene} aria-hidden="true" />
       )}
+      <div className="appDeck" style={{ '--chat-layer': wins.length + 2 } as CSSProperties}>
       {data.reactions?.some(r=>r.room===rid && r.enabled) && <RoomStage key={rid}
         clips={data.reactions.filter(r=>r.room===rid)} thread={thread} reduced={prefs.reduced}
         writing={data.jobs.some(j=>j.chat===thread.chat.id && j.status==='running')}/>}
@@ -2873,7 +2932,7 @@ function Bloom() {
           }}
         />
       )}
-      {(mobile ? !active : look.icons) && (
+      {!desktopApp && (mobile ? !active : look.icons) && (
         <div
           className="homegrid"
           aria-label="Home apps"
@@ -2898,13 +2957,17 @@ function Bloom() {
             title={appTitle(w.id)}
             mark={vault.get(w.id)?.linkIcon}
             themeColor={vault.get(w.id)?.themeColor}
-            surface={surfaceVars(theme, isCanvasWindowId(w.id) ? 'canvas' : w.id) as CSSProperties}
-            win={mobile && w !== active ? { ...w, hidden: true } : w}
+            surface={surface(isCanvasWindowId(w.id) ? 'canvas' : w.id)}
+            win={w.id === desktopApp ? {
+              ...w, hidden: mobile && !!active, maximized: false,
+              rect: { x: 0, y: 0, w: wide, h: innerHeight },
+            } : mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
             offsetX={offsetX}
             mobile={mobile}
-            zIndex={wins.indexOf(w) + 1}
+            zIndex={w.id === desktopApp ? 0 : wins.indexOf(w) + (desktopApp ? 2 : 1)}
             focus={() => {
+              if (w.id === desktopApp) return;
               if (w !== wins.at(-1)) windows((prev) => [...prev.filter((v) => v.id !== w.id), w]);
             }}
             close={() => {
@@ -2940,6 +3003,7 @@ function Bloom() {
           </Window>
         ))}
       </div>
+      </div>
       {mobile ? (
         <nav className="mobile" style={barStyle}>
           <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')}>Recents</Btn>
@@ -2951,7 +3015,7 @@ function Bloom() {
               windows(wins.map((w) => ({ ...w, hidden: true })));
               setSheetHeight(null);
               setSheet('peek');
-              popup('');
+              popup(desktopApp && pop !== 'home' ? 'home' : '');
             }}
           >Home</Btn>
           <Btn
@@ -2967,6 +3031,8 @@ function Bloom() {
           <Btn label="Ask assistant (Alt+K)" icon="Sparkles" cls="popupAssistantTrigger" active={askOpen} run={()=>setAskOpen(v=>!v)}>Ask</Btn>
           {busy ? stop : active && (sheet==='peek' || sheet==='half')
             ? <Btn label="Close app" icon="SquareX" run={()=>close(active.id)}>Close</Btn>
+            : desktopApp && !active && (sheet==='peek' || sheet==='compact')
+              ? <Btn label="Return to window" icon="AppWindow" run={()=>open(desktopApp)}>Window</Btn>
             : sheet==='peek'
               ? <Btn label="Wallpaper" icon="Image" run={()=>open('wallpaper')}>Wallpaper</Btn>
               : <Btn label="Settings" icon="Settings" run={()=>open('settings')}>Settings</Btn>}
@@ -2985,18 +3051,20 @@ function Bloom() {
           <div className="pins">
             {Array.from(
               new Set([
+                ...(desktopApp ? [desktopApp] : []),
                 ...pins.filter((k) => installed(k) && !hidden.includes(k)),
                 ...wins.map((w) => w.id),
               ]),
             ).map((key) => {
               const win = wins.find((w) => w.id === key);
+              const label = key === desktopApp ? 'Return ' + appTitle(key) + ' to window' : appTitle(key);
               return (
                 <button
                   key={key}
-                  title={appTitle(key)}
-                  aria-label={appTitle(key)}
+                  title={label}
+                  aria-label={label}
                   className={win ? 'running' : ''}
-                  aria-pressed={!!win && !win.hidden}
+                  aria-pressed={key === desktopApp || (!!win && !win.hidden)}
                   draggable={pins.includes(key)}
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', key)}
                   onDragOver={(e) => e.preventDefault()}
@@ -3016,8 +3084,10 @@ function Bloom() {
                       : open(key)
                   }
                 >
-                  <Badge id={key} mark={vault.get(key)?.linkIcon} title={appTitle(key)} />
-                  <span className="bAppTitle">{appTitle(key)}</span>
+                  {key === desktopApp
+                    ? <Icon name="AppWindow" />
+                    : <Badge id={key} mark={vault.get(key)?.linkIcon} title={appTitle(key)} />}
+                  <span className="bAppTitle">{key === desktopApp ? 'To window' : appTitle(key)}</span>
                 </button>
               );
             })}
@@ -3040,6 +3110,11 @@ function Bloom() {
           <span className="bBuild">Bloom B</span>
           <TaskbarClock />
         </nav>
+      )}
+      {mobile && desktopApp && pop === 'home' && (
+        <Pop title="Home" close={() => popup('')} position="launcher" className="bLauncher">
+          {grid(false)}
+        </Pop>
       )}
       {pop === 'apps' && (
         <Pop title={mobile ? 'Recents' : 'Apps'} close={() => popup('')} position="launcher" className="bLauncher">
@@ -3094,7 +3169,7 @@ function Bloom() {
                 <div className="row" key={w.id}>
                   <button className="line" onClick={() => { popup(''); focusWindow(w.id); }}>
                     <Badge id={w.id} mark={vault.get(w.id)?.linkIcon} title={appTitle(w.id)} />
-                    {appTitle(w.id)}
+                    {appTitle(w.id)}{w.id === desktopApp && ' · Return to window'}
                   </button>
                   <Btn icon="X" label={'Quit ' + appTitle(w.id)} run={() => close(w.id)} />
                 </div>

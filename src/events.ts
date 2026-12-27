@@ -114,6 +114,10 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
       if (e.lastEventId) lastId = e.lastEventId;
       const { chat, event, patch } = JSON.parse(e.data);
       if (event === 'ping') return;
+      if (event === 'canvas-selection') {
+        window.dispatchEvent(new CustomEvent('bloom-canvas-selection',{detail:patch}));
+        return;
+      }
       if (event === 'append') {
         // Never invent missing text after waking or replacing a connection.
         if (!preceding || preceding.id !== patch.base || preceding.chat !== chat) return recover();

@@ -2,6 +2,8 @@ import { createPortal } from 'react-dom';
 import { useLayoutEffect, useEffect, useRef, useState, type ReactNode } from 'react';
 import { appList, type AppId } from './api';
 import { isPhoneViewport } from './viewport';
+import { resizeRect, trackDrag, type ResizeEdge } from './window-drag';
+import './window-drag.css';
 
 const escapeStack: (() => void)[] = [];
 
@@ -216,6 +218,16 @@ export function Pop({
 }
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect; maximized?: boolean; fullscreen?: boolean };
+export function WindowEdges({ drag, chat = false }: {
+  drag: (e: React.PointerEvent, edge: ResizeEdge) => void;
+  chat?: boolean;
+}) {
+  return (['l', 'r', 't', 'b', 'tl', 'tr', 'bl', 'br'] as const).map(edge =>
+    <div key={edge} className={(chat ? 'chatEdge ' : '') + 'edge ' + edge}
+      onPointerDown={e => drag(e, edge)}/>
+  );
+}
+
 export function Window({
   win,
   mark,
@@ -252,49 +264,32 @@ export function Window({
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
   const workspace = () => ({ x: 6, y: 6, w: Math.max(280, wide - 12), h: window.innerHeight - 66 });
-  function drag(e: React.PointerEvent, edge = '') {
-    if (mobile || e.button !== 0 || (e.target as Element).closest('button')) return;
+  function drag(e: React.PointerEvent, edge?: ResizeEdge) {
+    if (mobile || !e.isPrimary || e.button !== 0 || (e.target as Element).closest('button')) return;
     e.preventDefault();
-    const start = frame.current!.getBoundingClientRect();
-    const a = workspace();
+    const box = frame.current!.getBoundingClientRect();
+    const start = { x: box.x - offsetX, y: box.y, w: box.width, h: box.height };
+    const bounds = { x: 0, y: 0, w: wide, h: innerHeight - 54 };
+    const area = workspace();
     let snap: Rect | null = null;
-    const move = (ev: PointerEvent) => {
-      const dx = ev.clientX - e.clientX,
-        dy = ev.clientY - e.clientY;
-      let { x, y, width: w, height: h } = start;
-      x -= offsetX;
-      if (!edge) {
-        x = Math.max(0, Math.min(wide - w, x + dx));
-        y = Math.max(0, Math.min(innerHeight - 98, y + dy));
-        snap =
-          ev.clientY < 14
-            ? a
-            : ev.clientX < 14
-              ? { ...a, w: Math.floor(a.w / 2) - 3 }
-              : ev.clientX > innerWidth - 14
-                ? { ...a, x: a.x + Math.ceil(a.w / 2) + 3, w: Math.floor(a.w / 2) - 3 }
-                : null;
-        setZone(snap);
-      } else {
-        if (edge.includes('l')) {
-          x = Math.max(0, Math.min(x + w - 320, x + dx));
-          w = start.right - offsetX - x;
-        }
-        if (edge.includes('r')) w = Math.min(wide - x, Math.max(320, w + dx));
-        if (edge.includes('b')) h = Math.min(innerHeight - 54 - y, Math.max(220, h + dy));
+    trackDrag(e, ev => {
+      const dx = ev.clientX - e.clientX, dy = ev.clientY - e.clientY;
+      if (edge) {
+        patch({ rect: resizeRect(start, edge, dx, dy, bounds, 320, 220), restore: undefined, maximized: undefined });
+        return;
       }
-      patch({ rect: { x, y, w, h }, restore: undefined, maximized: undefined });
-    };
-    const end = () => {
-      if (snap) patch({ rect: snap, restore: win.restore || win.rect, maximized: snap === a });
+      const x = Math.max(0, Math.min(wide - start.w, start.x + dx));
+      const y = Math.max(0, Math.min(bounds.h - start.h, start.y + dy));
+      snap = ev.clientY < 14 ? area
+        : ev.clientX < 14 ? { ...area, w: Math.floor(area.w / 2) - 3 }
+        : ev.clientX > innerWidth - 14 ? { ...area, x: area.x + Math.ceil(area.w / 2) + 3, w: Math.floor(area.w / 2) - 3 }
+        : null;
+      setZone(snap);
+      patch({ rect: { ...start, x, y }, restore: undefined, maximized: undefined });
+    }, release => {
+      if (release && snap) patch({ rect: snap, restore: win.restore || win.rect, maximized: snap === area });
       setZone(null);
-      window.removeEventListener('pointermove', move);
-      window.removeEventListener('pointerup', end);
-      window.removeEventListener('pointercancel', end);
-    };
-    window.addEventListener('pointermove', move);
-    window.addEventListener('pointerup', end);
-    window.addEventListener('pointercancel', end);
+    });
   }
   // Maximize follows the available area as chat moves. Tiled windows
   // also have a restore rectangle but keep their own geometry.
@@ -353,10 +348,7 @@ export function Window({
           <Btn label={'Close ' + title} icon="X" cls="danger" run={close} />
         </header>
         <div className="interior">{children}</div>
-        {!mobile &&
-          ['l', 'r', 'b', 'bl', 'br'].map((k) => (
-            <div key={k} className={'edge ' + k} onPointerDown={(e) => drag(e, k)} />
-          ))}
+        {!mobile && <WindowEdges drag={drag}/>}
       </section>
     </>
   );

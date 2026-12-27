@@ -9,7 +9,84 @@ const PNG_BLUE = Buffer.from(
   'base64',
 );
 
+function glassContrast([r, g, b, a], text) {
+  // Bound the worst case by compositing the glass over white art.
+  const luminance = rgb => rgb.slice(0, 3).reduce((sum, value, index) => {
+    const c = value / 255;
+    return sum + [0.2126, 0.7152, 0.0722][index] *
+      (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  const background = [r, g, b].map(c => (c * a / 255) + (255 - a));
+  return (luminance(text) + 0.05) / (luminance(background) + 0.05);
+}
+
+// Use the same landscape in two hues to catch a fixed base color underneath
+// the automatic accent on the transcript, taskbar, Dialogue, and app windows.
+async function checkRoomColors(page, shot) {
+  const click = name => page.getByRole('button', { name, exact: true }).first().click();
+  const surface = (selector, key = 'backgroundColor') => page.locator(selector).first().evaluate((el, key) => {
+    const ctx = document.createElement('canvas').getContext('2d');
+    ctx.fillStyle = getComputedStyle(el)[key];
+    ctx.fillRect(0, 0, 1, 1);
+    return [...ctx.getImageData(0, 0, 1, 1).data];
+  }, key);
+  const observations = [];
+  for (const [name, hue] of [['forest', 152], ['dusk', 25]]) {
+    const color = amount => 'hsl(' + hue + ',52%,' + amount + '%)';
+    await page.route('**/api/art?*', route => route.fulfill({
+      contentType: 'image/svg+xml',
+      body: `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="840">
+        <linearGradient id="sky" x2="0" y2="1"><stop stop-color="${color(35)}"/><stop offset=".62" stop-color="${color(80)}"/></linearGradient>
+        <rect width="1280" height="840" fill="url(#sky)"/>
+        <circle cx="727" cy="335" r="84" fill="#fffde8"/>
+        <path fill="${color(31)}" d="M0 500L300 248L516 430L620 386L760 468L945 330L1280 502V840H0Z"/>
+        <path fill="${color(19)}" d="M0 418Q200 350 630 600L970 510L1280 300V840H0Z"/>
+        <path fill="${color(10)}" d="M0 464Q820 615 1280 800V840H0Z"/>
+      </svg>`,
+    }));
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/');
+    await page.waitForFunction(() => {
+      const pigment = document.querySelector('main')?.style.getPropertyValue('--pigment');
+      return pigment && pigment !== '#aab8d4';
+    });
+    if (await page.locator('.chat.peek').isVisible()) await click('Chat');
+    await page.locator('.chat.full .composer textarea').waitFor();
+    await shot('glass-' + name + '-390');
+    const article = await surface('.chat article.card');
+    const nav = await surface('nav.mobile');
+    assert.ok(glassContrast(article, await surface('.chat article.card .prose', 'color')) >= 4.5,
+      name + ' message contrast on white artwork');
+    assert.ok(glassContrast(nav, await surface('nav.mobile [aria-pressed=true]', 'color')) >= 4.5,
+      name + ' taskbar contrast on white artwork');
+    await click('Chat layout');
+    await click('Dialogue');
+    await page.locator('.chat.compact').waitFor();
+    const dialogue = await page.locator('.chat.compact').evaluate(el => getComputedStyle(el).backgroundImage);
+    await shot('dialogue-' + name + '-390');
+    await click('Full chat');
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('nav.taskbar').waitFor();
+    await click('Notes');
+    await page.getByLabel('Note text').fill('Listen for the ferry at sunrise.');
+    await shot('glass-' + name + '-1280');
+    observations.push({ name, article, nav, dialogue, notes: await surface('.window[data-surface=notes]') });
+    await click('Close Notes');
+    await page.unroute('**/api/art?*');
+    // Leave the desktop before changing the viewport to start the next phone session.
+    await page.goto('about:blank');
+  }
+  for (const { name, article, nav, notes } of observations) {
+    for (const [key, [r, g, b, a]] of Object.entries({ article, nav, notes })) {
+      const separation = name === 'forest' ? g - Math.max(r, b) : r - Math.max(g, b);
+      assert.ok(a > 0 && separation >= 6, name + ' must tint ' + key + ' ' + [r, g, b, a]);
+    }
+  }
+  assert.notEqual(observations[0].dialogue, observations[1].dialogue, 'Dialogue gradient must use the current room');
+}
+
 export async function checkDesktopAppearance(page, core, shot, waitForPage) {
+  await checkRoomColors(page, shot);
   const room = core.state().rooms[0];
   const chat1 = core.state().chats.find((c) => c.room === room.id);
   const { chat: chat2Id } = await core.action('new', { room: room.id });
@@ -68,6 +145,29 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   );
   assert.equal(overflowTheme320, false, 'Theme with scope selector must not overflow at 320px');
 
+  // Do not pause between optimistic edits. The next change must pick up the
+  // acknowledged revision even while React is committing the previous one.
+  const writes = [];
+  const onWrite = response => {
+    if (response.url().endsWith('/api/desktopAppearance')) writes.push(response.status());
+  };
+  page.on('response', onWrite);
+  const controls = page.locator('.surfaceControls');
+  await controls.getByLabel('Style', { exact: true }).selectOption('taskbar');
+  const automatic = await page.locator('main').evaluate(el => el.style.getPropertyValue('--glass-tone'));
+  const swatch = controls.locator('input[type=color]');
+  assert.equal(await swatch.inputValue(), automatic);
+  await controls.getByLabel('Blur', { exact: true }).fill('3');
+  const waitForBar = color => page.waitForFunction(color =>
+    document.querySelector('nav.mobile')?.style.getPropertyValue('--base') === color, color);
+  await waitForBar(automatic);
+  for (const color of ['#002240', '#123443', '#362019']) {
+    await swatch.fill(color);
+    await waitForBar(color);
+  }
+  await controls.getByRole('button', { name: 'Reset this style' }).click();
+  await waitForBar('');
+
   await page.getByRole('button', { name: 'Catppuccin', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#1e1e2e',
@@ -93,6 +193,8 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   });
 
   const roomStyle = await readStyle();
+  page.off('response', onWrite);
+  assert.ok(writes.length && writes.every(status => status === 200), 'Failed a rapid style edit ' + writes);
   assert.equal(roomStyle.menuBg, '#1e1e2e');
   assert.match(roomStyle.wallpaper, /\/api\/background\?id=/);
   assert.doesNotMatch(roomStyle.wallpaper, /scope=chat/);

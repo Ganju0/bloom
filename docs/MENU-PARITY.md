@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**27 December · Bloom B** · Chat → Window enables eight resize handles. Docked Chat keeps its divider. Installed HTML → App menu → Use as desktop leaves native Dialogue available. Choose To window on desktop or Window on phone to return. In a chat Canvas, expand the selection line to inspect or clear it. Project Plan → Document → Try Bloom B has examples.
+
 **Bloom B · 27 December** · Use the presentation button in the chat header to change between Chat, Studio and Dialogue. Keep the model picker beside the draft, make comparison and sampling directly accessible from Studio, and keep advanced message controls behind the message menu. Keep the full history available from Chats.
 
 **Canvas** · On desktop open the Canvas menu in the title bar and choose Fullscreen HTML. On a phone choose Open in Canvas app, then Fullscreen HTML. Expand canvas still enlarges the inline phone document. Installed apps use App menu → Full screen. The speech bubble opens Dialogue in each full-screen view. Close Dialogue to return to the same running document.

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkWindowDrag } from './window-drag.mjs';
 
 export async function checkBloomB(page, core, story, requests, shot) {
   const { id: chat, room } = core.state().chats[0];
@@ -8,6 +9,7 @@ export async function checkBloomB(page, core, story, requests, shot) {
   const { connection, model } = await core.action('connect', { name:'Local', url:'https://sample.invalid/v1' });
   await core.action('saveCustomModel', { name:'Night watch', connection, model, tuning:{ temperature:0.65 } });
   await page.addInitScript(({ chat, room, other, model }) => {
+    if (window.top !== window) return;
     const prefs = {room, active:{[room]:chat}, tabs:{[room]:[chat,other]}, model};
     for (const [key,value] of Object.entries(prefs)) {
       if (!localStorage.getItem('bloom-a.'+key)) localStorage.setItem('bloom-a.'+key, JSON.stringify(value));
@@ -147,4 +149,6 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await mode('Studio');
   assert.equal(await pane.getByRole('button',{name:'Send to 2',exact:true}).count(),1);
   assert.equal(requests.length,3);
+  await mode('Chat');
+  await checkWindowDrag(page,pane,mode,shot);
 }

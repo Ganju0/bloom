@@ -546,7 +546,8 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run('INSERT INTO display_values SELECT ?,document FROM display_values WHERE turn=?',id,turn.id);
     run('INSERT INTO games(turn,state) SELECT ?,state FROM games WHERE turn=?', id, turn.id);
     canvas.copySaveHistory(turn.id, chat.id, id);
-      canvas.copyBranchSavesForTurn(turn.id, chat.id, id);
+    canvas.copyBranchSavesForTurn(turn.id, chat.id, id);
+    canvas.copySelections(turn.id, id, turn.role === 'assistant' && !!extractCanvasHtml(tree.resolve(chat,turn).content));
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
     return id;
   }
@@ -750,7 +751,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     validateWallpaperAsset,
   });
   const issues = recentCanvasIssues();
-  const executeCanvas = createCanvasTool({ issues, presenter, transaction, installedApps, pathTo, one, recordCanvasRun });
+  const executeCanvas = createCanvasTool({ issues, presenter, transaction, installedApps, pathTo, one, recordCanvasRun, canvas });
   const executePi = createPiTool({ toolOptions, installedApps, getRoom, all, recordCanvasRun, piAgent });
   const executeStudio = createStudioTool({
     run, transaction, history, edits, installedApps, media, validateWallpaperAsset,
@@ -1078,6 +1079,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return {};
       }
       if (type === 'canvasReview') return canvas.review(chat,p);
+      if (type === 'canvasExpose') {
+        ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Canvas is paused.');
+        ensure(!live.has(chat.id), 'Wait for the reply to finish, then reload the checklist.');
+        const result=transaction(()=>canvas.expose(chat,p));
+        if (result.changed) changed(chat.id,'canvas-selection',{turn:p.turn,leaf:p.leaf});
+        return result;
+      }
       if (type === 'canvasDismiss') {
         transaction(()=>{
           canvas.dismiss(chat,p);
@@ -1263,15 +1271,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       return { turns: [], hasMore: false, nextBefore: null };
     },
-    canvas: (id) => {
+    canvas: (id, leaf = undefined) => {
       const row = one(
         'SELECT t.id,t.chat,t.content,g.state FROM turns t LEFT JOIN games g ON g.turn=t.id WHERE t.id=?',
         id,
       );
       if (!row) return;
-      const chat=getChat(row.chat);
+      let chat=getChat(row.chat);
+      if (leaf && leaf!==chat.leaf) {
+        if (!one('SELECT id FROM turns WHERE chat=? AND id=?',chat.id,leaf)) return;
+        chat=tree.context({...baseline(chat.id),leaf});
+      }
       const turn=tree.resolve(scopeFor(chat,id),row);
-      return {room:chat.room,content:turn.content,state:row.state,lastResult:onPath(chat,id)?canvas.lastResult(chat,turn):null};
+      const active=onPath(chat,id);
+      return {room:chat.room,content:turn.content,state:row.state,lastResult:active?canvas.lastResult(chat,turn):null,
+        exposed:active?canvas.selection(turn,chat.leaf):null};
     },
     canvasLibrary: (roomId, chatId) => {
       getRoom(roomId);

@@ -358,10 +358,10 @@ else ready();
         return events.subscribe(req.headers?.['last-event-id'] ?? url.searchParams.get('since'), res,
           url.searchParams.get('append') === '1');
       if (path === '/canvas') {
-        const t = core.canvas(id);
+        const t = core.canvas(id, url.searchParams.get('leaf') || undefined);
         const html = extractCanvasHtml(t?.content);
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
-        return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult)+canvasIssueBridge);
+        return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult,t.exposed)+canvasIssueBridge);
       }
       if (path === '/vault-app') {
         const roomParam = (url.searchParams.get('room') || '').trim();

@@ -183,6 +183,9 @@ async function reconnect(t, engine) {
   await phone.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted:true })));
   await restored;
   await phone.getByText('Received when the page returns',{exact:true}).waitFor();
+  // The snapshot can paint before the new leaf's IndexedDB read finishes.
+  // Check the draft as soon as the restored composer accepts input.
+  await phone.locator('.composer textarea:enabled').waitFor();
   assert.equal(await draft.inputValue(), 'Unsent on the phone');
   await button(phone,'Stop reply').tap();
   await button(laptop,'Stop reply').waitFor({state:'hidden'});

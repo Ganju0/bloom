@@ -1,0 +1,28 @@
+/* Keep the app in its keyed window. One local stacking context lets Dialogue
+   sit above it while a foreground window can still overlap a floating chat. */
+.appDeck { display: contents; }
+main.bloomB.desktop[data-desktop-app] .appDeck:not(:has(.window.fullscreen)) {
+  display: block;
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+main.bloomB.desktop[data-desktop-app] .windows { z-index: auto; }
+main.bloomB.desktop[data-desktop-app] .panes { z-index: 1; }
+main.bloomB.desktop[data-desktop-app][data-chat-front] .panes { z-index: var(--chat-layer); }
+main.bloomB[data-desktop-app] .glass.window:has(.standaloneHtml[data-desktop]) {
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+main.bloomB.desktop[data-desktop-app] .window:has(.standaloneHtml[data-desktop]),
+main.bloomB.phone[data-sheet=compact] .window:has(.standaloneHtml[data-desktop]) {
+  height: 100% !important;
+}
+main.bloomB.phone[data-sheet=full] .window:has(.standaloneHtml[data-desktop]) {
+  visibility: visible;
+}
+main.bloomB[data-desktop-app] .window:has(.standaloneHtml[data-desktop]) > :is(header, .edge) {
+  display: none;
+}

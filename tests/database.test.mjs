@@ -5,6 +5,37 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { openDatabase, schemaVersion } from '../server/database.mjs';
+import { canvasSchema } from '../server/canvas.mjs';
+
+test('v2 Canvas reviews survive the upgrade and repeated IDs work only on distinct tips',t=>{
+  const path=fixture(t);
+  const previous=openDatabase(path);
+  previous.db.exec(`
+    DROP TABLE canvas_results;
+    DROP TABLE canvas_selections;
+    DROP TABLE canvas_copies;
+    ${canvasSchema}
+    INSERT INTO rooms VALUES('r','{}',NULL);
+    INSERT INTO chats(id,room) VALUES('c','r');
+    INSERT INTO turns(id,chat) VALUES('a','c'),('b','c');
+    INSERT INTO canvas_results VALUES
+      ('1','c','a','','dice','a',NULL,'{"roll":2}','dismissed',NULL),
+      ('2','c','a','','send','a','ctx','{"roll":8}','shared','b'),
+      ('3','c','a','','done','a',NULL,'{"roll":5}','pending',NULL);
+    PRAGMA user_version=2;
+  `);
+  const query='SELECT * FROM canvas_results ORDER BY rowid';
+  const rows=previous.all(query);
+  previous.db.close();
+  const current=openDatabase(path);
+  try {
+    assert.deepEqual(current.all(query),rows);
+    const insert="INSERT INTO canvas_results VALUES(?,'c','a','','done',?,NULL,'{}','pending',NULL)";
+    assert.throws(()=>current.run(insert,'4','a'),/UNIQUE/);
+    current.run(insert,'4','b');
+    assert.deepEqual(current.all('PRAGMA foreign_key_check'),[]);
+  } finally { current.db.close(); }
+});
 
 function fixture(t) {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-upgrade-'));

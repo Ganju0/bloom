@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**27 December · Owner priority shipped in B** · Window release and resizing, automatic room colors, branch-aware checklists and one installed app behind Dialogue. Verify the tour on real phone and laptop hardware next. Studio layout and group chat changes remain deferred.
+
 **Bloom B · Implemented prototype** · Chat, Studio and Dialogue share a conversation and a composer. Each reply has its own browser draft. Comparison, chat switching, preview, recoverable drafts and in-place full screen have browser coverage. See [handoff](HANDOFF.md) for remaining physical checks. General app rewind and changes to the permission model remain outside this work.
 
 

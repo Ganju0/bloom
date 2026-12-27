@@ -2,21 +2,23 @@ import { api, type Action, type DesktopHistoryEntry, type DesktopScope, type Loo
 import { Switch, trackFill } from './menus';
 import { useEffect, useState } from 'react';
 import { CHROME_DEFAULTS, surfaceStyle, readableSurface } from './desktop-appearance.mjs';
+import { glassTone } from './glass';
 
 type SurfaceStyle = { color?: string; opacity?: number; blur?: number };
 export type Chrome = typeof CHROME_DEFAULTS & { surfaces?: Record<string, SurfaceStyle | null> };
 
 type SurfaceProps = {
+  accent: string;
   theme: Chrome;
   windows: { id: string; title: string }[];
   overrides?: Chrome['surfaces'];
   setSurface: (id: string, style: SurfaceStyle | null) => void;
 };
 
-function SurfaceControls({ theme, windows, overrides, setSurface }: SurfaceProps) {
+function SurfaceControls({ theme, accent, windows, overrides, setSurface }: SurfaceProps) {
   const [selected, select] = useState('windows');
   const target = selected.startsWith('vault-') && !windows.some(w => w.id === selected) ? 'windows' : selected;
-  const style = surfaceStyle(theme, target, true);
+  const style = surfaceStyle(theme, target, true, glassTone(accent));
   const adjusted = readableSurface(style.color, style.opacity);
   return (
     <div className="stack compact surfaceControls">
@@ -318,7 +320,6 @@ export function Theme({
   onDeleteConfig,
 }: SurfaceProps & {
   look: Look;
-  accent: string;
   update: (v: Look) => void;
   applyBoth: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
@@ -563,7 +564,7 @@ export function Theme({
           />
         </label>
       </div>
-      <SurfaceControls theme={theme} windows={windows} overrides={overrides} setSurface={setSurface} />
+      <SurfaceControls theme={theme} accent={accent} windows={windows} overrides={overrides} setSurface={setSurface} />
     </>
   );
 }

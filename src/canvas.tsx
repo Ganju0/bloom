@@ -22,6 +22,25 @@ import './canvas.css';
 
 export const htmlOf = extractCanvasHtml;
 
+// Only explicit forks share a window. Regenerating similar HTML is a new app.
+export function canvasOnPath(thread:Thread,id:string) {
+  const copies=thread.canvasCopies || {};
+  const original=copies[id] || id;
+  return branch(thread).find(t=>(copies[t.id] || t.id)===original);
+}
+
+type Exposed = Record<string,unknown> | null;
+function selectionText(value:Exposed) {
+  if(value && Object.keys(value).length===1 && Array.isArray(value.selected) &&
+    value.selected.every(item=>typeof item==='string' && item.trim() && !/[\n\r]/.test(item)))
+    return value.selected.length ? value.selected.join('\n') : 'Nothing checked';
+  return JSON.stringify(value,null,2);
+}
+const selectionWrites = new Map<string,Set<Promise<void>>>();
+export async function flushSelections(chat?:string) {
+  if (chat && selectionWrites.has(chat)) await Promise.all(selectionWrites.get(chat)!);
+}
+
 export function htmlProposal(text: string) {
   const html = htmlOf(text);
   if (!html) return;
@@ -136,6 +155,7 @@ type Props = {
   character: string;
   busy: boolean;
   installedApps?: InstalledApp[];
+  readOnly?: boolean;
 };
 type Receipt = { id: string; status: 'pending' | 'shared'; value: string };
 
@@ -150,6 +170,7 @@ export function Game({
   character,
   busy,
   installedApps,
+  readOnly,
   reloadKey = 0,
   lazy = false,
   onSaved,
@@ -163,15 +184,16 @@ export function Game({
   const [receipt, show] = useState<Receipt>();
   const sequence = useRef(0);
   const path = useMemo(() => new Set(branch(thread).map((t) => t.id)), [thread]);
-  const active = path.has(turn.id);
+  const active = !readOnly && path.has(turn.id);
   // Keep the live document when a reply is appended. Loading an earlier
   // branch or a sibling must restore its own result, even for a shared turn.
-  const [view, setView] = useState({ leaf: chat.leaf, epoch: 0 });
-  if (view.leaf !== chat.leaf)
-    setView({
-      leaf: chat.leaf,
-      epoch: view.epoch + (path.has(view.leaf) ? 0 : 1),
-    });
+  const sourceKey = [turn.id, turn.revision, reloadKey].join(':');
+  const [view, setView] = useState({ leaf: chat.leaf, mounted:chat.leaf, turns:thread.turns, sourceKey, epoch:0 });
+  if (view.leaf !== chat.leaf || view.sourceKey !== sourceKey) {
+    const appended = view.sourceKey===sourceKey && path.has(view.leaf) && !view.turns.some(t=>t.id===chat.leaf);
+    setView({leaf:chat.leaf, mounted:appended ? view.mounted : chat.leaf, turns:thread.turns,
+      sourceKey, epoch:appended ? view.epoch : view.epoch+1});
+  }
   const scope = useMemo(
     () => ({
       turn: turn.id,
@@ -182,6 +204,93 @@ export function Game({
     }),
     [turn.id, turn.revision, chat.id, chat.leaf, chat.contextId],
   );
+  const [exposed,displaySelection] = useState<Exposed>(null);
+  const [retryFrame,reloadFrame] = useState(0);
+  const [selectionError,failSelection] = useState('');
+  const [updating,showUpdating] = useState(false);
+  const documentKey = [sourceKey, view.epoch, retryFrame].join(':');
+  const selectionRef = useRef<Exposed>(null);
+  useLayoutEffect(()=>{
+    selectionRef.current = null;
+    displaySelection(null);
+    failSelection('');
+    showUpdating(false);
+  },[documentKey]);
+  const publishSelection = useCallback((value:Exposed, previous:Exposed)=>{
+    const element = frame.current;
+    const writes = selectionWrites.get(chat.id) || new Set<Promise<void>>();
+    selectionWrites.set(chat.id,writes);
+    showUpdating(true);
+    const task:Promise<void> = Promise.allSettled(writes).then(async()=>{
+      try {
+        await api('canvasExpose',{...scope,previous,value});
+        if (element === frame.current) {
+          displaySelection(value);
+          failSelection('');
+        }
+      } catch (e) {
+        if (element === frame.current) failSelection((e as Error).message);
+        throw e;
+      } finally {
+        writes.delete(task);
+        if (!writes.size) selectionWrites.delete(chat.id);
+        if (element === frame.current) showUpdating(false);
+      }
+    });
+    writes.add(task);
+    void task.catch(()=>{});
+  },[chat.id,scope]);
+  useLayoutEffect(()=>{
+    function receive(e:MessageEvent) {
+      if (!active || e.origin!=='null' || !frame.current || e.source!==frame.current.contentWindow) return;
+      const data = e.data;
+      if(data?.type==='bloom:selection-error') {
+        failSelection('That choice would exceed 4 KB. Your previous selection is intact.');
+        return;
+      }
+      if (data?.type !== 'bloom:expose' && data?.type !== 'bloom:selection-ready') return;
+      let value:Exposed;
+      try {
+        const encoded=JSON.stringify(data.value);
+        if (!encoded || new TextEncoder().encode(encoded).length>4096) throw Error();
+        value=JSON.parse(encoded);
+      } catch {failSelection('Keep the selection under 4 KB.');return;}
+      if (data.type==='bloom:selection-ready') {
+        selectionRef.current = value;
+        displaySelection(value);
+        return;
+      }
+      if (paused) { failSelection('Canvas is paused.'); return; }
+      publishSelection(value,selectionRef.current);
+      selectionRef.current=value;
+    }
+    window.addEventListener('message',receive);
+    return ()=>window.removeEventListener('message',receive);
+  },[active,publishSelection,paused]);
+
+  // Another device or a second view of this Canvas may have changed the
+  // checklist. Never replace an open document with unsaved inputs silently.
+  useEffect(()=>{
+    if(!active || paused) return;
+    let current=true;
+    async function check(event:Event) {
+      const patch=(event as CustomEvent).detail;
+      if (patch && (patch.turn!==scope.turn || patch.leaf!==scope.leaf)) return;
+      if (selectionWrites.has(scope.chat) || !frame.current) return;
+      const previous=selectionRef.current;
+      try {
+        const result=await api<{exposed?:Exposed}>('canvasReview',scope);
+        if (current && previous===selectionRef.current &&
+            JSON.stringify(previous)!==JSON.stringify(result.exposed ?? null))
+          failSelection('The selection changed in another window. Reload to see it.');
+      } catch { /* A navigation can invalidate the snapshot while checking. */ }
+    }
+    window.addEventListener('bloom-canvas-selection',check);
+    return ()=>{
+      current=false;
+      window.removeEventListener('bloom-canvas-selection',check);
+    };
+  },[scope,paused,active]);
 
   const notify = useCallback((status: 'pending' | 'shared' | 'dismissed' | 'error') => {
     // Sandboxed frames have an opaque origin. Return only the state of
@@ -300,11 +409,23 @@ export function Game({
         loading={lazy ? 'lazy' : 'eager'}
         sandbox="allow-scripts"
         ref={frame}
-        key={turn.id + ':' + (turn.revision || '') + ':' + view.epoch + ':' + reloadKey}
-        src={'/canvas?id=' + encodeURIComponent(turn.id) + (reloadKey ? '&r=' + reloadKey : '')}
+        key={documentKey}
+        src={'/canvas?id=' + encodeURIComponent(turn.id) + (view.mounted ? '&leaf='+encodeURIComponent(view.mounted) : '') + (reloadKey ? '&r=' + reloadKey : '')}
       />
+      {active && (selectionError ? <div className="row canvasExposure" role="alert">
+        <span>{selectionError}</span>
+        <button onClick={()=>{setView({...view,mounted:chat.leaf});reloadFrame(v=>v+1)}}>Reload canvas</button>
+      </div> : !paused && (exposed || updating) && <details className="canvasExposure">
+        <summary>{updating ? 'Updating selection…' : character+' can read the selection'}</summary>
+        <pre>{selectionText(exposed)}</pre>
+        <button disabled={updating} onClick={()=>{
+          publishSelection(null,selectionRef.current);
+          selectionRef.current=null;
+          frame.current?.contentWindow?.postMessage({type:'bloom:clear-selection'},'*');
+        }}>Clear shared selection</button>
+      </details>)}
       {error && <small role="alert">{error}</small>}
-      {!active && <small>Open this reply’s branch to save or share results.</small>}
+      {!active && <small>Preview only. Open this branch in Chat to save or share results.</small>}
       {active && receipt && (
         <section className="canvasResult" aria-label="Canvas result">
           {receipt.status === 'shared' ? (
@@ -616,6 +737,10 @@ export function Canvas({
 
   // Resolve current selection cleanly (quick chat canvases & room history only; saved apps run standalone)
   const resolved = useMemo(() => {
+    if (pinned) {
+      const turn = visibleChatTurns.find(t=>t.id===selected);
+      return turn ? {kind:'chat' as const,turn} : null;
+    }
     if (selection.startsWith('room:')) {
       const rest = selection.slice(5);
       const entry = roomCanvases.find((c) => `${c.chatId}:${c.turnId}` === rest);
@@ -626,11 +751,10 @@ export function Canvas({
       const turn = visibleChatTurns.find((t) => t.id === turnId);
       if (turn) return { kind: 'chat' as const, turn };
     }
-    if (pinned) return null;
     if (visibleChatTurns.length) return { kind: 'chat' as const, turn: visibleChatTurns[visibleChatTurns.length - 1] };
     if (roomCanvases.length) return { kind: 'room' as const, entry: roomCanvases[0] };
     return null;
-  }, [selection, visibleChatTurns, roomCanvases, pinned]);
+  }, [selection, selected, visibleChatTurns, roomCanvases, pinned]);
 
   const pickerValue =
     resolved?.kind === 'chat'

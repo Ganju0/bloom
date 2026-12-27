@@ -125,6 +125,15 @@ export function analyze(pixels: Uint8ClampedArray, url: string): Palette {
   return { url, tint: hslToHex(h, nextS, nextL), light };
 }
 
+// Preserve the chosen hue even for a very light or very dark accent. Limit
+// saturation and lightness separately so yellow and blue both support white
+// type. A gray swatch stays gray instead of picking up a fixed undertone.
+export function glassTone(accent: string) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(accent.slice(i, i + 2), 16));
+  const [h, s] = rgbToHsl(r, g, b);
+  return hslToHex(h, Math.min(0.5, s), 0.115);
+}
+
 // A deep custom tint can stay in the glass while controls use a lighter shade.
 function controlColor(hex: string) {
   const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -201,6 +210,8 @@ export function useGlass(
     vars: {
       '--pigment': accent,
       '--glass-color': neutralize(accent, 32),
+      '--glass-tone': glassTone(accent),
+      '--control-accent': ctrlAccent,
       '--accent': ctrlAccent,
       '--ink-on-accent': inkOnAccent(ctrlAccent),
       '--panel': look.adaptive ? panel ** 1.45 : panel,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { checkAppDesktop } from './app-desktop.mjs';
 
 const counterCanvasHtml = `<!doctype html>
 <html>
@@ -432,4 +433,5 @@ export async function checkCanvasVault(p, core, shot) {
   await transcript.getByText('The lantern glows.',{exact:true}).waitFor();
   assert.equal(requests,1);
   await shot('app-chat-recovered-320');
+  await checkAppDesktop(p, core, shot);
 }

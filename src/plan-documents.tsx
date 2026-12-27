@@ -23,8 +23,8 @@ function Report({ id, title }: { id: string; title: string }) {
       setFailed(false);
       try {
         let text;
-        if (id === 'print') {
-          const response = await fetch('/project-plan.html');
+        if (id === 'print' || id === 'tour') {
+          const response = await fetch(id === 'tour' ? '/try-bloom.html' : '/project-plan.html');
           if (!response.ok) throw Error();
           text = await response.text();
         } else {
@@ -86,7 +86,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
   }, [refresh]);
 
   const file = files.find((f) => f.id === selected);
-  const active = selected === 'print' || file ? selected : '';
+  const active = selected === 'print' || selected === 'tour' || file ? selected : '';
   function open(id: string) {
     warn('');
     select(id);
@@ -137,6 +137,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
             onFocus={refresh}
           >
             <option value="">Topics &amp; comments</option>
+            <option value="tour">Try Bloom B</option>
             <option value="print">Printable plan</option>
             {[false, true].map((uploaded) => {
               const group = files.filter((item) => item.upload === uploaded);
@@ -197,7 +198,7 @@ export function PlanDocuments({ children }: { children: ReactNode }) {
         <Report
           key={active + ':' + file?.modified}
           id={active}
-          title={file?.name || 'Printable plan'}
+          title={file?.name || (active==='tour' ? 'Try Bloom B' : 'Printable plan')}
         />
       )}
     </div>

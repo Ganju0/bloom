@@ -268,6 +268,55 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return t;
   }
 
+  // Exposed fields are opt-in data, separate from the private game save.
+  // Inherit from the nearest ancestor until the app changes or clears them.
+  function selection(turn, leaf) {
+    const revision = turn.revision || '';
+    if (!one('SELECT 1 FROM canvas_selections WHERE turn=? AND revision=? LIMIT 1',turn.id,revision)) return null;
+    // Stop at the first stored point, including an explicit clear. A long
+    // conversation need not be transferred to JS for every checkbox click.
+    const row = one(`WITH RECURSIVE ancestors(id,parent,found,value) AS (
+      SELECT t.id,t.parent,s.leaf,s.value FROM turns t
+      LEFT JOIN canvas_selections s ON s.turn=? AND s.revision=? AND s.leaf=t.id WHERE t.id=?
+      UNION
+      SELECT t.id,t.parent,s.leaf,s.value FROM ancestors a JOIN turns t ON t.id=a.parent
+      LEFT JOIN canvas_selections s ON s.turn=? AND s.revision=? AND s.leaf=t.id
+      WHERE a.found IS NULL AND a.id<>?
+    ) SELECT value FROM ancestors WHERE found IS NOT NULL LIMIT 1`,
+      turn.id,revision,leaf,turn.id,revision,turn.id);
+    return row?.value ? JSON.parse(row.value) : null;
+  }
+  function expose(chat,p) {
+    const turn = source(chat,p);
+    const rev = turn.revision || '';
+    check(p.value === null || (p.value && typeof p.value === 'object' && !Array.isArray(p.value)),
+      'Expose a selection object or null.');
+    const encoded = JSON.stringify(p.value);
+    check(Buffer.byteLength(encoded) <= 4096,'Keep the selection under 4 KB.');
+    const previous = selection(turn,chat.leaf);
+    if (encoded === JSON.stringify(previous)) return {changed:false};
+    check(JSON.stringify(p.previous ?? null) === JSON.stringify(previous),
+      'This selection changed elsewhere. Reopen the canvas to see it.');
+    // Editing an earlier point must not change already-existing continuations.
+    run(`INSERT OR IGNORE INTO canvas_selections(turn,revision,leaf,value)
+      SELECT ?,?,id,? FROM turns WHERE chat=? AND parent=?`,
+      turn.id,rev,previous === null ? null : JSON.stringify(previous),chat.id,chat.leaf);
+    run('INSERT OR REPLACE INTO canvas_selections VALUES(?,?,?,?)',
+      turn.id,rev,chat.leaf,p.value === null ? null : encoded);
+    return {changed:true};
+  }
+  function copySelections(from,to,isCanvas) {
+    if (isCanvas) run(`INSERT INTO canvas_copies VALUES(?,coalesce(
+      (SELECT original FROM canvas_copies WHERE turn=?),?))`,to,from,from);
+    run(`INSERT INTO canvas_selections(turn,revision,leaf,value)
+      SELECT CASE WHEN turn=? THEN ? ELSE turn END,revision,?,value
+      FROM canvas_selections WHERE leaf=?`,from,to,to,from);
+  }
+  function copies(chat) {
+    return Object.fromEntries(all(`SELECT c.turn,c.original FROM canvas_copies c
+      JOIN turns t ON c.turn=t.id WHERE t.chat=?`,chat.id).map(c=>[c.turn,c.original]));
+  }
+
   // Pending results stay on the exact branch tip. A sent result follows the
   // visible user message. Neither a sibling nor an edited canvas can claim it.
   function latest(chat, turn) {
@@ -294,9 +343,12 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function review(chat, p) {
-    const current = latest(chat, source(chat, p));
-    if (!current || current.status === 'dismissed') return {};
-    return { result: { id: current.id, status: current.status, value: current.value } };
+    const turn = source(chat,p);
+    const current = latest(chat,turn);
+    const exposed = selection(turn,chat.leaf);
+    const fields = exposed ? {exposed} : {};
+    if (!current || current.status === 'dismissed') return fields;
+    return { ...fields, result: { id: current.id, status: current.status, value: current.value } };
   }
 
   function stage(chat, p) {
@@ -313,16 +365,21 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(Buffer.byteLength(value) <= 2048, 'Canvas results must fit in 2 KB.');
     const rev = turn.revision || '';
     const previous = one(
-      'SELECT value FROM canvas_results WHERE turn=? AND revision=? AND event=?',
+      'SELECT value FROM canvas_results WHERE turn=? AND revision=? AND event=? AND leaf=? AND contextId IS ?',
       turn.id,
       rev,
       p.event,
+      chat.leaf,
+      chat.contextId,
     );
     if (previous) {
       check(previous.value === value, 'The canvas reused an event ID for a different result.');
       return { duplicate: true };
     }
     const current = latest(chat, turn);
+    if (current?.status === 'shared' && current.event === p.event && current.value === value &&
+        one(`SELECT 1 FROM turns t JOIN jobs j ON j.target=t.id WHERE t.id=? AND t.parent=?`,
+          chat.leaf,current.message)) return { duplicate:true };
     check(current?.status !== 'pending', 'Send or dismiss the current result first.');
     run(
       `INSERT INTO canvas_results VALUES(?,?,?,?,?,?,?,?,'pending',NULL)`,
@@ -1416,6 +1473,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   return {
+    selection, expose, copySelections, copies,
     stage,
     review,
     dismiss,
@@ -1465,14 +1523,46 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
 
 // Pass data through an inert JSON block so a result cannot close the script
 // element or turn a JSON key into JavaScript object-literal syntax.
-export function canvasBridge(state, lastResult) {
-  const data = JSON.stringify({ state: state ? JSON.parse(state) : null, lastResult }).replaceAll('<', '\\u003c');
+export function canvasBridge(state, lastResult, exposed = null) {
+  const data = JSON.stringify({ state: state ? JSON.parse(state) : null, lastResult, exposed }).replaceAll('<', '\\u003c');
   return `<!doctype html><script id="bloom-data" type="application/json">${data}</script><script>
   window.bloom=Object.assign(JSON.parse(document.getElementById("bloom-data").textContent),{
     save(state){this.state=state;parent.postMessage({type:'bloom:save',state},'*')},
+    ${arguments.length >= 3 ? `expose(value){
+      const encoded=JSON.stringify(value);
+      if((value!==null && (!value || typeof value!=='object' || Array.isArray(value))) ||
+          new TextEncoder().encode(encoded).length>4096) throw Error('Expose an object of up to 4 KB, or null.');
+      this.exposed=JSON.parse(encoded);
+      parent.postMessage({type:'bloom:expose',value:this.exposed},'*');
+    },` : ''}
     result(id,value){parent.postMessage({type:'bloom:result',id,value},'*')}
   });
+  if(window.bloom.expose){
+    if(window.bloom.exposed)parent.postMessage({type:'bloom:selection-ready',value:window.bloom.exposed},'*');
+    const selector='input[type="checkbox"][data-bloom-choice]';
+    const choices=()=>Array.from(document.querySelectorAll(selector));
+    function restoreChoices(){
+      const selected=window.bloom.exposed?.selected;
+      for(const box of choices())box.checked=Array.isArray(selected)&&selected.includes(box.dataset.bloomChoice);
+    }
+    document.addEventListener('DOMContentLoaded',restoreChoices,{once:true});
+    window.addEventListener('bloom:selection-cleared',restoreChoices);
+    document.addEventListener('change',e=>{
+      if(!e.target.matches?.(selector))return;
+      const selected=choices().filter(box=>box.checked).map(box=>box.dataset.bloomChoice);
+      try {window.bloom.expose({selected})}
+      catch {
+        restoreChoices();
+        parent.postMessage({type:'bloom:selection-error'},'*');
+      }
+    },true);
+  }
   addEventListener('message',event=>{
+    if(event.source===parent && event.data?.type==='bloom:clear-selection'){
+      window.bloom.exposed=null;
+      dispatchEvent(new Event('bloom:selection-cleared'));
+      return;
+    }
     if(event.source!==parent || event.data?.type!=='bloom:status') return;
     const status=event.data.status;
     if(!['pending','shared','dismissed','error'].includes(status) || status===window.bloom.status) return;
