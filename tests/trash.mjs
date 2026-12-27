@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkTrash(p, core, shot, waitForPage) {
@@ -5,7 +6,7 @@ export async function checkTrash(p, core, shot, waitForPage) {
   const {room} = await core.action('room',{name:'Recovered',greeting:'Welcome back'});
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await click('Home'); await click('Characters'); await click('Edit Recovered');
+  await openMobileApp(p, 'Workspace', 'Characters'); await click('Edit Recovered');
   await click('Data'); await waitForPage('Data');
   p.once('dialog', d => d.accept());
   await click('Move to Trash');
@@ -26,7 +27,7 @@ export async function checkTrash(p, core, shot, waitForPage) {
   await core.action('trashRoom',{room,expectedRevision:current.editRevision});
   await p.getByText('Welcome to Bloom.',{exact:true}).first().waitFor();
   assert.equal(await p.getByText('Welcome back',{exact:true}).count(),0);
-  await click('Home'); await click('Characters');
+  await openMobileApp(p, 'Workspace', 'Characters');
   const remaining = core.state().rooms[0];
   await click('Edit ' + remaining.card.name); await click('Data'); await waitForPage('Data');
   assert.ok(await p.getByRole('button',{name:'Move to Trash'}).isDisabled());

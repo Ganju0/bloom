@@ -62,7 +62,7 @@ body:has(#phone:checked) img{max-width:305px;margin:auto}
 <body id="top">
 <p class="kicker">Bloom B · Style library</p>
 <h1>One room, ${sources.length+themeLibrary.length} looks</h1>
-<p>Open <strong>Themes</strong> from Home or Apps. Search the library by name or choose a base style.</p>
+<p>Open <strong>Themes</strong> from Recents or Apps. Search the library by name or choose a base style.</p>
 <nav aria-label="Styles">${sources.map(t=>'<a href="#family-'+t.id+'">'+t.name+'</a>').join('')}</nav>
 <details><summary>Inside the Themes app</summary>
 <p>Use <strong>This chat</strong> to try a design in one conversation, or <strong>Room default</strong> for the room. Library applies the look as soon as you select it. Customize starts with the taskbar. Saved holds your reusable desktops and history.</p>

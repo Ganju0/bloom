@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { openThemes } from './theme-wallpaper.mjs';
 
@@ -46,8 +47,7 @@ export async function checkSavedDesktops(page, core) {
   const phone = await device(320, 640);
   const laptop = await device(1280, 800);
   try {
-    await button(phone, 'Home').tap();
-    await button(phone, 'Beacon').tap();
+    await openMobileApp(phone, 'Room apps', 'Beacon', 'tap');
     const frame = phone.frameLocator('.standaloneHtml iframe[title="Beacon"]');
     await frame.getByRole('button', { name: 'Light' }).tap();
     await button(phone, 'App menu').tap();
@@ -106,8 +106,7 @@ export async function checkSavedDesktops(page, core) {
     const original = core.state().rooms.find(r => r.id === room).card.name;
     await core.action('room', { name: 'Hilltop', greeting: 'Far from the harbor.' });
     for (const name of ['Hilltop', original]) {
-      await button(phone, 'Home').tap();
-      await button(phone, 'Characters').tap();
+      await openMobileApp(phone, 'Workspace', 'Characters', 'tap');
       await button(phone, 'Open ' + name).tap();
       await phone.locator('.bWho').getByText(name, { exact: true }).waitFor();
       if (name === 'Hilltop') {

@@ -1,5 +1,6 @@
 // A real EventSource is required to prove which browser executed an action.
 // Run after building with BLOOM_TEST_BROWSER=chromium,firefox,webkit.
+import { openMobileApp } from './mobile-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -105,7 +106,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     };
     assert.equal(await menu(phone),'interactive');
     await input(phone).fill('I was typing');
-    await click(phone,'Home');await click(phone,'Moonrise Café');
+    await openMobileApp(phone, 'Room apps', 'Moonrise Café');
     const cafe=phone.frameLocator('iframe[title="Moonrise Café"]').first();
     const drink=button(cafe,'Order a cappuccino');
     await drink.waitFor();
@@ -125,9 +126,9 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     assert.equal(await input(laptop).inputValue(),'');
     await input(phone).fill('');
     await menu(phone,'reactive');
-    await click(phone,'Home');await click(phone,'Notes');
+    await openMobileApp(phone, 'Workspace', 'Notes');
     await expectReply('[Desktop · Opened Notes]');
-    await click(phone,'Home');await click(phone,'Files');
+    await openMobileApp(phone, 'Workspace', 'Files');
     await delay(1600);
     assert.equal(requests.length,4,'do not respond twice to rapid navigation');
     await click(phone,'Chat');
@@ -138,7 +139,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await pending.waitFor();
     assert.ok(offers(requests.at(-1)).includes('check_back'));
     assert.equal(await button(laptop,'Cancel check-in').count(),0,'only the sending browser can start a check-in');
-    await click(phone,'Home');await click(phone,'Moonrise Café');
+    await openMobileApp(phone, 'Room apps', 'Moonrise Café');
     await button(phone,'Hard Stop').waitFor();
     await delay(220);
     await button(cafe,'Order a honey chai').tap();

@@ -5,9 +5,9 @@ export function popupReply(body, signal) {
   if (q === 'Keep writing')
     return new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
   const content = q === 'Long answer' ? 'First line.\n' + 'Long answer. '.repeat(300) + 'Last line.'
-    : q === 'How do I open Chats?' ? 'Open Home and choose Chats.'
+    : q === 'How do I open Chats?' ? 'Open Recents and choose Chats under Workspace.'
     : q.startsWith('{') ? q.includes('dusk') ? 'Meet at dusk.' : 'Meet at the pier at dawn.'
-    : 'Open Settings from Home.';
+    : 'Open Settings under System tools in Recents.';
   return Response.json({ choices: [{ message: { content }, finish_reason: 'stop' }] });
 }
 

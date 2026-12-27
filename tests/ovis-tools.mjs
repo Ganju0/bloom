@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkOvisTools(p, shot, snapshot, conversations) {
@@ -19,8 +20,7 @@ export async function checkOvisTools(p, shot, snapshot, conversations) {
   await p.setViewportSize({width:390,height:844});
   await p.goto('/');
   const button=name=>p.getByRole('button',{name,exact:true}).first();
-  await button('Home').click();
-  await button('Ovis').click();
+  await openMobileApp(p, 'System tools', 'Ovis');
   const chat=p.locator('.ovisChat');
   await chat.getByText('The review is ready.').waitFor();
   await shot('tool-chat');

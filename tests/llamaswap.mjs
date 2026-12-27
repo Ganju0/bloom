@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 const sseControllers = [];
@@ -168,8 +169,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
 
   // 2. Open Models app on phone: verify compact rows, star left of Start/Stop,
   // tapping model name opens ModelDetail (Samplers / Custom / Stats) without opening Chat!
-  await p.getByRole('button', { name: 'Home' }).click();
-  await p.getByRole('button', { name: 'Models', exact: true }).click();
+  await openMobileApp(p, 'System tools', 'Models');
   await p.waitForSelector('.window .modelEntry');
   // Switch an existing, explicitly configured API to automatic detection.
   await p.locator('.window .pageNames button', { hasText: 'APIs' }).tap();
@@ -279,7 +279,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Close app' }).click();
 
   // 3. Open llama-swap app: verify Runtime (loaded model + launch cmd, no 45-model duplicate), Logs, Activity
-  await p.getByRole('button', { name: 'llama-swap' }).click();
+  await openMobileApp(p, 'System tools', 'llama-swap');
   await p.waitForSelector('.swapApp');
   await p.waitForFunction(() => document.body.innerText.includes('Warm · TabbyAPI'));
   await p.waitForFunction(() => document.querySelector('.swapCmd')?.textContent?.includes('llamaswap-run.sh'));

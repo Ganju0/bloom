@@ -185,6 +185,7 @@ export function createGenerator({
       let rounds = 0, totalCalls = 0;
       let providerMs = 0, toolMs = 0, modelRounds = 0;
       let releaseNotesGrant = false;
+      let releaseFilesGrant = false;
       const sumUsage = mergeUsage;
       let committedUsage;
       async function prepareChat(resuming = false) {
@@ -318,6 +319,13 @@ export function createGenerator({
               ensure(!notesSucceeded,'Notes access changed. Send again to continue.');
               if (installedApps.isPaused(BUILTIN_APP_IDS.notes)) releaseNotesGrant = true;
               roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('notes_'));
+              if (!roundTools?.length) roundTools=null;
+            }
+            if (info.report.filesEnabled && !fileSession.valid()) {
+              ensure(!fileSession.log.some(entry => entry.status === 'ok'),
+                'Files access changed. Send again to continue.');
+              if (installedApps.isPaused(BUILTIN_APP_IDS.files)) releaseFilesGrant = true;
+              roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('files_'));
               if (!roundTools?.length) roundTools=null;
             }
             if (info.report.memoryEnabled && (installedApps.isPaused(BUILTIN_APP_IDS.memory) || !memory.profile(chat.room).enabled)) {
@@ -677,7 +685,7 @@ export function createGenerator({
             access.release(job);
           }
           const filesSucceeded = fileSession.log.some(entry => entry.tool.startsWith('files_') && ['ok','proposed','saved'].includes(entry.status));
-          if (!filesSucceeded && (releaseNotesGrant || (info.report.filesEnabled && installedApps.isPaused(BUILTIN_APP_IDS.files)))) {
+          if (!filesSucceeded && (releaseFilesGrant || (info.report.filesEnabled && installedApps.isPaused(BUILTIN_APP_IDS.files)))) {
             fileToolsAccess.release(job);
           }
           const viewSaved = status==='done' && viewSession.commit();

@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 // Start with the browser's own styles. Then emulate a viewport that still exposes a gesture area.
@@ -95,8 +96,7 @@ export async function checkSafeArea(p, shot) {
     await check(screen);
   }
 
-  await phone.getByRole('button', { name: 'Home', exact: true }).click();
-  await phone.getByRole('button', { name: 'Settings', exact: true }).click();
+  await openMobileApp(p, 'System tools', 'Settings');
   await resize(narrow);
   await check(narrow, 'peek');
   await resize(landscape);

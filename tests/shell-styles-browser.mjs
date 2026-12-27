@@ -72,6 +72,14 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const phone=await open(390,844);
     await click(phone,'Home');
     await shot(phone,'home');
+    assert.equal(await phone.locator('.homegrid').count(),0);
+    await click(phone,'Recents');
+    await shot(phone,'recents');
+    for(const [category,id] of [['Room apps','room-apps'],['System tools','system-tools'],['Workspace','workspace']]){
+      await phone.locator('.bLauncher .pageNames').getByText(category).tap();
+      await phone.locator('.bLauncher .page[aria-label="'+category+'"]:not([inert])').waitFor();
+      await shot(phone,id);
+    }
     await phone.setViewportSize({width:320,height:568});
     await shot(phone,'small');
     await phone.setViewportSize({width:390,height:844});
@@ -220,6 +228,50 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const editorWindow=desk.locator('.window[data-surface=themes]');
     await editorWindow.waitFor();
     await shot(desk,'app-wide');
+    // Native vertical motion must propagate from a shortcut through the
+    // horizontal snap track to the whole Recents dialog.
+    if (name === 'chromium') {
+      for(let i=1;i<=48;i++) {
+        const id='signal-'+i,folder=join(directory,'apps',id);
+        mkdirSync(folder);
+        writeFileSync(join(folder,'manifest.json'),JSON.stringify({id,name:'Signal post '+i,version:'one'}));
+        writeFileSync(join(folder,'index.html'),'<title>Signal</title>');
+      }
+      const session=await phone.context().newCDPSession(phone);
+      async function swipe(x,y,dx,dy) {
+        const touch=(type,t)=>session.send('Input.dispatchTouchEvent',{
+          type,touchPoints:type==='touchEnd'?[]:[{x:x+dx*t,y:y+dy*t,id:1}],
+        });
+        await touch('touchStart',0);
+        for(let i=1;i<=12;i++) {
+          await touch('touchMove',i/12);
+          await phone.waitForTimeout(16);
+        }
+        await touch('touchEnd',1);
+        await phone.waitForTimeout(540);
+      }
+      await click(phone,'Home');
+      await click(phone,'Recents');
+      const launcher=phone.locator('.bLauncher');
+      const last=launcher.locator('button').filter({hasText:'Signal post 48'});
+      await last.waitFor({state:'attached'});
+      const track=launcher.locator('.pageTrack');
+      const active=()=>launcher.locator('.page:not([inert])').getAttribute('aria-label');
+      await swipe(340,(await track.boundingBox()).y+45,-260,0);
+      assert.equal(await active(),'Room apps');
+      await swipe(175,625,0,-340);
+      assert.ok(await launcher.locator('.interior').evaluate(el=>el.scrollTop>100));
+      assert.equal(await active(),'Room apps');
+      await shot(phone,'many');
+      await swipe(48,400,280,0);
+      assert.equal(await active(),'Workspace');
+      await launcher.locator('.pageNames').getByText('Room apps').tap();
+      await launcher.locator('.page[aria-label="Room apps"]:not([inert])').waitFor();
+      await last.scrollIntoViewIfNeeded();
+      await shot(phone,'last');
+      const box=await last.boundingBox();
+      assert.ok(box.y>0 && box.y+box.height<(await phone.locator('nav.mobile').boundingBox()).y);
+    }
     assert.deepEqual(errors,[]);
   });
 }

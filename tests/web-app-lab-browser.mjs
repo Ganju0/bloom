@@ -1,5 +1,6 @@
 // BLOOM_TEST_BROWSER=chromium,firefox,webkit node tests/web-app-lab-browser.mjs
 // All app code, browser events and save storage are real. Only inference is scripted.
+import { openMobileApp } from './mobile-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -89,8 +90,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     }
     const p=await open(390,844);
     const lab=async page=>{
-      await click(page,'Home');
-      await click(page,'Project Plan');
+      await openMobileApp(page, 'System tools', 'Project Plan');
       await page.getByLabel('Plan document',{exact:true}).selectOption('lab');
       await page.locator('.planLab img').first().waitFor();
       await page.locator('.planLab img').evaluateAll(images=>Promise.all(images.map(img=>img.decode())));
@@ -118,7 +118,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await send(p,'Add two Moon Pearls');
     await until(()=>save('Wayfarer').selected==='Moon Pearl');
     assert.equal(save('Wayfarer').items.find(item=>item.name==='Moon Pearl').quantity,2);
-    await click(p,'Home');await click(p,'Wayfarer');
+    await openMobileApp(p, 'Room apps', 'Wayfarer');
     await click(w,'Share with Darkroom');
     await p.getByLabel('Receiving app').selectOption(data('Darkroom').id);
     await click(p,'Share once');await click(p,'Open Darkroom');
@@ -143,7 +143,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
       }
       await route.continue();
     });
-    await click(p,'Home');await click(p,'Starfall');
+    await openMobileApp(p, 'Room apps', 'Starfall');
     await s.locator('#first').click();
     await until(()=>save('Starfall').turn===1);
     assert.deepEqual(delayed,[false]);
@@ -174,7 +174,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
         broken();`,encoding:'utf8'}],
     }});
     await core.action('vaultSaveState',{room,appId:bell.id,version:1,state:{count:8,secret:'red lantern'}});
-    await p.reload();await click(p,'Home');await click(p,'Bell');
+    await p.reload();await openMobileApp(p, 'Room apps', 'Bell');
     await click(p,'Repair app');await shot(p,'editor');
     await click(p,'Test repair');
     await p.getByText(/preview failed/i).first().waitFor();
@@ -208,7 +208,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const pack=JSON.parse(buffer.toString());
     assert.equal(pack.files[0].path,'app.js');
     assert.doesNotMatch(buffer.toString(),/red lantern/);
-    await click(p,'Home');await click(p,'Files');
+    await openMobileApp(p, 'Workspace', 'Files');
     const upload=p.getByLabel('Upload files',{exact:true});
     await upload.setInputFiles({name:download.suggestedFilename(),mimeType:'application/json',buffer});
     await p.locator('.fileApp .settingRow').filter({hasText:'Bell.bloom.json'}).tap();

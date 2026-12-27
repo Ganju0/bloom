@@ -268,6 +268,7 @@ export type NoteGrant = {
   revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; notes: string[]; enabled: boolean;
 };
 export type FileGrant = {
+  htmlRevision?: string;
   revision: string; chat: string | null; scope: 'once' | 'chat' | 'room'; mode: 'read' | 'propose' | 'direct'; files: string[]; enabled: boolean;
 };
 export type FileProposal = {

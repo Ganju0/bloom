@@ -1,3 +1,4 @@
+import { openMobileApp, openMobileCategory } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { checkAppDesktop } from './app-desktop.mjs';
 
@@ -99,9 +100,8 @@ export async function checkCanvasVault(p, core, shot) {
   await p.getByRole('button', { name: 'Send', exact: true }).tap();
   await p.frameLocator('.game iframe').getByText('Count: 0').waitFor();
 
-  // Open Canvas app from Home
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Canvas', exact: true }).tap();
+  // Open Canvas from the Workspace category
+  await openMobileApp(p, 'Workspace', 'Canvas', 'tap');
   const canvasApp = p.locator('.canvasApp');
   await canvasApp.waitFor();
   await canvasApp.locator('select[aria-label="Canvas"]').waitFor();
@@ -230,8 +230,7 @@ export async function checkCanvasVault(p, core, shot) {
   await openMenu();
   await menu.getByRole('menuitem', { name: 'Delete app' }).tap();
   await p.getByText(/Moved "Saved Lantern" to Trash/i).tap();
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Canvas', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Canvas', 'tap');
   await canvasApp.getByRole('button', { name: /Trash/i }).tap();
   await canvasApp.getByRole('region', { name: 'Canvas Trash' }).getByRole('button', { name: 'Restore' }).tap();
   await canvasApp.getByText(/Restored "Saved Lantern" from Trash/i).waitFor();
@@ -244,14 +243,13 @@ export async function checkCanvasVault(p, core, shot) {
   await launched.getByText('Count: 2').waitFor();
   await button('Home').tap();
   await button('Recents').tap();
-  await p.locator('.pop').getByRole('button',{name:'Saved Lantern',exact:true}).tap();
+  await p.locator('.recents').getByRole('button',{name:'Saved Lantern',exact:true}).tap();
   await launched.getByText('Count: 2').waitFor();
   const selection=p.locator('.standaloneHtml .canvasExposure');
   await launched.locator('#share').tap();
   await selection.getByText(/can read the selection/).waitFor();
   await button('Close app').tap();
-  await button('Home').tap();
-  await button('Saved Lantern').tap();
+  await openMobileApp(p, 'Room apps', 'Saved Lantern', 'tap');
   await launched.getByText('Count: 2').waitFor();
   await selection.getByText(/can read the selection/).tap();
   assert.equal(await launched.locator('#share').isChecked(),true);
@@ -329,7 +327,7 @@ export async function checkCanvasVault(p, core, shot) {
   await p.locator('.stream .prose').getByText('The lantern',{exact:true}).waitFor();
   assert.equal(await p.locator('.stream article').count(), 2);
   await button('Recents').tap();
-  await p.locator('.pop').getByRole('button',{name:'Lantern Counter',exact:true}).tap();
+  await p.locator('.recents').getByRole('button',{name:'Lantern Counter',exact:true}).tap();
   await viewer.getByText('running The lantern',{exact:true}).waitFor();
   finish();
   await viewer.getByText('done The lantern glows.',{exact:true}).waitFor();
@@ -397,8 +395,8 @@ export async function checkCanvasVault(p, core, shot) {
   await p.setViewportSize({width:320,height:568});
   await p.locator('iframe.wall[src*="view=mobile"]').waitFor();
 
-  await button('Home').tap();
-  const lanternShortcut = p.getByLabel('Home apps').getByRole('button',{name:'Lantern Counter',exact:true});
+  const roomApps = await openMobileCategory(p, 'Room apps', 'tap');
+  const lanternShortcut = roomApps.getByRole('button',{name:'Lantern Counter',exact:true});
   await lanternShortcut.tap();
   await openMenu();
   await menu.getByRole('menuitem',{name:'Model task'}).tap();
@@ -449,8 +447,9 @@ export async function checkCanvasVault(p, core, shot) {
   const removed = core.state().rooms.flatMap(r=>r.vaultApps).find(a=>a.title==='Lantern Counter');
   assert.ok(removed);
   await core.action('vaultDeleteApp',{room:removed.room,appId:removed.id});
-  await button('Home').tap();
+  await openMobileCategory(p, 'Room apps', 'tap');
   await lanternShortcut.waitFor({state:'detached'});
+  await button('Dismiss').tap();
   await button('Chat').tap();
   const transcript = p.locator('.stream');
   await transcript.getByText('Light the lantern',{exact:true}).waitFor();

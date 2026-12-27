@@ -27,6 +27,32 @@ async function workspace(t) {
 const snapshot = s => ({ sessionId: s.id, revision: s.context.revision, lastMessageId: s.messages.at(-1)?.id || '' });
 const html = label => `<!doctype html><html><body><button>${label}</button></body></html>`;
 
+test('standalone Pi pages Bloom text documents independently of other uploads and identifies the source', async t => {
+  const { core, script, send, done, requests } = await workspace(t);
+  for (let i = 0; i < 41; i++) core().uploadFile('note-' + i + '.txt', Buffer.from('text ' + i));
+  for (let i = 0; i < 41; i++) core().uploadFile('island-' + i + '.html', Buffer.from('PRIVATE'));
+  const results = b => b.messages.filter(m => m.role === 'tool').map(m => JSON.parse(m.content));
+  script(b => {
+    const out = results(b);
+    if (!out.length) return tools(call('files_list', {}, 'first'));
+    if (out.length === 1) return tools(call('files_list', { offset: out[0].nextOffset }, 'last'));
+    if (out.length === 2) return tools(call('files_read', { name: out[1].files[0].name }, 'read'));
+    return reply;
+  });
+  await send('Find a text document in Bloom Files.');
+  assert.equal((await done()).latestJob.status, 'done');
+  const [first, last, read] = results(requests.at(-1));
+  assert.equal(first.source, 'Bloom Files');
+  assert.equal(first.nextOffset, 40);
+  assert.equal(last.nextOffset, undefined);
+  assert.equal(last.files.length, 1);
+  assert.equal(new Set([...first.files, ...last.files].map(f => f.name)).size, 41);
+  assert.equal(read.source, 'Bloom Files');
+  assert.equal(read.name, last.files[0].name);
+  assert.match(read.content, /^text \d+$/);
+  assert.doesNotMatch(JSON.stringify(requests), /island-\d+\.html|PRIVATE/);
+});
+
 test('Pi Canvas uses session-bound versions and reviewed one-shot results across restart', async t => {
   const { core, sessionId, script, act, send, done, state, room, restart, requests } = await workspace(t);
   const other = await act('piCreateSession', { title: 'Other' });

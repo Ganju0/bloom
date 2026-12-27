@@ -74,7 +74,7 @@ import { CanvasFullscreenControls, canvasOnPath, flushSelections } from './canva
 import { ModelLineup, type Placement, type PresentationMode } from './presentation';
 import { Badge, Btn, Icon, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
-import { Settings, uiDefaults, LinkRow, Switch } from './menus';
+import { Settings, uiDefaults, LinkRow, Switch, Pages } from './menus';
 import { Samplers } from './samplers';
 import { PopupAssistant } from './popup-assistant';
 import { isPhoneViewport } from './viewport';
@@ -92,6 +92,7 @@ import './themes-app.css';
 
 // Preserve pin choices and keep search order identical to the visible launcher.
 const everyday:AppId[]=['rooms','chats','notes','files','canvas','media','lorebooks','themes'];
+const categories = ['Workspace', 'Room apps', 'System tools'];
 const launcherGroup=(id:AppId)=>everyday.includes(id)?0:id.startsWith('vault-')?1:2;
 
 type FolderApp = { id: string; name?: string; version?: string; description?: string; error?: string };
@@ -2290,7 +2291,13 @@ function Bloom() {
         return <Lorebooks key={room.id} data={data} chat={thread.chat}
           refresh={async () => { await Promise.all([refresh(), load(id), ...(other ? [load(other)] : [])]); }}/>;
       case 'files':
-        return <Files revision={data.filesRevision} room={room} refresh={refresh} launch={id=>open('vault-'+id)}/>;
+        return <Files revision={data.filesRevision} room={room} chat={chat}
+          shareUnavailable={pausedApps(data.installedApps).files ? 'Shared Files is paused in Apps & Jobs.' :
+            room.group ? 'Open a one-to-one chat to share this file.' :
+            primaryView==='studio' && !!lineups[id] ? 'Choose a single model to share this file.' :
+            !modelName || (choice?.supported && !choice.supported.includes('tools'))
+              ? 'Choose a chat model that supports tools to share this file.' : ''}
+          refresh={refreshLatest} launch={id=>open('vault-'+id)}/>;
       case 'notes':
         return (
           <Notes
@@ -2908,16 +2915,7 @@ function Bloom() {
         )}
       </div>
     );
-    return (
-      <div className="appgrid">
-        {launcher && query ? entries.map(tile) :
-          ['Workspace','Room apps','System tools'].map((label,index)=>{
-            const group=entries.filter(k=>launcherGroup(k)===index);
-            return group.length>0 && <section key={label} aria-label={label}>
-              <h3>{label}</h3>{group.map(tile)}
-            </section>;
-          })}
-        {!!folders.length && <section aria-label="Web apps from folders">
+    const installs = !!folders.length && <section aria-label="Web apps from folders">
           <h3>Available to install</h3>
           {folders.map(folder => {
             const name = folder.name || folder.id;
@@ -2933,7 +2931,34 @@ function Bloom() {
               </div>
             );
           })}
-        </section>}
+        </section>;
+    const groups = categories.map((_,index) => entries.filter(k => launcherGroup(k) === index));
+    if (mobile && !query) {
+      return (
+        <div className="phoneCategories">
+          <Pages labels={categories} instant>
+            {groups.map((group, index) => (
+              <div className="appgrid" key={categories[index]}>
+                {group.map(tile)}
+                {index === 1 && installs}
+                {!group.length && !(index === 1 && installs) && (
+                  <p className="emptyCategory">{index === 1
+                    ? 'Apps you install or save from Canvas appear here.'
+                    : 'No visible apps in this category.'}</p>
+                )}
+              </div>
+            ))}
+          </Pages>
+        </div>
+      );
+    }
+    return (
+      <div className="appgrid">
+        {launcher && query ? entries.map(tile) : groups.map((group, index) =>
+          group.length > 0 && <section key={categories[index]} aria-label={categories[index]}>
+            <h3>{categories[index]}</h3>{group.map(tile)}
+          </section>)}
+        {installs}
       </div>
     );
   };
@@ -3116,15 +3141,8 @@ function Bloom() {
           }}
         />
       )}
-      {!desktopApp && (mobile ? !active : look.icons) && (
-        <div
-          className="homegrid"
-          aria-label="Home apps"
-          aria-hidden={mobile && (sheet !== 'peek' || !!pop)}
-          inert={mobile && (sheet !== 'peek' || !!pop)}
-        >
-          {grid(false)}
-        </div>
+      {!mobile && !desktopApp && look.icons && (
+        <div className="homegrid" aria-label="Home apps">{grid(false)}</div>
       )}
       {(mobile || chatOpen || sceneOwner) && (
         <div className="panes">
@@ -3192,18 +3210,17 @@ function Bloom() {
       </div>
       {mobile ? (
         <nav className="mobile" style={barStyle} data-own-style={!!theme.surfaces?.taskbar||undefined} data-finish={surfaceMaterial(theme,'taskbar')}>
-          <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')}>Recents</Btn>
+          <Btn label="Recents" icon="LayoutGrid" hint="All apps and recent windows" active={pop === 'apps'} run={() => open('apps')}>Recents</Btn>
           <Btn
             label="Home"
-            active={!active && sheet==='peek' && (!desktopApp || pop==='home')}
+            active={!active && sheet==='peek' && !pop}
             icon="House"
             run={() => {
-              scanFolders(n => n + 1);
               mobileReturnToChat.current = null;
               windows(wins.map((w) => ({ ...w, hidden: true })));
               setSheetHeight(null);
               setSheet('peek');
-              popup(desktopApp && pop !== 'home' ? 'home' : '');
+              popup('');
             }}
           >Home</Btn>
           <Btn
@@ -3300,11 +3317,6 @@ function Bloom() {
           <TaskbarClock />
         </nav>
       )}
-      {mobile && desktopApp && pop === 'home' && (
-        <Pop title="Home" close={() => popup('')} position="launcher" className="bLauncher">
-          {grid(false)}
-        </Pop>
-      )}
       {pop === 'apps' && (
         <Pop title={mobile ? 'Recents' : 'Apps'} close={() => popup('')} position="launcher" className="bLauncher">
           <label className="bFind"><Icon name="Search"/>
@@ -3316,7 +3328,8 @@ function Bloom() {
               }} onChange={e=>setAppQuery(e.target.value)}/>
             {!mobile && !appQuery && <kbd>Ctrl K</kbd>}
           </label>
-          {!appQuery && (
+          {mobile && grid(true)}
+          {!query && (
             <div className="row appQuick">
               <Btn icon="Image" label="Wallpaper" run={() => open('wallpaper')}>
                 Wallpaper
@@ -3341,15 +3354,15 @@ function Bloom() {
               </Btn>
             </div>
           )}
-          {(!mobile || !!appQuery) && grid(true)}
-          {appQuery && !matches.length && !folderMatches.length &&
+          {!mobile && grid(true)}
+          {query && !matches.length && !folderMatches.length &&
             <p role="status">No matching apps.</p>}
-          {!appQuery&&<div className="recents">
+          {!query&&<div className="recents">
             {recording && <button className="line" onClick={()=>{
               stopRecording();
               open('diagnostics');
             }}>Finish recording</button>}
-            {!mobile && wins.length>0 && <small>Recent apps</small>}
+            {wins.length>0 && <small>Recent apps</small>}
             {!wins.length && <small>No open apps</small>}
             {wins
               .slice()

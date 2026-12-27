@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 const PNG_1X1 = Buffer.from(
@@ -22,10 +23,11 @@ export async function openThemes(page, tab) {
   const nav = page.locator('main > nav');
   const mobile = await nav.evaluate(el => el.classList.contains('mobile'));
   const action = mobile ? 'tap' : 'click';
-  await nav.getByRole('button', { name: mobile ? 'Home' : 'Apps', exact: true })[action]();
-  // Home also opens in a launcher when an HTML app is the desktop.
-  const grid = page.locator(mobile ? '.appgrid' : '.bLauncher .appgrid');
-  await grid.getByRole('button', { name: 'Themes', exact: true })[action]();
+  if (mobile) await openMobileApp(page, 'Workspace', 'Themes', 'tap');
+  else {
+    await nav.getByRole('button', { name: 'Apps', exact: true }).click();
+    await page.locator('.bLauncher .appgrid').getByRole('button', { name: 'Themes', exact: true }).click();
+  }
   const themes = page.locator('.window[data-surface=themes]');
   await themes.locator('.scopeBar').waitFor();
   if (tab) await selectThemeTab(page, tab, action);
@@ -42,8 +44,7 @@ export async function checkThemeWallpaper(page, core, shot) {
   await page.waitForSelector('.composer textarea');
 
   // Settings keeps device preferences and shortcuts, while Themes owns the editor.
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).first().click();
+  await openMobileApp(page, 'System tools', 'Settings');
   await page.getByRole('button', { name: 'Theme', exact: true }).click();
   const settings = page.locator('.window[data-surface=settings] .page[aria-label=Theme]:not([inert])');
   await settings.getByLabel('UI scale', { exact: true }).waitFor();

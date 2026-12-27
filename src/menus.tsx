@@ -272,6 +272,7 @@ export function usePage<T>(items: T[], perPage = 24, first = 0) {
 export function FindList<T>({
   items,
   search,
+  placeholder = search,
   extract,
   row,
   continuous = false,
@@ -282,6 +283,7 @@ export function FindList<T>({
 }: {
   items: T[];
   search: string;
+  placeholder?: string;
   extract: (t: T, i: number) => string;
   row: (t: T, i: number) => ReactNode;
   continuous?: boolean;
@@ -343,7 +345,7 @@ export function FindList<T>({
           <input
             type="search"
             aria-label={search}
-            placeholder={search}
+            placeholder={placeholder}
             value={query}
             onChange={(e) => {
               const value = e.target.value;

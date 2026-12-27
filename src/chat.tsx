@@ -970,22 +970,6 @@ export function ChatPane(props: ChatProps) {
   sheetRef.current = p.sheet;
   setSheetRef.current = p.setSheet;
   setSheetHeightRef.current = p.setSheetHeight;
-  // Clip Home at the moving sheet edge so icons never show through translucent chat.
-  useLayoutEffect(() => {
-    if (!mobile) return;
-    const panel = chatPanel.current || stream.current?.closest<HTMLElement>('.chat') || null;
-    const root = panel?.closest('main') || null;
-    if (!panel || !root) return;
-    const measure = () => root.style.setProperty('--sheet-height', panel.offsetHeight + 'px');
-    const observer = new ResizeObserver(measure);
-    measure();
-    observer.observe(panel);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty('--sheet-height');
-    };
-  }, [mobile, compact]);
-
   const compactFollowKeyRef = useRef('');
   useLayoutEffect(() => {
     if (!compact) {
@@ -1315,6 +1299,7 @@ export function ChatPane(props: ChatProps) {
   // Estimate with the same assembly rules as the host. Drafts stay on this device.
   const { context, reserve, pre, system, post } = p.profile;
   const imagePending = !!image;
+  const selection = fileGrant(room.fileGrants,thread.chat.id);
   const budget = useMemo(() => {
     if (
       !model ||
@@ -1659,12 +1644,13 @@ export function ChatPane(props: ChatProps) {
           ref={stream}
           onScroll={(e) => {
             const el = e.currentTarget;
-            // WebKit can deliver the first upward scroll before reporting the
-            // status bar resize. Preserve an actual move away from the bottom,
-            // while ignoring a keyboard resize that only changes the gap.
+            // WebKit can scroll before ResizeObserver runs. A taller viewport can
+            // reduce scrollTop while a growing Canvas also adds a gap below it.
+            // Count only upward movement beyond what the resize explains.
             const sameWidth = el.clientWidth === lastSize.current.w;
-            const movedUp = stick.current && el.scrollTop < readingTop.current - 70 &&
-              el.scrollHeight - el.scrollTop - Math.max(el.clientHeight, lastSize.current.h) > 70;
+            const bottom = el.scrollTop + Math.max(el.clientHeight, lastSize.current.h);
+            const movedUp = stick.current && bottom < readingTop.current + lastSize.current.h - 70 &&
+              bottom < el.scrollHeight - 70;
             if (el.clientHeight > 60 && sameWidth && (el.clientHeight === lastSize.current.h || movedUp)) {
               readingTop.current = el.scrollTop;
               const nextStick = el.scrollHeight - el.clientHeight - el.scrollTop < 70;
@@ -1935,6 +1921,13 @@ export function ChatPane(props: ChatProps) {
       {p.previewing && <div className="bPreview">
         <button type="button" onClick={()=>p.previewReply(null)}><Icon name="ArrowLeft"/>Return to branch</button>
         <span>Preview · Send to continue here</span>
+      </div>}
+      {selection?.htmlRevision && selection.enabled && <div className="bPreview fileSelection">
+        <span>{pausedBuiltins(p.installedApps).files ? 'Sharing paused' : 'Next reply'} · {selection.files[0]}</span>
+        <button type="button" onClick={()=>void act('fileAccess',{
+          room:room.id,chat:thread.chat.id,scope:'off',files:selection.files,
+          expected:room.fileGrants?.map(g=>g.revision),
+        })}>Cancel sharing</button>
       </div>}
       <div className="composer">
         <Btn

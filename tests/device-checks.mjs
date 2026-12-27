@@ -1,3 +1,4 @@
+import { openMobileApp, openMobileCategory } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -23,8 +24,7 @@ export async function checkDevice(p, core, shot, directory, shots) {
   };
   await view(390);
   await p.goto('/');
-  await button(nav,'Home').click();
-  await button(p,'Diagnostics').first().click();
+  await openMobileApp(p, 'System tools', 'Diagnostics');
   await button(app,'Run checks').waitFor();
   await shot('device-start');
   await button(app,'Run checks').click();
@@ -45,8 +45,7 @@ export async function checkDevice(p, core, shot, directory, shots) {
   await button(nav,'Chat').click();
   const composer = p.locator('.composer textarea').first();
   await composer.pressSequentially(sentinel,{delay:10});
-  await button(nav,'Home').click();
-  await button(p,'Ovis').first().click();
+  await openMobileApp(p, 'System tools', 'Ovis');
   await p.locator('.ovisChat').getByText('Done already.').waitFor();
   await p.locator('.ovisComposer textarea').pressSequentially(sentinel,{delay:10});
   await p.waitForTimeout(100);
@@ -90,8 +89,7 @@ export async function checkDevice(p, core, shot, directory, shots) {
     await p.reload();
     await nav.waitFor();
     if (!await app.isVisible()) {
-      await button(nav,'Home').click();
-      await button(p,'Diagnostics').first().click();
+      await openMobileApp(p, 'System tools', 'Diagnostics');
     }
     await button(app,'Run checks').waitFor();
   };
@@ -128,11 +126,10 @@ export async function checkDevice(p, core, shot, directory, shots) {
   }));
   await view(390);
   await p.goto('/');
-  await button(nav,'Home').click();
-  assert.equal(await button(p,'Diagnostics').count(),0);
+  const tools = await openMobileCategory(p, 'System tools');
+  assert.equal(await button(tools,'Diagnostics').count(),0);
   await p.goto('/?diagnostics=1');
-  await button(nav,'Home').click();
-  await button(p,'Diagnostics').first().click();
+  await openMobileApp(p, 'System tools', 'Diagnostics');
   await button(app,'Run checks').click();
   await button(app,'Download JSON').waitFor({timeout:10000});
   assert.equal(await button(app,'Save to host').count(),0);

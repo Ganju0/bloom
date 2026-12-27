@@ -1,6 +1,7 @@
 // Independent browser sessions connected to the same temporary workspace.
 // Run after building with BLOOM_TEST_BROWSER=chromium,firefox,webkit.
 import test from 'node:test';
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { once } from 'node:events';
@@ -66,8 +67,11 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const openApp=(leaf=state().leaf)=>core.vaultApp(tank.id,room,chat,leaf);
     const launch=async(width,height)=>{
       const p=await open(width,height);
-      await click(p,width<640?'Home':'Apps');
-      await click(p,'Tank');
+      if (width < 640) await openMobileApp(p, 'Room apps', 'Tank');
+      else {
+        await click(p,'Apps');
+        await click(p,'Tank');
+      }
       return p;
     };
     const frame=p=>p.frameLocator('iframe[title="Tank"]').first();

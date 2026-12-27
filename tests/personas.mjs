@@ -1,11 +1,11 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkPersonas(p, core, shot, waitForPage) {
   const tap = (name) => p.getByRole('button', { name, exact: true }).first().tap();
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
-  await tap('Home');
-  await tap('Characters');
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');
   await tap('Personas');
   await waitForPage('Personas');
   await shot('empty');

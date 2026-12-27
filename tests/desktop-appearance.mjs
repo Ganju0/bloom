@@ -1,3 +1,4 @@
+import { openMobileApp, openMobileCategory } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { openThemes } from './theme-wallpaper.mjs';
 
@@ -334,14 +335,19 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   // Launcher edits apply to the primary chat without touching its draft or permissions.
   const tap = name => page.getByRole('button', { name, exact: true }).first().tap();
   const visibility = page.locator('.visibleApps');
-  const notesShortcut = page.locator('.homegrid .shortcut', { hasText: 'Notes' });
+  const checkNotesShortcut = async visible => {
+    const grid = await openMobileCategory(page, 'Workspace', 'tap');
+    const notes = grid.getByRole('button', { name: 'Notes', exact: true });
+    if (visible) await notes.waitFor();
+    else assert.equal(await notes.count(), 0);
+    await tap('Dismiss');
+  };
   const tapList = async (name, role = 'button') => {
     await visibility.getByRole(role, { name, exact: true }).tap();
     await page.locator('.visibleApps[aria-busy=false]').waitFor();
   };
   const openList = async () => {
-    await tap('Home');
-    await tap('Settings');
+    await openMobileApp(page, 'System tools', 'Settings', 'tap');
     await tap('Apps & Jobs');
     await waitForPage('Apps & Jobs');
   };
@@ -356,19 +362,17 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   assert.ok(await visibility.evaluate(el => el.scrollWidth <= el.clientWidth));
   await shot('chat-visible-apps-320');
   await tap('Close app');
-  await notesShortcut.waitFor();
+  await checkNotesShortcut(true);
   await switchChatMobile('Chat Two');
-  await tap('Home');
-  assert.equal(await notesShortcut.count(), 0);
+  await checkNotesShortcut(false);
   await switchChatMobile('Chat Three');
   await page.reload();
   await page.waitForSelector('.composer textarea');
-  await tap('Home');
-  await notesShortcut.waitFor();
+  await checkNotesShortcut(true);
   await openList();
   await tapList('Use room default');
   await tap('Close app');
-  assert.equal(await notesShortcut.count(), 0);
+  await checkNotesShortcut(false);
   await tap('Chat');
   assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');
 

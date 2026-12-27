@@ -962,7 +962,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (type === 'fileAccess') {
       const chat = getChat(p.chat);
       ensure(chat.room === p.room, 'Room mismatch.');
-      const grants = await fileToolsAccess.update(chat, { scope: p.scope, mode: p.mode, files: p.files, allFiles: p.allFiles, expected: p.expected });
+      const grants = await fileToolsAccess.update(chat, { scope: p.scope, mode: p.mode, files: p.files, file: p.file, allFiles: p.allFiles, expected: p.expected });
       changed(chat.id);
       return { grants };
     }

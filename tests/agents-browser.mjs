@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { openMobileCategory } from './mobile-launcher.mjs';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -19,15 +20,15 @@ export async function checkAgents(p,shot,fixture) {
   async function launch(page,width) {
     await page.setViewportSize({width,height:width===320?568:800});
     await page.goto(base);
-    if (width<700) await button('Home',page).click();
-    const launcher=button('Agents',page);
+    const scope = width<700 ? await openMobileCategory(page, 'System tools') : page;
+    const launcher=button('Agents',scope);
     await launcher.waitFor();
+    assert.equal(await button('Ovis',scope).count(),0);
     // The taskbar can restore the app before its first sync completes.
     // Clicking a pressed taskbar button would minimize that window.
-    if (await launcher.getAttribute('aria-pressed')!=='true' && !await page.locator('.agentApp').isVisible())
+    if (width<700 || (await launcher.getAttribute('aria-pressed')!=='true' && !await page.locator('.agentApp').isVisible()))
       await launcher.click();
     await page.locator('.agentApp').waitFor();
-    assert.equal(await button('Ovis',page).count(),0);
   }
   // The updated bundle may be served by the previous process before
   // the host is restarted. Existing sessions must stay usable.

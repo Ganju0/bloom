@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkOvisStatus(p,shot,snapshot,conversations) {
@@ -13,8 +14,7 @@ export async function checkOvisStatus(p,shot,snapshot,conversations) {
   });
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await button('Home').click();
-  await button('Ovis').click();
+  await openMobileApp(p, 'System tools', 'Ovis');
   await p.locator('.ovisChat').getByText('Done already.').waitFor();
   await p.locator('.ovisStatusQuota').getByText(/Codex · 5h/).waitFor();
   await shot('status-320');

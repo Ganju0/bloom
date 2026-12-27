@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -145,9 +146,8 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await p.goto('/');
   await p.locator('.phone').waitFor();
 
-  // Open Media Studio from Home and connect + sync ComfyUI.
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  // Open Media Studio from Recents and connect + sync ComfyUI.
+  await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const createPage = p.getByRole('region', { name: 'Create' });
   await createPage.getByLabel('ComfyUI URL').fill('http://comfy-browser.invalid:8189');
   await createPage.getByRole('button', { name: 'Connect & sync workflows' }).tap();
@@ -270,7 +270,7 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
 
   // Verify ComfyUI tools start ON by default for Sakura in Settings -> Apps, then toggle Ask before running.
-  await p.getByRole('button', { name: 'Settings', exact: true }).tap();
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
   assert.equal(
     await p.getByRole('switch', { name: 'ComfyUI tools' }).getAttribute('aria-checked'),
     'true',

@@ -1,3 +1,4 @@
+import { openOvis } from './ovis-startup.mjs';
 import assert from 'node:assert/strict';
 
 // Exercise the real transition from a recent pane excerpt to native history
@@ -24,8 +25,7 @@ export async function checkOvisArrival(p, shot, snapshot) {
     full = false;
     await p.setViewportSize({width,height:width===390?844:761});
     await p.goto('/');
-    if (width===390) await button('Home').click();
-    await button('Ovis').click();
+    await openOvis(p);
     await chat.getByText('Still working.').waitFor();
     await editor.fill('Keep this draft');
     await editor.evaluate(el=>el.setSelectionRange(5,9));
@@ -96,8 +96,7 @@ export async function checkOvisArrival(p, shot, snapshot) {
   // Leave the phone's editor focused as ordinary polling replaces an excerpt.
   full=false;
   await p.goto('/');
-  await button('Home').click();
-  await button('Ovis').click();
+  await openOvis(p);
   await chat.getByText('Still working.').waitFor();
   await editor.focus();
   const keys = 'Typing while Codex history arrives. '.repeat(4);

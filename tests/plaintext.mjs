@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
@@ -20,7 +21,7 @@ export async function checkTextExport(p,core,shot,waitForPage) {
   p.on('download',()=>downloads++);
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await click('Home'); await click('Chats'); await click('Stats'); await waitForPage('Stats');
+  await openMobileApp(p, 'Workspace', 'Chats'); await click('Stats'); await waitForPage('Stats');
   const row = p.locator('.window:visible .chatExports');
   const dialog = p.getByRole('dialog',{name:'Export path as text'});
   const preview = dialog.getByLabel('Text to download');

@@ -1,5 +1,6 @@
 // npm run build && BLOOM_TEST_BROWSER=chromium,firefox,webkit node tests/folder-apps-browser.mjs
 // Set CHECK_FREEDOOM=1 on the original host for the optional local WebAssembly port.
+import { openMobileApp } from './mobile-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -83,8 +84,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
       writeFileSync(join(folder,'manifest.json'),JSON.stringify({id:'orbit',name:'Orbit',version}));
     };
     await release('one');
-    await button(p,'Home').tap();
-    await button(p,'Install Orbit').tap();
+    await openMobileApp(p, 'Room apps', 'Install Orbit', 'tap');
     const ui=page=>page.frameLocator('iframe[title="Orbit"]').first();
     const orbit=ui(p);
     await orbit.getByText('Mars one').waitFor();
@@ -131,8 +131,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     const {directory,open,read,errors}=await fixture(t,name);
     execFileSync(process.execPath,['scripts/prepare-freedoom.mjs',join(directory,'apps','freedoom')]);
     const p=await open(390);
-    await button(p,'Home').tap();
-    await button(p,'Install Freedoom').tap();
+    await openMobileApp(p, 'Room apps', 'Install Freedoom', 'tap');
     const frame=p.frameLocator('iframe[title="Freedoom"]').first();
     await frame.locator('#play:enabled').waitFor({timeout:20000});
     await frame.locator('#level').selectOption('2');

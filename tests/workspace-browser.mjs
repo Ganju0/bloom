@@ -1,5 +1,6 @@
 // A real EventSource is required to prove which browser executed an action.
 // Run after building with BLOOM_TEST_BROWSER=chromium,firefox,webkit.
+import { openMobileApp } from './mobile-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -101,7 +102,7 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await delay(450);
     assert.ok(await desktop.locator('.composer textarea').first().isVisible(),'Dialogue input disappeared');
     const phone=await open(390,844);
-    await click(phone,'Home');await click(phone,'Night Watch');
+    await openMobileApp(phone, 'Room apps', 'Night Watch');
     const pf=appFrame(phone);
     assert.equal(await code(pf),first);
     await click(phone,'App menu');await phone.getByRole('menuitem',{name:'Use as desktop'}).click();

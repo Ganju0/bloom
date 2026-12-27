@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkConnectionEditing(page, core, shot) {
@@ -13,8 +14,7 @@ export async function checkConnectionEditing(page, core, shot) {
   await page.waitForSelector('.composer textarea');
 
   // Open Models app -> verify top-level Add API action is visible on Models tab at 320px
-  await page.getByRole('button', { name: 'Home', exact: true }).first().click();
-  await page.getByRole('button', { name: 'Models', exact: true }).first().click();
+  await openMobileApp(page, 'System tools', 'Models');
   await page.getByRole('button', { name: 'Add API', exact: true }).first().waitFor({ state: 'visible' });
   const overflowModels = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   assert.equal(overflowModels, false, 'Models tab with Add API must not overflow at 320px');

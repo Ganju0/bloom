@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 const TINY_PNG = Buffer.from(
@@ -187,8 +188,7 @@ export async function checkHorde(p, core, shot, waitForPage) {
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   await p.locator('.phone').waitFor();
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const createPage = p.getByRole('region', { name: 'Create' });
 
   // Switch backend toggle to AI Horde
@@ -644,8 +644,7 @@ export async function checkHorde(p, core, shot, waitForPage) {
   await p.route('**/api/horde-styles*', (route) => route.fulfill({ status: 500, contentType: 'application/json', body: '{"error":"boom"}' }));
   await p.reload();
   await p.locator('.phone').waitFor();
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const freshCreate = p.getByRole('region', { name: 'Create' });
   await freshCreate.getByRole('alert').filter({ hasText: /Couldn't load AI Horde models or styles/ }).waitFor();
   await freshCreate.getByText('AI Horde · Connection failed', { exact: true }).waitFor();

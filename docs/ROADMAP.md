@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**27 December · Navigation and Files · Ready for device review** · Recents has three swipeable sections and one vertical scroll area. Home clears the view. Chats, Characters, Files and Lorebooks align actions and search. In [the app audit](APP-CAPABILITIES.md), 13 of 15 standard apps accept open requests. The character sees the difference between an editable HTML App and a folder build. In a test chat Qwen4 read the intended HTML upload through Files without host tools. Physical devices, Pi and Agents controls and the remaining readability pass are next.
+
 **27 December · Step 8 ready for device review** · [Themes](THEMES.md) has 36 editable designs, four base styles, a per-part editor and saved desktops. The owner asked for a separate app. Home and Apps open the same window. Check a busy desktop and live HTML on the physical phone and laptop. Follow with step 9 inside the native apps and the readability review.
 
 **27 December · Recovered scope · In progress** · See [the ten steps](../public/ten-steps.html#steps). Step 8 includes expressive themes, interactive desktops, the taskbar and saved configurations. Step 9 includes navigation from Home, the laptop tray and every native app. Evaluate the launcher and taskbar together with the room palette. Keep Stop and a way back to Chat reachable over interactive HTML. Use the owner’s UI review section 3 during the final readability pass. Automatic app repair and the broader access experience also remain open under steps 1 and 4.

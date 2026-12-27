@@ -49,7 +49,7 @@ function labelForAction(type) {
 const ACCESS_HELP = {
   jumpTarget: { app: 'settings', label: 'Open Settings' },
   answer:
-    'Use Settings → AI Access to change permissions for this character. Room notes lets it read, edit and create notes throughout this room. Shared Files grants the same access to shared .md and .txt files across rooms. Turn off a switch to revoke access. Settings → Apps & Jobs pauses built-in tools across rooms.',
+    'Use Settings → AI Access to change permissions for this character. Room notes lets it read, edit and create notes throughout this room. Shared Files grants the same access to shared .md and .txt files across rooms. Turn off a switch to revoke that access. Cancel individual HTML shares in Files or above the message box. Settings → Apps & Jobs pauses built-in tools across rooms.',
 };
 
 const THEMES_HELP = {
@@ -58,13 +58,22 @@ const THEMES_HELP = {
     'desktop settings', 'desktop style', 'desktop styling', 'saved desktop', 'style only', 'desktop history'],
   jumpTarget: { app: 'themes', label: 'Open Themes' },
   answer:
-    'Open Themes from Home or Apps, or use Settings → Theme → Open Themes. ' +
+    'Open Themes from Recents or Apps, or use Settings → Theme → Open Themes. ' +
     `In Library, start with Glass, Matte, Paper or Terminal, or choose one of ${themeLibrary.length} designs. ` +
     'Use Customize for surface settings, the palette, Theme CSS and Wallpaper. ' +
     'Under Saved, use Desktop history to undo changes. In Saved desktops, choose Style only to keep your wallpaper and window layout.',
 };
 
 const HELP_TOPICS = [
+  {
+    keys: ['html file', 'html upload', 'uploaded html', 'share for next reply', 'uploaded to files', '.html', '.htm '],
+    jumpTarget: { app: 'files', label: 'Open Files' },
+    answer: 'Open Files and choose Upload for HTML. Select the file and choose Share for next reply. Send a message in that chat. A model with tools can read this version of the HTML source up to 1 MB. Cancel sharing above the message box or in Files. Install app makes a separate copy in Room apps.',
+  },
+  {
+    keys: ['recents', 'home screen', 'where are my apps', 'find an app', 'app icons'],
+    answer: 'On a phone, Home clears the view. Tap Recents to search or swipe across Workspace, Room apps and System tools. Scroll down for open windows. On a laptop, use Apps or Ctrl+K.',
+  },
   {
     keys: ['chat layout', 'dock chat', 'dock the chat', 'chat window', 'move chat', 'move the chat', 'side by side', 'split chat', 'dialogue', 'compact chat', 'visual novel'],
     answer: 'Select the current mode at the top of chat. Choose Chat to read, Studio to test models or Dialogue for the latest reply over the room. On desktop, dock chat on either side, float it as a window or open two conversations side by side. In a full-screen Canvas or installed app, use the speech bubble to show Dialogue over the app.',
@@ -125,13 +134,13 @@ const HELP_TOPICS = [
     apps: ['files', 'notes'],
     keys: ['file', 'files', 'note', 'notes', 'markdown', 'trash'],
     answer:
-      'Room Notes stay inside the current room. Use Copy to Files or open Home → Files for shared Markdown/text documents with revision history and Trash recovery.',
+      'Room Notes stay inside the current room. Use Copy to Files or open Recents → Files for shared Markdown/text documents with history and Trash. For HTML, open the upload and choose Share for next reply. The model can read this version in this chat. Install app makes a separate copy in Room apps.',
   },
   {
     apps: ['rooms', 'lorebooks'],
     keys: ['lore', 'lorebook', 'world info', 'persona', 'character'],
     answer:
-      'Open Lorebooks from Home or Apps. Use Characters → Personas to set a default for new chats or apply a persona to the current branch. Character edits keep version history.',
+      'Open Lorebooks from Recents or Apps. Use Characters → Personas to set a default for new chats or apply a persona to the current branch. Character edits keep version history.',
   },
   {
     apps: ['media'],
@@ -159,7 +168,7 @@ export function assistantGuide(question, activeApp) {
   const lower = question.toLowerCase();
   const topic = HELP_TOPICS.find(t => t.keys.some(key => lower.includes(key)))
     || HELP_TOPICS.find(t => t.apps?.includes(activeApp));
-  return topic?.answer || 'Open Home for apps or use the chat menu for conversation settings. Alt+K opens Ask from any app.';
+  return topic?.answer || 'Find apps in Recents on a phone or Apps on desktop. The chat menu has conversation settings. Alt+K opens Ask from any app.';
 }
 
 export function welcomeAssistant(choice) {

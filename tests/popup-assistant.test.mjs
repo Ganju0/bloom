@@ -264,6 +264,10 @@ test('Ask explains the current Settings tabs, model connections and character ac
   const { fixture } = await import('./app-fixture.mjs');
   const f = await fixture(t);
   const ask = (question) => f.act('assistantAsk', { chat: f.chat, question });
+  const upload = await ask('Can Sakura read the HTML file I uploaded to Files?');
+  assert.equal(upload.jumpTarget.app,'files');
+  assert.match(upload.answer,/Share for next reply/);
+  assert.match((await ask('Where are my app icons?')).answer,/Recents/);
   const settings = await ask('How do Settings work?');
   assert.equal(settings.jumpTarget.app, 'settings');
   for (const tab of ['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults'])

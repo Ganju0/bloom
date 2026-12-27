@@ -1,6 +1,6 @@
 # Themes
 
-Open **Home → Themes** on a phone or **Apps → Themes** on a laptop. You can pin it, leave it beside Chat or return through Recents. **Settings → Theme** still controls the device font, interface scale, motion and input zoom, and links to Themes.
+Open **Recents → Themes** on a phone or **Apps → Themes** on a laptop. You can pin it, leave it beside Chat or return through Recents. **Settings → Theme** still controls the device font, interface scale, motion and input zoom, and links to Themes.
 
 [Compare all 40 looks](../public/desktop-styles.html) on the same sample desktop. The full installation also lists the gallery in Project Plan under **Desktop styles - Bloom B.html**.
 

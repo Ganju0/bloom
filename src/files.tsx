@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { api, type Note, type Room } from './api';
+import { fileGrant } from '../server/app-tools.mjs';
+import { api, type Note, type Room, type Chat } from './api';
 import { Btn, Icon } from './ui';
 import './files.css';
 
@@ -73,7 +74,8 @@ function Preview({body,markdown}:{body:string;markdown:boolean}) {
   return <>{nodes}</>;
 }
 
-export function Files({revision,room,refresh,launch}:{
+export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
+  chat:Chat; shareUnavailable:string;
   revision:string; room:Room; refresh:()=>Promise<unknown>; launch:(id:string)=>void;
 }) {
   const upload=useRef<HTMLInputElement>(null);
@@ -195,6 +197,25 @@ export function Files({revision,room,refresh,launch}:{
     link.href=url;link.download=filename(draft.name);link.click();
     setTimeout(()=>URL.revokeObjectURL(url),30000);
   }
+  const grants = room.fileGrants || [];
+  const current = fileGrant(grants,chat.id);
+  const pending = current?.htmlRevision ? current.files[0] : '';
+  function shareHtml(file?: Entry) {
+    void run(file ? 'Sharing…' : 'Cancelling…', async () => {
+      const target = file ? {scope:'once', mode:'read', files:[file.name],
+        file:{name:file.name,bytes:file.bytes,at:file.at}} : {scope:'off', files:[pending]};
+      try {
+        await api('fileAccess', {room:room.id,chat:chat.id,expected:grants.map(g=>g.revision), ...target});
+      } finally {
+        await refresh();
+      }
+    });
+  }
+  const selection = pending && <div className="row fileSelection">
+    <span role="status"><strong>{pending}</strong>
+      <small>{current?.enabled ? 'Send a message in ' : 'Reading in '}<bdi>{chat.title}</bdi> · Read only for one reply</small></span>
+    <button disabled={!!busy} onClick={()=>shareHtml()}>Cancel sharing</button>
+  </div>;
   const notice=issue ? <small role="alert">{issue}</small> :
     (busy || status) ? <small role="status">{busy || status}</small> : null;
   const back=(run:()=>void)=><Btn label="Back" icon="ArrowLeft" disabled={!!busy} run={run}/>;
@@ -254,14 +275,25 @@ export function Files({revision,room,refresh,launch}:{
     </div>
     {notice}
     {list?.folder && <small className="filePathHint">Server path: {list.folder}/{asset.name}</small>}
+    {selection}
+    {/\.html?$/i.test(asset.name) && pending!==asset.name && <section className="fileShare">
+      {asset.bytes>1024*1024 ? <small>Only HTML source up to 1 MB can be shared.</small> :
+        shareUnavailable ? <small>{shareUnavailable}</small> :
+        <>
+          <strong>Share with {room.card.name}</strong>
+          <p>Let the model read this HTML source in <bdi>{chat.title}</bdi> for one reply.</p>
+          <button className="primary" disabled={!!busy || (!!pending && !current?.enabled)}
+            onClick={()=>shareHtml(asset)}>{pending ? 'Share this file instead' : 'Share for next reply'}</button>
+        </>}
+    </section>}
     {isAppFile(asset.name) ? <section className="fileInstall">
       {app ? <>
-        <p>Installed in {room.card.name}. You can also open it from Home.</p>
+        <p>Installed in {room.card.name}. Find it under Room apps.</p>
         <button className="primary" disabled={!!busy} onClick={()=>launch(app.id)}>Open {app.title}</button>
       </> : <>
         <strong>Install in {room.card.name}</strong>
-        <p>This adds a fresh copy to Home. It starts with a new save. Only open apps you trust.</p>
-        <button className="primary" disabled={!!busy} onClick={()=>void run('Installing…',async()=>{
+        <p>Run a separate copy in Room apps with a new save. Only open apps you trust.</p>
+        <button disabled={!!busy} onClick={()=>void run('Installing…',async()=>{
           const {name,bytes,at}=asset;
           const result=await api<{app:{id:string}}>('vaultBundleImport',{room:room.id,file:{name,bytes,at}});
           setInstalled(result.app.id);
@@ -305,9 +337,9 @@ export function Files({revision,room,refresh,launch}:{
       {back(()=>navigate(history?'edit':'files'))}
       <strong>{trash?'Trash':'History · '+base.name}</strong>
     </div> : <>
-      <div className="row fileTopRow">
+      <div className="row libraryBar fileTopRow" role="group" aria-label="File actions">
         <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
-        <Btn label="Import" hint="Import .md or .txt for editing" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
+        <Btn label="Import" hint="Import .md or .txt for editing" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import text</Btn>
         <Btn label="Upload" hint="Upload files up to 50 MB each" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
         <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
           onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>
@@ -318,20 +350,21 @@ export function Files({revision,room,refresh,launch}:{
       <input type="search" aria-label="Search files" placeholder="Search names and text" maxLength={256}
         value={query} onChange={e=>{search(e.target.value);page(0);error('');tell('');}}/>
     </>}
+    {!history && !trash && selection}
     {listError ? <div className="row"><small role="alert">{listError}</small>
       <button onClick={()=>retry(n=>n+1)}>Retry</button></div> :
       notice || (!list && <small role="status">Loading…</small>)}
     {list && !list.total && <div className="libraryEmpty">
       <Icon name={query?'Search':trash?'Trash2':history?'RotateCcw':'Folder'} size={28}/>
       <strong>{history?'No earlier versions':trash?'Trash is empty':query?'No matching files':'No files yet'}</strong>
-      {!history && !trash && !query && <p>Files are shared across all rooms. Start a text file or upload up to 50 MB per file.</p>}
+      {!history && !trash && !query && <p>Your library is shared across all rooms. Use Upload for HTML or other files up to 50 MB. Import text opens a .md or .txt draft.</p>}
     </div>}
     {!!list?.total && <>
       {trash || history ? <small>{trash?'Open a deleted file to restore it.':'Select a version to review before saving.'}</small> :
         <details className="fileLocation">
-          <summary>{list.total} {list.total===1?'file':'files'} · Shared across rooms</summary>
+          <summary>{list.total} {list.total===1?'file':'files'} · Your library across rooms</summary>
           {list.folder && <code>{list.folder}</code>}
-          <p>Import opens a text draft. Upload stores files directly in the shared folder.</p>
+          <p>Upload saves a file here. Import text opens a .md or .txt draft. To let a character read HTML, open the upload and choose Share for next reply.</p>
         </details>}
       <div className="results" key={offset}>
         {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
@@ -340,7 +373,7 @@ export function Files({revision,room,refresh,launch}:{
             else if(item.editable !== false) open(await api<Document>('readFile',{name:item.name}));
             else { setInstalled(''); setAsset(item); go('asset'); }
           })}>
-          <Icon name={history?'RotateCcw':item.editable===false?(isPreviewImage(item.mime)?'Image':'Folder'):'FileText'}/>
+          <Icon name={history?'RotateCcw':item.editable===false?(isPreviewImage(item.mime)?'Image':isAppFile(item.name)?'CodeXml':'Folder'):'FileText'}/>
           <span><strong>{history?stamp(item.at):item.name}</strong>
             <small>{!history && stamp(item.at)+' · '}{formatSize(item.bytes)}</small></span>
           <Icon name="ChevronRight"/>

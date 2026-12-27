@@ -1,3 +1,4 @@
+import { openMobileApp, openMobileCategory } from './mobile-launcher.mjs';
 import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 
@@ -22,8 +23,7 @@ export async function checkAppDesktop(p, core, shot) {
   };
   await p.setViewportSize({ width: 390, height: 844 });
   await p.reload();
-  await button('Home').tap();
-  await button('Driftwood Bay').tap();
+  await openMobileApp(p, 'Room apps', 'Driftwood Bay', 'tap');
   await bay.getByRole('button', { name: 'Light beacon' }).tap();
   await button('App menu').tap();
   await p.getByRole('menuitem', {name:'Full screen',exact:true}).tap();
@@ -82,8 +82,10 @@ export async function checkAppDesktop(p, core, shot) {
   await useDesktop('Driftwood Bay');
   await p.setViewportSize({ width: 390, height: 844 });
   await button('Home').tap();
+  await lit.waitFor();
+  assert.equal(await p.locator('.bLauncher, .homegrid').count(), 0);
   await shot('desktop-app-home');
-  await button('Notes').tap();
+  await openMobileApp(p, 'Workspace', 'Notes', 'tap');
   await desktop.waitFor({state:'hidden'});
   await button('Close app').tap();
   await lit.waitFor();
@@ -91,11 +93,10 @@ export async function checkAppDesktop(p, core, shot) {
   await desktop.waitFor({state:'detached'});
   await lit.waitFor();
   await useDesktop('Driftwood Bay');
-  await button('Home').tap();
-  await button('Saved Lantern').tap();
+  await openMobileApp(p, 'Room apps', 'Saved Lantern', 'tap');
   await useDesktop('Saved Lantern');
   await button('Recents').tap();
-  await p.locator('.pop').getByRole('button', {name:'Driftwood Bay', exact:true}).tap();
+  await p.locator('.recents').getByRole('button', {name:'Driftwood Bay', exact:true}).tap();
   await lit.waitFor();
   await button('Close app').tap();
   await p.reload();
@@ -106,26 +107,25 @@ export async function checkAppDesktop(p, core, shot) {
   await p.locator('main.phone').waitFor();
   assert.equal(await desktop.count(), 0);
   // Moving between rooms restores placement and the app's own persisted save.
-  await button('Home').tap();
-  await button('Saved Lantern').tap();
+  await openMobileApp(p, 'Room apps', 'Saved Lantern', 'tap');
   await useDesktop('Saved Lantern');
   await core.action('room', {name:'Inland',greeting:'On the uplands.'});
   for (const name of ['Inland', 'Sakura']) {
-    await button('Home').tap();
-    await button('Characters').tap();
+    await openMobileApp(p, 'Workspace', 'Characters', 'tap');
     await button('Open ' + name).tap();
     await p.locator('.bWho').getByText(name, {exact:true}).waitFor();
     if (name === 'Inland') assert.equal(await desktop.count(), 0);
   }
   await desktop.frameLocator('iframe[title="Saved Lantern"]').getByText('Count: 2').waitFor();
   // An app removed elsewhere must not hide the launcher or silently reclaim the desktop.
-  await button('Home').tap();
-  await button('Driftwood Bay').tap();
+  await openMobileApp(p, 'Room apps', 'Driftwood Bay', 'tap');
   await useDesktop('Driftwood Bay');
   await core.action('vaultDeleteApp',{room,appId:app.id});
   await desktop.waitFor({state:'detached'});
-  await p.locator('.homegrid').waitFor();
+  const apps = await openMobileCategory(p, 'Room apps', 'tap');
+  const shortcut = apps.getByRole('button', { name: 'Driftwood Bay', exact: true });
+  assert.equal(await shortcut.count(), 0);
   await core.action('vaultRestoreApp',{room,appId:app.id});
-  await button('Driftwood Bay').waitFor();
+  await shortcut.waitFor();
   assert.equal(await desktop.count(), 0);
 }

@@ -1,5 +1,6 @@
 // BLOOM_TEST_BROWSER=chromium,firefox,webkit node tests/material-browser.mjs
 // Two independent clients share only the server. A viewport resize cannot test inheritance across devices.
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
@@ -160,8 +161,7 @@ for (const engine of (process.env.BLOOM_TEST_BROWSER || 'chromium').split(',')) 
     await laptop.waitForFunction(() => document.querySelector('.composer textarea')?.value === 'A laptop draft');
 
     // Visit Notes, switch to the unsent chat and resume both apps from Recents.
-    await button(bar(phone), 'Home').tap();
-    await button(phone, 'Notes').tap();
+    await openMobileApp(phone, 'Workspace', 'Notes', 'tap');
     await phone.getByLabel('Note text').fill('Remember this note');
     await button(bar(phone), 'Chat').tap();
     assert.equal(await composer(phone).inputValue(), 'A phone draft');

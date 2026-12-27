@@ -22,6 +22,7 @@ const valid = name => typeof name === 'string' && name === name.trim() &&
 export { valid as isTextDocumentName };
 const validAny = name => typeof name === 'string' && name === name.trim() &&
   /^[^./\\:\x00-\x1f][^/\\:\x00-\x1f]*$/.test(name) && Buffer.byteLength(name) <= 200;
+export const isHtmlUpload = name => validAny(name) && /\.html?$/i.test(name);
 const regular = stat => stat?.isFile() && stat.nlink === 1 && stat.size <= limit;
 const regularAny = stat => stat?.isFile() && stat.nlink === 1 && stat.size <= uploadLimit;
 const changed = 'This file changed or was removed. Reopen it or save a copy.';
@@ -77,8 +78,7 @@ export function fileStore(directory, { one, all, run }) {
   function folder() {
     check(lstatSync(root).isDirectory(),'The Files folder must be a local directory.');
   }
-  function read(name) {
-    const target = path(name);
+  function read(name, target = path(name)) {
     check(regular(lstatSync(target,{throwIfNoEntry:false})), changed);
     const fd = openSync(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
@@ -92,7 +92,24 @@ export function fileStore(directory, { one, all, run }) {
     } finally { closeSync(fd); }
   }
 
-  async function list({query='',offset=0}) {
+  // Internal read for a single owner-selected upload. Keep HTML outside the
+  // editable document path, version history, search and raw download MIME map.
+  function readHtmlSource(name) {
+    check(root && isHtmlUpload(name), 'Select an .html or .htm upload in Files.');
+    try {
+      folder();
+      const target = anyPath(name);
+      const stat = lstatSync(target, { throwIfNoEntry: false });
+      check(regularAny(stat), changed);
+      check(stat.size <= limit, 'Choose UTF-8 text up to 1 MB.');
+      return read(name, target);
+    } catch (e) {
+      if (e.code) throw Error(changed);
+      throw e;
+    }
+  }
+
+  async function list({query='',offset=0,editableOnly=false}) {
     check(typeof query === 'string' && query.length <= 256, 'Shorten the search.');
     const needle = query.trim().toLowerCase();
     const found = [];
@@ -106,6 +123,7 @@ export function fileStore(directory, { one, all, run }) {
       const stat = lstatSync(anyPath(name),{throwIfNoEntry:false});
       if (!regularAny(stat)) continue;
       const editable = valid(name) && stat.size <= limit;
+      if (editableOnly && !editable) continue;
       if (needle && !name.toLowerCase().includes(needle)) {
         if (!editable) continue;
         // Yield between large reads while chat replies are streaming.
@@ -280,6 +298,7 @@ export function fileStore(directory, { one, all, run }) {
     handles: type => Object.hasOwn(actions,type),
     upload,
     readRaw,
+    readHtmlSource,
     async action(type,p) {
       check(root,'The Files workspace is unavailable.');
       check(p.offset === undefined || (Number.isSafeInteger(p.offset) && p.offset >= 0),'Choose a page.');

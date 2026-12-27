@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export function memoryReply(body) {
@@ -85,8 +86,7 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.locator('.phone').waitFor();
 
   // Open Characters -> Edit Sakura -> Memory tab on phone width.
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Characters', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');
   await p.getByRole('button', { name: 'Edit Sakura' }).tap();
   await p.getByRole('button', { name: 'Memory', exact: true }).tap();
   await waitForPage('Memory');

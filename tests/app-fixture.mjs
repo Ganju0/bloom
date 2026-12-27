@@ -46,7 +46,7 @@ async function fixture(t,{sendAppCommand,changed}={}) {
     assert.equal(job.status,'done',job.error||job.status);
     return job;
   };
-  return {core:()=>core,other,room,chat,act,grant,thread,profileRoom,note,selected,secret,foreign,expected,
+  return {core:()=>core,directory,other,room,chat,act,grant,thread,profileRoom,note,selected,secret,foreign,expected,
     requests,profile,prompt,send,done,restart,script:fn=>{respond=fn;}};
 }
 

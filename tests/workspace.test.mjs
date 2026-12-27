@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fixture, tools, results, reply, call } from './app-fixture.mjs';
 import { providerMessages } from '../server/prompt.mjs';
 
@@ -70,6 +72,8 @@ test('installed apps expose only published data on demand, with no access to pri
   assert.doesNotMatch(JSON.stringify(f.requests),/HIDDEN_SAVE|PRIVATE_HTML|Spoofed/);
   assert.equal(results(f.requests[1])[0].reportedIssue,'reference');
   assert.equal(results(f.requests[1])[0].app,'Watch {{user}}');
+  assert.equal(results(f.requests[1])[0].kind,'HTML App');
+  assert.equal(results(f.requests[1])[0].sourceEditable,false);
   assert.equal(results(f.requests[1])[0].appId,undefined);
   assert.equal(results(f.requests[1])[0].selection.code,'SIGNAL_2114');
   const prompt=await f.act('inspect',{...f.prompt(),job:job.id});
@@ -177,8 +181,8 @@ test('all text access still excludes other Files entries and models without tool
 
 test('app_read identifies editable apps without exposing source, shared code or extra tools',async t=>{
   const f=await fixture(t);
-  const read=async app=>{
-    const item={kind:'app',id:app.id,instance:randomUUID(),version:app.version};
+  const read=async (app,kind='app')=>{
+    const item={kind,id:app.id,instance:randomUUID(),version:app.version};
     f.script(b=>results(b).length?reply:tools(call('app_read',{app:'#1'},'read')));
     await f.send({workspace:snapshot(f,{frames:[item]})});await f.done();
     const b=f.requests.at(-1);
@@ -191,9 +195,48 @@ test('app_read identifies editable apps without exposing source, shared code or 
   await f.act('roomToolOptions',{room:f.room,piWebApps:true});
   const home=await appIn(f.room);
   const allowed=await read(home);
+  assert.equal(allowed.kind,'HTML App');
+  assert.equal(allowed.sourceEditable,true);
   assert.equal(allowed.appId,home.id);
   assert.equal(allowed.version,home.version);
   const shared=await appIn(f.other);
   await f.act('vaultShareApp',{appId:shared.id,fromRoom:f.other,targetRoom:f.room});
-  assert.equal((await read(shared)).appId,undefined);
+  const linked=await read(shared);
+  assert.equal(linked.kind,'HTML App');
+  assert.equal(linked.sourceEditable,false);
+  assert.equal(linked.appId,undefined);
+  assert.equal(linked.version,undefined);
+  f.script(()=>({content:'<html><title>Sketch</title>Sketch</html>'}));
+  await f.send();await f.done();
+  const turn=f.thread().turns.at(-1);
+  const canvas=await read({id:turn.id,version:turn.revision||''},'canvas');
+  assert.equal(canvas.kind,'Canvas');
+  assert.equal(canvas.sourceEditable,undefined);
+  assert.equal(canvas.appId,undefined);
+});
+
+test('app_read keeps folder Web Apps playable without offering an HTML editor ID',async t=>{
+  const f=await fixture(t,{sendAppCommand:async()=>({ok:true,selection:{lit:true}})});
+  const id='night-watch';
+  const folder=join(f.directory,'apps',id);
+  mkdirSync(folder,{recursive:true});
+  writeFileSync(join(folder,'manifest.json'),JSON.stringify({id,name:'Watch',version:'1'}));
+  writeFileSync(join(folder,'index.html'),'<html>PRIVATE_SOURCE</html>');
+  const {app}=await f.act('webAppInstall',{room:f.room,id});
+  await f.act('roomToolOptions',{room:f.room,piWebApps:true});
+  const item={kind:'app',id:app.id,instance:randomUUID(),version:app.version,
+    actions:[{name:'light',description:'Turn on'}],sourceEditable:true};
+  f.script(b=>results(b).length?reply:tools(call('app_read',{},'read'),call('app_action',{action:'light'},'act')));
+  await f.send({workspace:snapshot(f,{frames:[item]})});await f.done();
+  const b=f.requests.at(-1);
+  assert.ok(names(b).includes('pi_read_webapp'));
+  assert.doesNotMatch(JSON.stringify(b),/PRIVATE_SOURCE|night-watch/);
+  const [read,action]=results(b);
+  assert.equal(read.kind,'Web App');
+  assert.match(read.note,/Update from folder/);
+  assert.equal(read.sourceEditable,false);
+  assert.equal(read.appId,undefined);
+  assert.equal(read.version,undefined);
+  assert.deepEqual(read.actions,item.actions);
+  assert.deepEqual(action.selection,{lit:true});
 });

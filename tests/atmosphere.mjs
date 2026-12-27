@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { openThemes } from './theme-wallpaper.mjs';
 
@@ -135,8 +136,7 @@ export async function checkAtmosphere(p, shot, core) {
   await button('Home').tap();
   await button('Chat').tap();
   assert.equal(await composer.inputValue(), 'Keep this draft');
-  await button('Home').tap();
-  await button('Characters').tap();
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');
   await button('New group').tap();
   await button('Clone session').tap();
   assert.ok(await p.getByLabel('Theme, wallpapers and decorations').isChecked());

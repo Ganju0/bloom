@@ -1,4 +1,14 @@
 import assert from 'node:assert/strict';
+import { openMobileApp } from './mobile-launcher.mjs';
+
+// The legacy Ovis fixture is available in Apps but has no default desktop pin.
+export async function openOvis(page) {
+  const nav = page.locator('main > nav');
+  if (await nav.evaluate(el => el.classList.contains('mobile')))
+    return openMobileApp(page, 'System tools', 'Ovis');
+  await nav.getByRole('button', { name: 'Apps', exact: true }).click();
+  await page.locator('.bLauncher .appgrid').getByRole('button', { name: 'Ovis', exact: true }).click();
+}
 
 // A cold open has no memory of a successful chat read. The next two opens
 // exercise same-tab recovery and a different session in the very same pane.
@@ -30,9 +40,8 @@ export async function checkOvisStartup(p, shot, snapshot, conversations) {
     await p.setViewportSize({width,height:width<500?844:790});
     await p.goto('/');
     await p.locator('.composer textarea').last().waitFor({state:'attached'});
-    if (width<500 && !await button('Ovis').isVisible()) await button('Home').click();
     const read=p.waitForResponse('**/api/ovis/read?*');
-    await button('Ovis').click();
+    await openOvis(p);
     await read;
     await chat.waitFor();
   };

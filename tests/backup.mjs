@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkBackup(p,core,shot,waitForPage) {
@@ -8,8 +9,7 @@ export async function checkBackup(p,core,shot,waitForPage) {
   const before = core.thread(chat);
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await click('Home');
-  await click('Chats');
+  await openMobileApp(p, 'Workspace', 'Chats');
   await click('Stats');
   await waitForPage('Stats');
   const panel = p.locator('.window:visible .treeBackups');

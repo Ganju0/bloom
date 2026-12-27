@@ -81,7 +81,7 @@ function AppLab({room, refresh, launch}: LabProps) {
     <div className="labIntro">
       <h2>HTML App lab</h2>
       {demo ? <p>Shared demo · Responses are scripted. Use sample data. Try the full installation to edit an app with a model.</p>
-        : <p>Try these apps in <strong>{room.card.name}</strong>. Installing adds a copy to Home.
+        : <p>Try these apps in <strong>{room.card.name}</strong>. Installing adds a copy to Room apps.
           Existing apps with the same name stay as they are.</p>}
     </div>
     <div className="labApps">

@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export function activityReply(body, requests, signal) {
@@ -60,8 +61,7 @@ export async function checkActivity(p, core, shot, requests) {
 
   await p.setViewportSize({ width: 320, height: 568 });
   await p.goto('/');
-  await tap('Home');
-  await tap('Settings');
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
 
   // Inspect active tools directly on Settings -> AI Access (no circular read-only duplicate Permissions screen)
   const aiPage = p.locator('.page[aria-label="AI Access"]:visible').first();

@@ -144,15 +144,15 @@ const BUILTIN_APPS = [
     kind: 'background',
     version: '1.0.0',
     author: 'Bloom',
-    description: 'Lets tool-capable models read, propose edits, or directly edit explicitly permitted shared .md/.txt files with version history.',
+    description: 'Lets models use permitted .md and .txt documents with File History. Share one HTML upload as read-only source for the next reply from Files.',
     rules: [
       {
-        trigger: 'Model calls files_list, files_read, or files_edit during a reply',
+        trigger: 'Model calls files_list, files_read, files_edit or files_write during a reply',
         condition: 'Explicit per-chat or per-room file grant active and not paused',
         effect: 'Returns bounded slices, stages a reviewable diff proposal, or saves directly with automatic history backup',
       },
     ],
-    access: ['Selected shared .md/.txt files (opt-in)', 'Activity receipts & File History'],
+    access: ['Shared .md/.txt files (opt-in)', 'Selected HTML source for one reply', 'Activity receipts & File History'],
   },
   {
     id: 'builtin-desktop-styling',

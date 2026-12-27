@@ -9,7 +9,7 @@ type Draft = Pick<BookInfo, 'rooms'|'chats'|'global'> & {
 };
 const size = 24;
 function scope(b: Draft | BookInfo, chat: Chat, character: string) {
-  if (b.global) return 'Global';
+  if (b.global) return 'All chats';
   const more = b.rooms.length + b.chats.length - 1;
   const suffix = more ? ' + ' + more + ' more' : '';
   if (b.rooms.includes(chat.room)) return 'All chats with ' + character + suffix;
@@ -118,7 +118,7 @@ export function Lorebooks({ data, chat, refresh }: {data:Data; chat: Chat; refre
   if (!draft) {
     const results = books.filter(b=>b.name.toLowerCase().includes(query.trim().toLowerCase()));
     return <div className="library bookLibrary">
-      <div className="row">
+      <div className="row libraryBar" role="group" aria-label="Lorebook actions">
         <button className="primary" disabled={!!busy} onClick={()=>open({
           global:false,rooms:[chat.room],chats:[],book:{name:'',entries:[]},
         })}><Icon name="Plus"/>New book</button>

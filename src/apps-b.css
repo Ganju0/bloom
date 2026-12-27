@@ -170,7 +170,6 @@ main.bloomB .window[data-surface=rooms] .page:has(> .characterLibrary) {
 }
 main.bloomB .window[data-surface=rooms] .characterLibrary { overflow-y: auto; }
 main.bloomB .interior .characterLibrary .gallery { min-height: 104px; }
-main.bloomB .interior .characterTools input { flex: 1; }
 main.bloomB .interior .characterLibrary .libraryActions { gap: 2px; }
 main.bloomB .interior .libraryActions button {
   border: none;
@@ -223,9 +222,6 @@ main.bloomB .characterLibrary .gallery .portrait button.star[aria-pressed=true] 
     :is(.star[aria-pressed=false],.edit-character) { opacity: 0; }
 }
 @container (max-width: 460px) {
-  main.bloomB .characterTools button { width: var(--app-target); padding-inline: 0; }
-  main.bloomB .characterTools button span { display: none; }
-  main.bloomB .characterTools input { padding-inline: 8px; }
   main.bloomB .interior .characterLibrary .libraryActions button[aria-pressed] { padding-inline: 6px; }
 }
 @container (min-width: 640px) {
@@ -340,9 +336,44 @@ main.bloomB .interior .notebook textarea.fileText {
 main.bloomB .notebook > small { padding: 4px; }
 main.bloomB .notebook article.fileText { padding: 0 4px; }
 @container documents (max-width: 350px) {
-  main.bloomB .interior .fileTopRow button { padding-inline: 6px; }
-  main.bloomB .interior .fileTopRow button:not(:last-child) svg { display: none; }
   main.bloomB .interior .fileTools button { padding-inline: 5px; }
+}
+
+/* The same reading order in all four libraries, even on a narrow phone. */
+main.bloomB .interior .libraryBar {
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+main.bloomB .interior .libraryBar button {
+  min-height: var(--app-target);
+  min-width: var(--app-target);
+  padding-inline: 9px;
+  font-size: var(--app-label);
+  gap: 6px;
+}
+main.bloomB .interior .libraryBar button:has(> svg:only-child) { padding-inline: 4px; }
+main.bloomB .interior :is(.characterLibrary,.bookLibrary,.chatLibrary,.fileApp) input[type=search] {
+  width:100%;
+  min-height: var(--app-target);
+  flex: none;
+  padding-inline: 12px;
+}
+main.bloomB .interior :is(.chatLibrary,.characterLibrary) { container-type: inline-size; }
+main.bloomB .interior .chatLibrary { gap: 8px; }
+main.bloomB .interior .chatLibrary .findList .tools input { flex: 1; }
+main.bloomB .interior .bookLibrary { overflow: auto; }
+main.bloomB .interior .bookLibrary .results { min-height: 60px; }
+@container (max-width: 390px) {
+  main.bloomB .interior .libraryBar button { padding-inline: 8px; }
+  main.bloomB .interior .libraryBar.fileTopRow button:not(:last-child) svg { display: none; }
+}
+@container (max-width: 318px) {
+  main.bloomB .interior .libraryBar { gap: 4px; }
+  main.bloomB .interior .libraryBar button { padding-inline:4px; gap:4px; }
+  main.bloomB .interior .libraryBar button:not(:last-child) svg { display:none; }
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-label="New group"] { padding-inline:5px; }
 }
 
 /* Model selection and details share the same scan paths in the app and switcher. */

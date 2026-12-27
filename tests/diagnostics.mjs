@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
 
@@ -118,8 +119,7 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   await p.locator('.phone').waitFor();
 
   // Open Media Studio -> Queue -> verify default-off notice when tapping "Explain this failure"
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   await p.getByRole('button', { name: 'Queue', exact: true }).tap();
   await waitForPage('Queue');
   await p.getByRole('button', { name: 'Explain this failure' }).tap();
@@ -128,7 +128,7 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
 
   // Enable Settings -> Apps & Jobs -> Job diagnostics (inline switch, no dead-end subpage)
-  await p.getByRole('button', { name: 'Settings', exact: true }).tap();
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
   await p.getByRole('button', { name: 'Apps & Jobs', exact: true }).tap();
   const toggle = p.getByRole('switch', { name: 'Job diagnostics' });
   assert.equal(await toggle.getAttribute('aria-checked'), 'false');
@@ -149,8 +149,7 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
   await p.setViewportSize({ width: 390, height: 844 });
 
   // Return to Media Studio -> Queue -> Explain this failure
-  await p.getByRole('button', { name: 'Home', exact: true }).tap();
-  await p.getByRole('button', { name: 'Media Studio', exact: true }).tap();
+  await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   await p.getByRole('button', { name: 'Queue', exact: true }).tap();
   await waitForPage('Queue');
   await p.getByRole('button', { name: 'Explain this failure' }).tap();
@@ -197,7 +196,7 @@ export async function checkDiagnostics(p, core, shot, waitForPage) {
 
   // Verify disclosure activity recorded in Settings -> Apps & Jobs -> Diagnostic disclosures
   await p.getByRole('button', { name: 'Close app', exact: true }).tap();
-  await p.getByRole('button', { name: 'Settings', exact: true }).tap();
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
   const appsJobsBtn = p.getByRole('button', { name: 'Apps & Jobs', exact: true });
   if (await appsJobsBtn.isVisible().catch(() => false)) await appsJobsBtn.tap();
   const discSummary = p.locator('summary').filter({ hasText: /Diagnostic disclosures/i });

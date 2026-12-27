@@ -697,7 +697,7 @@ export async function start({
     if (!address || typeof address === 'string') throw Error('Missing LAN listener address.');
     lan.describe(address.port);
     if (history==='all' && process.env.BLOOM_AGENTS!=='0') console.log('Agents • Saved history across folders is visible to connected devices.');
-    if (process.env.BLOOM_DIAGNOSTICS === '1') console.log('Device reports enabled. Open Home or Apps → Diagnostics.');
+    if (process.env.BLOOM_DIAGNOSTICS === '1') console.log('Device reports enabled. Open Recents or Apps → System tools → Diagnostics.');
     for (const name of ['SIGTERM', 'SIGINT']) process.once(name, shutdown);
   } catch (e) {
     await shutdown();

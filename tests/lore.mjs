@@ -1,11 +1,11 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkLore(p, core, shot, waitForPage) {
   const tap = (name) => p.getByRole('button', { name, exact: true }).first().tap();
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
-  await tap('Home');
-  await tap('Characters');
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');
   await tap('Edit Sakura');
   await tap('Lore');
   await waitForPage('Lore');
@@ -61,8 +61,7 @@ export async function checkLore(p, core, shot, waitForPage) {
 async function library(p,core,shot,waitForPage) {
   const tap = name=>p.getByRole('button',{name,exact:true}).first().tap();
   await p.reload();
-  await tap('Home');
-  await tap('Lorebooks');
+  await openMobileApp(p, 'Workspace', 'Lorebooks', 'tap');
   const widths=[320,360,768,1280,1920,390];
   const capture=async name=>{
     for(const width of widths) {

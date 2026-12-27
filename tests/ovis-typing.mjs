@@ -1,4 +1,5 @@
 import { installProbe } from './typing-probe.mjs';
+import { openOvis } from './ovis-startup.mjs';
 import assert from 'node:assert/strict';
 
 // CHECK_OVIS_TYPING=1 npm run test:browser. Only the harness's disposable Ovis panes are used.
@@ -27,7 +28,6 @@ function transcript(count) {
 export async function checkOvisTyping(p) {
   await p.addInitScript(installProbe);
   const keys = 'abcdefghij0123456789'.repeat(5);
-  const click = name => p.getByRole('button', { name, exact: true }).first().click();
   const results = [];
   let turns, streaming, revision;
   await p.route('**/api/ovis/conversation?*', route => {
@@ -46,8 +46,7 @@ export async function checkOvisTyping(p) {
           revision = 0;
           await p.goto('/');
           await p.locator('.composer textarea').last().waitFor();
-          if (width === 390) await click('Home');
-          await click('Ovis');
+          await openOvis(p);
           await p.locator('.ovisChat .proseCode').last().waitFor();
           // Keyboard activation leaves the horizontal snap track in place.
           if (expanded) await p.locator('.ovisDraftExpand').press('Enter');

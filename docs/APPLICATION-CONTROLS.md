@@ -1,5 +1,7 @@
 # How characters should operate Bloom
 
+**27 December · Files and app access review** · Keep Bloom uploads separate from host downloads. Files → Share for next reply selects one read-only HTML upload for the current chat and can be cancelled from Files or the composer. Shared Files controls text separately. See [the native app audit](APP-CAPABILITIES.md) or [the illustrated comparison](../public/app-access.html).
+
 **27 December · Owner direction · Step 8** · [Themes](THEMES.md) is a native window. An assistant can request it with desktop_open. A person or character can choose one of 36 designs or customize the named native parts. Read the scoped CSS before replacing it. Individual part settings take precedence. Saving and recalling styles uses desktop_config, with Undo in Themes → Saved. No new permission or tool is required. Desktop styling remains pausable.
 
 **27 December · Owner direction · Initiative** · A deliberate move in a participating app should reach the current conversation. Preserve separate app chat and reviewed sharing. Implemented [Initiative](WEB-APP-LAB.md#initiative) with Moonrise Café, one choice under Chat menu and a bounded foreground check-in. The independent app chat and reviewed results keep their existing behavior. Verify intentional gestures, untrusted scripts, grant preservation, fresh state and cancellation.

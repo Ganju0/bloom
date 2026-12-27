@@ -215,8 +215,8 @@ export function Characters({
   return (
     <Pages labels={['Characters', 'Personas']}>
       <div className="library characterLibrary">
-        <div className="row characterTools">
-          {filter}
+        <div className="row libraryBar" role="group" aria-label="Character actions">
+          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')}>New character</Btn>
           <Btn label="Import" hint="Import JSON, PNG or CHARX" icon="Upload" run={() => importPicker.current?.click()}>
             <span>Import</span>
           </Btn>
@@ -231,10 +231,10 @@ export function Characters({
               e.target.value = '';
             }}
           />
-          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')}>
-            <span>New</span>
-          </Btn>
+          <i />
+          <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)}>Trash</Btn>
         </div>
+        {filter}
         <div className="row libraryActions">
           <button
             aria-pressed={!onlyStars}
@@ -255,8 +255,7 @@ export function Characters({
             Favorites
           </button>
           <i />
-          <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)} />
-          <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)} />
+          <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)}>New group</Btn>
           <Btn
             icon={list ? 'Grid2X2' : 'Menu'}
             label={list ? 'Grid view' : 'List view'}
@@ -1401,30 +1400,20 @@ export function History({
   );
   return (
     <Pages labels={['Chats', 'Branches', 'Stats']} onPage={page => setStatsOpen(page === 'Stats')}>
-      <div className="stack">
-        <div className="row">
-          <strong>{chats.length} conversations</strong>
+      <div className="stack chatLibrary">
+        <div className="row libraryBar" role="group" aria-label="Chat actions">
+          <Btn icon="Plus" label="New chat" cls="primary" run={async () => {
+            if (await act('new', { room: c.room })) close();
+          }}>New chat</Btn>
+          <Btn icon="Upload" cls="importChat" label="Import chat" run={() => startImport(true)}>Import</Btn>
           <i />
-          <Btn
-            icon="Plus"
-            label="New chat"
-            run={async () => {
-              if (await act('new', { room: c.room })) close();
-            }}
-          >
-            New chat
-          </Btn>
+          {trash && <Btn icon="Trash2" label={'Trash · ' + trash.length} run={()=>setShowTrash(true)}>Trash</Btn>}
         </div>
-        <div className="row chatLibraryActions">
-          <button className="importChat" onClick={() => startImport(true)}>
-            <Icon name="Upload" /> Import chat
-          </button>
-          {trash ? <button onClick={()=>setShowTrash(true)}><Icon name="Trash2"/> Trash · {trash.length}</button>
-            : <small>Restart the Bloom server to enable Chat Trash.</small>}
-        </div>
+        {!trash && <small>Restart the Bloom server to enable Chat Trash.</small>}
         <FindList
           items={chats}
           search="Search chats"
+          placeholder={'Search ' + chats.length + (chats.length === 1 ? ' chat' : ' chats')}
           extract={(chat) => chat.title}
           row={(chat) => (
             <button

@@ -2,6 +2,7 @@
 import { decorationBindings } from './values.mjs';
 import { ensure } from './validation.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { launchNames } from './presentation.mjs';
 import { DESKTOP_PRESETS } from './desktop-appearance.mjs';
 import { desktopMaterials, desktopSurfaces, isSurface, materialReset, mergeSurfaces, mergeThemes } from './desktop-surfaces.mjs';
 import { themeCSSGuide } from './theme-css.mjs';
@@ -127,6 +128,7 @@ export function createDesktopTool({
             library,
             materials: desktopMaterials,
             surfaceTargets: desktopSurfaces,
+            launchNames,
             ...(!installedApps.isPaused(BUILTIN_APP_IDS.canvas) && {
               roomApps: presenter.roomApps(chat.room).slice(0,40).map(app => ({ ...app, surface: 'vault-' + app.id })),
             }),

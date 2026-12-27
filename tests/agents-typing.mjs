@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { installProbe } from './typing-probe.mjs';
 
@@ -10,8 +11,7 @@ export async function checkAgentTyping(p, shot, fixture) {
   await p.addInitScript(installProbe);
   await p.setViewportSize({width:390, height:844});
   await p.goto('/');
-  await button('Home').click();
-  await button('Agents').click();
+  await openMobileApp(p, 'System tools', 'Agents');
   await button('Review the keyboard layout').click();
   await app.getByText('Reply 48', { exact: true }).waitFor();
   for (let i = 0; i < 8 && !await app.getByText('Question 1', {exact:true}).count(); i++) {

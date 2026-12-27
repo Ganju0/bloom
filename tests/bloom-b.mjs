@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 import { checkWindowDrag } from './window-drag.mjs';
 
@@ -101,8 +102,7 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await shot('phone-chat');
   await visible();
   await input.fill('A note to myself');
-  await click('Home',page.locator('nav.mobile'));
-  await click('Notes',page.locator('.homegrid'));
+  await openMobileApp(page, 'Workspace', 'Notes');
   const note = page.getByLabel('Note text');
   await note.fill('Check the compass.');
   await click('Chat',page.locator('nav.mobile'));

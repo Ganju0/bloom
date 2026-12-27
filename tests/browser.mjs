@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import { activityReply, checkActivity } from './activity.mjs';
 import { checkViews, viewReply } from './views.mjs';
 import { checkValues, valuesReply } from './shared-values.mjs';
@@ -1683,8 +1684,7 @@ async function checkMenus() {
   await p.getByLabel('Search replies').fill('Alternative 218');
   assert.equal(await p.locator('.replySheet .replyChoice').count(), 1);
   await dismiss();
-  await click('Home');
-  await click('Settings');
+  await openMobileApp(p, 'System tools', 'Settings');
   await shot('apps-settings');
   await click('Find a setting');
   await p.getByLabel('Search settings').fill('Reduce motion');
@@ -1697,8 +1697,7 @@ async function checkMenus() {
   await p.waitForTimeout(350);
   await shot('chat-defaults');
   await click('Close Settings');
-  await click('Home');
-  await click('Characters');
+  await openMobileApp(p, 'Workspace', 'Characters');
   assert.equal(await p.locator('.gallery .cover').count(), 24);
   await shot('many');
   await click('Personas');
@@ -1775,8 +1774,7 @@ async function checkOpenBloom() {
   await proseContrast();
   await p.setViewportSize({ width: 390, height: 844 });
   for (const entry of entries) {
-    await click('Home');
-    await click('Characters');
+    await openMobileApp(p, 'Workspace', 'Characters');
     await p.locator('.gallery').waitFor();
     assert.equal(await p.locator('.gallery .cover').count(), count);
     if (entry === entries[0]) await shot('characters');
@@ -1820,8 +1818,7 @@ async function checkCodex() {
   await p.setViewportSize({width:390,height:844});
   await p.goto('/');
   await chat.waitFor();
-  await click('Home');
-  await click('Ovis');
+  await openMobileApp(p, 'System tools', 'Ovis');
   try {
     await p.getByText('Identifying pane…').waitFor();
     assert.equal(await p.locator('.ovisTerminal, .ovisComposer textarea').count(),0);
@@ -1915,8 +1912,7 @@ async function checkDefault() {
   await shot('desktop');
   await click('Apps');
   await shot('apps');
-  await click('Dismiss');
-  await click('Ovis');
+  await p.locator('.bLauncher .appgrid').getByRole('button', { name: 'Ovis', exact: true }).click();
   await p.getByText('Done already.').waitFor();
   assert.equal(await p.locator('.ovisChat h2.proseHeading').innerText(), 'Result');
   assert.equal(await p.locator('.ovisChat strong').first().innerText(), 'already');
@@ -2284,7 +2280,7 @@ async function checkDefault() {
   await p.setViewportSize({ width: 360, height: 844 });
   await click('Home');
   await shot('home');
-  await click('Settings');
+  await openMobileApp(p, 'System tools', 'Settings');
   await click('Theme');
   await waitForPage('Theme');
   const iosSwitch = p.getByRole('switch', { name: 'Prevent iOS input zoom' });
@@ -2307,8 +2303,7 @@ async function checkDefault() {
   await iosSwitch.click();
   assert.equal(await main.getAttribute('data-ios-inputs'), 'true');
   await click('Close Settings');
-  await click('Home');
-  await click('Notes');
+  await openMobileApp(p, 'Workspace', 'Notes');
   assert.deepEqual(
     await p.evaluate(() =>
       [
@@ -2329,7 +2324,7 @@ async function checkDefault() {
   await click('Home');
   await click('Recents');
   await shot('recents');
-  assert.equal(await p.locator('.pop .appgrid').count(), 0);
+  await p.locator('.bLauncher .page:not([inert]) .appgrid').waitFor();
   await p.locator('.recents .line').filter({ hasText: 'Notes' }).click();
   assert.equal(await p.getByPlaceholder('Title').inputValue(), 'keep me');
   await click('Home');
@@ -2426,9 +2421,9 @@ async function checkFeatures() {
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   await chat.waitFor();
-  const app = async (name) => {
-    await click(name === 'Wallpaper' ? 'Recents' : 'Home');
-    await click(name);
+  const wallpaper = async () => {
+    await click('Recents');
+    await click('Wallpaper');
   };
   const go = async (name) => {
     await click(name);
@@ -2446,7 +2441,7 @@ async function checkFeatures() {
   await results.evaluate((el) => (el.scrollTop = 0));
   await shot('model-favorites');
   await click('Dismiss');
-  await app('Models');
+  await openMobileApp(p, 'System tools', 'Models');
   const rows = p.locator('.window:visible .results:visible .modelPick');
   assert.match(await rows.first().textContent(), /^Model 44/);
   await p.locator('.window:visible .modelStar').first().click();
@@ -2474,7 +2469,7 @@ async function checkFeatures() {
   await p.waitForTimeout(200);
   await p.getByText('2/2 complete', { exact: false }).waitFor();
   await click('Close Models');
-  await app('Chats');
+  await openMobileApp(p, 'Workspace', 'Chats');
   await go('Branches');
   await shot('tree');
   await click('Collapse #2');
@@ -2511,13 +2506,13 @@ async function checkFeatures() {
   await chat.waitFor();
   const restored = core.state().chats.find((c) => c.title.endsWith(' · Restored'));
   assert.equal(core.thread(restored.id).runs.filter((run) => run.archived).length, 2);
-  await app('Chats');
+  await openMobileApp(p, 'Workspace', 'Chats');
   await go('Branches');
   await p.evaluate(() => (window.originalChat = document.querySelector('.chat')));
   await p.getByRole('button', { name: /Sakura waves/ }).click();
   await chat.waitFor();
   assert.equal(await p.evaluate(() => window.originalChat === document.querySelector('.chat')), true);
-  await app('Characters');
+  await openMobileApp(p, 'Workspace', 'Characters');
   await click('Edit Sakura');
   await p.getByLabel('Name', { exact: true }).fill('Spring');
   await go('Greetings');
@@ -2560,7 +2555,7 @@ async function checkFeatures() {
   assert.equal(core.state().rooms[0].card.alternate_greetings[0], 'Afternoon!');
   assert.equal(core.state().rooms[0].card.character_book.entries[0].content, 'The garden is open.');
   await click('Close Characters');
-  await app('Wallpaper');
+  await wallpaper();
   await p.locator('.pop input[type=file]').setInputFiles({
     name: 'sample.png',
     mimeType: 'image/png',
@@ -2572,7 +2567,7 @@ async function checkFeatures() {
   await p.waitForFunction(() =>
     document.querySelector('main').style.getPropertyValue('--wallpaper').includes('background'),
   );
-  await app('Wallpaper');
+  await wallpaper();
   await click('Reset wallpaper');
   await p.waitForFunction(() =>
     document.querySelector('main').style.getPropertyValue('--wallpaper').replaceAll('\\','').includes('/api/art'),
@@ -2631,52 +2626,74 @@ async function checkPlan() {
   ]) {
     await p.setViewportSize({ width, height });
     await p.waitForTimeout(300);
-    const grid = await home.boundingBox();
-    const grip = await p.locator('.grip').boundingBox();
-    assert.ok(Math.abs(grid.y - 10) < 1);
-    assert.ok(Math.abs(grid.y + grid.height - grip.y) < 1);
-    assert.ok(await home.evaluate((el) => el.scrollWidth <= el.clientWidth));
-    const first = home.locator('.shortcut').first();
-    const last = home.locator('.shortcut').last();
-    const group = await home.locator('section > h3').first().boundingBox();
-    assert.ok(Math.abs(group.y - grid.y) < 16, 'first group starts at top of Home');
-    assert.ok(Math.abs((await first.boundingBox()).y - group.y - group.height) < 8);
-    if (height === 280) {
-      assert.ok(await home.evaluate((el) => el.scrollHeight > el.clientHeight));
-      await first.hover();
-      // Firefox limits a wheel step to the visible scroll area.
-      for (let i = 0; i < 3; i++) await p.mouse.wheel(0, 800);
-      await p.waitForFunction(() => {
-        const el = document.querySelector('.homegrid');
-        return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
-      });
-      const end = await last.boundingBox();
-      assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
-      await shot('home-end-' + width);
-      await last.hover();
-      for (let i = 0; i < 3; i++) await p.mouse.wheel(0, -800);
-      await p.waitForFunction(() => document.querySelector('.homegrid').scrollTop === 0);
-    } else {
-      const end = await last.boundingBox();
-      assert.ok(end.y >= grid.y && end.y + end.height <= grip.y);
-    }
+    assert.equal(await home.count(), 0, 'Home leaves the wallpaper clear');
     assert.equal(await p.locator('.chat.peek').count(), 1);
     assert.equal(await p.evaluate(() => window.scrollY), 0);
-    await p.mouse.move(0, 0);
     if (height !== 280) await shot(width === 390 ? 'home' : 'home-' + width);
+    await click('Recents');
+    const launcher = p.locator('.bLauncher');
+    const body = launcher.locator('.interior');
+    const tabs = launcher.locator('.pageNames');
+    const track = launcher.locator('.pageTrack');
+    const active = launcher.locator('.page:not([inert])');
+    await launcher.waitFor();
+    assert.deepEqual(await tabs.locator('button').allTextContents(), ['Workspace','Room apps','System tools']);
+    assert.equal(await active.getAttribute('aria-label'), 'Workspace');
+    assert.ok(await launcher.evaluate(el =>
+      ['.interior','.pageNames','.appgrid'].every(sel=>{
+        const n = el.querySelector(sel);
+        return n.scrollWidth <= n.clientWidth + 1;
+      }) && el.querySelector('.appgrid').getBoundingClientRect().bottom <=
+        el.querySelector('.appQuick').getBoundingClientRect().top + 1));
+    if (width === 390) {
+      const settle = async (i) => p.waitForFunction(index => {
+        const el = document.querySelector('.bLauncher .pageTrack');
+        return Math.abs(el.scrollLeft - el.clientWidth * index) <= 1 && !el.children[index].inert;
+      }, i);
+      await shot('recents');
+      await track.hover();
+      await p.mouse.wheel(350, 0);
+      await settle(1);
+      assert.equal(await active.getAttribute('aria-label'), 'Room apps');
+      await shot('room-apps');
+      await p.mouse.wheel(-350, 0);
+      await settle(0);
+      await tabs.getByText('Workspace').press('End');
+      await settle(2);
+      await shot('system-tools');
+      const find = launcher.getByLabel('Find an app');
+      await find.fill('themes');
+      assert.equal(await launcher.locator('.shortcut').count(),1);
+      assert.equal(await launcher.locator('.shortcut').textContent(),'Themes');
+      await find.clear();
+    }
+    if (height === 280) {
+      assert.ok(await body.evaluate(el=>el.scrollHeight > el.clientHeight));
+      await body.hover();
+      for (let i=0; i<4; i++) await p.mouse.wheel(0,800);
+      await p.waitForFunction(() => {
+        const el = document.querySelector('.bLauncher .interior');
+        return el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      });
+      await shot('recents-end');
+      for (let i=0; i<4; i++) await p.mouse.wheel(0,-800);
+      await p.waitForFunction(()=>document.querySelector('.bLauncher .interior').scrollTop===0);
+    }
+    await launcher.getByText('No open apps').waitFor();
+    await click('Home');
+    await launcher.waitFor({state:'hidden'});
   }
   await p.locator('.grip').click();
   await p.waitForTimeout(300);
-  assert.ok(await home.evaluate((el) => el.inert && el.clientHeight === 0));
+  assert.equal(await home.count(), 0);
   await shot('home-half');
   await click('Chat');
   await p.waitForTimeout(300);
-  assert.equal(await home.evaluate((el) => el.inert), false);
-  await click('Recents');
-  assert.equal(await p.locator('.launcher .shortcut').count(), 0);
-  await p.getByText('No open apps').waitFor();
+  await openMobileApp(p, 'System tools', 'Project Plan');
+  await p.locator('.planPage h1').waitFor();
   await click('Home');
-  await click('Project Plan');
+  await click('Recents');
+  await p.locator('.bLauncher .recents .line').filter({hasText:'Project Plan'}).click();
   await p.locator('.planPage h1').waitFor();
   await shot('plan');
   await noOverflow();
@@ -2700,7 +2717,7 @@ async function checkPlan() {
   await input.fill('An unsent thought');
   await p.reload();
   await click('Home');
-  await click('Project Plan');
+  await openMobileApp(p,'System tools','Project Plan');
   await p.getByText('Compare three variants first.', { exact: true }).waitFor();
   await p.waitForFunction(
     () => document.querySelector('.planThread textarea')?.value === 'An unsent thought',
@@ -2788,8 +2805,8 @@ async function checkPlan() {
   await p.getByText('From another client', { exact: true }).waitFor({ state: 'hidden' });
   await click('Home');
   await click('Recents');
-  await shot('recents');
-  assert.equal(await p.locator('.launcher .appgrid').count(), 0);
+  await shot('recents-running');
+  assert.equal(await p.locator('.launcher .page:not([inert]) .appgrid').count(), 1);
   await p.locator('.recents .line').filter({ hasText: 'Project Plan' }).click();
   await click('Jump to comments');
   assert.equal(await input.inputValue(), 'An unsent thought');
@@ -2816,8 +2833,7 @@ async function checkProviders() {
     await tap(name);
   };
   const apiPage = async () => {
-    await tap('Home');
-    await tap('Models');
+    await openMobileApp(p, 'System tools', 'Models', 'tap');
     await tap('APIs');
     await waitForPage('APIs');
   };
@@ -2839,8 +2855,7 @@ async function checkProviders() {
   };
   const openModelSamplers = async (serverName) => {
     if (await dialog.count()) await tap('Dismiss');
-    await tap('Home');
-    await tap('Models');
+    await openMobileApp(p, 'System tools', 'Models', 'tap');
     const detail = p.locator('.modelDetail');
     if (await detail.count()) await tap('Back to models');
     const row = serverName

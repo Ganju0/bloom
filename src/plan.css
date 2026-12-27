@@ -257,15 +257,6 @@ main[data-glass] .glass.window:has(.planLayout) {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.phone .homegrid .shortcut {
-  font-size: 12px;
-  letter-spacing: 0.01em;
-}
-@media (max-width: 355px) {
-  .phone .homegrid .shortcut {
-    font-size: 11px;
-  }
-}
 .planTopics,
 .planLayout > iframe {
   width: 100%;

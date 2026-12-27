@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkFavorites(p,core,shot) {
@@ -8,8 +9,7 @@ export async function checkFavorites(p,core,shot) {
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
   const click = name => p.getByRole('button',{name,exact:true}).first().click();
-  await click('Home');
-  await click('Models');
+  await openMobileApp(p, 'System tools', 'Models');
   const models = p.locator('.window:visible .modelPick');
   const star = p.getByRole('button',{name:'Favorite Router · Model 44',exact:true});
   const first = async () => (await models.first().textContent()).trim();

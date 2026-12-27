@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -204,8 +205,7 @@ async function reconnect(t, engine) {
   await send('Restart mid-reply');
   output('Saved before restart');
   await phone.getByText('Saved before restart', { exact: true }).waitFor();
-  await button(phone, 'Home').tap();
-  await button(phone, 'Notes').tap();
+  await openMobileApp(phone, 'Workspace', 'Notes', 'tap');
   const title = phone.getByPlaceholder('Title');
   await title.fill('Keep this edit');
   const beforeRestart = reads;

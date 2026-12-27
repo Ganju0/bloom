@@ -4,6 +4,7 @@ import { call, fixture, reply, results, tools } from './app-fixture.mjs';
 import { resolveDesktopAppearance, readableSurface, surfaceStyle } from '../src/desktop-appearance.mjs';
 import { themeCSSGuide } from '../server/theme-css.mjs';
 import { themeLibrary } from '../server/theme-library.mjs';
+import { launchNames } from '../server/presentation.mjs';
 
 const image = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 
@@ -149,6 +150,28 @@ async function modelTools(t) {
   };
   return { ...f, invoke };
 }
+
+test('desktop_read advertises only native launchers separately from style targets and room apps', async t => {
+  const { act, invoke, room } = await modelTools(t);
+  const { app } = await act('vaultSaveApp', { room, title: 'Weather', html: '<html>Weather</html>' });
+  const desktop = await invoke('desktop_read');
+  assert.deepEqual(desktop.launchNames, launchNames);
+  assert.equal(desktop.launchNames.rooms, 'Characters');
+  assert.equal(desktop.roomApps[0].id, app.id);
+  for (const id of ['agents', 'pi', 'ovis', 'diagnostics', 'taskbar', 'windows']) {
+    assert.ok(desktop.surfaceTargets.includes(id));
+    assert.ok(!Object.hasOwn(desktop.launchNames, id));
+  }
+  for (const [id, title] of Object.entries(desktop.launchNames)) {
+    const result = await invoke('desktop_open', { app: id });
+    assert.equal(result.status, 'requested');
+    assert.equal(result.app, title);
+  }
+  await act('appPause', { id: 'builtin-canvas', paused: true });
+  const paused = await invoke('desktop_read');
+  assert.deepEqual(paused.launchNames, launchNames);
+  assert.equal(paused.roomApps, undefined);
+});
 
 test('desktop materials inherit across scopes and survive presets, restart, history and saved layouts', async t => {
   const { act, invoke, core, chat, room, other, restart } = await modelTools(t);

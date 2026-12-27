@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 async function checkNoProposalOverlap(page, label) {
@@ -169,7 +170,7 @@ export async function checkPiAgent(p, core, shot) {
       const launcherBtn = p.getByRole('button', { name: /^(Recents|Apps)$/i }).first();
       if (await launcherBtn.isVisible()) {
         await launcherBtn.click();
-        const launcher = p.locator('.shade.launcher');
+        const launcher = p.locator('.shade.launcher .recents');
         await launcher.getByRole('button', { name: /^Pi Agent$/i }).first().click();
         await p.waitForFunction(
           () => {
@@ -287,8 +288,7 @@ export async function checkPiAgent(p, core, shot) {
   try {
     await phone.context().addCookies(await p.context().cookies());
     await phone.goto(p.url());
-    await phone.getByRole('button', { name: 'Home', exact: true }).first().tap();
-    await phone.getByRole('button', { name: 'Settings', exact: true }).first().tap();
+    await openMobileApp(phone, 'System tools', 'Settings', 'tap');
     const picker = phone.getByRole('combobox', { name: 'Coding model' });
     assert.equal(await picker.inputValue(), '');
     await picker.selectOption(destination);

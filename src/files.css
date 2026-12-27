@@ -13,3 +13,15 @@
   max-width: 100%;
   white-space: normal;
 }
+
+.fileApp :is(.fileShare,.fileInstall){
+  display:flex;flex-direction:column;align-items:flex-start;gap:8px;
+  padding:14px 0;border-top:1px solid var(--line);overflow-wrap:anywhere;
+}
+.fileApp :is(.fileShare,.fileInstall) p{margin:0 0 4px;color:var(--muted);line-height:1.45;max-width:56ch}
+.fileApp .fileSelection{border-block:1px solid var(--line);padding-block:10px}
+.fileApp .fileSelection span{flex:1 1 148px;min-width:0}
+.fileApp .fileSelection :is(small,strong){display:block;overflow-wrap:anywhere}
+.bloomB .chat>.fileSelection{flex:none;gap:8px}
+.bloomB .chat>.fileSelection span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.bloomB .chat>.fileSelection button{flex:none}

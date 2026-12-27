@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkAssets(p, core, shot, waitForPage) {
@@ -10,7 +11,7 @@ export async function checkAssets(p, core, shot, waitForPage) {
   p.on('request', req => { if (req.url().startsWith('https://example.invalid/')) requests.push(req.url()); });
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await click('Home'); await click('Characters'); await click('Edit Artwork');
+  await openMobileApp(p, 'Workspace', 'Characters'); await click('Edit Artwork');
   await click('Data'); await waitForPage('Data');
   await click('Add asset');
   await field('Asset name').fill('Backdrop');

@@ -1,3 +1,4 @@
+import { openMobileApp, openMobileCategory } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 const letter=`<!doctype html><title>Sealed letter</title>
@@ -34,8 +35,7 @@ export async function checkLinks(p,core,shot,requests){
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
   await p.locator('.phone').waitFor();
-  await button('Home').tap();
-  await button('Sealed letter').tap();
+  await openMobileApp(p, 'Room apps', 'Sealed letter', 'tap');
   assert.equal(await source.locator('#seal').evaluate(async img=>{await img.decode();return img.naturalWidth;}),1);
   const offer=async()=>{
     await source.getByText('Break the seal').tap();
@@ -59,14 +59,14 @@ export async function checkLinks(p,core,shot,requests){
   }
   await panel.getByText('Share once').tap();
   await panel.getByText('Open Coast map').waitFor();
-  await button('Home').tap();
-  const launcher=button('Coast map');
+  const roomApps = await openMobileCategory(p, 'Room apps', 'tap');
+  const launcher = roomApps.getByRole('button', { name: 'Coast map', exact: true });
   await launcher.getByText('📍').waitFor();
   await launcher.scrollIntoViewIfNeeded();
-  await shot('links-home-320');
+  await shot('links-recents-320');
   await p.reload();
   await p.locator('.phone').waitFor();
-  if(!await launcher.isVisible())await button('Home').tap();
+  await openMobileCategory(p, 'Room apps', 'tap');
   const openLinks=async label=>{
     await p.locator('.window:visible header button[aria-label="App menu"]').tap();
     await p.locator('.window:visible .vaultMenu').getByRole('menuitem',{name:label}).tap();
@@ -91,7 +91,7 @@ export async function checkLinks(p,core,shot,requests){
   await receiver.getByText('No meeting place').waitFor();
   await panel.getByText(/No shared values/).waitFor();
   await panel.getByText('Back to app').tap();
-  await button('Home').tap();
+  await openMobileCategory(p, 'Room apps', 'tap');
   await launcher.getByText('CM',{exact:true}).waitFor();
 
   // Changes from another client reach the open app without an iframe reload.

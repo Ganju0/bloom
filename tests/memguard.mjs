@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkMemoryConflict(p, core, shot, waitForPage) {
@@ -7,7 +8,7 @@ export async function checkMemoryConflict(p, core, shot, waitForPage) {
   const base = {room:room.id,id:entry.id,expectedUpdated:entry.updatedAt};
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await click('Home'); await click('Characters'); await click('Edit '+room.card.name);
+  await openMobileApp(p, 'Workspace', 'Characters'); await click('Edit '+room.card.name);
   await click('Memory'); await waitForPage('Memory');
   await click('Edit memory');
   const draft = p.getByLabel('Edit memory',{exact:true});

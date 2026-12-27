@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export function notesReply(body) {
@@ -54,8 +55,7 @@ export async function checkAccess(p, core, shot, waitForPage) {
 
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
-  await tap('Home');
-  await tap('Settings');
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
   await waitForPage('AI Access');
   await capture('settings-ai-access');
 
@@ -112,8 +112,7 @@ export async function checkAccess(p, core, shot, waitForPage) {
   assert.ok(core.thread(chat).appActivity.length >= 4);
 
   // Turn Room notes off in 1 tap
-  await tap('Home');
-  await tap('Settings');
+  await openMobileApp(p, 'System tools', 'Settings', 'tap');
   await tap('AI Access');
   await waitForPage('AI Access');
   await notesSwitch.tap();

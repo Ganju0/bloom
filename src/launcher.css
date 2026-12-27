@@ -85,21 +85,39 @@ main.bloomB.phone>nav[data-finish=terminal] button{font-size:10px;letter-spacing
  main.bloomB.phone>nav.mobile[data-finish=terminal] button{letter-spacing:-.05em}
 }
 
-/* Keep the phone grid dense enough to see the next group above the sheet. */
-main.bloomB.phone .homegrid .appgrid{padding-block:6px;gap:8px;max-width:760px}
-main.bloomB.phone .homegrid .appgrid section{
-  --column:min(100%,max(66px,calc(68px * var(--ui))));
-  padding:4px;background-color:color-mix(in srgb,var(--b-deep) 88%,transparent)
-}
-main.bloomB.phone[data-material=paper] .homegrid .appgrid section{background:var(--paper-sheet)}
-main.bloomB.phone[data-material=matte] .homegrid .appgrid section{background:var(--menu-bg)}
-main.bloomB.phone[data-material=terminal] .homegrid .appgrid section{background:var(--terminal-ink)}
-main.bloomB.phone .homegrid .appgrid .shortcut{min-height:64px;gap:4px;padding:2px 0 4px}
-main.bloomB.phone .homegrid .appgrid .badge{width:38px;height:38px;border-radius:12px}
-main.bloomB.phone .homegrid .appgrid section>h3{padding:3px 8px}
 main.bloomB.desktop .bLauncher .appgrid section{--column:min(100%,max(80px,calc(82px * var(--ui))))}
-main.bloomB.desktop .bLauncher .recents{flex:none}
+main.bloomB .bLauncher .recents{flex:none}
 
-@media (min-width:366px) and (max-width:480px){
- main.bloomB.phone .homegrid .appgrid section{--column:max(calc(25% - 4px),calc(68px * var(--ui)))}
+/* One vertical scroll area from search through running windows. Only the
+   selected category contributes height, even with many installed apps. */
+main.bloomB.phone .pop.bLauncher{height:min(600px,80dvh);width:min(540px,100%)}
+main.bloomB.phone .bLauncher>.interior{overflow:auto;overscroll-behavior:contain;gap:0}
+main.bloomB.phone .bLauncher .phoneCategories{flex:none;min-width:0}
+main.bloomB.phone .bLauncher .pages>.pageNames{padding:0;gap:0}
+main.bloomB.phone .bLauncher .pages>.pageNames button[aria-pressed]{
+  flex:1 0 auto;min-height:44px;padding-inline:3px;
+  font-size:clamp(12px,calc(13px * var(--ui)),16px)
 }
+main.bloomB.phone .bLauncher .pageTrack{flex:none;align-items:flex-start}
+main.bloomB.phone .bLauncher .page{padding:0;overflow:clip;overscroll-behavior-y:auto;scroll-snap-stop:always}
+/* Keep inactive pages in Firefox's scroll extent and visible during a swipe. */
+main.bloomB.phone .bLauncher .page[inert]{height:1px;overflow:visible}
+main.bloomB.phone .bLauncher .appgrid,
+main.bloomB.phone .bLauncher .appgrid section{
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(64px,calc(69px * var(--ui)))),1fr));
+  gap:6px 4px
+}
+main.bloomB.phone .bLauncher .appgrid{padding:14px 0;min-height:171px}
+main.bloomB.phone .bLauncher .appgrid>div{display:flex;min-width:0}
+main.bloomB.phone .bLauncher .appgrid .shortcut{min-height:68px;gap:5px;padding:2px 0 4px}
+main.bloomB.phone .bLauncher .appgrid .badge{width:40px;height:40px;border-radius:12px}
+main.bloomB.phone .bLauncher .emptyCategory{
+  grid-column:1/-1;max-width:26ch;margin:40px auto;text-align:center;color:var(--b-muted)
+}
+main.bloomB.phone .bLauncher .appQuick{border-top:1px solid var(--b-line);padding-block:12px}
+main.bloomB.phone .bLauncher .recents>small{padding:6px;text-align:left}
+@media(max-width:355px){
+  main.bloomB.phone .bLauncher .pages>.pageNames button[aria-pressed]{font-size:calc(12px * var(--ui))}
+}
+/* A short list of open windows leaves more of the wallpaper visible. */
+main.bloomB.phone .bLauncher:has(.phoneCategories):not(:has(.recents>.row:nth-of-type(3))){height:auto}

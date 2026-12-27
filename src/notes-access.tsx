@@ -47,7 +47,8 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   const activeNotes = notesGrant(room.noteGrants, access.chat.id);
   const activeFiles = fileGrant(room.fileGrants, access.chat.id);
   const notesOn = Boolean(activeNotes?.enabled) && !paused.notes;
-  const filesOn = Boolean(activeFiles?.enabled) && !paused.files;
+  const textFiles = activeFiles?.htmlRevision ? fileGrant(room.fileGrants, null) : activeFiles;
+  const filesOn = Boolean(textFiles?.enabled) && !paused.files;
   const memoryOn = Boolean(room.memory?.enabled) && !paused.memory;
   const comfy = room.comfy || { enabled: true, confirm: false, active: false };
   const comfyOn = Boolean(comfy.enabled) && !paused.comfy;
@@ -265,7 +266,9 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           label="Shared Files"
           disabled={busy || paused.files}
           icon="Folder"
-          detail="Read, edit and create .md and .txt files (previous versions saved in History)"
+          detail={activeFiles?.htmlRevision ? (filesOn ? 'Text access resumes after the next reply.' :
+            'Text access is off. One HTML upload is shared separately in Files.') :
+            'Read, edit and create .md and .txt files. Share HTML separately in Files.'}
           checked={filesOn}
           change={(next) => void toggleFiles(next)}
         />

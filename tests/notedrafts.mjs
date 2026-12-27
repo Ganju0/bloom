@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkNoteDrafts(p,core,shot) {
@@ -10,13 +11,11 @@ export async function checkNoteDrafts(p,core,shot) {
   const select = app.getByLabel('Notes',{exact:true});
   const title = app.getByLabel('Note title');
   const open = async () => {
-    await click('Home');
-    await p.locator('main.phone[data-sheet="peek"] .homegrid').getByRole('button',{name:'Notes',exact:true}).click();
+    await openMobileApp(p, 'Workspace', 'Notes');
     await body.waitFor();
   };
   const enter = async room => {
-    await click('Home');
-    await click('Characters');
+    await openMobileApp(p, 'Workspace', 'Characters');
     await click('Open '+room.card.name);
     await p.locator('.grip').getByText(room.card.name,{exact:true}).waitFor();
     await open();

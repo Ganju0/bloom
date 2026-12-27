@@ -1983,45 +1983,6 @@ article.card.user,
   .launcher {
     place-items: center;
   }
-  .homegrid {
-    inset: max(10px, var(--safe-top)) max(10px, var(--safe-right))
-      calc(var(--taskbar-h) + var(--sheet-height, 100%)) max(10px, var(--safe-left));
-    display: flex;
-    flex-direction: column;
-    width: auto;
-    height: auto;
-    overflow: hidden auto;
-    overscroll-behavior: contain;
-    touch-action: pan-y pinch-zoom;
-  }
-  main.phone:not([data-sheet='peek']) .homegrid {
-    display: none;
-  }
-  .homegrid .appgrid {
-    flex: none;
-    width: 100%;
-    max-width: 660px;
-    margin: 0 auto;
-    padding: 12px 0;
-    grid-template-columns: repeat(auto-fit, minmax(min(20%, 94px), 1fr));
-    gap: 12px 4px;
-  }
-  .homegrid .shortcut {
-    white-space: normal;
-    line-height: 1.25;
-    gap: 7px;
-    font-weight: 550;
-    text-shadow:
-      0 1px 3px #000,
-      0 0 6px #000;
-  }
-  .homegrid .badge {
-    background: #111420df;
-    backdrop-filter: blur(16px);
-    box-shadow:
-      0 3px 12px #0004,
-      inset 0 1px 0 #fff2;
-  }
   .phone .launcher {
     inset: var(--safe-top) var(--safe-right) var(--taskbar-h) var(--safe-left);
     align-items: end;

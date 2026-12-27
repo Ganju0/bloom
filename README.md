@@ -13,7 +13,7 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
-Open **Themes** from Home or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
+Open **Themes** from Recents or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
 
 [Ten steps with screenshots](public/ten-steps.html) includes the local aquarium trial, phone and laptop layouts, and what still needs a physical test.
 
@@ -92,7 +92,9 @@ Bloom B uses port 3004 and its own database and files under `~/.bloom-b`. Bloom 
 
 ## Project Plan
 
-On a phone, tap **Home** and swipe vertically through the app icons above the chat grip and bottom bar. Raising chat covers them. **Recents** lists open and minimized apps and offers Wallpaper. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
+[App access](public/app-access.html) shows what you and a character can do in each app. On the full installation, select **Files → Upload**, open an HTML file and choose **Share for next reply**. Send your question in the named chat with a tool-capable model. Cancel from Files or above the composer. This allows a read of the selected version of UTF-8 HTML up to 1 MB. A large document may need more calls than the model has in one turn. **Install app** creates a runnable copy separately.
+
+On a phone, **Home** clears the desktop. Open **Recents** and swipe across the icons to **System tools**. Scroll down for running apps and quick actions. You can also search across categories. On desktop, open **Apps**. Select **Project Plan**, use Contents or the desktop index to find a topic, then select the comment icon. You can edit, resolve, reopen or delete comments. Search includes comments. Use the Open comments filter for review.
 
 The [source document](docs/PROJECT-PLAN.md) drives both the app and the [complete printable edition](public/project-plan.html). Run `npm run build` after plan edits. Comment drafts are local to this browser. Submitted comments are visible to every client with access to this installation, stored separately from chats and excluded from the printable edition. To read outstanding feedback on the host use `npm run plan:comments`. Restart the backend after updating server files.
 
@@ -110,7 +112,7 @@ The local skill in `.agents/skills/herdr/SKILL.md` comes from `herdr --skill` in
 
 Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL. Open the printed HTTPS URL on your phone and laptop. LAN access is required on every launch. The client is already built, so no install is needed to run it. The host also has [local access](https://127.0.0.1:3004). Use `PORT` to choose a different port.
 
-1. In chat, press **Connect model**, or open **Models** from Home on a phone or Apps on desktop.
+1. In chat, press **Connect model**, or open **Models** from Recents on a phone or Apps on desktop.
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
 3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
 4. Use **Characters** to load a PNG or JSON card. Use **Chats** to select a branch. Change the persona name or author’s note from the composer menu.
@@ -294,7 +296,7 @@ Use `npm run test:matrix` for the public browser suite, or `npm run test:matrix 
 
 ### Test on a phone, tablet or laptop
 
-Use `./test-bloom.sh --devices` **in place of** the normal server command. From Herdr you can use `BLOOM_DIAGNOSTICS=1 ./start-herdr.sh`. Open the usual HTTPS address, reload and choose **Home → Diagnostics** on a phone or **Apps → Diagnostics** on desktop. This uses your existing data and the usual private LAN access. This launch automatically saves completed checks, keyboard measurements, feedback and finished recordings to the host. A normal restart disables uploads. For a download-only check on a normal launch, add `?diagnostics=1` to the URL. That shortcut has no host results or timed stream.
+Use `./test-bloom.sh --devices` **in place of** the normal server command. From Herdr you can use `BLOOM_DIAGNOSTICS=1 ./start-herdr.sh`. Open the usual HTTPS address, reload and choose **Recents → System tools → Diagnostics** on a phone or **Apps → Diagnostics** on desktop. This uses your existing data and the usual private LAN access. This launch automatically saves completed checks, keyboard measurements, feedback and finished recordings to the host. A normal restart disables uploads. For a download-only check on a normal launch, add `?diagnostics=1` to the URL. That shortcut has no host results or timed stream.
 
 1. **Run checks** with the app visible. Check bar height, space below, reachable controls, overflow and scroll with and without blur. A phone should show a 34 px bar and five reachable controls. Report any visible gap separately. Three small updates leave the server over 400 ms. Arrival together can indicate buffering. No model runs.
 2. Type a short sample, then dismiss the keyboard. Check for a hidden input or a jump. Input p95 is the delay to the next animation frame for 95% of samples. It does not measure physical screen response.

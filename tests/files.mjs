@@ -1,6 +1,8 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkFiles(p,core,shot) {
+  await core.action('connect', { name:'Files test', url:'https://files.invalid/v1' });
   const app=p.locator('.fileApp:visible').last();
   const button=name=>p.getByRole('button',{name,exact:true}).first();
   const tap=name=>app.getByRole('button',{name,exact:true}).tap();
@@ -20,10 +22,40 @@ export async function checkFiles(p,core,shot) {
   };
   await p.setViewportSize({width:390,height:844});
   await p.goto('/');
-  await button('Home').tap();
-  await button('Files').tap();
+  await openMobileApp(p, 'Workspace', 'Files', 'tap');
   await app.getByText(/shared across all rooms/).waitFor();
   await capture('empty');
+  const html = 'Moonlit harbour.html';
+  const [chooser] = await Promise.all([p.waitForEvent('filechooser'),tap('Upload')]);
+  await chooser.setFiles({name:html,mimeType:'text/html',buffer:Buffer.from('<title>Harbour</title><p>42</p>')});
+  await app.locator('.results button').filter({hasText:html}).tap();
+  await app.getByRole('button',{name:'Share for next reply'}).waitFor();
+  await capture('source');
+  await tap('Share for next reply');
+  await app.getByText('Cancel sharing').waitFor();
+  await capture('shared');
+  const grants=()=>core.state().rooms.flatMap(r=>r.fileGrants||[]).filter(grant=>grant.htmlRevision);
+  assert.equal(grants().length,1);
+  assert.deepEqual(grants()[0].files,[html]);
+  assert.equal(grants()[0].mode,'read');
+  await tap('Back');
+  await tap('Cancel sharing');
+  await app.getByText('Cancel sharing').waitFor({state:'hidden'});
+  assert.equal(grants().length,0);
+  await app.locator('.results button').filter({hasText:html}).tap();
+  await tap('Share for next reply');
+  await app.getByText('Cancel sharing').waitFor();
+  await p.locator('nav.mobile').getByRole('button',{name:'Chat',exact:true}).tap();
+  const chip=p.locator('.chat .fileSelection');
+  await chip.getByText(/Moonlit harbour/).waitFor();
+  await shot('pending-file');
+  await chip.getByRole('button',{name:'Cancel sharing'}).tap();
+  await chip.waitFor({state:'hidden'});
+  assert.equal(grants().length,0);
+  await p.locator('nav.mobile').getByRole('button',{name:'Recents',exact:true}).tap();
+  await p.locator('.bLauncher .recents .line').filter({hasText:'Files'}).tap();
+  await tap('Back');
+  await app.getByText(html,{exact:true}).waitFor();
   const upload=async (name,buffer)=>{
     const [chooser]=await Promise.all([p.waitForEvent('filechooser'),tap('Import')]);
     await chooser.setFiles({name,mimeType:'text/plain',buffer});
@@ -137,8 +169,7 @@ export async function checkFiles(p,core,shot) {
   await p.setViewportSize({width:390,height:844});
   assert.ok(await app.locator('article').evaluate(el=>el.scrollHeight>el.clientHeight));
   await button('Close Files').tap();
-  await button('Home').tap();
-  await button('Notes').tap();
+  await openMobileApp(p, 'Workspace', 'Notes', 'tap');
   await text('Note title').fill('Places');
   await text('Note text').fill('The bridge');
   await tap('Save');

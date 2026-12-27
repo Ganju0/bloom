@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export function characterReply(body) {
@@ -36,7 +37,7 @@ export async function checkCharacter(p,core,shot,fixture) {
   const room=core.state().rooms[0].id;
   await p.setViewportSize({width:390,height:844});
   await p.goto('/');
-  await tap('Home');await tap('Characters');await tap('Edit Sakura');
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');await tap('Edit Sakura');
   await tap('Change Phone wallpaper');
   await p.locator('.artPicker input').setInputFiles({name:'sakura.jpg',mimeType:'image/jpeg',buffer:Buffer.from(fixture.portrait,'base64')});
   // First media upload can include a synchronous thumbnail conversion (10 s timeout).
@@ -78,7 +79,7 @@ export async function checkCharacter(p,core,shot,fixture) {
   assert.equal(core.state().rooms[0].card.nickname,undefined);
 
   await core.action('saveCard',{room,version:3,fields:{scenario:'<b>Review only</b>'+'x'.repeat(200)},images:{mobile:'reset'}});
-  await tap('Home');await tap('Characters');await tap('Edit Sakura');
+  await openMobileApp(p, 'Workspace', 'Characters', 'tap');await tap('Edit Sakura');
   const description=p.locator('.cardEditor textarea[name="description"]');
   await description.fill('Keep this draft');
   await tap('History');

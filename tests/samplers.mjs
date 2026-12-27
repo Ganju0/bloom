@@ -1,3 +1,4 @@
+import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
 export async function checkSamplers(p, core, requests, shot, waitForPage, catalog) {
@@ -20,8 +21,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   };
   const openModelSamplers = async () => {
     if (await p.locator('.samplerQuick').count()) await tap('Dismiss');
-    await tap('Home');
-    await tap('Models');
+    await openMobileApp(p, 'System tools', 'Models', 'tap');
     const detail = p.locator('.modelDetail');
     if (!(await detail.count())) {
       await p.locator('.window .page[aria-label="Models"] .results .modelPick').first().tap();
