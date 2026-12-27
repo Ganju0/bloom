@@ -2,13 +2,16 @@ import { useState, type PointerEvent as ReactPointerEvent, type CSSProperties } 
 import { type Rect } from './ui';
 
 const clamp = (v: number, min: number, max: number) => Math.min(max, Math.max(min, v));
-export function useChatWindows(split: boolean, width: number) {
+export function useChatWindows(
+  split: boolean, width: number, dock: 'left'|'right',
+  setDock: (side:'left'|'right')=>void, resizeDock: (width:number)=>void, maxDockWidth:number
+) {
   const [frames, set] = useState<(Rect | undefined)[]>([]);
   const [focused, focus] = useState(0);
   const w = clamp(width, 326, innerWidth - (split ? 388 : 12));
-  const height = innerHeight - 46;
+  const height = innerHeight - 78;
   function computePrimaryRect(): Rect {
-    const orig0 = { x: innerWidth - w - 6, y: 6, w, h: height };
+    const orig0 = { x: split || dock==='right' ? innerWidth - w - 12 : 12, y: 12, w, h: height };
     const saved0 = frames[0] || orig0;
     const maxW0 = Math.max(326, innerWidth - (split ? 344 : 12));
     const cw0 = clamp(saved0.w, 326, maxW0);
@@ -16,7 +19,7 @@ export function useChatWindows(split: boolean, width: number) {
     const minX0 = split ? Math.max(6, Math.min(innerWidth - cw0 - 6, 338)) : 6;
     return {
       x: clamp(saved0.x, minX0, Math.max(minX0, innerWidth - cw0 - 6)),
-      y: clamp(saved0.y, 6, Math.max(6, innerHeight - ch0 - 40)),
+      y: clamp(saved0.y, 6, Math.max(6, innerHeight - ch0 - 60)),
       w: cw0,
       h: ch0,
     };
@@ -34,7 +37,7 @@ export function useChatWindows(split: boolean, width: number) {
       const availW = Math.max(326, primaryRect.x - 12);
       const orig1 = {
         x: Math.max(6, primaryRect.x - Math.min(370, availW) - 6),
-        y: 6,
+        y: 12,
         w: Math.min(370, availW),
         h: height,
       };
@@ -44,7 +47,7 @@ export function useChatWindows(split: boolean, width: number) {
       const maxX1 = Math.max(6, primaryRect.x - cw1 - 6);
       rect = {
         x: clamp(saved1.x, 6, maxX1),
-        y: clamp(saved1.y, 6, Math.max(6, innerHeight - ch1 - 40)),
+        y: clamp(saved1.y, 6, Math.max(6, innerHeight - ch1 - 60)),
         w: cw1,
         h: ch1,
       };
@@ -57,6 +60,8 @@ export function useChatWindows(split: boolean, width: number) {
         next[index] = r;
         return next;
       });
+    const fixed = !split && index === 0 && !frames[0];
+    const adjust = (delta:number) => resizeDock(clamp(width + (dock==='left' ? delta : -delta),326,maxDockWidth));
     function drag(e: ReactPointerEvent, edge = '') {
       if (e.button !== 0 || (e.target as Element).closest('button,select,input')) return;
       e.preventDefault();
@@ -66,24 +71,27 @@ export function useChatWindows(split: boolean, width: number) {
         const dx = ev.clientX - sx,
           dy = ev.clientY - sy;
         if (!edge && Math.hypot(dx, dy) < 3) return;
+        if (fixed && edge==='left') { adjust(dx); return; }
         const r = { ...rect };
         if (edge === 'left') {
           r.x = clamp(r.x + dx, minX, r.x + r.w - 326);
           r.w += rect.x - r.x;
         } else if (edge === 'corner') {
           r.w = clamp(r.w + dx, 326, Math.max(326, maxRight - r.x));
-          r.h = clamp(r.h + dy, 240, innerHeight - r.y - 40);
+          r.h = clamp(r.h + dy, 240, innerHeight - r.y - 60);
         } else {
           r.x = clamp(r.x + dx, minX, Math.max(minX, maxRight - r.w));
-          r.y = clamp(r.y + dy, 6, innerHeight - r.h - 40);
+          r.y = clamp(r.y + dy, 6, innerHeight - r.h - 60);
         }
         update(r);
       };
       const end = (ev: PointerEvent) => {
         if (!edge && ev.type === 'pointerup' && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 4) {
           if (ev.clientY < 15) update();
-          else if (ev.clientX < 15 || ev.clientX > innerWidth - 15)
-            update({ ...rect, x: ev.clientX < 15 ? 6 : innerWidth - rect.w - 6, y: 6, h: height });
+          else if (!split && (ev.clientX < 15 || ev.clientX > innerWidth - 15)) {
+            setDock(ev.clientX < 15 ? 'left' : 'right');
+            update();
+          }
         }
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', end);
@@ -95,6 +103,7 @@ export function useChatWindows(split: boolean, width: number) {
     }
     return {
       drag,
+      dockSize: fixed ? { adjust, width, max: maxDockWidth, side:dock } : undefined,
       focus: () => focus(index),
       reset: () => update(),
       style: {
@@ -112,6 +121,11 @@ export function useChatWindows(split: boolean, width: number) {
   return {
     frame,
     frames,
+    detach: () => {
+      const h=Math.min(640, height), fw=Math.min(w,innerWidth-40);
+      set([{x:Math.max(12,Math.round((innerWidth-fw)/2)),y:Math.max(12,Math.round((innerHeight-h-54)/2)),w:fw,h}]);
+      focus(0);
+    },
     restore: (saved?: (Rect | undefined)[]) => {
       set(Array.isArray(saved) ? saved.slice(0, 2) : []);
       focus(0);

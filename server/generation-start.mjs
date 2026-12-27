@@ -395,8 +395,13 @@ export function createGenerationStart({
         extensions.recordEffects(chat.id, extensionEffects, job, mode);
       }
       if (fork) run('INSERT INTO continuation_forks VALUES(?,?,?)', job, id, before);
+      // Split sends and extra samples do not move the shared cursor, even
+      // when stopped before the first token or interrupted by a restart.
+      const preserve = options.branchOrigin?.split || (mode === 'regen' && options.preserveLeaf);
+      const pinned = preserve ? options.branchOrigin?.leaf || before : null;
+      if (pinned) select(chat.id, pinned);
       if (!continuing && !auxiliary)
-        run('INSERT INTO pending_replies VALUES(?,?)', job, mode === 'send' ? id : before);
+        run('INSERT INTO pending_replies VALUES(?,?)', job, pinned || (mode === 'send' ? id : before));
       saveMetrics(run, job, conn.name, null, null, 0, null, null, null);
       const share = vaultRequest ? viewer.grant(getChat(chat.id),vaultRequest,job) : undefined;
       if (vaultRequest) history.record(chat.id,job,id,'vault_send','shared');

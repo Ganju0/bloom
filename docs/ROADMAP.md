@@ -1,4 +1,7 @@
-# Bloom A development sequence
+# Bloom B development sequence
+
+**Bloom B · Implemented prototype** · Chat, Studio and Dialogue share a conversation and a composer. Each reply has its own browser draft. Comparison, chat switching, preview, recoverable drafts and in-place full screen have browser coverage. See [handoff](HANDOFF.md) for remaining physical checks. General app rewind and changes to the permission model remain outside this work.
+
 
 **26 December · Owner correction implemented** · Mobile inline Canvas with Hide and optional popup, automatic desktop windows, room-local app installation and opening by the assistant, and manual promotion inside Canvas. Verify new replies, history, dismissal, reload and paused apps. This replaces the chat install button.
 

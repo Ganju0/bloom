@@ -1,0 +1,251 @@
+/* Keep short message controls usable in a narrow split pane and on touch. */
+.bloomB .replyModel {
+  color: var(--b-muted);
+  font-size: var(--b-small);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.bloomB .replyTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  margin-top: 6px;
+  container: replies / inline-size;
+}
+.bloomB .replyTools button {
+  padding: 4px 10px;
+  min-width: var(--b-hit);
+  min-height: var(--b-hit);
+  border-radius: 12px;
+  border: var(--b-rule);
+  color: var(--b-muted);
+  gap: 6px;
+  font-size: calc(13px * var(--ui,1));
+  font-weight: 550;
+}
+.bloomB .replyTools .replyCompare {
+  color: var(--b-accent);
+  background: color-mix(in srgb, var(--b-accent) 5%, transparent);
+  border-color: color-mix(in srgb, var(--b-accent) 35%, transparent);
+}
+main.bloomB .body button.replyMore {
+  padding: 0;
+  border-color: transparent;
+  color: var(--b-muted);
+  min-width: var(--b-hit);
+  min-height: var(--b-hit);
+  flex: none;
+}
+.bloomB .body > .row > .replyMore { margin: -6px -6px -6px auto; }
+.bloomB .replyTools button:hover { background: var(--b-wash); }
+.bloomB .user .replyTools { justify-content: flex-end; }
+@container replies (max-width: 340px) {
+  .bloomB .replyTools button { padding-inline: 6px; }
+}
+@container replies (min-width: 286px) and (max-width: 318px) {
+  .bloomB .replyTools .replyCompare svg { display: none; }
+}
+@container replies (max-width: 285px) {
+  .bloomB .replyTools:has(.replyCompare) button[aria-label="Regenerate"] span { display: none; }
+}
+@container replies (max-width: 262px) {
+  .bloomB .replyTools .replyCompare svg { display: none; }
+  .bloomB .replyTools button { font-size: var(--b-small); padding-inline: 4px; }
+}
+main.bloomB .messageMenu { display: grid; gap: 4px; }
+main.bloomB[data-glass] .shade .glass.pop:has(.messageMenu) { background: var(--b-panel); }
+main.bloomB .messageMenu > button {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  min-height: var(--b-hit);
+  justify-content: flex-start;
+  gap: 12px;
+  padding-inline: 12px;
+  white-space: normal;
+  text-align: left;
+}
+.bloomB .messageMenu > button:not(.danger) > svg:first-child { color: var(--b-accent); }
+main.bloomB[data-glass] .shade .glass.pop.replySheet {
+  width: min(456px, 100%);
+  color: var(--b-text);
+  background: var(--b-solid);
+}
+main.bloomB.phone .shade:not(.attached):has(.replySheet) {
+  padding-bottom: calc(var(--taskbar-h) + var(--b-gutter));
+}
+main.bloomB.phone .shade:not(.attached) .pop.replySheet {
+  max-height: min(82dvh, calc(var(--usable-height, 100dvh) - var(--safe-top) - var(--taskbar-h) - 16px));
+}
+main.bloomB .pop.replySheet > .interior {
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  min-height: 0;
+}
+main.bloomB .replySheet .interior > :is(.findList,.branchBrowser) {
+  height: min(60dvh, 520px);
+  padding: 8px;
+}
+.bloomB .replySheet .replyLead, .bloomB .replySheet .replyList {
+  padding-inline: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.bloomB .replySheet .replyLead {
+  padding-block: 12px;
+  flex: none;
+  max-height: min(16dvh, 140px);
+  white-space: pre-wrap;
+  color: var(--b-muted);
+  background: var(--b-wash);
+}
+.bloomB .replySheet .replyList { position: relative; min-height: 0; }
+.bloomB .replySheet .replySearch { margin: 8px 16px; min-height: var(--b-hit); flex: none; }
+.bloomB .replySheet .replySearch input { flex: 1; min-width: 0; }
+.bloomB.phone .replySheet :is(.paginator,.replySearch) :is(input,button,select) {
+  min-height: var(--b-hit);
+  min-width: var(--b-hit);
+}
+.bloomB .replySheet .replyRate { color: var(--b-muted); display: block; margin-top: 4px; }
+.bloomB .replySheet .replyChoice:focus-visible { outline-offset: -2px; }
+.bloomB .replySheet .paginator { margin-inline: 16px; }
+.bloomB .replySheet .replyChoice { padding-block: 16px; }
+.bloomB .replySheet .replyChoice + .replyChoice { border-top: var(--b-rule); }
+.bloomB .replyHeading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.bloomB .replyHeading > strong {
+  font-size: calc(14px * var(--ui,1));
+  font-weight: 650;
+  color: var(--b-pink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.bloomB .replyHeading > :last-child { color: var(--b-muted); flex: none; font-size: var(--b-small); }
+.bloomB .replySheet .prose {
+  color: var(--b-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--b-reading-font, Lora, Georgia, serif);
+  font-size: clamp(16px, var(--size), 42px);
+  line-height: 1.5;
+  max-width: 100%;
+}
+.bloomB .replyMoves, .bloomB .replyFoot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding-top: 12px;
+  justify-content: flex-end;
+}
+.bloomB .replyMoves > span {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  color: #b4f3d8;
+  font-size: calc(13px * var(--ui,1));
+  font-weight: 620;
+  min-height: var(--b-hit);
+}
+main.bloomB .replySheet :is(.replyMoves, .replyFoot) button,
+main.bloomB .replySheet button.replyBack {
+  min-height: var(--b-hit);
+  max-width: 100%;
+  font-weight: 560;
+  font-size: calc(13px * var(--ui,1));
+  padding-inline: 12px;
+  color: var(--b-accent);
+  border: var(--b-rule);
+}
+.bloomB .replySheet .replyMoves button > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.bloomB .replySheet .replyMoves button > svg { flex: none; }
+main.bloomB .replySheet button.replyBack { align-self: flex-start; margin: 8px 16px; }
+.bloomB .replyFoot {
+  flex: none;
+  padding: 8px 16px;
+  justify-content: flex-start;
+  border-top: var(--b-rule);
+}
+.bloomB .replyFoot:empty { display: none; }
+main.bloomB .replySheet .replyFoot button.stop { margin-left: auto; color: var(--b-pink); }
+main.bloomB .replySheet .branchChoice {
+  display: block;
+  min-width: 0;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  white-space: normal;
+  padding: 16px 12px;
+  margin-block: 8px;
+  border-radius: 12px;
+}
+.bloomB .replySheet .branchChoice .replyHeading > strong {
+  color: var(--b-text);
+  font-size: calc(16px * var(--ui,1));
+}
+main.bloomB .replySheet .branchChoice[aria-current=true] {
+  border-color: color-mix(in srgb, var(--b-accent) 55%, transparent);
+  background: color-mix(in srgb, var(--b-accent) 8%, transparent);
+}
+.bloomB .branchChoice .replyHeading > :last-child { color: var(--b-accent); }
+.bloomB .branchExcerpt, .bloomB .replyDraft {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--b-muted);
+  line-height: 1.5;
+  font-size: calc(13px * var(--ui,1));
+  font-weight: 450;
+}
+.bloomB .replyDraft { margin-top: 8px; color: var(--b-accent); -webkit-line-clamp: 1; }
+.bloomB .replyDraft b { padding-inline-end: 4px; }
+.bloomB .replySheet .comparison {
+  margin-bottom: 12px;
+  border: var(--b-rule);
+  background: transparent;
+}
+.bloomB .replySheet .testSlide article .identity {
+  display: flex;
+  align-items: center;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: start;
+  min-width: var(--b-hit);
+  gap: 6px;
+  border: none;
+  background: none;
+  color: var(--b-pink);
+}
+.bloomB .replySheet .identity small { display: none; }
+.bloomB .replySheet .identity :is(img,b) { width: 32px; height: 32px; }
+.bloomB .replySheet .testSlide article.card { border: 0; background: var(--b-wash); }
+.bloomB .replySheet .replyList:has(.comparison) { padding-inline: 8px; }
+.bloomB .replySheet .testSlide .prose { max-height: 36dvh; overflow-y: auto; }
+.bloomB .replySheet .testFoot { padding-block: 8px; }
+.bloomB.phone .replySheet :is(.testBar,.testFoot) button { min-width: 44px; }
+@media (max-height: 520px) {
+  main.bloomB.phone .shade:not(.attached):has(.replySheet) { padding-bottom: var(--b-gutter); }
+  main.bloomB.phone .shade:not(.attached) .pop.replySheet {
+    max-height: calc(var(--usable-height, 100dvh) - var(--safe-top) - 16px);
+  }
+  main.bloomB .pop.replySheet > .interior { overflow-y: auto; }
+  .bloomB .replySheet .replyList { min-height: 128px; }
+  .bloomB .replySheet .replyLead { padding-block: 6px; }
+}

@@ -58,16 +58,20 @@ export async function checkComposer(p, core, story, requests, shot) {
   await viewport(390, 844);
   await p.goto(url);
   await input.waitFor();
-  await p.getByPlaceholder('Message Sakura · Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP…').waitFor();
+  await p.getByPlaceholder('Message Sakura…').waitFor();
+  const picker = button('Switch model · Qwen4-35B-A3B-Instruct-2507-Q8_0-MTP');
+  await picker.waitFor();
+  assert.ok(await picker.evaluate(el => el.parentElement.scrollWidth <= el.parentElement.clientWidth),
+    'Long model names must fit alongside the token budget');
   assert.equal(
     (await p.locator('nav.mobile').boundingBox()).height,
-    34,
-    'Mobile bottom nav bar must stay 34px tall',
+    58,
+    'Mobile bottom navigation keeps the 58px touch bar',
   );
   const emptyHeight = (await input.boundingBox()).height;
   assert.ok(
-    emptyHeight <= 38,
-    `Empty composer with long model ID must stay single-line (<= 38px), got ${emptyHeight}px`,
+    emptyHeight === 44,
+    `Empty composer with long model ID must stay one 44px touch row, got ${emptyHeight}px`,
   );
   await input.fill('Line one\nLine two\nLine three');
   const multiHeight = (await input.boundingBox()).height;
@@ -184,12 +188,12 @@ export async function checkComposer(p, core, story, requests, shot) {
   assert.deepEqual(posted, []);
   assert.equal(requests.length, 1);
   await button('Chat menu').tap();
-  await button('New chat').tap();
+  await p.getByRole('dialog').getByRole('button',{name:'New chat',exact:true}).tap();
   await waitForText('');
   assert.equal(await preview.count(), 0);
   await input.fill('A second chat');
   await viewport(1280, 800);
-  await button('Split chat').click();
+  await button('Side by side').click();
   const second = p.locator('[data-pane=second] .composer textarea');
   await second.waitFor();
   await pause();
@@ -199,7 +203,7 @@ export async function checkComposer(p, core, story, requests, shot) {
   await preview.waitFor({ state: 'hidden' });
   await p.reload();
   await waitForText('A second chat');
-  await button('Split chat').click();
+  await button('Side by side').click();
   await second.waitFor();
   await pause();
   assert.equal(await second.inputValue(), text);

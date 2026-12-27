@@ -632,6 +632,9 @@ export function createGenerator({
       return { job, chat: chat.id, suggestion };
     }
     if (vaultRequest) return info.share;
-    return canvasResult ? {job} : { job, chat: chat.id };
+    return canvasResult ? {job} : {
+      job, chat: chat.id,
+      ...(options.includeTarget && { leaf: answer, parent: info.id }),
+    };
   };
 }

@@ -42,7 +42,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
   const intro = process.env.CHECK_POPUP === 'SAKURA';
   await phone(320);
   await page.goto('/');
-  await page.locator('.gripAsk').tap();
+  await page.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true}).tap();
   await button('Up the hill').tap();
   await dialog.getByText(/castle beyond/).waitFor();
   await fits();
@@ -120,28 +120,28 @@ export async function checkPopupAssistant(page, core, requests, shot) {
   await page.click('button[aria-label="Close assistant"]');
   await page.waitForSelector('.popupAssistantDialog', { state: 'detached' });
 
-  // Phone gripAsk alignment & hit target (UI-BUG-4) + landscape Chat menu fit (UI-BUG-2)
-  const gripBox320 = await page.locator('.chat .grip').boundingBox();
-  const askBox320 = await page.locator('.grip .gripAsk').boundingBox();
-  assert.ok(gripBox320 && askBox320, 'Phone grip and gripAsk must be visible at 320px');
-  assert.ok(askBox320.y >= gripBox320.y, `gripAsk must not clip above grip (${askBox320.y} < ${gripBox320.y})`);
-  assert.ok(askBox320.width >= 32, `gripAsk width should be >= 32px, got ${askBox320.width}`);
-
-  await page.setViewportSize({ width: 844, height: 390 });
-  const gripBoxLand = await page.locator('.chat .grip').boundingBox();
-  const askBoxLand = await page.locator('.grip .gripAsk').boundingBox();
-  assert.ok(gripBoxLand && askBoxLand && askBoxLand.y >= gripBoxLand.y, 'gripAsk must not clip in phone landscape');
+  // The Ask shortcut now has a stable position in the phone navigation bar.
+  for (const [width,height] of [[320,568],[844,390]]) {
+    await page.setViewportSize({width,height});
+    const nav=page.locator('nav.mobile');
+    const ask=nav.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true});
+    const box=await ask.boundingBox();
+    const bar=await nav.boundingBox();
+    assert.ok(box && bar && box.y>=bar.y && box.y+box.height<=bar.y+bar.height);
+    assert.ok(box.width>=44 && box.height>=44);
+    await ask.click({trial:true});
+  }
   await page.getByRole('button', { name: 'Chat menu', exact: true }).click();
   await page.waitForSelector('.pop');
   const menuBox = await page.locator('.pop').boundingBox();
-  assert.ok(menuBox && menuBox.y >= gripBoxLand.y + gripBoxLand.height, `Landscape Chat menu must stay below grip (y=${menuBox?.y})`);
+  assert.ok(menuBox && menuBox.y >= 0, `Landscape Chat menu must stay on screen (y=${menuBox?.y})`);
   assert.ok(menuBox.y + menuBox.height <= 390.5, 'Landscape Chat menu must stay inside viewport');
   await page.keyboard.press('Escape');
   await page.waitForSelector('.pop', { state: 'detached' });
 
   // A second client can change the context without appending a turn.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.locator('.gripAsk').click();
+  await page.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true}).click();
   const ask = dialog.getByRole('button', { name: 'How do context limits and Inspect work?' });
   const apply = dialog.getByRole('button', { name: 'Approve & apply' });
   const first = page.waitForResponse('**/api/assistantAsk');
@@ -173,7 +173,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
     await page.waitForTimeout(10);
   assert.equal(core.state().jobs.find(j => j.chat === chat).status, 'done');
   await page.reload();
-  await page.locator('.gripAsk').tap();
+  await page.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true}).tap();
   await button('Customize').tap();
   await dialog.getByLabel('Model instructions').fill('Keep answers practical.');
   await fits();
@@ -258,7 +258,7 @@ export async function checkPopupAssistant(page, core, requests, shot) {
     assert.equal(visibleText(), scope === 'visible' ? 'Meet at the pier at dawn.' : 'Meet at dawn.');
     assert.equal(thread().chat.edits?.[target]?.text, scope === 'context' ? 'Meet at dusk.' : undefined);
     await button('Close assistant').tap();
-    await page.locator('.gripAsk').tap();
+    await page.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true}).tap();
     await button('Undo').tap();
     await dialog.getByText(scope === 'visible' ? 'Visible text restored for message #2.'
       : 'Model context restored for message #2.', { exact: true }).waitFor();

@@ -51,7 +51,7 @@ export function systemInfo() {
 }
 
 export function app({
-  directory = process.env.BLOOM_A_DATA || join(homedir(), '.bloom-a'),
+  directory = process.env.BLOOM_B_DATA || join(homedir(), '.bloom-b'),
   starters = undefined,
   fetcher = undefined,
   reports = undefined,
@@ -599,9 +599,9 @@ else ready();
 
 export async function start({
   makeLan = lanServer,
-  directory = process.env.BLOOM_A_DATA || join(homedir(), '.bloom-a'),
+  directory = process.env.BLOOM_B_DATA || join(homedir(), '.bloom-b'),
 } = {}) {
-  const port = Number(process.env.PORT || 3003);
+  const port = Number(process.env.PORT || 3004);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const historyFile=new URL('../data/agent-history',import.meta.url);
   const history=process.env.BLOOM_AGENT_HISTORY??(existsSync(historyFile)?readFileSync(historyFile,'utf8').trim():'project');
@@ -617,7 +617,7 @@ export async function start({
     server?.closeAllConnections();
   };
   try {
-    if (process.env.BLOOM_A_IMPORT_LOCAL === '1' && existsSync(snapshot)) {
+    if (process.env.BLOOM_B_IMPORT_LOCAL === '1' && existsSync(snapshot)) {
       const count = service.core.importProfiles(JSON.parse(readFileSync(snapshot, 'utf8')));
       if (count) console.log('Added ' + count + ' OpenBloom characters.');
     }

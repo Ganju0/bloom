@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { SceneDialogue, SceneDialogueButton } from './scene-dialogue';
 import { LinkPanel, useReceived, type Proposal } from './vault-links';
 import { api, type Chat, type VaultAppVersion, type VaultLauncher, type VaultWorldSave } from './api';
 import { TaskPanel, type TaskProps } from './vault-task';
@@ -103,6 +104,7 @@ function ChatBar({
   onRemoved,
   onReloadFrame,
 }: Props & { port: MessagePort | null; inbox: ReturnType<typeof useReceived>; onReloadFrame: () => void }) {
+  const dialogueOpen = !!useContext(SceneDialogue)?.owner;
   const [proposal, proposeEvent] = useState<Proposal>();
   const [links, showLinks] = useState(false);
   const [taskDraft, openTask] = useState<string>();
@@ -188,7 +190,7 @@ function ChatBar({
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!menuOpen && !versionsOpen && !review && !fullscreen) return;
+    if (!menuOpen && !versionsOpen && !review && (!fullscreen || dialogueOpen)) return;
     return pushEscapeLayer(() => {
       if (menuOpen) setMenuOpen(false);
       else if (versionsOpen) setVersionsOpen(false);
@@ -202,7 +204,7 @@ function ChatBar({
         setFullscreen(false);
       }
     });
-  }, [menuOpen, versionsOpen, review, fullscreen, setMenuOpen, setFullscreen, port]);
+  }, [menuOpen, versionsOpen, review, fullscreen, dialogueOpen, setMenuOpen, setFullscreen, port]);
 
   useLayoutEffect(() => {
     if (!port || paused) return;
@@ -914,6 +916,10 @@ function ChatBar({
             onClick={async () => {
               const targetChat = !app.branchLinked ? boundChat : effectiveChat;
               if (!targetChat?.leaf) return;
+              const effect = app.branchLinked
+                ? 'Use the save from “' + targetChat.title + '” as the room save? Turning branch saves back on will replace previous branch saves.'
+                : 'Start branch saves from the current room save? This replaces any earlier branch saves for this app.';
+              if (!confirm(effect)) return;
               setMenuOpen(false);
               try {
                 await api('vaultSetBranchLinked', {
@@ -1362,6 +1368,7 @@ function ChatBar({
           cls={'vaultFsBtn' + (hasAlert ? ' hasAlert' : '')}
           run={() => setMenuOpen(true)}
         />
+        <SceneDialogueButton/>
         <Btn
           label="Exit full screen"
           icon="Minimize2"

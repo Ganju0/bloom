@@ -8,7 +8,7 @@ Bloom sends `hi` to Sakura with a vLLM connection. The UI shows **“Waiting for
 
 ## Safety
 
-- Use a disposable Bloom data directory (`BLOOM_A_DATA="$(mktemp -d)"`) and synthetic chats.
+- Use a disposable Bloom data directory (`BLOOM_B_DATA="$(mktemp -d)"`) and synthetic chats.
 - Do not print API keys, private URLs, character cards or full user transcripts in the report.
 - Run the deterministic `bloom` test first; it makes no network requests.
 - Keep prompts to `hi` and avoid paid/large requests where possible. Do not modify `server/`, `src/` or `public/` while diagnosing.
@@ -91,7 +91,7 @@ Interpretation:
 Start an isolated Bloom instance:
 
 ```bash
-export BLOOM_A_DATA="$(mktemp -d)"
+export BLOOM_B_DATA="$(mktemp -d)"
 PORT=3004 ./start.sh
 ```
 
@@ -118,11 +118,11 @@ In the browser:
 6. After pressing **Stop**, inspect the last job in the isolated database:
 
    ```bash
-   sqlite3 "$BLOOM_A_DATA/bloom.db" \
+   sqlite3 "$BLOOM_B_DATA/bloom.db" \
      "select id,status,error,model,at from jobs order by at desc limit 5;"
    ```
 
-   If `sqlite3` is unavailable, use the Bloom UI or a Node `node:sqlite` query. The database file is `bloom.db` inside `BLOOM_A_DATA` (`server/index.mjs:56`).
+   If `sqlite3` is unavailable, use the Bloom UI or a Node `node:sqlite` query. The database file is `bloom.db` inside `BLOOM_B_DATA` (`server/index.mjs:56`).
 
    - `done`: the model finished; only live updates were missing.
    - `stopped`: Stop aborted an unfinished stream.

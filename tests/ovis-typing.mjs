@@ -140,7 +140,7 @@ async function checkEditor(p) {
     await select('Chats', 2);
     await select('Ovis', 1);
     await select('Workspaces', 0);
-    assert.equal(Math.round((await tabs.boundingBox()).height), 40);
+    assert.equal(Math.round((await tabs.boundingBox()).height), 45);
   }
   await p.locator('.ovisWorkspaceList .ovisPaneItem', { hasText: 'shell' }).click();
   await p.locator('.ovisTerminal').waitFor();

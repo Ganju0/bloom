@@ -18,7 +18,7 @@ export type Preview = {
 };
 export function RequestPreview({ preview, params }: { preview: Preview; params: object }) {
   const { thread, room, requestProfile } = preview;
-  const draft = useChatDraft(preview.drafts, thread.chat.id);
+  const draft = useChatDraft(preview.drafts, thread.chat.id, thread.chat.leaf);
   const [include, show] = useState(false);
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);

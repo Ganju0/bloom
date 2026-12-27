@@ -10,6 +10,7 @@ import { BUILTIN_APP_IDS } from './app-tools.mjs';
 // Freeze one source branch for swipes and comparisons. Scheduling stays per
 // endpoint across chats. A candidate never sees a sibling’s generated output.
 export function comparisonQueue({
+  replyBranch,
   checkBranchVersion, getTurn, onPath, pathTo, groups, resolveGroupMemberProfile, resolveModel,
   getRoom, withBooks, regenCount, one, connections, fetcher, getChat, live, tests, transaction,
   append, attach, run, eventRules, tree, baseline, installedApps, changed, modelQueue,
@@ -71,11 +72,14 @@ export function comparisonQueue({
       ...(groupContext?.speaker && { speaker: groupContext.speaker }),
     };
     const candidates = Array.from({ length: repeats }, () => ({}));
-    const resume = target.id === chat.leaf ? null : chat.leaf;
+    const resume = input.preserveLeaf
+      ? input.branchOrigin?.leaf || chat.leaf
+      : target.id === chat.leaf ? null : chat.leaf;
     return runQueue(chat, [plan], { candidates, resume, repeats });
   }
 
   async function compare(chat, input) {
+    chat = replyBranch(chat, input);
     checkBranchVersion(chat, input);
     const repeats = regenCount(input.repeats);
     ensure(input.comparison || input.turn || repeats === 1, 'Choose an existing test to regenerate.');
@@ -91,7 +95,7 @@ export function comparisonQueue({
     }
     if (routers.size) {
       profiles = await orderQueue(fetcher, profiles, routers);
-      chat = getChat(chat.id);
+      chat = replyBranch(getChat(chat.id), input);
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
       checkBranchVersion(chat, input);
     }
@@ -121,12 +125,14 @@ export function comparisonQueue({
     const id = old?.id || uid();
     const seen = new Set();
     const candidates = old?.candidates ? [...old.candidates] : [];
-    const resume =
-      old && chat.leaf !== old.parent
+    // Comparing an existing answer in preview never accepts the preview.
+    const pinned = (input.branchOrigin?.split || old || promoting) && input.branchOrigin?.leaf;
+    const resume = pinned ||
+      (old && chat.leaf !== old.parent
         ? chat.leaf
         : promoting
           ? chat.leaf
-          : null;
+          : null);
     const plans = transaction(() => {
       let parent = old?.parent || promoting?.parent;
       if (!parent) {
@@ -309,6 +315,7 @@ export function comparisonQueue({
       tests.start(id, chat.id, parent, candidates, old?.frozen ? null : frozen);
       if (promoting) run('UPDATE comparison_sets SET kept=? WHERE id=?', promoting.id, id);
       if (staging) run("UPDATE comparison_sets SET status='done' WHERE id=?", id);
+      if (pinned && !old && !promoting) select(chat.id, pinned);
       return plans;
     });
 
@@ -316,7 +323,10 @@ export function comparisonQueue({
       changed(chat.id);
       return { comparison: id };
     }
-    return runQueue(chat, plans, { candidates, comparison: id, resume, repeats });
+    return {
+      ...runQueue(chat, plans, { candidates, comparison: id, resume, repeats }),
+      ...(pinned && !old && !promoting && { leaf: plans[0].parent }),
+    };
   }
 
   function runQueue(chat, plans, { candidates, comparison = undefined, resume, repeats }) {

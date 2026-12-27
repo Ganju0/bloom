@@ -234,11 +234,15 @@ export async function checkPiAgent(p, core, shot) {
   await checkTarget();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
 
-  // Phone landscape 844x390
-  await p.setViewportSize({ width: 844, height: 390 });
-  await ensurePiForegroundOnMobile();
-  await checkNoProposalOverlap(p, 'phone-landscape-844x390');
-  await shot('pi-landscape-844x390');
+  // The composer and the proposal need to stay usable even on short landscape phones.
+  for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
+    await p.setViewportSize({ width, height });
+    await ensurePiForegroundOnMobile();
+    await checkNoProposalOverlap(p, `phone-landscape-${width}x${height}`);
+    await attachSelect.scrollIntoViewIfNeeded();
+    await checkTarget();
+    await shot(`pi-landscape-${width}x${height}`);
+  }
 
   // Apply proposal explicitly and confirm Web App upgraded to v2 while preserving description and offering 1-tap Open app
   await p.setViewportSize({ width: 1280, height: 820 });

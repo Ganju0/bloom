@@ -140,6 +140,7 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.getByText('Saved that you like iced matcha with oat milk.').waitFor();
   await p.locator('.toast', { hasText: /Saved memory: Prefers iced matcha/ }).waitFor();
   await p.locator('.toast').tap();
+  await p.locator('.toast').waitFor({state:'detached'});
 
   // Delete the first chat through Chats -> Stats UI and verify memory survives in the replacement chat.
   await p.getByRole('button', { name: 'Chat menu', exact: true }).tap();

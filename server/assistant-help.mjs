@@ -46,13 +46,25 @@ function labelForAction(type) {
 
 const HELP_TOPICS = [
   {
+    keys: ['chat layout', 'dock chat', 'dock the chat', 'chat window', 'move chat', 'move the chat', 'side by side', 'split chat', 'dialogue', 'compact chat', 'visual novel'],
+    answer: 'Select the current mode at the top of chat. Choose Chat to read, Studio to test models or Dialogue for the latest reply over the room. On desktop, dock chat on either side, float it as a window or open two conversations side by side. In a full-screen Canvas or installed app, use the speech bubble to show Dialogue over the app.',
+  },
+  {
+    keys: ['compare models', 'compare two models', 'test models', 'chat studio', 'model comparison', 'multiple models', 'compare replies', 'regenerat', 'regen count'],
+    answer: 'Choose Studio at the top of chat, then Compare models. Check models or presets, confirm the lineup and send once. Chat and Dialogue still use one model. Regenerate adds a reply to the same prompt. Use Compare replies to read the alternatives and choose a reply to continue.',
+  },
+  {
+    keys: ['draft', 'lost my message', 'preview reply', 'resume reply', 'return to branch'],
+    answer: 'Look in Compare replies or Branches for the Draft label. Resume draft opens that reply on this device. Return to branch leaves your preview without selecting it. Text and the image attachment stay in this browser at this address. Use the same device to recover them.',
+  },
+  {
     keys: ['reaction', 'loop prompt', 'video loop'],
     answer: 'Open Media Studio → Gallery → Reactions. Choose a Gallery video and Use as reaction. Review or draft a loop prompt with Ask. Preview the muted loop, choose Idle, While replying or Reply contains, then Save to stage. Reactions belong to one room. Hide pauses playback without deleting a saved reaction. Reduced motion prevents autoplay. Ask receives no media. For a loop prompt, describe smooth motion returning to the starting pose without claiming to have seen the video.',
   },
   {
     keys: ['shortcut', 'shortcuts', 'hotkey', 'keyboard', 'alt+k'],
     answer:
-      'Keyboard shortcuts: press Alt+K to open or close Ask from any app, Escape to close dialogs or popups, and use the composer controls to send, stop, or inspect prompts.',
+      'Press Ctrl+K or Command+K to find an app. Press Alt+K to toggle Ask. Escape closes the top popup. In desktop chat, Enter sends and Shift+Enter adds a line.',
   },
   {
     keys: ['permission', 'access', 'revoke', 'memory', 'activity'],
@@ -77,7 +89,7 @@ const HELP_TOPICS = [
   {
     apps: ['chats'],
     keys: ['branch', 'fork', 'new chat', 'chat history'],
-    answer: 'Open Chats to find a conversation. In Chats → Branches, select a path to continue it or star it to find it later. Visible edits and context changes apply to the selected branch.',
+    answer: 'Use Branches in the chat header to resume a path. Compare replies shows other answers to one prompt. Open Chats → Branches for the full tree, names and stars. Edits and context changes apply to the selected path.',
   },
   {
     apps: ['chat'],

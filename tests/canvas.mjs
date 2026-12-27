@@ -138,7 +138,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await tide.frameLocator('iframe').getByLabel('Label').fill('original window');
   await send('Wind');
   const wind=p.getByRole('region',{name:'Wind',exact:true});
-  await wind.frameLocator('iframe').getByLabel('Label').waitFor();
+  await wind.frameLocator('iframe').getByLabel('Label').fill('unsaved forecast');
   assert.equal(await p.locator('.stream .game iframe').count(),0);
   assert.equal(await tide.frameLocator('iframe').getByLabel('Label').inputValue(),'original window');
   assert.ok((await wind.boundingBox()).width<900);
@@ -146,12 +146,25 @@ export async function checkCanvas(p,core,shot,requests) {
   const menu=wind.getByRole('button',{name:'Canvas menu'});
   await menu.click();
   await wind.getByRole('button',{name:'Save to Apps'}).waitFor();
+  await wind.getByRole('button',{name:'Fullscreen HTML'}).click();
+  await wind.getByRole('button',{name:'Dialogue over app'}).click();
+  await p.locator('main[data-scene-dialogue] .composer textarea').first().fill('Ask about the wind');
+  await p.keyboard.press('Escape');
+  await p.locator('main[data-scene-dialogue]').waitFor({state:'detached'});
+  assert.equal(await wind.frameLocator('iframe').getByLabel('Label').inputValue(),'unsaved forecast');
+  await wind.getByRole('button',{name:'Close fullscreen HTML'}).click();
+  assert.equal(await wind.frameLocator('iframe').getByLabel('Label').inputValue(),'unsaved forecast');
+  assert.equal(await p.locator('.composer textarea').first().inputValue(),'Ask about the wind');
+  await p.locator('.composer textarea').first().fill('');
   await menu.click();
   assert.equal(await tide.frameLocator('iframe').getByLabel('Label').inputValue(),'original window');
   await tap('Close Wind');
   await wind.waitFor({state:'detached'});
   await p.locator('.game .line').filter({hasText:'Wind'}).tap();
   await wind.waitFor();
+  // The front canvas can cover the background window's title bar.
+  await p.locator('nav.taskbar').getByRole('button',{name:'Tide',exact:true}).tap();
+  assert.equal(await tide.frameLocator('iframe').getByLabel('Label').inputValue(),'original window');
   await tap('Close Tide');
   await tap('Close Wind');
   await p.reload();

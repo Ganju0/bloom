@@ -160,7 +160,7 @@ export function Pop({
         Math.max(
           6,
           Math.min(
-            innerHeight - el.offsetHeight - 40,
+            innerHeight - el.offsetHeight - 60,
             position === 'bottom' ? box.bottom - el.offsetHeight : box.top,
           ),
         ) + 'px';
@@ -215,7 +215,7 @@ export function Pop({
   );
 }
 export type Rect = { x: number; y: number; w: number; h: number };
-export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect; fullscreen?: boolean };
+export type Win = { id: AppId; hidden: boolean; rect: Rect; restore?: Rect; maximized?: boolean; fullscreen?: boolean };
 export function Window({
   win,
   mark,
@@ -225,6 +225,7 @@ export function Window({
   focus,
   close,
   wide,
+  offsetX=0,
   mobile,
   headerLeft,
   headerExtra,
@@ -239,6 +240,7 @@ export function Window({
   patch: (change: Partial<Win>) => void;
   focus: () => void;
   close: () => void;
+  offsetX?: number;
   wide: number;
   mobile: boolean;
   headerLeft?: ReactNode;
@@ -249,7 +251,7 @@ export function Window({
 }) {
   const frame = useRef<HTMLElement>(null);
   const [zone, setZone] = useState<Rect | null>(null);
-  const workspace = () => ({ x: 6, y: 6, w: Math.max(320, wide - 12), h: window.innerHeight - 46 });
+  const workspace = () => ({ x: 6, y: 6, w: Math.max(280, wide - 12), h: window.innerHeight - 66 });
   function drag(e: React.PointerEvent, edge = '') {
     if (mobile || e.button !== 0 || (e.target as Element).closest('button')) return;
     e.preventDefault();
@@ -260,9 +262,10 @@ export function Window({
       const dx = ev.clientX - e.clientX,
         dy = ev.clientY - e.clientY;
       let { x, y, width: w, height: h } = start;
+      x -= offsetX;
       if (!edge) {
-        x = Math.max(0, Math.min(innerWidth - w, x + dx));
-        y = Math.max(0, Math.min(innerHeight - 76, y + dy));
+        x = Math.max(0, Math.min(wide - w, x + dx));
+        y = Math.max(0, Math.min(innerHeight - 98, y + dy));
         snap =
           ev.clientY < 14
             ? a
@@ -275,15 +278,15 @@ export function Window({
       } else {
         if (edge.includes('l')) {
           x = Math.max(0, Math.min(x + w - 320, x + dx));
-          w = start.right - x;
+          w = start.right - offsetX - x;
         }
-        if (edge.includes('r')) w = Math.min(innerWidth - x, Math.max(320, w + dx));
-        if (edge.includes('b')) h = Math.min(innerHeight - 34 - y, Math.max(220, h + dy));
+        if (edge.includes('r')) w = Math.min(wide - x, Math.max(320, w + dx));
+        if (edge.includes('b')) h = Math.min(innerHeight - 54 - y, Math.max(220, h + dy));
       }
-      patch({ rect: { x, y, w, h }, restore: undefined });
+      patch({ rect: { x, y, w, h }, restore: undefined, maximized: undefined });
     };
     const end = () => {
-      if (snap) patch({ rect: snap, restore: win.rect });
+      if (snap) patch({ rect: snap, restore: win.restore || win.rect, maximized: snap === a });
       setZone(null);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', end);
@@ -293,17 +296,20 @@ export function Window({
     window.addEventListener('pointerup', end);
     window.addEventListener('pointercancel', end);
   }
-  const { x, y, w, h } = win.rect;
+  // Maximize follows the available area as chat moves. Tiled windows
+  // also have a restore rectangle but keep their own geometry.
+  const { x, y, w, h } = win.maximized && win.restore ? workspace() : win.rect;
+  const area = wide;
   const maximize = () =>
     patch(
       win.restore
-        ? { rect: win.restore, restore: undefined }
-        : { rect: workspace(), restore: win.rect },
+        ? { rect: win.restore, restore: undefined, maximized: undefined }
+        : { rect: workspace(), restore: win.rect, maximized: true },
     );
   return (
     <>
       {zone && (
-        <div className="snap" style={{ left: zone.x, top: zone.y, width: zone.w, height: zone.h }} />
+        <div className="snap" style={{ left: zone.x + offsetX, top: zone.y, width: zone.w, height: zone.h }} />
       )}
       <section
         className={'glass window' + (win.fullscreen && !win.hidden ? ' fullscreen' : '')}
@@ -313,10 +319,10 @@ export function Window({
         style={{
           ...surface,
           display: win.hidden ? 'none' : 'flex',
-          left: Math.max(0, Math.min(x, Math.max(0, innerWidth - Math.min(w, innerWidth)))),
-          top: Math.max(0, Math.min(y, Math.max(0, innerHeight - 34 - Math.min(h, Math.max(120, innerHeight - 34))))),
-          width: Math.min(w, Math.max(120, innerWidth)),
-          height: Math.min(h, Math.max(120, innerHeight - 34)),
+          left: offsetX + Math.max(0, Math.min(x, Math.max(0, area - Math.min(w, area)))),
+          top: Math.max(0, Math.min(y, Math.max(0, innerHeight - 54 - Math.min(h, Math.max(120, innerHeight - 54))))),
+          width: Math.min(w, Math.max(120, area)),
+          height: Math.min(h, Math.max(120, innerHeight - 54)),
           ...(zIndex !== undefined ? { zIndex } : {}),
           ...(themeColor ? ({ '--app-theme': themeColor } as React.CSSProperties) : {}),
         }}

@@ -1,5 +1,5 @@
 {
-  "name": "bloom-a",
+  "name": "bloom-b",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,6 +11,7 @@
     "import:chat": "node scripts/import-chat.mjs",
     "build": "node build.mjs",
     "start": "node server/index.mjs",
+    "demo": "node scripts/demo.mjs",
     "test": "node --test tests/*.test.mjs",
     "check": "node node_modules/typescript/bin/tsc --noEmit && npm run check:server",
     "check:server": "node node_modules/typescript/bin/tsc --noEmit --allowJs --checkJs --lib ES2024,DOM,DOM.Iterable --noUnusedLocals --noUnusedParameters --skipLibCheck --target ES2022 --module NodeNext server/*.mjs",

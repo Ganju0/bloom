@@ -103,6 +103,13 @@ export async function checkAgents(p,shot,fixture) {
     await p.setViewportSize({width,height:860});
     await p.locator('main.phone').waitFor({state:'hidden'});
     if (await button('Maximize Agents').isVisible()) await button('Maximize Agents').click();
+    if (width===768) {
+      // A docked chat leaves a phone-sized app column on a narrow tablet.
+      await button('New session').waitFor();
+      assert.ok((await app.boundingBox()).width<=680);
+      await check('library-docked-768');
+      await button('Hide chat').click();
+    }
     await button('Start Codex').waitFor();
     await button('New session').waitFor({state:'hidden'});
     await check('library-start-'+width);

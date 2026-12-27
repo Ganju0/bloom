@@ -65,7 +65,7 @@ export async function checkDevice(p, core, shot, directory, shots) {
   const report = JSON.parse(json);
   assert.equal(report.issue,'history');
   assert.equal(report.keyboard,'ok');
-  assert.equal(report.checks.barHeight,34);
+  assert.equal(report.checks.barHeight,58);
   assert.equal(report.checks.bottomGap,0);
   assert.equal(report.checks.reachable,5);
   assert.ok(report.checks.typingCount > 0);

@@ -255,39 +255,10 @@ main .window.fullscreen {
   flex-wrap: wrap;
 }
 
-/* Fullscreen floating HTML overlay over mobile and desktop */
-.floatingCanvasBackdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 85;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 10px;
-  background: rgba(6, 7, 12, 0.94);
-}
-main.phone .floatingCanvasBackdrop {
-  padding: 6px;
-  height: var(--phone-height, 100dvh);
-}
-.floatingCanvasWin {
-  width: min(1040px, 100%);
-  height: min(860px, 100%);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: #14151c;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
-  contain: strict;
-  transform: translateZ(0);
-}
-main.phone .floatingCanvasWin {
-  width: 100%;
-  height: 100%;
-  border-radius: 12px;
-}
+/* Canvas and installed apps share full-screen window geometry. */
+main.bloomB .window.fullscreen[data-surface=canvas] .interior:has(> .canvasApp) { padding: 0; }
+.window.fullscreen .canvasApp > :is(.canvasToolbar, .canvasNotice, .canvasPanel) { display: none; }
+.window.fullscreen .canvasApp > iframe { border: 0; border-radius: 0; min-height: 0; width: 100%; }
 .floatingCanvasBar {
   display: flex;
   align-items: center;
@@ -308,26 +279,7 @@ main.phone .floatingCanvasWin {
 .floatingCanvasBar > i {
   flex: 1;
 }
-.floatingCanvasBody {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  padding: 6px;
-  gap: 6px;
-}
-.floatingCanvasBody iframe {
-  flex: 1 1 auto;
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  border: 0;
-  border-radius: 8px;
-  background: #fff;
-  transform: translateZ(0);
-  will-change: transform;
-}
+
 
 .vaultChat {
   display: grid;

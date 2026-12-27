@@ -2119,13 +2119,6 @@ main:is([data-no-frost='true'], [data-panel-blurred='true'])
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }
-main[data-game-fullscreen='true'] :is(.wall, .atmosphere, .decoration) {
-  display: none !important;
-}
-main[data-game-fullscreen='true'] :is(.panes, .windows, .homegrid, nav) {
-  visibility: hidden !important;
-  content-visibility: hidden !important;
-}
 .stream {
   overflow-anchor: none;
 }

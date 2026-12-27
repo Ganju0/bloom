@@ -12,14 +12,18 @@ export function Pages({
   initial = 0,
   navigate,
   onPage,
+  searchSettings = false,
 }: {
   labels: string[];
   children: ReactNode[];
   initial?: number;
   navigate?: React.Ref<(index: number) => void>;
   onPage?: (label: string) => void;
+  searchSettings?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const [finding, find] = useState(false);
   const [active, select] = useState(initial);
   const index = useRef(initial);
   const width = useRef(0);
@@ -56,14 +60,26 @@ export function Pages({
     return () => observer.disconnect();
   }, []);
   return (
-    <div className="pages">
-      <div className="pageNames" role="group" aria-label="Sections">
+    <div className={searchSettings ? 'pages settingsPages' : 'pages'}>
+      <div className="pageNames" role="group" aria-label="Sections" inert={finding}>
         {labels.map((name, i) => (
           <button
             type="button"
             key={name}
             aria-pressed={active === i}
             onClick={() => go(i)}
+            onKeyDown={e => {
+              if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+              const last = labels.length - 1;
+              const next = e.key === 'ArrowRight' ? (i === last ? 0 : i + 1) :
+                e.key === 'ArrowLeft' ? (i === 0 ? last : i - 1) :
+                e.key === 'Home' ? 0 : e.key === 'End' ? last : undefined;
+              if (next === undefined) return;
+              e.preventDefault();
+              const tab = e.currentTarget.parentElement!.children[next] as HTMLButtonElement;
+              tab.focus({ preventScroll: true });
+              go(next);
+            }}
           >
             {name}
           </button>
@@ -71,6 +87,7 @@ export function Pages({
       </div>
       <div
         className="pageTrack"
+        inert={finding}
         ref={track}
         onScroll={({ currentTarget: el }) => {
           // A resize may fire scroll before ResizeObserver restores the page.
@@ -87,8 +104,77 @@ export function Pages({
           </section>
         ))}
       </div>
+      {searchSettings && <button ref={searchButton} type="button" className="settingsSearchButton"
+        aria-label="Find a setting" title="Find a setting" aria-expanded={finding} inert={finding}
+        onClick={() => find(true)}><Icon name="Search"/></button>}
+      {finding && <SettingsSearch track={track} close={() => {
+        find(false);
+        requestAnimationFrame(() => searchButton.current?.focus());
+      }} jump={(page, target) => {
+        find(false);
+        index.current = page;
+        select(page);
+        track.current!.scrollLeft = page * track.current!.clientWidth;
+        requestAnimationFrame(() => {
+          if (!target.isConnected) return;
+          for (let el: HTMLElement | null = target; el; el = el.parentElement) {
+            if (el instanceof HTMLDetailsElement) el.open = true;
+          }
+          const control = target instanceof HTMLLabelElement ? target.control || target : target;
+          if (control.tabIndex < 0) control.tabIndex = -1;
+          control.focus({ preventScroll: true });
+          control.scrollIntoView({ block: 'center', inline: 'nearest' });
+        });
+      }}/>}
     </div>
   );
+}
+
+// Derive destinations from the controls currently available on this device.
+// Use labels only, never the values of text inputs or saved instructions.
+function SettingsSearch({ track, close, jump }: {
+  track: React.RefObject<HTMLDivElement | null>;
+  close: () => void;
+  jump: (page: number, target: HTMLElement) => void;
+}) {
+  const [query, setQuery] = useState('');
+  const terms = query.toLocaleLowerCase().trim().split(/\s+/);
+  const results = Array.from(track.current!.children).flatMap((section, page) => {
+    const category = section.getAttribute('aria-label') || '';
+    const seen = new Set<string>();
+    return Array.from(section.querySelectorAll<HTMLElement>(
+      'h3, summary, label:not(.button), button.settingRow[aria-label], select[aria-label]',
+    )).flatMap(target => {
+      const name = target.getAttribute('aria-label') ||
+        Array.from(target.childNodes).find(n => n.nodeType === Node.TEXT_NODE)?.textContent?.trim();
+      if (!name || seen.has(name)) return [];
+      const search = (category + ' ' + name).toLocaleLowerCase();
+      if (!terms.every(term => search.includes(term))) return [];
+      seen.add(name);
+      return [{ category, name, target, page }];
+    });
+  });
+  return <div className="findList settingsSearch" onKeyDown={e => {
+    if (e.key === 'Escape') { e.preventDefault(); close(); }
+  }}>
+    <div className="row">
+      <Btn label="Close settings search" icon="ArrowLeft" run={close}/>
+      <input type="search" autoFocus aria-label="Search settings" placeholder="Search settings"
+        value={query} onChange={e => setQuery(e.target.value)} onKeyDown={e => {
+          if (e.key === 'Enter' && results.length && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            jump(results[0].page, results[0].target);
+          }
+        }}/>
+    </div>
+    <div key={query} className="results">
+      {!results.length && <p role="status">No matching settings</p>}
+      {results.map(({ category, name, page, target }) => (
+        <LinkRow key={category + name} icon="Settings" label={name} detail={category}
+          run={() => jump(page, target)}/>
+      ))}
+    </div>
+  </div>;
 }
 
 export function Switch({
@@ -470,7 +556,7 @@ export function Settings({
     access.character.diagnosticDisclosures ??
     (access.diagnostics?.disclosures || []).filter((d) => d.room === access.character.id);
   return (
-    <Pages labels={['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults']}>
+    <Pages searchSettings labels={['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults']}>
       <AppPermissions key={access.chat.id} access={access} />
       <div className="stack">
         <InstalledAppsManager

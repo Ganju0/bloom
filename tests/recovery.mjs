@@ -39,6 +39,7 @@ export async function checkRecovery(p, core, story, requests, shot) {
   await button('Stop reply').waitFor();
   story.write('A lantern was floating');
   await p.getByText('A lantern was floating', { exact: true }).waitFor();
+  await p.waitForFunction(() => document.querySelector('.composer textarea:enabled')?.value === 'Keep this for later');
   await p.evaluate(() => (window.bloomEvent = undefined));
   await button('Hard Stop').tap();
   await stopped();
@@ -46,6 +47,7 @@ export async function checkRecovery(p, core, story, requests, shot) {
   await shot('stopped-answer');
   await p.reload();
   await latest.getByText('Reply stopped', { exact: true }).waitFor();
+  await p.locator('.composer textarea:enabled').waitFor();
   assert.equal(requests.length, 2);
   assert.equal(await input.inputValue(), 'Keep this for later');
   await latest.getByRole('button', { name: 'Continue', exact: true }).tap();
@@ -62,7 +64,8 @@ export async function checkRecovery(p, core, story, requests, shot) {
   );
   assert.equal(await p.locator('.status.error').count(), 0);
   await p.setViewportSize({ width: 1280, height: 800 });
-  await button('Split chat').click();
+  await button('Side by side').click();
+  await p.locator('[data-pane=second] .composer textarea:enabled').waitFor();
   await shot('recovery-desktop');
   assert.equal(await p.locator('.recovery').count(), 1);
 }

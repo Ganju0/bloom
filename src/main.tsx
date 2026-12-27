@@ -17,7 +17,8 @@ import { useChatTheme } from './chat-theme';
 import { useBranchThinking, thinkingOf, withSavedThinking } from './branch-thinking';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
-import { useDrafts, imageData } from './drafts';
+import { draftKey, useDrafts, imageData } from './drafts';
+import { readBranch, selection, useReplyPreview } from './reply-preview';
 import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint, type Presentation } from './events';
 import { useChatWindows } from './desktop';
@@ -60,7 +61,10 @@ import { Ovis } from './ovis';
 import { PiAgent } from './pi-agent';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
-import { Badge, Btn, Pop, Window, type Rect, type Win } from './ui';
+import { SceneDialogue } from './scene-dialogue';
+import { CanvasFullscreenControls } from './canvas';
+import { ModelLineup, type Placement, type PresentationMode } from './presentation';
+import { Badge, Btn, Icon, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
 import { Settings, uiDefaults, LinkRow, Switch } from './menus';
 import { Samplers } from './samplers';
@@ -71,6 +75,8 @@ import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
 import './style.css';
 import './menus.css';
+import './bloom-b.css';
+import './apps-b.css';
 
 function TaskbarClock() {
   const [time, setTime] = useState(() => new Date());
@@ -136,13 +142,24 @@ function Bloom() {
   ]);
   const pins = builtinIds.includes('ovis') ? savedPins :
     [...new Set(savedPins.map(id => id === 'ovis' ? 'agents' : id))];
-  const [width] = usePref('width', 436);
+  const [preferredWidth, setPreferredWidth] = usePref('width', 452);
+  const maxDockWidth = Math.max(326, innerWidth >= 676 ? innerWidth - 350 : innerWidth - 24);
+  const width = Math.min(maxDockWidth, Math.max(326, preferredWidth));
+  const [dock, setDock] = usePref<'left'|'right'>('b.dock', 'left');
+  const [reader, setReader] = usePref<'chat'|'studio'>('b.reader', 'chat');
+  const [secondaryReader,setSecondaryReader] = useState<'chat'|'studio'>('chat');
+  const [sceneOwner, setSceneOwner] = useState('');
+  const sceneDialogue = useMemo(()=>({owner:sceneOwner,set:setSceneOwner}),[sceneOwner]);
+  const [front,setFront] = useState(false);
+  const [appQuery,setAppQuery] = useState('');
+
   const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
   const [sheetHeight, setSheetHeight] = useState<string | null>(null);
   const [split, setSplit] = useState('');
   const [splitLeaf, setSplitLeaf] = useState('');
   const [splitThread, setSplitThread] = useState<Thread>();
   const splitRead = useRef(0);
+  const splitReply = useRef<{ chat: string; leaf: string; parent?: string; comparison?: string } | undefined>(undefined);
   const [lastSheet, setLastSheet] = usePref<'full' | 'compact'>('lastSheet', sheet === 'compact' ? 'compact' : 'full');
   const [chatMode, setChatMode] = useState<'full' | 'compact' | 'hidden'>(() =>
     sheet === 'compact' ? 'compact' : 'full',
@@ -279,8 +296,9 @@ function Bloom() {
   activeJob.current = (data?.jobs || []).some(
     (job) => job.status === 'running' && ((!!id && job.chat === id) || (!!other && job.chat === other)),
   );
-  const drafts = useDrafts(id, other);
-  const desktop = useChatWindows(!!other, width);
+  const drafts = useDrafts(threads[id], other && other !== id ? threads[other] : undefined);
+  const desktop = useChatWindows(!!other, width, dock, setDock, setPreferredWidth, maxDockWidth);
+  useEffect(()=>{ if (pop !== 'apps') setAppQuery(''); },[pop]);
   const forceOpenChatRef = useRef<string | null>(null);
   const suppressedSnapRef = useRef<{ chatId: string; sig: string } | null>(null);
   const pendingSplitExitRef = useRef(false);
@@ -313,8 +331,8 @@ function Bloom() {
     Number.isFinite((r as { w: number }).w) &&
     Number.isFinite((r as { h: number }).h);
 
-  const winGeomKey = (w: { rect: unknown; restore?: unknown }) =>
-    JSON.stringify({ rect: w.rect, restore: isFiniteRect(w.restore) ? w.restore : null });
+  const winGeomKey = (w: { rect: unknown; restore?: unknown; maximized?: boolean }) =>
+    JSON.stringify({ rect: w.rect, maximized:w.maximized, restore: isFiniteRect(w.restore) ? w.restore : null });
 
   const seedSplitBaseline = (winList: Array<{ id: string; rect: unknown; restore?: unknown }>) => {
     splitBaselineRef.current.clear();
@@ -367,7 +385,7 @@ function Bloom() {
       const nextChatOpen =
         other || forced ? true : typeof saved.chatOpen === 'boolean' ? saved.chatOpen : true;
       if (forced) forceOpenChatRef.current = null;
-      const restoreRight = nextChatOpen ? width + 12 + (other ? 376 : 0) : 0;
+      const restoreRight = nextChatOpen && !saved.chatFrames?.[0] ? width + 24 + (other ? 376 : 0) : 0;
       const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
       const normalized = normalizeWindowArrangement(saved, ids, innerWidth, innerHeight, restoreWide);
       const nextWins = normalized.wins as Win[];
@@ -461,10 +479,11 @@ function Bloom() {
         mergedWins = mergedWins.map((w) => {
           const canon = prevCanonical.get(w.id);
           if (!canon || editedIds.has(w.id)) return w;
-          const { restore: _dropRestore, ...restWin } = w;
+          const { restore: _dropRestore, maximized: _dropMax, ...restWin } = w;
           return {
             ...restWin,
             rect: canon.rect,
+            ...(canon.maximized ? { maximized: true } : {}),
             ...(isFiniteRect(canon.restore) ? { restore: canon.restore } : {}),
           };
         });
@@ -531,11 +550,14 @@ function Bloom() {
     chatIds: new Set<string>(chats.map((c) => c.id)),
   };
   const [appOwners, assign] = useState<Record<string, string>>({});
-  const otherThread = other ? (other === id && splitLeaf ? splitThread : threads[other]) : undefined;
+  const baseOther = other ? (splitLeaf ? splitThread : threads[other]) : undefined;
+  const firstPreview = useReplyPreview(threads[id], threads[id], prefs.pageSize || 50, alert);
+  const secondPreview = useReplyPreview(baseOther, other ? threads[other] : undefined, prefs.pageSize || 50, alert);
+  const otherThread = secondPreview.thread || baseOther;
   const second = !mobile && appOwners.chats === 'second' && other && otherThread;
   const canvasThread =
-    (!mobile && appOwners.canvas === 'second' && other && threads[other]) || threads[id];
-  const thread = threads[id];
+    (!mobile && appOwners.canvas === 'second' && other && otherThread) || firstPreview.thread || threads[id];
+  const thread = firstPreview.thread || threads[id];
   const managed = second || thread;
   const navigation = useRef(0);
   const secondaryNavigation = useRef(0);
@@ -808,7 +830,7 @@ function Bloom() {
     live && original?.palette?.accent ? '' : room ? art(room) : '',
     original?.palette?.accent,
   );
-  const visible = mobile ? sheet !== 'peek' : chatOpen;
+  const visible = !!sceneOwner || (mobile ? sheet !== 'peek' : chatOpen);
   const choices = useMemo(
     () => modelChoices(data?.connections || [], data?.customModels || []),
     [data?.connections, data?.customModels],
@@ -830,6 +852,8 @@ function Bloom() {
       return next === prev[key] ? prev : { ...prev, [key]: next };
     });
     setSplitThread(prev => withSavedThinking(prev, saved));
+    firstPreview.patch(prev => withSavedThinking(prev, saved));
+    secondPreview.patch(prev => withSavedThinking(prev, saved));
     // A snapshot started before the acknowledgement may still carry the
     // previous revision. Supersede it without blocking the sampler queue.
     if (reads.current.has(key)) void load(key).catch(errorOf);
@@ -841,7 +865,7 @@ function Bloom() {
   });
   const tune = choice ? tuningOf(choice) : tuningFor(engine, undefined);
   const writeThinking = (target:Thread,item:ModelChoice,value:ReturnType<typeof thinkingOf>|null) =>
-    branchThinking.save(target,item.id,value,target===splitThread,load,errorOf);
+    branchThinking.save(target,item.id,value,target!==threads[target.chat.id],load,errorOf);
   const saveTuning = (t:Tuning,item=choice,target=thread) => {
     if (!item) return;
     const normalized=tuningFor(item.provider,t);
@@ -953,14 +977,18 @@ function Bloom() {
       ? [active.id]
       : []
     : wins.filter((w) => !w.hidden).map((w) => w.id);
-  const right = chatOpen ? width + 12 + (other ? 376 : 0) : 0;
+  const floating = !!desktop.frames[0] && !other;
+  const reserved = chatOpen && !(chatMode==='compact' && !other) && !floating;
+  const right = reserved ? width + 24 + (other ? 376 : 0) : 0;
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
+  const offsetX = !mobile && !other && dock==='left' && wide !== innerWidth ? right : 0;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
   const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
   const pageSizeRef = useRef(prefs.pageSize ?? 50);
   pageSizeRef.current = prefs.pageSize ?? 50;
 
-  async function hydrateTurns(chatId: string, ids: string[], leaf?: string, isSplit = false) {
+  async function hydrateTurns(chatId: string, ids: string[], leaf?: string, isSplit = false,
+    local?: ReturnType<typeof useReplyPreview>) {
     if (!ids.length) return;
     const fetched: Turn[] = [];
     for (let start = 0; start < ids.length; start += 200) {
@@ -969,7 +997,8 @@ function Bloom() {
     if (!fetched?.length) return;
     const byId = new Map(fetched.map((t) => [t.id, t]));
     const apply = (prev?: Thread) => hydratePage(prev, chatId, leaf, byId);
-    if (isSplit) setSplitThread(apply);
+    if (local) local.patch(apply);
+    else if (isSplit) setSplitThread(apply);
     else setThreads(prev => {
       const next = apply(prev[chatId]);
       return !next || next === prev[chatId] ? prev : { ...prev, [chatId]: next };
@@ -993,21 +1022,43 @@ function Bloom() {
           setThreads(prev => prev[key] ? prev : rememberThread(prev, thread, pinned));
         }
       }
-      if (key === views.current.id && views.current.splitLeaf) {
-        const leaf = views.current.splitLeaf;
-        const token = ++splitRead.current;
-        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf) + '&compact=1&pageSize=' + limit, undefined, signal)
-          .then((t) => {
-            if (splitRead.current === token && views.current.id === key && views.current.splitLeaf === leaf)
-              setSplitThread((prev) => mergeHydrated(prev, t, keepHydrated));
-          })
-          .catch(() => {});
-      }
       return thread;
     } finally {
       if (reads.current.get(key) === read) reads.current.delete(key);
     }
   }
+  // Keep the pinned branch independent of the primary tab. A new receipt
+  // must load even if its stream event reached us before the POST returned.
+  const sharedOther = other ? threads[other] : undefined;
+  useEffect(() => {
+    if (!other || !splitLeaf || !sharedOther) return;
+    const pending = splitReply.current;
+    let leaf = splitLeaf;
+    if (pending?.chat === other && pending.leaf === splitLeaf) {
+      if (pending.comparison) {
+        const group = sharedOther.comparisons?.find(g => g.id === pending.comparison);
+        if (group && group.status !== 'running') {
+          const first = group.candidates.map(c => sharedOther.runs?.find(run => run.id === c.job && run.status === 'done'))
+            .find(run => run?.target);
+          if (first?.target) leaf = first.target;
+        }
+      } else if (pending.parent && !sharedOther.turns.some(t => t.id === leaf) &&
+        sharedOther.turns.some(t => t.id === pending.parent)) {
+        // Stop before the first token removes only the empty placeholder.
+        leaf = pending.parent;
+      }
+    }
+    const token = ++splitRead.current;
+    const controller = new AbortController();
+    void readBranch(other, leaf, pageSizeRef.current || 50, controller.signal).then(next => {
+      if (splitRead.current !== token || controller.signal.aborted) return;
+      if (leaf !== splitLeaf) setSplitLeaf(leaf);
+      setSplitThread(prev => mergeHydrated(prev, next, prev?.pageSize === next.pageSize));
+    }).catch(error => {
+      if (!controller.signal.aborted && splitRead.current === token) errorOf(error);
+    });
+    return () => controller.abort();
+  }, [other, splitLeaf, sharedOther]);
   const prevPageSize = useRef(prefs.pageSize ?? 50);
   useEffect(() => {
     const nextSize = prefs.pageSize ?? 50;
@@ -1078,6 +1129,13 @@ function Bloom() {
       request = stateRequest.current;
     }
   }
+  function switchSplit(key: string) {
+    ++splitRead.current;
+    splitReply.current = undefined;
+    setSplitLeaf('');
+    setSplitThread(undefined);
+    setSplit(key);
+  }
   const choose = async (key: string, rid?: string, secondary = false): Promise<boolean> => {
     const targetRid = rid || latestArrangementStateRef.current.roomId;
     const navRef = secondary ? secondaryNavigation : navigation;
@@ -1092,6 +1150,7 @@ function Bloom() {
     const cur = latestArrangementStateRef.current;
     const curIdValid = !!cur.id && cur.chatIds.has(cur.id);
     const curOtherValid = !!cur.other && cur.chatIds.has(cur.other);
+    if (secondary && key === cur.other && cur.splitLeaf) return true;
     if (secondary && key !== cur.id) {
       ++localCursorInvalidationRef.current;
       setOpened((prev) => ({
@@ -1100,12 +1159,12 @@ function Bloom() {
           new Set([...(prev[targetRid] || []), ...(curOtherValid ? [cur.other!] : []), key]),
         ),
       }));
-      setSplit(key);
+      switchSplit(key);
       return true;
     }
     if (secondary && curOtherValid) {
       ++localCursorInvalidationRef.current;
-      setSplit(curIdValid ? cur.id! : '');
+      switchSplit(curIdValid ? cur.id! : '');
       key = cur.other!;
     }
 
@@ -1120,9 +1179,9 @@ function Bloom() {
         ]),
       ),
     }));
-    if (key === cur.other) {
+    if (key === cur.other && !cur.splitLeaf) {
       ++localCursorInvalidationRef.current;
-      setSplit(curIdValid ? cur.id! : '');
+      switchSplit(curIdValid ? cur.id! : '');
     }
     return true;
   };
@@ -1157,6 +1216,7 @@ function Bloom() {
     setSplitThread(undefined);
     showSheet();
     setChatOpen(true);
+    setFront(false);
     setLayoutRoom('');
     windows([]);
     popup('');
@@ -1187,21 +1247,20 @@ function Bloom() {
       }
     }
   };
-  const openSplitBranch = async (chatId: string, leafId: string) => {
+  const openSplitBranch = (chatId: string, leafId: string) => {
+    if (split === chatId && splitLeaf === leafId && splitThread) {
+      void secondPreview.previewReply(null);
+      return;
+    }
     ++secondaryNavigation.current;
     ++localCursorInvalidationRef.current;
+    splitReply.current = undefined;
     desktop.reset();
     setChatOpen(true);
     setSplit(chatId);
     setSplitLeaf(leafId);
     setSplitThread(undefined);
-    const token = ++splitRead.current;
-    try {
-      const t = await api<Thread>('thread?id=' + chatId + '&leaf=' + encodeURIComponent(leafId) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
-      if (splitRead.current === token) setSplitThread(t);
-    } catch (e) {
-      if (splitRead.current === token) errorOf(e);
-    }
+    ++splitRead.current;
   };
   useEffect(() => {
     if (room && data?.trashedRooms?.some(r => r.id === roomId)) enter(room.id);
@@ -1215,17 +1274,20 @@ function Bloom() {
     const originRoom = latestArrangementStateRef.current.roomId;
     try {
       alert('');
-      const localCursor = secondary && type === 'select' && split === id && !!splitLeaf;
+      const localCursor = secondary && (type === 'select' || type === 'greeting') && !!splitLeaf;
       const originInvalidation = localCursorInvalidationRef.current;
       const originSeq = localCursor ? ++localCursorNextSeqRef.current : 0;
-      const originChatId = id;
-      const result = await api(type, localCursor ? { ...input, local: true } : input);
+      const originChatId = originSplit;
+      const preview = secondary ? secondPreview : firstPreview;
+      const selectionGuard = type === 'select' && preview.thread && preview.thread.chat.id === (input as {chat?:string}).chat
+        ? { ...selection(preview.thread), branchOrigin: preview.origin } : {};
+      const result = await api(type, type === 'select' || localCursor
+        ? { ...input, ...selectionGuard, ...(localCursor && { local: true }) } : input);
       if (localCursor && result?.leaf) {
         const cur1 = latestArrangementStateRef.current;
         if (
           roomVisitEpochRef.current !== originEpoch ||
           localCursorInvalidationRef.current !== originInvalidation ||
-          cur1.id !== originChatId ||
           cur1.split !== originChatId ||
           !cur1.splitLeaf ||
           originSeq < localCursorAcceptedSeqRef.current
@@ -1233,20 +1295,22 @@ function Bloom() {
           return result;
         }
         localCursorAcceptedSeqRef.current = originSeq;
-        const t = await api<Thread>('thread?id=' + originChatId + '&leaf=' + encodeURIComponent(result.leaf) + '&compact=1&pageSize=' + (pageSizeRef.current || 50));
+        const t = await readBranch(originChatId, result.leaf, pageSizeRef.current || 50);
         const cur2 = latestArrangementStateRef.current;
         if (
           roomVisitEpochRef.current !== originEpoch ||
           localCursorInvalidationRef.current !== originInvalidation ||
-          cur2.id !== originChatId ||
           cur2.split !== originChatId ||
           !cur2.splitLeaf ||
           originSeq < localCursorAcceptedSeqRef.current
         ) {
           return result;
         }
+        ++splitRead.current;
+        splitReply.current = undefined;
         setSplitLeaf(result.leaf);
         setSplitThread(t);
+        secondPreview.finish();
         return result;
       }
       if (type === 'game') return result;
@@ -1354,7 +1418,7 @@ function Bloom() {
         if (result.room && result.room !== latestArrangementStateRef.current.roomId) enter(result.room);
         if (result.chat && type !== 'generate') {
           if (secondary && !deletedWasPrimary) {
-            if (!deletedSplitChat && (type !== 'archiveChat' || !userSwitchedSecondary)) {
+            if (!deletedSplitChat && !userSwitchedSecondary && result.chat !== originSplit) {
               await choose(result.chat, result.room, true);
             }
           } else if (type !== 'archiveChat' || !userSwitchedPrimary) {
@@ -1369,6 +1433,7 @@ function Bloom() {
         });
       const target = (input as { chat?: string }).chat;
       if (target && type !== 'archiveChat') await load(target);
+      if (type === 'select' || type === 'greeting') (secondary ? secondPreview : firstPreview).finish();
       if (type === 'new' && mobile) showSheet();
       return result;
     } catch (e) {
@@ -1429,7 +1494,7 @@ function Bloom() {
         streams.publish(chat, patch);
       },
       async update(changes,signal) {
-        const { id, other, visible } = views.current;
+        const { id, other } = views.current;
         // A full sync can mean another client just archived the visible
         // conversation. Resolve membership first to avoid a failed thread
         // request triggering a needless EventSource reconnect.
@@ -1447,7 +1512,8 @@ function Bloom() {
             load(chat, true,signal).then((t) => {
               const viewed = appViewer.current;
               if (viewed && visibleApps.current.includes(viewed.app) && viewed.leaf === t.chat.leaf) return;
-              if (event === 'done' && (!visible || !open)) {
+              const view = views.current;
+              if (event === 'done' && (!view.visible || (chat !== view.id && chat !== view.other))) {
                 notify({
                   id: chat,
                   text: visibleReply(t.turns.find((m) => m.id === t.chat.leaf)?.content || '').slice(0, 96) || 'New reply',
@@ -1490,9 +1556,13 @@ function Bloom() {
   }, [id, other]);
   useEffect(() => {
     if (!toast) return;
+    if (toast.id && visible && (toast.id === id || toast.id === other)) {
+      notify(undefined);
+      return;
+    }
     const timer = setTimeout(() => notify(undefined), 8000);
     return () => clearTimeout(timer);
-  }, [toast]);
+  }, [toast, visible, id, other]);
   // Only live completion events ask for focus. Wait for both refreshed snapshots
   // so the window has a source and a newly installed app has a launcher.
   useEffect(() => {
@@ -1535,9 +1605,9 @@ function Bloom() {
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
   const focusWindow = (key: AppId) => {
-    if (!mobile) desktopAppFocused.current = true;
+    if (!mobile) { desktopAppFocused.current = true; setFront(false); }
     if (mobile) {
-      if (sheet === 'full') {
+      if (sheet !== 'peek') {
         mobileReturnToChat.current = key === 'canvas' || isCanvasWindowId(key) ? key : null;
         setSheet('peek');
       } else if (mobileReturnToChat.current && mobileReturnToChat.current !== key) {
@@ -1588,7 +1658,7 @@ function Bloom() {
   function open(value: string, source = '') {
     attachTo(source);
     if (
-      value === 'switch' ||
+      value === 'lineup' || value === 'switch' ||
       value === 'models' ||
       value.startsWith('compare:') ||
       value.startsWith('compareTurn:')
@@ -1605,7 +1675,7 @@ function Bloom() {
       popup(value);
       return;
     }
-    if (['apps', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
+    if (['apps', 'lineup', 'appearance', 'wallpaper', 'switch', 'quick', 'limits', 'tile'].includes(value)) {
       if (value === 'wallpaper') {
         setWallScope(resolved.wallpaper.source === 'chat' ? 'chat' : 'room');
       }
@@ -1616,7 +1686,7 @@ function Bloom() {
     const [name, selected] = value.split(':');
     const key = (name === 'canvas' && selected && !mobile ? canvasWindowId(selected) : name) as AppId;
     if (!installed(key)) return;
-    if (!mobile) desktopAppFocused.current = true;
+    if (!mobile) { desktopAppFocused.current = true; setFront(false); }
     if (key === 'canvas' || key === 'chats')
       assign((prev) => ({ ...prev, [key]: source }));
     if (isCanvasWindowId(key) && selected) {
@@ -1666,7 +1736,7 @@ function Bloom() {
           id: key,
           rect: {
             x: mobile ? 20 + offset : Math.max(6, Math.min(20 + offset, wide - w - 6)),
-            y: mobile ? 22 + offset : Math.max(6, Math.min(22 + offset, innerHeight - h - 40)),
+            y: mobile ? 22 + offset : Math.max(6, Math.min(22 + offset, innerHeight - h - 60)),
             w,
             h,
           },
@@ -1679,7 +1749,7 @@ function Bloom() {
   const tile = (mode: 1 | 2 | 3 | 'grid4') => {
     popup('');
     const visible = wins.filter((w) => !w.hidden);
-    const rects = gridRects(visible.length, wide, innerHeight - 40, mode);
+    const rects = gridRects(visible.length, wide, innerHeight - 60, mode);
     let i = 0;
     windows(
       wins.map((w) => {
@@ -1688,6 +1758,7 @@ function Bloom() {
         return {
           ...w,
           restore: w.restore || w.rect,
+          maximized: undefined,
           rect,
         };
       }),
@@ -1730,6 +1801,9 @@ function Bloom() {
   }
   const compareThread = !mobile && owner==='second' && otherThread ? otherThread : thread;
   const compareChat = compareThread.chat.id;
+  // A model test stays armed only in Studio. Dialogue and Chat always
+  // address the individual model displayed on the active device.
+  const primaryView = sceneOwner || (mobile ? sheet==='compact' : chatMode==='compact') ? 'dialogue' : reader;
   const checked = lineups[compareChat] ?? (choice ? [choice.id] : []);
   function selectModels(ids: string[]) {
     setFollowLoaded(false);
@@ -1739,7 +1813,12 @@ function Bloom() {
       else delete next[compareChat];
       return next;
     });
-    if (ids.length < 2 || !ids.includes(model)) setModel(ids[0] || '');
+    if (ids.length > 1) {
+      if (!mobile && owner === 'second' && otherThread) setSecondaryReader('studio');
+      else { setReader('studio'); setCompactMode(false); }
+      setFront(true);
+    }
+    if (ids.length < 2 || !choice) setModel(ids[0] || '');
   }
   const extending = compareThread.comparisons?.find((group) => pop === 'compare:' + group.id);
   const promotingTurn = pop.startsWith('compareTurn:')
@@ -1772,6 +1851,49 @@ function Bloom() {
       post: prefs.post,
     };
   }
+  // Capture the pane and destination at submission, before reading an
+  // attachment or waiting on the host. A later navigation never owns this send.
+  async function requestReply(t: Thread, type: 'compare'|'generate', input: object,
+    useDraft: boolean, advance: boolean) {
+    const { chat } = t;
+    const key = draftKey(chat.id, chat.leaf);
+    const draft = useDraft ? drafts.source.get(key) : undefined;
+    if (useDraft && !draft?.text.trim() && !draft?.image) throw Error('Write a message or attach an image.');
+    const secondary = t === otherThread;
+    const preview = secondary ? secondPreview : firstPreview;
+    const pinned = secondary && !!splitLeaf;
+    const shared = threads[chat.id];
+    if (pinned && !shared) throw Error('Wait for this conversation to finish loading.');
+    const branchOrigin = preview.origin || pinned
+      ? { ...(preview.origin || selection(shared)), split: pinned } : undefined;
+    const nav = secondaryNavigation.current;
+    const cursor = localCursorInvalidationRef.current;
+    if (draft) drafts.begin(key, draft);
+    try {
+      alert('');
+      const response = await api<{leaf?: string; parent?: string; comparison?: string}>(type, {
+        ...input, chat: chat.id, ...selection(t), branchOrigin, includeTarget: true,
+        ...(draft && {
+          text: draft.text.trim() ? draft.text : 'Describe this image.',
+          image: draft.image ? await imageData(draft.image) : undefined,
+        }),
+      });
+      if (draft) drafts.accepted(key, draft, response.leaf && draftKey(chat.id,response.leaf));
+      if (pinned && advance && response.leaf && nav === secondaryNavigation.current &&
+          cursor === localCursorInvalidationRef.current && latestArrangementStateRef.current.splitLeaf === splitLeaf) {
+        ++splitRead.current;
+        splitReply.current = { ...response, chat: chat.id, leaf: response.leaf };
+        setSplitLeaf(response.leaf);
+        setSplitThread(undefined);
+      }
+      // A lost refresh after acceptance must not re-offer a sent draft.
+      await Promise.all([load(chat.id), refresh()]).catch(errorOf);
+      if (advance) preview.finish();
+    } catch (error) {
+      if (draft) drafts.cancel(key);
+      throw error;
+    }
+  }
   async function runModels(
     t: Thread,
     entries: CompareDraftEntry[],
@@ -1780,16 +1902,11 @@ function Bloom() {
     stage = false,
     speakerId?: string,
   ) {
-    const { chat } = t;
-    const draft = drafts.source.get(chat.id);
     const selected = entries.map(entry=>candidateProfile(entry,t));
     const add = target?.comparison;
     const turn = target?.turn;
 
-    await api('compare', {
-      chat: chat.id,
-      leaf: chat.leaf,
-      contextId: chat.contextId,
+    await requestReply(t, 'compare', {
       profiles: selected,
       speakerId,
       ...(stage ? { stage: true } : {}),
@@ -1797,13 +1914,8 @@ function Bloom() {
         ? { comparison: add.id, count: add.candidates.length, repeats }
         : turn
           ? { turn: turn.id, repeats }
-          : {
-              text: draft?.text || 'Describe this image.',
-              image: draft?.image ? await imageData(draft.image) : undefined,
-            }),
-    });
-    if (!add && !turn && draft) drafts.accepted(chat.id, draft);
-    await Promise.all([load(chat.id), refresh()]);
+          : {}),
+    }, !add && !turn, !add && !turn);
   }
   const profileFor = (target:Thread) => ({
     ...profile(choice ? choice.baseRef : '', choice?tuningOf(choice,target):tune, choice?.capacity),
@@ -1847,6 +1959,7 @@ function Bloom() {
           roomId={room.id}
           selected={turnId}
           pinned
+          onFullscreen={()=>patch(key,{fullscreen:true})}
           menuOpen={!!appMenus[key]}
           libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
           thread={pinnedThread}
@@ -1970,7 +2083,7 @@ function Bloom() {
           />
         );
       case 'canvas':
-        return <Canvas roomId={room.id} selected={canvas}
+        return <Canvas roomId={room.id} selected={canvas} onFullscreen={()=>patch('canvas',{fullscreen:true})}
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={profileFor(canvasThread)} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
@@ -1984,6 +2097,7 @@ function Bloom() {
       case 'notes':
         return (
           <Notes
+            roomName={room.card.name}
             key={room.id}
             drafts={noteDrafts.forRoom(room.id)}
             notes={data.notes.filter((n) => n.room === room.id)}
@@ -1997,7 +2111,7 @@ function Bloom() {
         const themeChrome = resolved.scopeTheme(themeScope) as Chrome;
         return (
           <Settings
-            access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:!!lineups[id],
+            access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:primaryView==='studio' && !!lineups[id],
               diagnostics:data.diagnostics, hordeBase:data.comfy?.horde?.baseUrl,
               installedApps:data.installedApps || [],
               notes:data.notes.filter(n=>n.room===room.id)}}
@@ -2107,7 +2221,7 @@ function Bloom() {
                           id: w.id as AppId,
                           rect: {
                             x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
-                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 40))),
+                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 60))),
                             w: cw,
                             h: ch,
                           },
@@ -2115,7 +2229,11 @@ function Bloom() {
                         };
                       });
                     const settingsWin = wins.find((w) => w.id === 'settings');
-                    windows(settingsWin ? [...restored, settingsWin] : restored);
+                    // A layout can minimize other editors, but should not destroy their drafts.
+                    windows(prev => [
+                      ...prev.filter(w=>w.id!=='settings' && !restored.some(r=>r.id===w.id)).map(w=>({...w,hidden:true})),
+                      ...restored, ...(settingsWin ? [settingsWin] : []),
+                    ]);
                   };
                   try {
                     const res = await api<{ windows?: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
@@ -2168,7 +2286,7 @@ function Bloom() {
                           id: w.id as AppId,
                           rect: {
                             x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
-                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 40))),
+                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 60))),
                             w: cw,
                             h: ch,
                           },
@@ -2176,7 +2294,11 @@ function Bloom() {
                         };
                       });
                     const settingsWin = wins.find((w) => w.id === 'settings');
-                    windows(settingsWin ? [...restored, settingsWin] : restored);
+                    // A layout can minimize other editors, but should not destroy their drafts.
+                    windows(prev => [
+                      ...prev.filter(w=>w.id!=='settings' && !restored.some(r=>r.id===w.id)).map(w=>({...w,hidden:true})),
+                      ...restored, ...(settingsWin ? [settingsWin] : []),
+                    ]);
                   },
                 } : undefined}
               />
@@ -2242,10 +2364,14 @@ function Bloom() {
     if (fromEffect) pendingSplitExitRef.current = true;
     if (saved) {
       const nextChatOpen = typeof saved.chatOpen === 'boolean' ? saved.chatOpen : true;
-      const restoreRight = nextChatOpen ? cur.width + 12 : 0;
+      const restoreRight = nextChatOpen && !saved.chatFrames?.[0] ? cur.width + 24 : 0;
       const restoreWide = innerWidth - restoreRight > 325 ? innerWidth - restoreRight : innerWidth;
       const normalized = normalizeWindowArrangement(saved, cur.ids, innerWidth, innerHeight, restoreWide);
-      const nextWins = normalized.wins as Win[];
+      // Leaving a second pane changes the available space, never which apps exist.
+      const nextWins = cur.wins.map(w => {
+        const placement = normalized.wins.find(item=>item.id===w.id);
+        return placement ? {...w,rect:placement.rect,restore:placement.restore,maximized:placement.maximized} : w;
+      });
       if (cur.id) {
         suppressedSnapRef.current = {
           chatId: cur.id,
@@ -2277,6 +2403,7 @@ function Bloom() {
       exitSplit();
       return;
     }
+    if (chatMode === 'compact') setCompactMode(false);
     if (splitCreatingRef.current !== null) return;
     const token = ++secondaryNavigation.current;
     const originRoom = latestArrangementStateRef.current.roomId;
@@ -2308,6 +2435,9 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
+    const layout = secondary ? secondaryReader : primaryView;
+    const destination = draftKey(key, t.chat.leaf);
+    const preview = secondary ? secondPreview : firstPreview;
     const tune=choice?tuningOf(choice,t):tuningFor(engine,undefined);
     const paneProfile=profileFor(t);
     const regens = regenCounts[key] ?? 1;
@@ -2368,6 +2498,21 @@ function Bloom() {
     return (
       <ChatPane
         streams={streams}
+        overApp={mobile && !!active}
+        onHideDialogue={sceneOwner && !secondary ? ()=>setSceneOwner('') : undefined}
+        layout={layout}
+        setLayout={(mode:PresentationMode)=>{
+          if (secondary) { if(mode!=='dialogue') setSecondaryReader(mode); return; }
+          if (mode!=='dialogue') setReader(mode);
+          setCompactMode(mode==='dialogue');
+          setFront(true);
+        }}
+        placement={floating?'float':dock}
+        moveChat={(side:Placement)=>{
+          if(side==='float')desktop.detach();
+          else{setDock(side); desktop.reset();}
+          setFront(true);
+        }}
         wallpaper={paneWall.live ? '' : paneWall.url}
         key={rid + (secondary ? 'second' : 'first')}
         frame={desktop.frame(secondary ? 1 : 0)}
@@ -2375,12 +2520,15 @@ function Bloom() {
         room={room!}
         rooms={data!.rooms}
         thread={t}
+        previewReply={preview.previewReply}
+        previewing={!!preview.thread}
+        originLeaf={(secondary ? baseOther : threads[key])?.chat.leaf}
         pageSize={prefs.pageSize ?? 50}
         hydrateTurns={(ids) =>
-          hydrateTurns(key, ids, t.chat.leaf, secondary && split === id && !!splitLeaf)
+          hydrateTurns(key, ids, t.chat.leaf, secondary && !!splitLeaf, preview.thread ? preview : undefined)
         }
         installedApps={data?.installedApps || []}
-        models={lineups[key]}
+        models={layout==='studio' ? lineups[key] : undefined}
         regens={regens}
         setRegens={(value) => setRegenCounts(prev => ({ ...prev, [key]: value }))}
         testModels={async (entries, add, count, speakerId) => {
@@ -2472,13 +2620,10 @@ function Bloom() {
         look={look}
         act={secondary ? secondAct : act}
         mobile={mobile}
-        askOpen={askOpen}
-        onAsk={() => setAskOpen((v) => !v)}
         openSummarySeq={!secondary ? summaryRequestSeq : undefined}
-        sheet={sheet}
+        sheet={sceneOwner && !secondary ? 'compact' : sheet}
         setSheet={setSheet}
-        compact={!secondary && (mobile ? sheet === 'compact' : chatMode === 'compact')}
-        setCompact={secondary ? undefined : setCompactMode}
+        compact={!secondary && (!!sceneOwner || (mobile ? sheet === 'compact' : chatMode === 'compact'))}
         hideChat={
           secondary
             ? undefined
@@ -2496,7 +2641,7 @@ function Bloom() {
         tabs={
           secondary
             ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
-            : tabs.filter((k) => mobile || k !== other)
+            : tabs.filter((k) => mobile || splitLeaf || k !== other)
         }
         choose={(k) => (secondary ? choose(k, rid, true) : openChatIntent(k, rid))}
         closeTab={(k) => {
@@ -2506,7 +2651,7 @@ function Bloom() {
             if (nextOther) {
               ++secondaryNavigation.current;
               ++localCursorInvalidationRef.current;
-              setSplit(nextOther);
+              switchSplit(nextOther);
             } else {
               exitSplit();
             }
@@ -2523,9 +2668,9 @@ function Bloom() {
         open={(value) => open(value, secondary ? 'second' : 'first')}
         closePopup={() => popup('')}
         drafts={drafts.source}
-        attach={(image) => drafts.update(key, { image })}
-        setDraft={(text) => drafts.update(key, { text })}
-        send={async (mode, turn, text, ref, keepComparison, speakerId) => {
+        attach={(image) => drafts.update(destination, { image })}
+        setDraft={(text) => drafts.update(destination, { text })}
+        send={async (mode, turn, text, ref, _keepComparison, speakerId) => {
           if (!modelName && !ref) {
             open(choices.length ? 'switch' : 'models', secondary ? 'second' : 'first');
             return false;
@@ -2537,32 +2682,19 @@ function Bloom() {
             errorOf(e);
             return false;
           }
-          const draft = drafts.source.get(key);
-          let image;
-          if (mode === 'send' && draft?.image) {
-            try {
-              image = await imageData(draft.image);
-            } catch (e) {
-              errorOf(e);
-              return false;
-            }
+          const input = {
+            mode, turn, text, instruction: text, profile: specific, speakerId,
+            ...(mode === 'regen' && { repeats: regens, preserveLeaf: true }),
+          };
+          if (!['send', 'speak', 'regen'].includes(mode))
+            return !!(await act('generate', { chat: key, ...selection(t), ...input }));
+          try {
+            await requestReply(t, 'generate', input, mode === 'send', mode !== 'regen');
+            return true;
+          } catch (e) {
+            errorOf(e);
+            return false;
           }
-          const res = await act('generate', {
-            chat: key,
-            leaf: t.chat.leaf,
-            contextId: t.chat.contextId,
-            mode,
-            turn,
-            text,
-            instruction: text,
-            image,
-            profile: specific,
-            ...(keepComparison ? { keepComparison } : {}),
-            ...(speakerId ? { speakerId } : {}),
-            ...(mode === 'regen' && { repeats: regens }),
-          });
-          if (res && mode === 'send' && draft) drafts.accepted(key, draft);
-          return !!res;
         }}
       />
     );
@@ -2570,7 +2702,7 @@ function Bloom() {
   const grid = (launcher: boolean) => (
     <div className="appgrid">
       {ids
-        .filter((k) => !hidden.includes(k))
+        .filter((k) => !hidden.includes(k) && (!launcher || appTitle(k).toLowerCase().includes(appQuery.trim().toLowerCase())))
         .map((k) => (
           <div key={k}>
             <button className="shortcut" onClick={() => open(k)}>
@@ -2594,7 +2726,7 @@ function Bloom() {
       data.jobs.some((j) => j.status === 'running') ||
       (data.comfy?.jobs || []).some((j) => j.status === 'running');
   const stop = (
-    <Btn label="Hard Stop" icon="Square" size={14} active={busy} cls="stop" run={() => act('stop')} />
+    <Btn label="Hard Stop" icon="Square" size={15} active={busy} cls="stop" run={() => act('stop')}>{mobile?'Stop':'Stop all'}</Btn>
   );
   const roomFont = chatFontFamily(look.font, data.fonts || []);
   const frameView = view as 'desktop' | 'mobile';
@@ -2663,19 +2795,27 @@ function Bloom() {
     '--size': look.size + 'px',
     '--ui': String(prefs.uiScale / 100),
     '--width': width + 'px',
+    '--b-reading-font': roomFont || 'Lora, Georgia, serif',
+    '--b-offset': offsetX + 'px',
     '--stage':
       mobile && sheet === 'half'
-        ? 'calc(100% - ' + (sheetHeight || '50%') + ')'
+        ? 'calc(100% - max(min(170px, 50%), ' + (sheetHeight || '50%') + '))'
         : mobile
-          ? 'calc(100% - 24px)'
+          ? 'calc(100% - 44px)'
           : '100%',
     '--scene-strength': String(Math.max(0, Math.min(100, look.sceneStrength ?? 55)) / 100),
   } as CSSProperties;
   return (
+    <SceneDialogue.Provider value={sceneDialogue}>
     <SystemReadings enabled={needSystemInfo}>
     <main
       style={vars}
-      className={mobile ? 'phone' : 'desktop'}
+      className={'bloomB ' + (mobile ? 'phone' : 'desktop')}
+      data-chat-front={front || undefined}
+      data-scene-dialogue={!!sceneOwner || undefined}
+      data-dock={offsetX ? 'left' : floating ? 'float' : 'right'}
+      data-split={!!other||undefined}
+      data-compact-chat={!mobile&&chatMode==='compact'||undefined}
       data-glass={fromBloom ? 'openbloom' : look.adaptive ? 'room' : 'classic'}
       data-composer={theme.surfaces?.composer ? 'custom' : undefined}
       data-recording={recording || undefined}
@@ -2683,10 +2823,13 @@ function Bloom() {
       onPointerDownCapture={(e) => {
         if (mobile) return;
         const pane = (e.target as Element).closest('.window, .chat');
-        if (pane) desktopAppFocused.current = pane.classList.contains('window');
+        if (pane) {
+          desktopAppFocused.current = pane.classList.contains('window');
+          setFront(!desktopAppFocused.current);
+        }
       }}
       onFocusCapture={(e) => {
-        if (!mobile && e.target.closest('.chat')) desktopAppFocused.current = false;
+        if (!mobile && e.target.closest('.chat')) { desktopAppFocused.current = false; setFront(true); }
       }}
       data-live={live || undefined}
       data-no-blur={look.blur <= 0 ? 'true' : undefined}
@@ -2740,7 +2883,7 @@ function Bloom() {
           {grid(false)}
         </div>
       )}
-      {(mobile || chatOpen) && (
+      {(mobile || chatOpen || sceneOwner) && (
         <div className="panes">
           {!mobile && other && otherThread && pane(otherThread, true)}
           {pane(thread)}
@@ -2758,6 +2901,7 @@ function Bloom() {
             surface={surfaceVars(theme, isCanvasWindowId(w.id) ? 'canvas' : w.id) as CSSProperties}
             win={mobile && w !== active ? { ...w, hidden: true } : w}
             wide={wide}
+            offsetX={offsetX}
             mobile={mobile}
             zIndex={wins.indexOf(w) + 1}
             focus={() => {
@@ -2791,18 +2935,14 @@ function Bloom() {
             }
           >
             {app(w.id)}
+            {w.fullscreen && !w.hidden && (!mobile || active===w) && (w.id==='canvas' || isCanvasWindowId(w.id)) &&
+              <CanvasFullscreenControls close={()=>patch(w.id,{fullscreen:false})}/>}
           </Window>
         ))}
       </div>
       {mobile ? (
         <nav className="mobile" style={barStyle}>
-          <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')} />
-          <Btn
-            label="Close app"
-            disabled={!active}
-            icon="SquareX"
-            run={() => active && close(active.id)}
-          />
+          <Btn label="Recents" icon="Layers" active={pop === 'apps'} run={() => open('apps')}>Recents</Btn>
           <Btn
             label="Home"
             icon="House"
@@ -2813,7 +2953,7 @@ function Bloom() {
               setSheet('peek');
               popup('');
             }}
-          />
+          >Home</Btn>
           <Btn
             label="Chat"
             icon="MessageCircle"
@@ -2823,14 +2963,24 @@ function Bloom() {
               setSheetHeight(null);
               setSheet(sheet === 'peek' ? lastSheetRef.current : 'peek');
             }}
-          />
-          {stop}
+          >Chat</Btn>
+          <Btn label="Ask assistant (Alt+K)" icon="Sparkles" cls="popupAssistantTrigger" active={askOpen} run={()=>setAskOpen(v=>!v)}>Ask</Btn>
+          {busy ? stop : active && (sheet==='peek' || sheet==='half')
+            ? <Btn label="Close app" icon="SquareX" run={()=>close(active.id)}>Close</Btn>
+            : sheet==='peek'
+              ? <Btn label="Wallpaper" icon="Image" run={()=>open('wallpaper')}>Wallpaper</Btn>
+              : <Btn label="Settings" icon="Settings" run={()=>open('settings')}>Settings</Btn>}
         </nav>
       ) : (
         <nav className="taskbar" style={barStyle}>
           <Btn label="Apps" icon="LayoutGrid" active={pop === 'apps'} run={() => open('apps')}>
             Apps
           </Btn>
+          <Btn label="Toggle chat" icon="MessageCircle" active={chatOpen} run={()=>{
+            if(!chatOpen || (!front && wins.some(w=>!w.hidden) && (floating || chatMode==='compact' || wide===innerWidth))) {
+              setFront(true);setChatOpen(true);
+            } else setChatOpen(false)
+          }}>Chat</Btn>
           <hr />
           <div className="pins">
             {Array.from(
@@ -2860,12 +3010,14 @@ function Bloom() {
                   onClick={() =>
                     win
                       ? !win.hidden && win === wins.filter((w) => !w.hidden).at(-1)
+                        && !(front && chatOpen && (floating || chatMode==='compact' || wide===innerWidth))
                         ? patch(key, { hidden: true })
                         : focusWindow(key)
                       : open(key)
                   }
                 >
                   <Badge id={key} mark={vault.get(key)?.linkIcon} title={appTitle(key)} />
+                  <span className="bAppTitle">{appTitle(key)}</span>
                 </button>
               );
             })}
@@ -2878,43 +3030,29 @@ function Bloom() {
           >
             <GpuLabel fallback={busy ? 'Generating' : hasLlamaSwap ? 'llama-swap' : 'System'} />
           </Btn>
-          <Btn label="Wallpaper" icon="Image" run={() => open('wallpaper')} />
-          <Btn
-            label="Screenshot to Files"
-            icon="Camera"
-            disabled={shooting}
-            run={() => void takeScreenshot()}
-          />
-          <Btn label="Settings" icon="Settings" run={() => open('settings')} />
-          <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')} />
-          <Btn
-            label="Ask assistant (Alt+K)"
-            icon="Sparkles"
-            cls="popupAssistantTrigger"
-            active={askOpen}
-            run={() => setAskOpen((v) => !v)}
-          />
-          {stop}
-          <hr />
-          <Btn
-            label="Compact chat"
-            icon="Minimize2"
-            active={chatMode === 'compact'}
-            run={() => setCompactMode(chatMode !== 'compact')}
-          />
-          <Btn
-            label="Toggle chat"
-            icon="MessageCircle"
-            active={chatOpen}
-            run={() => setChatOpen(!chatOpen)}
-          />
-          <Btn label="Side by side" icon="Columns2" active={!!other} run={toggleSplit} />
+          <Btn label="Side by side" icon="Columns2" active={!!other} run={toggleSplit}/>
+          <Btn label="Tile windows" icon="Grid2X2" run={() => open('tile')}/>
+          <Btn label="Ask assistant (Alt+K)" icon="Sparkles" cls="popupAssistantTrigger" active={askOpen}
+            run={()=>setAskOpen(v=>!v)}>Ask</Btn>
+          {busy&&stop}
+          <Btn label="Settings" icon="Settings" run={()=>open('settings')}/>
+          <hr/>
+          <span className="bBuild">Bloom B</span>
           <TaskbarClock />
         </nav>
       )}
       {pop === 'apps' && (
-        <Pop title={mobile ? 'Recents' : 'Apps'} close={() => popup('')} position="launcher">
-          {mobile && (
+        <Pop title={mobile ? 'Recents' : 'Apps'} close={() => popup('')} position="launcher" className="bLauncher">
+          <label className="bFind"><Icon name="Search"/>
+            <input autoFocus={!mobile} type="search" placeholder="Find an app" aria-label="Find an app" value={appQuery}
+              onKeyDown={event=>{
+                if(event.key!=='Enter'||event.nativeEvent.isComposing)return;
+                const match=ids.find(key=>!hidden.includes(key)&&appTitle(key).toLowerCase().includes(appQuery.toLowerCase().trim()));
+                if(match)open(match);
+              }} onChange={e=>setAppQuery(e.target.value)}/>
+            {!mobile && !appQuery && <kbd>Ctrl K</kbd>}
+          </label>
+          {!appQuery && (
             <div className="row appQuick">
               <Btn icon="Image" label="Wallpaper" run={() => open('wallpaper')}>
                 Wallpaper
@@ -2939,8 +3077,10 @@ function Bloom() {
               </Btn>
             </div>
           )}
-          {!mobile && grid(true)}
-          <div className="recents">
+          {(!mobile || !!appQuery) && grid(true)}
+          {appQuery && !ids.some(k=>!hidden.includes(k)&&appTitle(k).toLowerCase().includes(appQuery.toLowerCase().trim()))&&
+            <p role="status">No matching apps.</p>}
+          {!appQuery&&<div className="recents">
             {recording && <button className="line" onClick={()=>{
               stopRecording();
               open('diagnostics');
@@ -2959,7 +3099,7 @@ function Bloom() {
                   <Btn icon="X" label={'Quit ' + appTitle(w.id)} run={() => close(w.id)} />
                 </div>
               ))}
-          </div>
+          </div>}
         </Pop>
       )}
       {pop === 'tile' && (
@@ -2983,6 +3123,12 @@ function Bloom() {
               Next window
             </button>
           </div>
+        </Pop>
+      )}
+      {pop === 'lineup' && (
+        <Pop owner={owner} title="Compare models" close={()=>popup('')} focusOnOpen>
+          <ModelLineup key={compareChat} choices={choices} selected={checked}
+            done={ids=>{selectModels(ids);popup('');}} manage={()=>open('models')}/>
         </Pop>
       )}
       {pop === 'switch' && (
@@ -3009,6 +3155,7 @@ function Bloom() {
             }}
           />
           <div className="modelSwitcherFoot">
+            <LinkRow icon="Columns2" label="Compare models" run={()=>popup('lineup')}/>
             {compareThread.comparison && (
               <LinkRow
                 icon="Columns2"
@@ -3056,7 +3203,7 @@ function Bloom() {
           start={(entries, target, stage) => runModels(compareThread, entries, target, 1, !!stage)}
           review={pop === 'compareReview'}
           revisit={async (turn) => {
-            if (await act('select', { chat: compareChat, turn })) popup('');
+            if (await (compareThread === otherThread ? secondAct : act)('select', { chat: compareChat, turn })) popup('');
           }}
           close={() => {
             setCompareSeed(undefined);
@@ -3180,6 +3327,7 @@ function Bloom() {
       {toast && (
         <button
           className="toast"
+          aria-live="polite"
           onClick={() => {
             if (toast.app) {
               open(toast.app);
@@ -3246,6 +3394,7 @@ function Bloom() {
       />
     </main>
     </SystemReadings>
+    </SceneDialogue.Provider>
   );
 }
 createRoot(document.getElementById('root')!).render(<Bloom />);

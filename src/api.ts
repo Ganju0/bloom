@@ -555,6 +555,7 @@ export type Thread = {
   appActivity?: (AppCall & {job:string;turn:string;receipt:number})[];
   comparison?: Comparison;
   comparisons?: Comparison[];
+  replyTips?: string[];
   recovery?: string;
   labels?: Record<string, { name: string; starred: boolean }>;
   summaryPreview?: { job: string; model: string; text: string };

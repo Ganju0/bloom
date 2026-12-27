@@ -74,7 +74,7 @@ export function tlsOptions(directory, ip) {
         '-days',
         '365',
         '-subj',
-        '/CN=Bloom A',
+        '/CN=Bloom B',
         '-addext',
         'subjectAltName=IP:' + ip + ',IP:127.0.0.1,DNS:localhost',
         '-addext',
@@ -104,7 +104,7 @@ export function lanServer(directory, handle, ip = lanAddress(process.env.BLOOM_L
     const peer = req.socket.remoteAddress;
     if (!privateAddress(peer) && peer !== '127.0.0.1') {
       res.writeHead(403);
-      res.end('Bloom A is available on the private LAN or tailnet only.');
+      res.end('Bloom B is available on the private LAN or tailnet only.');
       return;
     }
     return handle(req, res);

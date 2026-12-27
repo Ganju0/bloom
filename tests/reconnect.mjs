@@ -247,7 +247,7 @@ async function reconnect(t, engine) {
   await send('A longer story');
   output('Once upon a time. ' + 'The river ran through the woods. '.repeat(200));
   await phone.getByText(/Once upon a time/).first().waitFor();
-  await button(laptop, 'Split chat').click();
+  await button(laptop, 'Side by side').click();
   const second = laptop.locator('[data-pane=second] .composer textarea');
   await second.fill('Separate draft');
   const reading = phone.locator('.stream');
@@ -269,6 +269,35 @@ async function reconnect(t, engine) {
   assert.equal(runs.length, 7);
   assert.equal(runs[0].status, 'done');
   assert.equal(runs[0].output, 2000);
+
+  // Switching the shared branch must neither move drafts onto a sibling nor
+  // copy them between the two independent browser storage contexts.
+  const first = laptop.locator('[data-pane=first] .composer textarea');
+  const waitForDraft = (page, text) => page.waitForFunction(value =>
+    document.querySelector('[data-pane=first] .composer textarea:enabled')?.value === value, text);
+  const original = service.core.thread(id).chat.leaf;
+  await first.fill('Only on the laptop');
+  const image = phone.getByAltText('Image preview');
+  await phone.getByLabel('Image attachment').setInputFiles({
+    name:'phone.png', mimeType:'image/png',
+    buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  });
+  await image.waitFor();
+  await service.core.action('branch', {chat:id, turn:original});
+  const sibling = service.core.thread(id).chat.leaf;
+  await Promise.all([waitForDraft(phone,''),waitForDraft(laptop,'')]);
+  assert.equal(await image.count(),0);
+  await draft.fill('Phone draft on sibling');
+  await service.core.action('select',{chat:id,turn:original});
+  await Promise.all([waitForDraft(phone,'Unsent on the phone'),waitForDraft(laptop,'Only on the laptop')]);
+  await image.waitFor();
+  assert.equal(await laptop.getByAltText('Image preview').count(),0);
+  assert.equal(await second.inputValue(), 'Separate draft');
+  await service.core.action('select',{chat:id,turn:sibling});
+  await Promise.all([waitForDraft(phone,'Phone draft on sibling'),waitForDraft(laptop,'')]);
+  await phone.reload();
+  await waitForDraft(phone,'Phone draft on sibling');
+  assert.equal(await image.count(),0);
 
   laptopEvents.write = () => true;
   await service.core.action('renameChat', { chat: id, title: 'Changed on another device' });

@@ -282,3 +282,18 @@ test('Ask explains the current Settings tabs, model connections and character ac
   }
   assert.equal(f.requests.length, 0);
 });
+
+test('local Ask can explain presentations and recovering a reply draft without loading conversation data', async () => {
+  const { answerAssistantQuestion } = await import('../server/assistant-help.mjs');
+  for (const [question, expected] of [
+    ['Can I move chat?', /window/],
+    ['How do I compare models?', /Studio/],
+    ['Where is my draft?', /Resume draft/],
+    ['Do you have a visual novel mode?', /speech bubble/],
+  ]) {
+    const answer = answerAssistantQuestion({question});
+    assert.equal(answer.conversationLoaded,false);
+    assert.equal(answer.operatorPrivileges,false);
+    assert.match(answer.answer,expected);
+  }
+});

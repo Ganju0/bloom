@@ -33,6 +33,10 @@ export async function viewReply(body,requests) {
 export async function checkViews(p,core,shot,requests) {
   const press=process.env.VIEW_MOUSE?'click':'tap';
   const tap=name=>p.getByRole('button',{name,exact:true}).first()[press]();
+  const layout=async name=>{
+    await tap('Chat layout');
+    await p.locator('.bPresentation').getByRole('button',{name,exact:true})[press]();
+  };
   const composer=p.locator('.composer textarea').first();
   const pane=p.locator('.liveView').first();
   const field=pane.getByLabel('Destination',{exact:true}).first();
@@ -96,25 +100,32 @@ export async function checkViews(p,core,shot,requests) {
     };
     await screen(1280);
     await p.locator('.liveView.beside').waitFor();
+    const chatBox=()=>p.locator('[data-pane="first"]').boundingBox();
+    const dockedLeft=await chatBox();
+    assert.ok((await pane.boundingBox()).x>dockedLeft.x+dockedLeft.width,'view sits beside left dock');
+    await layout('Dock right');
     const before=await pane.boundingBox();
-    const title=p.locator('.chat > header strong').first();
+    assert.ok(before.x+before.width<(await chatBox()).x,'view sits beside right dock');
+    const title=p.locator('.chat > header').first();
     await drag(title,-108,0);
     await p.waitForFunction(x=>Math.abs(document.querySelector('.liveView').getBoundingClientRect().left-x)<2,before.x-108);
     await title.dblclick();
-    await tap('Split chat');
+    await layout('Side by side');
     await p.locator('.chat > .liveView.embedded').waitFor();
     await tap('Close split');
     await p.locator('.liveView.beside').waitFor();
     await screen(390);
     const grip=pane.locator('.viewGrip');
     await grip.waitFor();
+    // The phone sheet animates to its resting height after leaving desktop.
+    await pane.evaluate(el=>Promise.allSettled(el.closest('.chat').getAnimations().map(a=>a.finished)));
     const height=async()=>(await pane.boundingBox()).height;
     const initial=await height();
     await drag(grip,0,-65);
-    assert.ok(await height()>initial+40,'drag enlarges view');
+    await p.waitForFunction(h=>document.querySelector('.liveView').getBoundingClientRect().height>h+40,initial);
     const tall=await height();
     await grip.press('ArrowDown');
-    assert.ok(await height()<tall-10,'keyboard shrinks view');
+    await p.waitForFunction(h=>document.querySelector('.liveView').getBoundingClientRect().height<h-10,tall);
   }
   await tap('Choices ↓');
   await shot('choices-390');
@@ -154,12 +165,36 @@ export async function checkViews(p,core,shot,requests) {
   await pane.getByText('21 coins').waitFor();
   assert.equal(await field.inputValue(),'');
   await field.fill('Only this alternative');
+  const leaf=()=>core.state().chats.find(c=>c.id===chat.id).leaf;
+  const original=leaf();
   await p.getByRole('button',{name:'Regenerate',exact:true}).last()[press]();
+  const alt=p.locator('.replyChoice:not([data-current])');
+  await alt.getByRole('button',{name:'Use reply',exact:true}).waitFor();
+  const regenerated=await alt.getAttribute('data-reply');
+  assert.equal(leaf(),original);
+  assert.equal(await field.inputValue(),'Only this alternative');
+  await tap('Preview reply');
   await pane.getByText('17 coins').waitFor();
+  assert.equal(leaf(),original,'preview does not switch the saved scene');
+  assert.equal(await field.inputValue(),'');
+  assert.equal(await composer.inputValue(),'');
+  await tap('Live view settings');
+  await p.locator('.viewPrefs').getByText(/Choose a reply or return to your branch/).waitFor();
+  assert.equal(await p.getByRole('button',{name:'Update with a helper'}).count(),0);
+  await tap('Automatic');
+  await tap('Return to branch');
+  await pane.getByText('21 coins').waitFor();
+  assert.equal(await composer.inputValue(),'Destination — Private destination');
+  await tap('Compare 2 replies');
+  await tap('Use reply');
+  await pane.getByText('17 coins').waitFor();
+  assert.equal(leaf(),regenerated);
   assert.equal(await field.inputValue(),'');
   await field.fill('Unshared alternative');
-  await p.getByRole('button',{name:'Previous alternative',exact:true}).last()[press]();
+  await tap('Compare 2 replies');
+  await tap('Use reply');
   await pane.getByText('21 coins').waitFor();
+  assert.equal(leaf(),original);
   assert.equal(await field.inputValue(),'');
   assert.ok(!JSON.stringify(requests).includes('Only this alternative'));
   await field.fill('Keep this private');
@@ -194,7 +229,8 @@ export async function checkViews(p,core,shot,requests) {
     }
     throw Error('Focus scrolling did not settle before the helper response');
   });
-  assert.equal(position,80);
+  // Fractional viewport pixels can round a requested scroll offset by less than one CSS pixel.
+  assert.ok(Math.abs(position-80)<1,'view scrolled to the test position');
   applyUpdate.resolve();
   await pane.getByText('19 coins').waitFor();
   assert.ok(await field.evaluate(el=>document.activeElement===el));

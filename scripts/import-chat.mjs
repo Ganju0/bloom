@@ -4,7 +4,7 @@ import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 
 const usage =
-  'Usage: node scripts/import-chat.mjs <chat.json> [--url https://127.0.0.1:3003] [--room <id|name>] [--card <card.json>] [--title <title>] [--dry-run]';
+  'Usage: node scripts/import-chat.mjs <chat.json> [--url https://127.0.0.1:3004] [--room <id|name>] [--card <card.json>] [--title <title>] [--dry-run]';
 
 function fail(message) {
   console.error(message);
@@ -13,7 +13,7 @@ function fail(message) {
 
 const args = process.argv.slice(2);
 let file;
-let url = 'https://127.0.0.1:' + (process.env.PORT || 3003);
+let url = 'https://127.0.0.1:' + (process.env.PORT || 3004);
 let room;
 let cardFile;
 let title;

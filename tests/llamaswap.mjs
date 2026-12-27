@@ -143,23 +143,26 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
 
   // 1. Default auto-follow picks the loaded llama-swap model (Qwen4-35B-EXL3) automatically,
   // and Switch model shows warm dot + star to the left of Start/Stop on one compact row!
-  await p.waitForFunction(() =>
-    document.querySelector('.composer textarea')?.placeholder?.includes('Qwen4-35B-EXL3'),
-  );
+  const current = p.getByRole('button', { name: 'Switch model · Qwen4-35B-EXL3', exact: true });
+  await current.locator('.dot.live').waitFor();
   await p.getByRole('button', { name: 'Chat menu' }).click();
-  await p.getByRole('button', { name: /Switch model/i }).click();
+  await p.locator('.menuRows').getByRole('button', { name: /Switch model/i }).click();
   await p.waitForSelector('.modelWarmDot');
   await p.waitForSelector('.modelSwitcher .modelSwapAction');
-  const switcherGeom = await p.evaluate(() => {
-    const row = document.querySelector('.modelSwitcher .modelEntry');
-    const star = row?.querySelector('.modelStar')?.getBoundingClientRect();
-    const swap = row?.querySelector('.modelSwapAction')?.getBoundingClientRect();
-    const box = row?.getBoundingClientRect();
-    return { rowH: box?.height, starX: star?.x, starY: star?.y, swapX: swap?.x, swapY: swap?.y };
-  });
-  assert.ok(switcherGeom.rowH <= 42, 'Switch model row should stay compact: ' + switcherGeom.rowH);
-  assert.ok(Math.abs(switcherGeom.starY - switcherGeom.swapY) <= 4, 'Star and Start/Stop must share one row');
-  assert.ok(switcherGeom.starX < switcherGeom.swapX, 'Star must sit to the left of Start/Stop');
+  const checkCompactRow = async (scope) => {
+    const row = p.locator(scope + ' .modelEntry').first();
+    const star = await row.locator('.modelStar').boundingBox();
+    const swap = await row.locator('.modelSwapAction').boundingBox();
+    const box = await row.boundingBox();
+    // One 44px touch row with 2px padding above and below.
+    assert.ok(box.height <= 48, scope + ' model row should stay compact: ' + box.height);
+    for (const action of [star, swap]) {
+      assert.ok(action.width >= 44 && action.height >= 44, scope + ' needs full-size touch controls');
+    }
+    assert.ok(Math.abs(star.y - swap.y) <= 4, 'Star and Start/Stop must share one row');
+    assert.ok(star.x + star.width <= swap.x + 1, 'Star must sit to the left of Start/Stop');
+  };
+  await checkCompactRow('.modelSwitcher');
   await shot('llamaswap-switcher-phone');
   await p.keyboard.press('Escape');
 
@@ -188,16 +191,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   await p.locator('.modelDetailTitle small').filter({ hasText: 'OpenAI-compatible' }).waitFor();
   await p.getByRole('button', { name: 'Back to models' }).tap();
   await waitForPage('Models');
-  const modelsGeom = await p.evaluate(() => {
-    const row = document.querySelector('.window .modelEntry');
-    const star = row?.querySelector('.modelStar')?.getBoundingClientRect();
-    const swap = row?.querySelector('.modelSwapAction')?.getBoundingClientRect();
-    const box = row?.getBoundingClientRect();
-    return { rowH: box?.height, starX: star?.x, starY: star?.y, swapX: swap?.x, swapY: swap?.y };
-  });
-  assert.ok(modelsGeom.rowH <= 44, 'Models row should be compact: ' + modelsGeom.rowH);
-  assert.ok(Math.abs(modelsGeom.starY - modelsGeom.swapY) <= 4, 'Models star and Start/Stop must share one row');
-  assert.ok(modelsGeom.starX < modelsGeom.swapX, 'Models star must sit to the left of Start/Stop');
+  await checkCompactRow('.window');
   await shot('models-compact-phone');
   const rows = p.locator('.window .modelEntry');
   assert.match(await rows.first().textContent(), /Qwen4-35B-EXL3/);

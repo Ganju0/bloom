@@ -95,7 +95,7 @@ export function cycleWindowFocus(wins, direction = 1) {
  * @param {number} [minH]
  * @returns {{ x: number; y: number; w: number; h: number }}
  */
-export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 34, minW = 280, minH = 180) {
+export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 54, minW = 280, minH = 180) {
   const maxW = Math.max(0, Math.floor(Number(viewportW) || 1280));
   const maxH = Math.max(0, Math.floor((Number(viewportH) || 720) - taskbarH));
   const effMinW = Math.min(minW, maxW);
@@ -118,7 +118,7 @@ export function clampWindowRect(rect, viewportW, viewportH, taskbarH = 34, minW 
  * @param {Iterable<string>} allowedIds
  * @param {number} viewportW
  * @param {number} viewportH
- * @returns {{ wins: Array<{ id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean; fullscreen?: boolean; restore?: { x: number; y: number; w: number; h: number } }>; chatFrames: Array<{ x: number; y: number; w: number; h: number } | undefined>; chatOpen: boolean }}
+ * @returns {{ wins: Array<{ id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean; fullscreen?: boolean; maximized?: boolean; restore?: { x: number; y: number; w: number; h: number } }>; chatFrames: Array<{ x: number; y: number; w: number; h: number } | undefined>; chatOpen: boolean }}
  */
 export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH, workspaceW = viewportW) {
   const allowed = new Set(allowedIds || []);
@@ -149,6 +149,7 @@ export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH
         Number.isFinite(item.restore.h)
       ) {
         entry.restore = clampWindowRect(item.restore, winAreaW, viewportH);
+        if (item.maximized === true) entry.maximized = true;
       }
       wins.push(entry);
     }
@@ -158,7 +159,7 @@ export function normalizeWindowArrangement(raw, allowedIds, viewportW, viewportH
     for (let i = 0; i < Math.min(2, raw.chatFrames.length); i++) {
       const f = raw.chatFrames[i];
       if (f && typeof f === 'object' && Number.isFinite(Number(f.w)) && Number.isFinite(Number(f.h))) {
-        chatFrames[i] = clampWindowRect(f, viewportW, viewportH, 40, 326, 240);
+        chatFrames[i] = clampWindowRect(f, viewportW, viewportH, 60, 326, 240);
       } else {
         chatFrames[i] = undefined;
       }
@@ -200,6 +201,7 @@ export function serializeWindowArrangement(wins, chatFrames = [], chatOpen = tru
         },
         ...(w.hidden ? { hidden: true } : {}),
         ...(w.fullscreen ? { fullscreen: true } : {}),
+        ...(w.restore && w.maximized ? { maximized: true } : {}),
         ...(w.restore
           ? {
               restore: {

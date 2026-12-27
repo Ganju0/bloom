@@ -90,15 +90,15 @@ function ViewUpdate({thread,choices,act,close,back,running,paused}:{
   </div>;
 }
 
-export function ViewSettings({thread,layout,act,close,supported,choices,running,installedApps}:{
-  choices:ModelChoice[];running:boolean;installedApps?:InstalledApp[];
+export function ViewSettings({thread,layout,act,close,supported,choices,running,installedApps,previewing}:{
+  choices:ModelChoice[];running:boolean;installedApps?:InstalledApp[];previewing?:boolean;
   thread:Thread;layout:Layout;act:Action;close:()=>void;supported?:string[];
 }) {
   const access=thread.liveView;
   const scene=access?.scene;
   const paused=pausedBuiltins(installedApps).view;
   const [editing,edit]=useState(false);
-  if(editing && scene) return <ViewUpdate
+  if(editing && scene && !previewing) return <ViewUpdate
     key={[thread.chat.id,thread.chat.leaf,thread.chat.contextId,access.revision,scene.id,scene.revision].join(':')}
     thread={thread} act={act} choices={choices} running={running} paused={paused} close={close} back={()=>edit(false)}/>;
   return <div className="stack viewPrefs">
@@ -108,7 +108,8 @@ export function ViewSettings({thread,layout,act,close,supported,choices,running,
     {!scene && <p>Try asking “Build a live view for our journey with a route, supplies and three choices. Update it as we travel.”</p>}
     {scene && <>
       <strong>{scene.title} · v{scene.revision}</strong>
-      <button onClick={()=>edit(true)}>Update with a helper</button>
+      {previewing ? <small>Choose a reply or return to your branch before updating the view with a helper.</small>
+        : <button onClick={()=>edit(true)}>Update with a helper</button>}
       <div className="viewModes">
         {([['auto','Automatic'],['inline','Above composer'],['focus','Fill chat'],['hidden','Hide on this device']] as const).map(([mode,label])=>
           <button key={mode} aria-pressed={layout.mode===mode}
@@ -189,7 +190,10 @@ type Props={
 };
 export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,reply,append,disabled,open,values,valuesRevision,onVisualCheck}:Props) {
   const left=Number(frame.style.left);
-  const side=!mobile && !split && layout.mode==='auto' && left>=322;
+  const right=left+Number(frame.style.width);
+  const freeRight=innerWidth-right;
+  const space=Math.max(left,freeRight);
+  const side=!mobile && !split && layout.mode==='auto' && space>=322;
   const focus=layout.mode==='focus';
   const [size,resize]=useState<number>();
   const scroll=useRef<HTMLDivElement>(null);
@@ -255,9 +259,9 @@ export function LiveView({path,scene,room,wallpaper,layout,mobile,split,frame,re
       resize(undefined);
     }
   }
-  const width=Math.min(560,left-14);
+  const width=Math.min(560,space-14);
   const style:CSSProperties=side ? {
-    top:frame.style.top,left:left-width-7,width,height:frame.style.height,zIndex:frame.style.zIndex,
+    top:frame.style.top,left:freeRight>left?right+7:left-width-7,width,height:frame.style.height,zIndex:frame.style.zIndex,
   }:{flexBasis:focus?'0%':(size??layout.height)+'%'};
   if(layout.mode==='hidden') return notice?<div className="viewNotice row" role="status">
     <small>View hidden · updates on</small>

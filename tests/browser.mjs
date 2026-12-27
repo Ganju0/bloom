@@ -433,7 +433,9 @@ const service = app({
           ...(process.env.CHECK_CHARACTER ? {portrait:null}:{}),
           style: process.env.CHECK_BUBBLES ? fixture.style : { configured: false },
           live: null,
-          card: { name: 'Sakura', first_mes: 'Welcome to Bloom.' },
+          card: { name: 'Sakura', first_mes: process.env.CHECK_BLOOM_B
+            ? 'The last ferry pulls away from the dock. A single light glows in the engine room.\n\n*I slip you a weathered notebook.* Do you still have that map?'
+            : 'Welcome to Bloom.' },
         },
       ],
   directory,
@@ -619,6 +621,11 @@ const service = app({
       return Response.json({choices:[{message:{content:'The lantern sways in a loop.'},finish_reason:'stop'}]});
     if (process.env.CHECK_POPUP && body.messages?.[0].content.startsWith('You are the Bloom help assistant.'))
       return (await import('./popup-assistant.mjs')).popupReply(body, options.signal);
+    if (process.env.CHECK_BLOOM_B) {
+      if (requests.length===1 || requests.length===4) return story.response(options.signal);
+      return Response.json({ choices:[{ message:{content:requests.length===2
+        ? 'Under the stairs, by the old radio.' : 'Look for a loose board near the blue lantern.'} }] });
+    }
     if (process.env.CHECK_REGEN) {
       if (requests.length === 16) return story.response(options.signal);
       await new Promise(resolve => setTimeout(resolve, requests.length === 10 ? 700 : 95));
@@ -725,6 +732,7 @@ const browserContext = await browser.newContext({
     process.env.CHECK_SAMPLERS ||
     process.env.CHECK_RECOVERY ||
     process.env.CHECK_COMPOSER ||
+    process.env.CHECK_REPLY_DRAFTS ||
     process.env.CHECK_SUMMARY ||
     process.env.CHECK_LIMITS ||
     process.env.CHECK_CONTEXT ||
@@ -1364,7 +1372,10 @@ async function checkContextEditor() {
   assert.equal(requests.length, 2);
   await click('Dismiss');
   const rows = p.locator('.stream article');
-  const edit = () => rows.nth(1).getByRole('button', { name: 'Edit message' }).tap();
+  const edit = async (index=1) => {
+    await rows.nth(index).getByRole('button', { name: 'Message actions' }).tap();
+    await click('Edit message');
+  };
   const field = inspector.locator('textarea[name=text]');
   const leaf = core.thread(id).chat.leaf;
   await edit();
@@ -1396,15 +1407,15 @@ async function checkContextEditor() {
   await click('Restore version');
   await rows.nth(1).getByText('Tell me about baseball.', { exact: true }).waitFor();
   const opening = rows.first();
-  const counter = opening.locator('[title="Alternatives"]');
+  const counter = opening.getByRole('button',{name:/Openings ·/});
   assert.equal(await counter.count(), 0);
-  await opening.getByRole('button', { name: 'Edit message' }).tap();
+  await edit(0);
   await field.fill('Here is my revised greeting.');
   await click('Save');
   await opening.getByText('Here is my revised greeting.', { exact: true }).waitFor();
   assert.equal(await counter.count(), 0);
   assert.equal(await rows.count(), 5);
-  await rows.nth(2).getByRole('button', { name: 'Edit message' }).tap();
+  await edit(2);
   await field.fill('An edited reply.');
   await inspector.locator('textarea[name=thought]').fill('A different thought.');
   await click('Save');
@@ -1487,6 +1498,7 @@ async function checkPrompt() {
   await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
   await shot('sent');
   await click('Dismiss');
+  await p.locator('.stream').getByRole('button', {name:'Message actions'}).last().tap();
   await p.getByRole('button', { name: 'Continue', exact: true }).last().tap();
   await p.getByText('Another cup?', { exact: false }).waitFor();
   await p.getByRole('button', { name: 'Message details #3' }).tap();
@@ -1559,7 +1571,7 @@ async function checkPrompt() {
     assert.ok(await hamburger.evaluate((el) => el === document.activeElement));
     assert.equal(await chat.inputValue(), long);
   }
-  await click('Split chat');
+  await click('Side by side');
   await p.getByLabel('Second chat', { exact: true }).getByRole('button', { name: 'Chat menu' }).click();
   await inspect.click();
   await dialog.getByText('Current context').waitFor();
@@ -1613,16 +1625,15 @@ async function checkMenus() {
     await shot(width === 390 ? 'chat-menu' : 'chat-menu-' + width);
     const sizes = await menu.evaluate((el) => ({
       height: el.offsetHeight,
-      rows: [...el.querySelectorAll('button')].map((row) => row.offsetHeight),
+      available: el.closest('.interior').clientHeight,
+      rows: [...el.querySelectorAll('button, input, select')].map((row) => row.offsetHeight),
       overflow: el.scrollWidth > el.clientWidth,
     }));
     console.log('Chat menu', width, JSON.stringify(sizes));
     assert.equal(sizes.overflow, false);
-    // Keep the existing menu budget plus the one compact regeneration control.
-    const stepper = await menu.locator('.regenCount').evaluate(el => el.offsetHeight);
-    assert.ok(stepper <= (width > 820 ? 32 : 40));
-    assert.ok(sizes.height - stepper <= (width > 820 ? 286 : 335));
-    assert.ok(sizes.rows.every((h) => h >= (width > 820 ? 24 : 32)));
+    // All commands must fit in the available menu and retain touch-size targets.
+    assert.ok(sizes.height <= sizes.available);
+    assert.ok(sizes.rows.every((h) => h >= (width > 820 ? 32 : 44)));
     if (width !== 390) {
       await menu.getByRole('button', { name: 'Appearance' }).tap();
       await p.getByRole('dialog', { name: /Appearance/ }).waitFor();
@@ -1644,7 +1655,14 @@ async function checkMenus() {
   await click('Chat menu');
   await click('Switch model');
   await shot('switch');
-  await dismiss();
+  const searchModels = p.getByRole('searchbox', { name: 'Search models' });
+  await searchModels.fill('Qwen-27B');
+  await searchModels.press('ArrowDown');
+  assert.equal(await p.locator('.modelPick:focus').count(), 1);
+  await p.keyboard.press('ArrowUp');
+  assert.equal(await searchModels.evaluate(el => el === document.activeElement), true);
+  await searchModels.press('Enter');
+  await p.locator('.modelSwitcher').waitFor({ state: 'hidden' });
   await click('Chat menu');
   await click('System prompt & author’s note');
   await p.getByLabel('Author’s note', { exact: true }).fill('A lantern');
@@ -1660,18 +1678,22 @@ async function checkMenus() {
   await shot('branches');
   await p.getByPlaceholder('Search branches').fill('Alternative 75');
   await p.getByRole('button', { name: /Alternative 75/ }).click();
-  await p.locator('.alternates button').nth(1).click();
+  await p.getByRole('button', {name: /^Openings ·/}).click();
   await shot('alternatives');
-  await p.getByPlaceholder('Search alternatives').fill('Alternative 218');
-  assert.equal(await p.locator('.results:visible button').count(), 1);
+  await p.getByLabel('Search replies').fill('Alternative 218');
+  assert.equal(await p.locator('.replySheet .replyChoice').count(), 1);
   await dismiss();
   await click('Home');
   await click('Settings');
   await shot('apps-settings');
-  await click('Theme');
+  await click('Find a setting');
+  await p.getByLabel('Search settings').fill('Reduce motion');
+  await p.getByLabel('Search settings').press('Enter');
+  await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Reduce motion');
   await p.waitForTimeout(400);
   await shot('theme-settings');
-  await click('Chat defaults');
+  await p.getByRole('button', {name: 'Theme', exact: true}).press('ArrowRight');
+  await p.getByLabel('Message page size').waitFor();
   await p.waitForTimeout(350);
   await shot('chat-defaults');
   await click('Close Settings');
@@ -1695,9 +1717,11 @@ async function checkMenus() {
   assert.equal(await p.locator('.gallery .cover').count(), 1);
   await click('Favorite Traveler 125');
   await click('Open Traveler 125');
-  await p.getByPlaceholder('Message Traveler 125 · Qwen-27B…').waitFor();
-  assert.equal((await p.locator('nav.mobile').boundingBox()).height, 34);
-  assert.ok((await p.locator('.composer textarea').boundingBox()).height <= 38);
+  await p.getByPlaceholder('Message Traveler 125…').waitFor();
+  await p.getByRole('button', {name: 'Switch model · Qwen-27B'}).waitFor();
+  assert.equal((await p.locator('nav.mobile').boundingBox()).height, 58);
+  const inputHeight = (await p.locator('.composer textarea').boundingBox()).height;
+  assert.ok(inputHeight >= 44 && inputHeight <= 52);
   await click('Recents');
   await p.getByText('No open apps').waitFor();
   await click('Dismiss');
@@ -2093,7 +2117,7 @@ async function checkDefault() {
   await p.locator('.ovisPages .pageNames').waitFor();
   assert.equal(await p.locator('.window:has(.ovisPages) > header').isVisible(), false);
   const mobileOvisBar = await p.locator('.ovisPages .pageNames').boundingBox();
-  assert.equal(Math.round(mobileOvisBar.height), 40);
+  assert.equal(Math.round(mobileOvisBar.height), 45);
   await ovisTabs.filter({ hasText: 'Chats' }).click();
   await settled(2);
   await p.locator('.ovisChatRow').first().click();
@@ -2137,7 +2161,9 @@ async function checkDefault() {
   await p.getByText('My second reply.').waitFor();
   assert.equal(requests.length, 2);
   assert.equal(requests[1].messages.at(-1).content, 'A coffee, please.');
-  await p.getByRole('button', { name: 'Previous alternative' }).last().click();
+  await p.locator('.replySheet').getByText('Sakura waves.', { exact:true }).waitFor();
+  await p.keyboard.press('Escape');
+  await p.locator('.replySheet').waitFor({state:'hidden'});
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   await chat.fill('draft one');
   await click('New chat');
@@ -2157,7 +2183,7 @@ async function checkDefault() {
   assert.equal(service.core.canvas(game.id).state, '{"score":8}');
   await shot('game');
   await click('Close Counter');
-  await click('Split chat');
+  await click('Side by side');
   await p.locator('.chat').nth(1).waitFor();
   await shot('split');
   await click('Close split');
@@ -2190,7 +2216,7 @@ async function checkDefault() {
     // Let the scroll handler observe our restoration before the next resize.
     await p.locator('.streamWrap .jumpBottom').waitFor({ state: 'hidden' });
     const bar = await p.locator('nav').boundingBox();
-    assert.equal(bar.height, 34);
+    assert.equal(bar.height, await p.locator('main').evaluate(el=>el.classList.contains('phone') ? 58 : 54));
     assert.equal(bar.width, width);
     assert.ok(Math.abs(bar.y + bar.height - height) < 0.5, 'Taskbar must meet the viewport edge');
     assert.equal(await p.evaluate(() => document.documentElement.scrollWidth), width);
@@ -2315,7 +2341,8 @@ async function checkDefault() {
   await p.mouse.move(150, strip.y - 360, { steps: 4 });
   await p.mouse.up();
   await p.waitForTimeout(300);
-  assert.equal((await p.locator('.chat').boundingBox()).height, 810);
+  await p.locator('.chat.full').waitFor();
+  assert.ok(Math.abs((await p.locator('.chat').boundingBox()).height - (844-58-(844-540)*.46))<1);
   // Tapping the grip toggles cleanly between full and peek.
   await p.locator('.grip').click();
   await p.locator('.chat.peek').waitFor();
@@ -2553,7 +2580,7 @@ async function checkFeatures() {
   await click('Chat');
   await chat.waitFor();
   await p.setViewportSize({ width: 1440, height: 850 });
-  await click('Split chat');
+  await click('Side by side');
   const second = p.locator('.chat[data-pane=second]');
   await second.waitFor();
   await second.getByLabel('Chat menu').click();
@@ -2561,7 +2588,7 @@ async function checkFeatures() {
   const [before, menu] = await bounds();
   assert.ok(menu.x + menu.width <= before.x);
   await shot('docked');
-  const bar = await second.locator('header strong').boundingBox();
+  const bar = await second.locator('.bChatHead > i').boundingBox();
   await p.mouse.move(bar.x + 4, bar.y + 4);
   await p.mouse.down();
   await p.mouse.move(bar.x - 72, bar.y + 4, { steps: 4 });
@@ -2570,7 +2597,7 @@ async function checkFeatures() {
   assert.ok(after.x < before.x - 60);
   assert.equal(after.x - moved.x, before.x - menu.x);
   await click('Dismiss');
-  await second.locator('header strong').dblclick();
+  await second.locator('.bChatHead > i').dblclick();
   assert.equal((await second.boundingBox()).x, before.x);
   await second.getByLabel('New chat', { exact: true }).click();
   await p.waitForTimeout(500);
@@ -2863,7 +2890,7 @@ async function checkProviders() {
     await remote.scrollIntoViewIfNeeded();
     const box = await remote.boundingBox();
     assert.ok(
-      (width >= 768 ? box.height >= 22 && box.height <= 26 : box.height >= 30 && box.height <= 34) &&
+      (width >= 768 ? box.height >= 32 && box.height <= 40 : box.height >= 44 && box.height <= 48) &&
         box.y + box.height <= height,
     );
   }
@@ -2871,7 +2898,7 @@ async function checkProviders() {
   assert.equal(await chat.inputValue(), 'Draft on the phone');
   await tap('Chat menu');
   const modelRow = dialog.getByRole('button', { name: 'Switch model' });
-  assert.equal((await modelRow.boundingBox()).height, 32);
+  assert.equal((await modelRow.boundingBox()).height, 44);
   assert.ok(await modelRow.evaluate((el) => el.scrollWidth <= el.clientWidth));
   await tap('Samplers');
   await p.getByLabel('Temperature value').fill('0.72');
@@ -2955,11 +2982,11 @@ async function checkProviders() {
   await star('Studio').press('Enter');
   assert.match(await top.getAttribute('title'), /^Studio · studio\/chat:latest/);
   assert.equal(await star('Studio').getAttribute('aria-pressed'), 'true');
-  assert.ok((await top.boundingBox()).height <= 28);
+  assert.ok((await top.boundingBox()).height <= 40);
   await shot('provider-desktop');
   await p.keyboard.press('Escape');
   await p.setViewportSize({ width: 1920, height: 1080 });
-  await click('Split chat');
+  await click('Side by side');
   const second = p.locator('[data-pane="second"]');
   await second.locator('textarea').fill('Separate draft');
   await second.locator('.model').click();
@@ -3065,6 +3092,8 @@ try {
     await checkSamplers(p, service.core, requests, shot, waitForPage, tuningCatalog);
   else if (process.env.CHECK_RECOVERY) await checkRecovery(p, service.core, story, requests, shot);
   else if (process.env.CHECK_COMPOSER) await checkComposer(p, service.core, story, requests, shot);
+  else if (process.env.CHECK_BLOOM_B) await (await import('./bloom-b.mjs')).checkBloomB(p,service.core,story,requests,shot);
+  else if (process.env.CHECK_REPLY_DRAFTS) await (await import('./reply-drafts.mjs')).checkReplyDrafts(p,service.core,requests);
   else if (process.env.CHECK_SUMMARY) await checkSummary();
   else if (process.env.CHECK_LIMITS) await checkLimits();
   else if (process.env.CHECK_CONTEXT) await checkContextEditor();

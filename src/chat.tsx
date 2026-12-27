@@ -1,23 +1,20 @@
 import { useChatDraft, type DraftSource } from './drafts';
+import { BloomMark, PresentationPicker, modeLabels, modeIcons, type PresentationMode, type Placement } from './presentation';
 import { GpuLabel } from './system-readings';
 import { useStreamingThread, type ChatStreams } from './chat-stream';
 import { AppActivity } from './activity';
 import { ChatExtensions } from './extensions';
 import { CompactLiveView, LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
-import {
-  ComparisonReplies,
-  laneKey,
-  modelRef,
-  type CompareDraftEntry,
-  type FocusedComparison,
-} from './compare';
+import { laneKey, modelRef, type CompareDraftEntry } from './compare';
+import { indexReplies, type ReplyIndex } from './reply-paths';
+import { ReplySheet, openings, type ReplyPanel } from './replies';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
 import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
-import { alternative, totals, visibleReply } from './history';
+import { totals, visibleReply } from './history';
 import { Fragment, memo, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   api,
@@ -52,6 +49,11 @@ export { Canvas, htmlOf } from './canvas';
 
 export type Sheet = 'peek' | 'compact' | 'half' | 'full';
 export type ChatProps = {
+  layout: PresentationMode;
+  overApp?:boolean;
+  setLayout:(value:PresentationMode)=>void;
+  placement: Placement;
+  moveChat:(side:Placement)=>void;
   streams: ChatStreams;
   wallpaper: string;
   frame: import('./desktop').ChatFrame;
@@ -80,14 +82,12 @@ export type ChatProps = {
   look: Look;
   act: Action;
   mobile: boolean;
-  askOpen?: boolean;
-  onAsk?: () => void;
   openSummarySeq?: number;
   sheet: Sheet;
   setSheet: (s: Sheet) => void;
   compact?: boolean;
-  setCompact?: (next: boolean) => void;
   hideChat?: () => void;
+  onHideDialogue?: () => void;
   sheetHeight?: string | null;
   setSheetHeight?: (h: string | null) => void;
   choose: (id: string) => void;
@@ -100,6 +100,9 @@ export type ChatProps = {
   secondary?: boolean;
   toggleSplit: () => void;
   drafts: DraftSource;
+  previewReply: (turn: string | null) => void;
+  previewing?: boolean;
+  originLeaf?: string;
   attach: (value?: Blob) => void;
   setDraft: (s: string) => void;
   swapStrip?: {
@@ -158,21 +161,6 @@ function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; clo
       <button className="primary">{mode === 'correct' ? 'Apply correction' : 'Generate'}</button>
     </form>
   );
-}
-// Keep card order for greetings, then include edited openings and explicit forks.
-function openings(card: Room['card'], siblings: Turn[]) {
-  const choices = new Map<string, Turn | { content: string; greeting: number }>();
-  [card.first_mes, ...(card.alternate_greetings || [])].forEach((content, greeting) => {
-    if (content && !choices.has(content)) choices.set(content, { content, greeting });
-  });
-  const extra: Turn[] = [];
-  for (const t of siblings) {
-    const source = t.greetingSource ?? t.content;
-    const match = choices.get(source);
-    if (match && 'greeting' in match) choices.set(source, t);
-    else extra.push(t);
-  }
-  return [...choices.values(), ...extra];
 }
 
 type MessageVersion = Pick<Turn, 'id' | 'content' | 'thought'> & { at: number };
@@ -401,7 +389,8 @@ function Message({
   latest,
   p,
   records,
-  siblings,
+  replies,
+  openReplies,
   comparison,
 }: {
   comparison?: ComparisonEdit;
@@ -410,7 +399,8 @@ function Message({
   latest: boolean;
   p: ChatProps;
   records: Map<string, Run[]>;
-  siblings: Turn[];
+  replies: ReplyIndex;
+  openReplies: (panel: ReplyPanel) => void;
 }) {
   const { room, thread, act, job, send } = p;
   const { chat } = thread;
@@ -423,19 +413,21 @@ function Message({
       : undefined;
   const author = user ? chat.persona : turn.speakerName || turnMember?.name || room.card.name;
 
-  const choices = opening ? openings(room.card, siblings) : siblings;
-  const n = choices.length;
-  const position = choices.indexOf(turn);
+  const parent = user ? turn.id : turn.parent;
+  const siblings = replies.replies.get(parent) || [];
+  const count = !parent ? openings(room.card, siblings).length : siblings.length;
+  const group = parent ? replies.groups.get(parent) : undefined;
+  const staged = parent && replies.pending.get(parent)?.some(item => item.staged);
+  const busy = job?.status === 'running';
+  const displayModel = replies.candidates.get(turn.id)?.name || runs.at(-1)?.reported || turn.model;
   const [panel, show] = useState('');
   const [copied, copy] = useState(false);
   const change = (type: string, data = {}) =>
     act(type, { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, turn: turn.id, ...data });
-  const select = (i: number) => {
-    const choice = choices[(i + n) % n];
+  const regenerate = async () => {
     show('');
-    if (choice === turn) return;
-    if ('greeting' in choice) void change('greeting', { index: choice.greeting });
-    else void change('select', { turn: choice.id, follow: true });
+    if (await send(user ? 'retry' : 'regen', turn.id) && !user && !comparison)
+      openReplies({ parent, newest: true });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
   const html = useMemo(() => !user && !pending ? htmlProposal(turn.content) : undefined,
@@ -461,55 +453,55 @@ function Message({
       .replace(/{{user}}/gi, () => chat.persona);
     return text && <div className="prose">{prose(text)}</div>;
   }, [user, turn.content, author, chat.persona]);
-  const actions = (
-    <div className="actions">
-      <Btn label="Edit message" icon="Pencil" run={() => show('Edit message')} />
-      <Btn
-        label="Copy message"
-        icon={copied ? 'Check' : 'Copy'}
-        run={async () => {
-          try {
-            await navigator.clipboard.writeText(turn.content);
-            copy(true);
-            setTimeout(() => copy(false), 1300);
-          } catch {
-            show('Edit message');
-          }
-        }}
-      />
-      <Btn label="Branch from here" icon="GitBranch" run={() => change('branch')} />
-      {!user && !recovery && (
-        <Btn label="Continue" icon="Play" run={() => send('continue', turn.id)} />
-      )}
-      {!opening && (!user || (turn.id === chat.leaf && !recovery)) && (
-        <Btn
-          label={user ? 'Retry' : 'Regenerate'}
-          icon="RotateCcw"
-          hint={!user && p.regens > 1 ? 'Add ' + p.regens + ' replies from this model' : undefined}
-          disabled={job?.status === 'running'}
-          run={() => send(user ? 'retry' : 'regen', turn.id)}
-        >{!user && p.regens > 1 && <span className="regenBadge">+{p.regens}</span>}</Btn>
-      )}
-      {!user && !opening && (
-        <Btn label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />
-      )}
-      {!user && !opening && !comparison && (
-        <Btn
-          label="Compare with another model"
-          icon="Columns2"
-          disabled={job?.status === 'running'}
-          run={() => p.open('compareTurn:' + turn.id)}
-        />
-      )}
-      {!opening && (
-        <Btn
-          label="Delete message"
-          icon="Trash2"
-          run={() => {
-            if (confirm('Delete this message?')) void change('remove');
-          }}
-        />
-      )}
+  const canRegenerate = !opening && (!user || (turn.id === chat.leaf && !recovery));
+  const retryLabel = user ? 'Retry' : 'Regenerate';
+  const quickRegen = canRegenerate && (latest || p.layout === 'studio' || comparison);
+  const showChoices = !comparison && (!user || latest) && (count > 1 || !!group);
+  const compareLabel = !parent ? 'Openings · ' + count : count > 1 ? 'Compare ' + count + ' replies'
+    : staged ? 'Start comparison' : 'Compare replies';
+  const moreButton = <Btn label="Message actions" icon="Ellipsis" cls="replyMore" run={() => show('Message actions')} />;
+  const actions = (showChoices || quickRegen) && (
+    <div className="replyTools">
+      {showChoices && <Btn label={compareLabel} icon="Columns2" cls="replyCompare"
+        run={() => openReplies({ parent, newest: !!staged })}>{compareLabel}</Btn>}
+      {quickRegen && <Btn label={retryLabel} icon="RotateCcw" disabled={busy}
+        hint={!user && p.regens > 1 ? 'Add ' + p.regens + ' replies from this model' : undefined}
+        run={regenerate}>
+        <span>{retryLabel}</span>{!user && p.regens > 1 && <b>+{p.regens}</b>}
+      </Btn>}
+      {moreButton}
+    </div>
+  );
+  const more = panel === 'Message actions' && (
+    <div className="messageMenu">
+      <LinkRow icon="ScrollText" label="Message details" run={() => show('Message details')} />
+      {p.previewing && turn.id === chat.leaf && !comparison &&
+        <Btn label="Use reply" icon="Check" disabled={busy} run={async () => {
+          if (await change('select')) show('');
+        }}>Use reply</Btn>}
+      {!p.previewing && <LinkRow icon="Pencil" label="Edit message" run={() => show('Edit message')} />}
+      <LinkRow icon={copied ? 'Check' : 'Copy'} label={copied ? 'Copied' : 'Copy message'} run={async () => {
+        try {
+          await navigator.clipboard.writeText(turn.content);
+          copy(true);
+          setTimeout(() => copy(false), 1300);
+        } catch { show('Edit message'); }
+      }} />
+      {!user && !opening && !comparison && <LinkRow icon="Columns2" label="Compare with another model"
+        run={() => { show(''); p.open(group ? 'compare:' + group.id : 'compareTurn:' + turn.id); }} />}
+      {!quickRegen && canRegenerate &&
+        <Btn icon="RotateCcw" label={retryLabel} run={regenerate} disabled={busy}>{retryLabel}</Btn>}
+      {!p.previewing && !user && !opening &&
+        <LinkRow label="Guide or correct" icon="WandSparkles" run={() => show('Guide or correct')} />}
+      {!p.previewing && !user && !recovery && <Btn icon="Play" label="Continue" disabled={busy}
+        run={() => { show(''); void send('continue', turn.id); }}>Continue reply</Btn>}
+      {!comparison && !user && turn.id !== chat.leaf && <Btn icon="ArrowUpRight" label="Reply from here"
+        disabled={busy} run={() => { show(''); p.previewReply(turn.id); }}>Reply from here</Btn>}
+      {!p.previewing && <Btn icon="GitBranch" label="Branch from here" disabled={busy}
+        run={() => { show(''); void change('branch'); }}>Branch from here</Btn>}
+      {!p.previewing && !opening && <Btn icon="Trash2" label="Delete message" cls="danger" disabled={busy} run={() => {
+        if (confirm('Delete this message?')) { show(''); void change('remove'); }
+      }}>Delete message</Btn>}
     </div>
   );
   const mobileCards = p.mobile && p.look.cards;
@@ -552,25 +544,6 @@ function Message({
       )}
     </button>
   );
-  const alternates = !user && n > 1 && !runs.some((r) => r.settings?.comparison) && (
-    <div className="alternates" data-multiple={n > 1 || undefined}>
-      <Btn
-        label="Previous alternative"
-        icon="ChevronLeft"
-        disabled={n < 2}
-        run={() => select(position - 1)}
-      />
-      <button title="Alternatives" onClick={() => show('Alternatives')}>
-        {position + 1}/{n}
-      </button>
-      <Btn
-        label="Next alternative"
-        disabled={n < 2}
-        icon="ChevronRight"
-        run={() => select(position + 1)}
-      />
-    </div>
-  );
   return (
     <article
       className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}
@@ -587,10 +560,10 @@ function Message({
               <i />
             </>
           )}
-          {alternates}
+          {!user && displayModel && <small className="replyModel" title={displayModel}>{displayModel}</small>}
+          {!pending && !actions && moreButton}
         </div>
         {annotation && <small className="messageChange">{annotation}</small>}
-        {!p.mobile && p.look.cards && !pending && actions}
         {thought && (
           <details className="thinkingBlock">
             <summary>Thinking · ~{Math.ceil(thought.length / 3)} tokens</summary>
@@ -734,56 +707,19 @@ function Message({
             </button>
           </div>
         )}
-        {(p.mobile || !p.look.cards) && !pending && actions}
+        {(!pending || showChoices) && actions}
       </div>
       {panel && (
         <Pop
           owner={p.owner}
           title={panel === 'Message details' ? panel + ' #' + (index + 1) : panel}
-          focusOnOpen={panel === 'Message details'}
+          focusOnOpen={panel === 'Message details' || panel === 'Message actions'}
           close={() => show('')}
         >
-          {panel === 'Edit message' ? (
+          {more || (panel === 'Edit message' ? (
             <MessageEditor comparison={comparison} turn={turn} chat={chat} act={act} close={() => show('')} />
           ) : panel === 'Guide or correct' ? (
             <Guide send={send} turn={turn} close={() => show('')} />
-          ) : panel === 'Alternatives' ? (
-            <FindList
-              items={choices.map((t) => ({
-                ...alternative('bodyDeferred' in t && t.bodyDeferred ? (t.preview || '') : t.content, 'id' in t ? records.get(t.id) : undefined),
-                label: 'id' in t ? thread.labels?.[t.id] : undefined,
-              }))}
-              search="Search alternatives"
-              current={{ index: position, number: position + 1 }}
-              extract={({ text, model, label }, i) =>
-                i + 1 + ' ' + text + ' ' + model + ' ' + (label?.name || '')
-              }
-              row={({ text, model, rate, label }, i) => (
-                <button
-                  key={i}
-                  className="settingRow"
-                  aria-pressed={position === i}
-                  onClick={() => select(i)}
-                >
-                  <span className="alternative">
-                    {position === i && <Icon name="Check" size={14} />}
-                    {label && (
-                      <strong>
-                        {label.starred ? '★ ' : ''}
-                        {label.name}{' '}
-                      </strong>
-                    )}
-                    {i + 1}. {text.slice(0, 180)}
-                    {model && (
-                      <small>
-                        <span title={model}>{model}</span>
-                        {rate}
-                      </small>
-                    )}
-                  </span>
-                </button>
-              )}
-            />
           ) : (
             <>
               {runs.length ? (
@@ -800,7 +736,7 @@ function Message({
                 </details>
               )}
             </>
-          )}
+          ))}
         </Pop>
       )}
     </article>
@@ -846,7 +782,7 @@ export function ChatPane(props: ChatProps) {
   const streamed = useStreamingThread(props.streams, base);
   const p = streamed === base ? props : {...props, thread: streamed};
   const { room, thread, model, job, act, open, secondary, mobile, setDraft } = p;
-  const localDraft = useChatDraft(p.drafts, base.chat.id);
+  const localDraft = useChatDraft(p.drafts, base.chat.id, base.chat.leaf);
   const draft = localDraft?.text ?? '';
   const image = localDraft?.image;
   const viewLayout=useViewLayout(thread.chat.id,mobile);
@@ -888,26 +824,55 @@ export function ChatPane(props: ChatProps) {
     return () => { cancelled = true; };
   }, [basePath, start]);
   const prepend = useRef<number | null>(null);
-  const families = useMemo(() => {
-    const groups = new Map<string | null, Turn[]>();
-    for (const t of base.turns) {
-      const group = groups.get(t.parent);
-      if (group) group.push(t);
-      else groups.set(t.parent, [t]);
-    }
-    return groups;
-  }, [base.turns]);
-  const recent = path.at(-1);
-  const compact = !!p.compact && !secondary;
-  const compactReplyText = useMemo(() => {
-    for (let i = path.length - 1; i >= 0; i--) {
-      if (path[i].role === 'assistant') {
-        const text = visibleReply(path[i].content);
-        if (text) return text;
+  const originLeaf = p.originLeaf || base.chat.leaf;
+  const replies = useMemo(() => indexReplies(base, originLeaf), [base, originLeaf]);
+  const [replyPanel, setReplyPanel] = useState<ReplyPanel>();
+  // Regeneration can be accepted after a tab or branch switch.
+  const activeLeaf = useRef(base.chat.leaf);
+  activeLeaf.current = base.chat.leaf;
+  const openReplies = useMemo(() => (panel: ReplyPanel) => {
+    if (base.chat.leaf === activeLeaf.current) setReplyPanel(panel);
+  }, [base.chat.leaf]);
+  const branchCount = replies.endings.length;
+  const openBranches = () => setReplyPanel(prev => prev && 'branches' in prev ? undefined : { branches: true });
+  const tail = basePath.at(-1);
+  const lastParent = tail?.role === 'assistant' ? tail.parent : tail?.id;
+  const latestReplyCount = lastParent ? replies.replies.get(lastParent)?.length || 0 : 0;
+  const openLatestReplies = () => setReplyPanel({ parent: lastParent ?? null });
+  const previousGroups = useRef(replies.groups);
+  useEffect(() => {
+    const old = previousGroups.current;
+    previousGroups.current = replies.groups;
+    if (!base.comparisons?.length) return;
+    // A staged model has no reply yet. Expose Start immediately after adding it.
+    for (const group of base.comparisons) {
+      const before = old.get(group.parent)?.candidates.length || 0;
+      if (group.candidates.length > before && group.candidates.at(-1)?.staged &&
+          basePath.some(t => t.id === group.parent)) {
+        setReplyPanel({ parent: group.parent, newest: true });
+        break;
       }
     }
-    return '';
-  }, [path]);
+  }, [basePath, replies.groups, base.comparisons]);
+  useEffect(() => { setReplyPanel(undefined); }, [base.chat.id, base.chat.leaf]);
+  const recent = path.at(-1);
+  const compact = !!p.compact && !secondary;
+  const dialogue = useMemo(() => {
+    if (!compact) return;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const turn = path[i];
+      if (turn.role !== 'assistant') continue;
+      const writing = job?.status==='running' && job.target===turn.id;
+      const text = visibleReply(turn.content);
+      if (text || writing) return { text, turn };
+      const canvas = htmlProposal(turn.content);
+      if (canvas) return { text:canvas.title || 'Canvas', turn };
+    }
+  }, [compact, path, job?.target, job?.status]);
+  const dialogueName = dialogue?.turn.speakerName ||
+    room.group?.members.find(m=>m.id===dialogue?.turn.speakerId)?.name || room.card.name;
+  const compactReplyText = dialogue?.text.replace(/{{char}}/gi, () => dialogueName)
+    .replace(/{{user}}/gi, () => thread.chat.persona);
   const guideable = recent?.role === 'assistant' && recent.parent;
 
   const chatPanel = useRef<HTMLElement>(null);
@@ -1015,6 +980,7 @@ export function ChatPane(props: ChatProps) {
   };
   const [sending, wait] = useState(false);
   const file = useRef<HTMLInputElement>(null);
+  const pickingFor = useRef<ChatProps['attach'] | undefined>(undefined);
   const [imageError, reportImage] = useState('');
   const [imageURL, previewImage] = useState('');
   useLayoutEffect(() => {
@@ -1026,7 +992,7 @@ export function ChatPane(props: ChatProps) {
     previewImage(url);
     return () => URL.revokeObjectURL(url);
   }, [image]);
-  const attach = (image: File) => {
+  const attach = (image: File, target = p.attach) => {
     if (
       !['image/png', 'image/webp', 'image/jpeg'].includes(image.type) ||
       image.size > 8 * 1024 * 1024
@@ -1034,7 +1000,7 @@ export function ChatPane(props: ChatProps) {
       reportImage('Choose a PNG, JPEG or WebP image up to 8 MB.');
       return;
     }
-    p.attach(image);
+    target(image);
     reportImage('');
   };
   const running = job?.status === 'running';
@@ -1306,17 +1272,16 @@ export function ChatPane(props: ChatProps) {
   const preview = thread.summaryPreview;
   const summaryOpen = menu === 'Summarize first half' || menu === 'Branch summaries';
   const branchLabel = thread.labels?.[thread.chat.leaf];
+  const branchTitle = branchLabel?.name || (branchCount > 1 && !p.previewing
+    ? replies.endings.find(e=>e.turn.id===originLeaf)?.prompt?.content.trim().slice(0,80)
+    : '');
+
   const summaryLabel = preview ? 'Review summary' : 'Summarize first half';
   const startSummary = () => setMenu('Summarize first half');
   useEffect(() => {
     if (p.openSummarySeq) setMenu('Summarize first half');
   }, [p.openSummarySeq]);
-  const runById = useMemo(() => new Map((thread.runs || []).map(r => [r.id, r])), [thread.runs]);
-  const tests = useMemo(() => new Map((thread.comparisons || []).map(g => [g.parent, g])), [thread.comparisons]);
-  const turnById = useMemo(() => new Map(tests.size ? thread.turns.map(t => [t.id, t] as const) : []),
-    [tests, thread.turns]);
-  // A comparison reply is rendered by its parent. Keep the pair together.
-  const first = start && tests.has(path[start - 1]?.id) ? start - 1 : start;
+  const first = start;
   const tooLarge = !p.models && budget?.warning === 'over';
   const stopLabel =
     job?.mode === 'view' ? 'Stop view update' : job?.mode === 'compare' ? 'Stop comparison' : job?.mode === 'summary'
@@ -1324,24 +1289,10 @@ export function ChatPane(props: ChatProps) {
       : job?.mode === 'title'
         ? 'Stop title suggestion'
         : 'Stop reply';
-  const focusedComp = useRef<FocusedComparison | null>(null);
   const submit = async () => {
     if ((!draft.trim() && !image) || sending || running || tooLarge) return;
     wait(true);
     try {
-      const latestGroup =
-        tests.get(path.at(-1)?.id || '') ||
-        (path.length >= 2 ? tests.get(path.at(-2)?.id || '') : undefined);
-      const focused =
-        latestGroup && focusedComp.current?.comparison === latestGroup.id
-          ? focusedComp.current
-          : null;
-      const keep =
-        focused?.turn && focused.turn !== thread.chat.leaf
-          ? { comparison: focused.comparison, turn: focused.turn }
-          : undefined;
-      const focusedRef = focused?.item ? modelRef(focused.item) : '';
-      if (keep && focusedRef) p.useModel(focusedRef);
       if (p.models) {
         await p.testModels(p.models.map((choiceId) => ({ choiceId })), undefined, 1, activeSpeaker?.id);
       } else {
@@ -1349,8 +1300,8 @@ export function ChatPane(props: ChatProps) {
           'send',
           undefined,
           draft.trim() ? draft : 'Describe this image.',
-          keep && focusedRef ? focusedRef : undefined,
-          keep,
+          undefined,
+          undefined,
           room.group ? activeSpeaker?.id : undefined,
         );
       }
@@ -1404,7 +1355,7 @@ export function ChatPane(props: ChatProps) {
   );
   const gripPointer = useRef(false);
   const drag = (e: React.PointerEvent) => {
-    if ((e.target as Element).closest('button')) return;
+    if (p.sheet !== 'peek' && (e.target as Element).closest('button')) return;
     gripPointer.current = true;
     const el = e.currentTarget.parentElement!;
     const start = el.offsetHeight,
@@ -1425,7 +1376,7 @@ export function ChatPane(props: ChatProps) {
       const dy = from - ev.clientY;
       if (!started && Math.abs(dy) < 4) return;
       begin();
-      const targetHeight = Math.min(available, Math.max(24, start + dy));
+      const targetHeight = Math.min(available, Math.max(44, start + dy));
       pendingY = Math.round(available - targetHeight);
       if (!raf) {
         raf = requestAnimationFrame(() => {
@@ -1473,6 +1424,9 @@ export function ChatPane(props: ChatProps) {
   return (
     <section
       data-pane={p.owner}
+      data-layout={p.layout}
+      data-preview={p.previewing || undefined}
+      data-app-active={p.overApp || undefined}
       data-compact={compact ? 'true' : undefined}
       style={
         compact
@@ -1488,172 +1442,83 @@ export function ChatPane(props: ChatProps) {
       className={'chat ' + (mobile ? p.sheet : '') + (compact ? ' compact' : '')}
       aria-label={secondary ? 'Second chat' : 'Chat'}
     >
-      {compact ? (
-        <header className="compactHead" data-loading={swapLoading ? 'true' : undefined}>
-          <span
-            className={
-              'dot ' +
-              (swapError
-                ? 'error'
-                : swapLoading
-                  ? 'loading'
-                  : running
-                    ? 'live'
-                    : swapReady
-                      ? 'ready'
-                      : '')
-            }
-          />
-          <strong>{room.card.name}</strong>
-          <i />
-          <Btn icon="Maximize2" label="Full chat" run={() => p.setCompact?.(false)} />
-          <Btn icon="Ellipsis" label="Chat menu" run={() => setMenu('Chat')} />
-          <Btn icon="X" label="Hide chat" run={() => p.hideChat?.()} />
-        </header>
-      ) : mobile ? (
-        <header
-          className="grip"
-          data-loading={swapLoading ? 'true' : undefined}
-          onPointerDown={drag}
-          onClick={(e) => {
-            if (gripPointer.current) {
-              gripPointer.current = false;
-              return;
-            }
-            if ((e.target as Element).closest('button')) return;
-            p.setSheetHeight?.(null);
-            p.setSheet(p.sheet === 'peek' ? 'full' : 'peek');
-          }}
-        >
-          <span
-            className={
-              'dot ' +
-              (swapError
-                ? 'error'
-                : swapLoading
-                  ? 'loading'
-                  : running
-                    ? 'live'
-                    : swapReady
-                      ? 'ready'
-                      : '')
-            }
-          />
-          <strong>{room.card.name}</strong>
-          <b />
-          <i />
-          {swapLoading ? (
-            <button
-              type="button"
-              className="gripStatus loading"
-              title="Open llama-swap logs"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => p.swapStrip?.onLogs()}
-            >
-              {swapLoading.stopping ? 'Unloading ' : 'Loading '}
-              {swapLoading.model} · {swapElapsed}
-            </button>
-          ) : swapError ? (
-            <button
-              type="button"
-              className="gripStatus error"
-              title={swapError.message}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => p.swapStrip?.onLogs()}
-            >
-              Load failed
-            </button>
-          ) : (
-            tokenEstimate
-          )}
-          {p.setCompact && p.sheet !== 'peek' && (
-            <button
-              type="button"
-              className="gripCompact"
-              aria-label="Compact chat"
-              title="Compact chat"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={() => p.setCompact?.(true)}
-            >
-              <Icon name="Minimize2" size={13} />
-            </button>
-          )}
-          {p.onAsk && (
-            <button
-              type="button"
-              className="popupAssistantTrigger gripAsk"
-              aria-label="Ask assistant (Alt+K)"
-              aria-expanded={!!p.askOpen}
-              title="Ask assistant (Alt+K)"
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={p.onAsk}
-            >
-              <Icon name="Sparkles" size={13} />
-            </button>
-          )}
-        </header>
-      ) : (
-        <header
-          data-loading={swapLoading ? 'true' : undefined}
-          title="Drag to move · Double-click to dock"
-          onPointerDown={(e) => p.frame.drag(e)}
-          onDoubleClick={(e) => {
-            if (!(e.target as Element).closest('button')) p.frame.reset();
-          }}
-        >
-          <Btn icon="PanelLeft" label="Recent chats" run={() => setMenu('Recent chats')} />
-          <strong>{room.card.name}</strong>
-          <button
-            className={'model' + (swapLoading ? ' loading' : swapError ? ' error' : swapReady ? ' ready' : '')}
-            title={swapLoading ? 'Open llama-swap logs' : swapError ? swapError.message : modelLabel}
-            onClick={() => (swapLoading || swapError ? p.swapStrip?.onLogs() : open(modelAction))}
-          >
-            {(swapLoading || swapError || swapReady) && (
-              <span
-                className={
-                  'modelTopDot ' + (swapError ? 'error' : swapLoading ? 'loading' : 'ready')
-                }
-                aria-hidden="true"
-              />
-            )}
-            <span>
-              {swapLoading
-                ? (swapLoading.stopping ? 'Unloading ' : 'Loading ') + swapLoading.model + ' · ' + swapElapsed
-                : swapError
-                  ? 'Load failed · ' + modelLabel
-                  : modelLabel}
-            </span>
-          </button>
-          <i />
-          {tokenEstimate}
-          {!secondary && p.setCompact && (
-            <Btn icon="Minimize2" label="Compact chat" run={() => p.setCompact?.(true)} />
-          )}
-          <Btn
-            icon={secondary ? 'X' : 'Columns2'}
-            label={secondary ? 'Close split' : 'Split chat'}
-            active={p.split}
-            run={p.toggleSplit}
-          />
-        </header>
-      )}
+      <header
+        className={compact ? 'compactHead bChatHead' : mobile ? 'grip bChatHead' : 'bChatHead'}
+        data-loading={swapLoading ? 'true' : undefined}
+        onPointerDown={compact ? undefined : mobile ? drag : (e) => p.frame.drag(e)}
+        title={mobile || compact ? undefined : 'Drag to move · Double-click to dock'}
+        onDoubleClick={e=>{if(!mobile&&!compact&&!(e.target as Element).closest('button'))p.frame.reset()}}
+        onClick={e=>{
+          if(!mobile||compact)return;
+          if(gripPointer.current){gripPointer.current=false;return}
+          if ((e.target as Element).closest('button')) return;
+          p.setSheetHeight?.(null);p.setSheet(p.sheet==='peek'?'full':'peek');
+        }}
+      >
+        {mobile && !compact && <b className="bGrip" aria-hidden="true"/>}
+        <button className="bWho" aria-label={mobile&&p.sheet==='peek'?'Open chat':'Recent chats'}
+          title={room.card.name} onClick={()=>{
+            if(mobile&&p.sheet==='peek'){if(!gripPointer.current)p.setSheet('full');return}
+            p.closePopup();setMenu('Recent chats')
+          }}>
+          <BloomMark/><strong>{compact ? dialogueName : room.card.name}</strong>
+        </button>
+        <i/>
+        {mobile && p.sheet==='peek' ?
+          <button className="bPeekTitle" onClick={()=>{if(!gripPointer.current)p.setSheet('full')}}><span>{running?'Generating…':thread.chat.title}</span><Icon name="ChevronDown"/></button>
+        : branchCount>1 && <button type="button" className="bBranches" title="Branches" aria-label={'Branches · '+branchCount}
+          onClick={()=>{p.closePopup();closeMenu();openBranches()}}>
+            <Icon name="GitBranch"/><span>Branches</span> {branchCount}
+          </button>}
+        {p.chatTheme && !p.chatTheme.active && !compact && (!mobile || p.sheet!=='peek') &&
+          <Btn label="Resume saved appearance" hint="Restore chat theme" icon="Palette" cls="restoreB" run={()=>p.chatTheme?.toggle()}/>}
+        {p.onHideDialogue && <span className="sceneChatName">{thread.chat.title}</span>}
+        {p.onHideDialogue ? <Btn label="Hide dialogue" icon="X" run={p.onHideDialogue}/> :
+        <button className="bMode" aria-label="Chat layout" title="Chat layout" aria-expanded={menu==='Chat layout'}
+          onClick={()=>{p.closePopup();setMenu(menu==='Chat layout'?'':'Chat layout')}}>
+          <Icon name={modeIcons[p.layout]}/><span>{modeLabels[p.layout]}</span><Icon name="ChevronDown" size={14}/>
+        </button>}
+        {secondary&&<Btn label="Close split" icon="X" run={p.toggleSplit}/>}
+        {compact&&!p.onHideDialogue&&<Btn label="Full chat" icon="Maximize2" run={()=>p.setLayout('chat')}/>}
+        {!secondary&&!mobile&&!compact&&<Btn label="Hide chat" icon="Minus" run={p.hideChat}/>}
+      </header>
       {!mobile && !compact && (
         <>
-          <div className="chatEdge left" onPointerDown={(e) => p.frame.drag(e, 'left')} />
-          <div className="chatEdge corner" onPointerDown={(e) => p.frame.drag(e, 'corner')} />
+          <div className="chatEdge left" data-dock-side={p.frame.dockSize?.side}
+            {...(p.frame.dockSize && {
+              role:'separator', tabIndex:0, 'aria-label':'Chat width', 'aria-orientation':'vertical' as const,
+              'aria-valuenow':p.frame.dockSize.width, 'aria-valuemin':326, 'aria-valuemax':p.frame.dockSize.max,
+              onKeyDown:(event:React.KeyboardEvent)=>{
+                if (!['ArrowLeft','ArrowRight'].includes(event.key)) return;
+                event.preventDefault();
+                p.frame.dockSize?.adjust(event.key==='ArrowLeft'?-20:20);
+              },
+            })}
+            onPointerDown={(e) => p.frame.drag(e, 'left')} />
+          {!p.frame.dockSize && <div className="chatEdge corner" onPointerDown={(e) => p.frame.drag(e, 'corner')} />}
         </>
       )}
-      {!compact && (!mobile || p.tabs.length > 1) && (
+      {!compact && (
         <div className="tabs">
           {p.tabs.map((id) => (
             <div className="tab" key={id} data-active={id === thread.chat.id}>
               <button onClick={() => p.choose(id)}>{p.chats.find((c) => c.id === id)?.title}</button>
-              {p.tabs.length > 1 && (
+              {p.tabs.length > 1 && id===thread.chat.id && (
                 <Btn label="Close tab" icon="X" size={11} run={() => p.closeTab(id)} />
               )}
             </div>
           ))}
           <Btn label="New chat" icon="Plus" size={13} run={() => act('new', { room: room.id })} />
+        </div>
+      )}
+      {p.layout==='studio' && !compact && (
+        <div className="bStudio" role="toolbar" aria-label="Model studio">
+          <button type="button" onClick={()=>go('lineup')}><Icon name="Columns2"/>Compare models</button>
+          <button type="button" onClick={()=>go('quick')}><Icon name="SlidersHorizontal"/>Samplers</button>
+          <button type="button" onClick={()=>setMenu('Prompt inspector')}><Icon name="ScrollText"/>Prompt</button>
+          {latestReplyCount>0&&<button onClick={openLatestReplies}><Icon name="Layers"/>Replies · {latestReplyCount}</button>}
+          <button type="button" onClick={()=>setMenu('Regenerations')}><Icon name="RotateCcw"/>Regens · {p.regens}</button>
+          <button type="button" onClick={()=>setMenu('Activity')}><Icon name="Activity"/>Activity</button>
         </div>
       )}
       {compact ? (
@@ -1727,85 +1592,18 @@ export function ChatPane(props: ChatProps) {
           )}
           {path.slice(first).map((turn, offset) => {
             const index = first + offset;
-            const group = tests.get(turn.id);
-            const previous = turn.parent && tests.get(turn.parent);
-            const belongs =
-              previous &&
-              previous.candidates.some(
-                (c) =>
-                  c.turn === turn.id || (c.job && runById.get(c.job)?.target === turn.id),
-              );
-            const isLatestComparison = index >= path.length - 2;
             const updating = thread !== base && index === path.length - 1;
-            const siblings = families.get(turn.parent)!;
             return (
             <Fragment key={turn.id}>
-              {!belongs && <ChatMessage
+              <ChatMessage
                 records={records}
-                siblings={updating ? siblings.map(t => t.id === turn.id ? turn : t) : siblings}
+                replies={replies}
+                openReplies={openReplies}
                 turn={turn}
                 index={index}
                 latest={index === path.length - 1}
                 p={updating ? p : props}
-              />}
-              {group && <ComparisonReplies
-                key={group.id} owner={p.owner}
-                group={group} thread={thread} runs={runById} turns={turnById}
-                selected={path[index+1]?.id}
-                latest={isLatestComparison}
-                busy={running}
-                add={() => open('compare:' + group.id)}
-                tweak={(item) => p.tweakComparison?.(group, item)}
-                saveSetup={p.saveComparisonSetup}
-                onFocus={(focused) => {
-                  if (isLatestComparison) focusedComp.current = focused;
-                }}
-                regens={p.regens}
-                retry={(items, count) =>
-                  void p.testModels(
-                    items.map((item) => ({
-                      choiceId: modelRef(item),
-                      tuning: item.tuning as import('./api').Tuning | undefined,
-                      label: item.name,
-                      variant: item.variant, extension: item.extension,
-                    })),
-                    group,
-                    count,
-                  )
-                }
-                keep={async ({ item, run, turn: replyTurn }) => {
-                  if (await act('keepComparison', {
-                    chat: thread.chat.id, leaf: thread.chat.leaf, contextId: thread.chat.contextId,
-                    comparison: group.id, job: run?.id, turn: replyTurn?.id, revisit: true,
-                  })) {
-                    const ref = modelRef(item);
-                    if (ref) p.useModel(ref);
-                  }
-                }}
-                message={(reply, item) => (
-                  <Message
-                    key={reply.id}
-                    records={records} siblings={[reply]} turn={reply}
-                    index={index + 1} latest={index >= path.length - 2}
-                    comparison={{ comparison: group.id, candidate: item.job || laneKey(item), siblingRevision: reply.revision ?? null }}
-                    p={{ ...p,
-                      send: (mode, target, text) => mode === 'regen'
-                        ? p.testModels(
-                            [
-                              {
-                                choiceId: modelRef(item),
-                                tuning: item.tuning as import('./api').Tuning | undefined,
-                                label: item.name,
-                                variant: item.variant, extension: item.extension,
-                              },
-                            ],
-                            group,
-                          )
-                        : p.send(mode, target, text, modelRef(item) || undefined),
-                    }}
-                  />
-                )}
-              />}
+              />
               {turn.id === divider && (
                 <button className="summaryDivider" onClick={() => setMenu('Branch summaries')}>
                   {covered.size} {covered.size === 1 ? 'message' : 'messages'} summarized · View
@@ -1907,6 +1705,7 @@ export function ChatPane(props: ChatProps) {
         </div>
       ) : (
         job?.mode !== 'compare' && job?.error &&
+        !(job.mode === 'regen' && replyPanel && 'newest' in replyPanel && replyPanel.newest) &&
         !(summaryOpen && job.mode === 'summary') &&
         !(
           job.status === 'interrupted' &&
@@ -1930,7 +1729,8 @@ export function ChatPane(props: ChatProps) {
         ref={file}
         onChange={(e) => {
           const picked = e.target.files?.[0];
-          if (picked) attach(picked);
+          if (picked) attach(picked, pickingFor.current);
+          pickingFor.current = undefined;
           e.target.value = '';
         }}
       />
@@ -2025,6 +1825,10 @@ export function ChatPane(props: ChatProps) {
           </button>
         </div>
       )}
+      {p.previewing && <div className="bPreview">
+        <button type="button" onClick={()=>p.previewReply(null)}><Icon name="ArrowLeft"/>Return to branch</button>
+        <span>Preview · Send to continue here</span>
+      </div>}
       <div className="composer">
         <Btn
           label="Chat menu"
@@ -2039,7 +1843,11 @@ export function ChatPane(props: ChatProps) {
           label="Attach image"
           icon="Plus"
           size={18}
-          run={() => file.current?.click()}
+          run={() => {
+            // A device sync can change the selected reply while the OS picker is open.
+            pickingFor.current = p.attach;
+            file.current?.click();
+          }}
         />
         <textarea
           ref={input}
@@ -2052,11 +1860,8 @@ export function ChatPane(props: ChatProps) {
             }
           }}
           rows={1}
-          placeholder={
-            p.models ? 'Message ' + room.card.name + '…' : mobile && model
-              ? 'Message ' + room.card.name + ' · ' + model + '…'
-              : 'Message ' + room.card.name + '…'
-          }
+          placeholder={'Message ' + room.card.name + '…'}
+          aria-label={'Message '+room.card.name}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -2079,14 +1884,46 @@ export function ChatPane(props: ChatProps) {
           </button>
         ) : (
           <button
-            className="primary"
+            className="primary bSend"
+            aria-label={p.models ? 'Send to ' + p.models.length : 'Send'}
+            title={p.models ? 'Send to ' + p.models.length+' models' : 'Send'}
             disabled={sending || tooLarge || (!draft.trim() && !image)}
             onClick={submit}
           >
-            {p.models ? 'Send to ' + p.models.length : 'Send'}
+            <Icon name="Send" size={18}/>{p.models&&<span>{p.models.length}</span>}
           </button>
         )}
       </div>
+      <div className="bInputMeta">
+        <button type="button" className={'model'+(swapReady?' ready':'')}
+          aria-label={'Switch model · '+modelLabel}
+          onClick={()=>go(p.models?'lineup':modelAction)} title={modelLabel}>
+          {swapReady && <span className="dot live" aria-hidden="true"/>}
+          <span>{modelLabel}</span><Icon name="ChevronDown" size={14}/>
+        </button>
+        <i/>
+        {branchTitle && <button className="bTarget" title={'Branch · '+branchTitle} onClick={openBranches}>
+          <Icon name="GitBranch" size={14}/><span>{branchTitle}</span></button>}
+        <button type="button" className="bBudget" aria-label="Inspect prompt" onClick={()=>setMenu('Prompt inspector')}>{tokenEstimate}</button>
+      </div>
+      {replyPanel && <ReplySheet key={'branches' in replyPanel ? 'branches' : replyPanel.parent}
+        panel={replyPanel} index={replies} path={path} p={p} records={records}
+        close={() => setReplyPanel(undefined)}
+        message={(group, reply, item, index) => (
+          <Message key={reply.id} records={records} replies={replies} openReplies={openReplies}
+            turn={reply} index={index} latest={index === path.length - 1}
+            comparison={{ comparison: group.id, candidate: item.job || laneKey(item), siblingRevision: reply.revision ?? null }}
+            p={{ ...p,
+              send: (mode, target, text) => mode === 'regen'
+                ? p.testModels([{
+                    choiceId: modelRef(item), tuning: item.tuning as import('./api').Tuning | undefined,
+                    label: item.name, variant: item.variant, extension: item.extension,
+                  }], group)
+                : p.send(mode, target, text, modelRef(item) || undefined),
+            }}
+          />
+        )}
+      />}
       {menu && (
         <Pop
           owner={p.owner}
@@ -2094,9 +1931,13 @@ export function ChatPane(props: ChatProps) {
           title={menu === 'Summarize first half' ? summaryLabel : menu}
           close={closeMenu}
           position={menu === 'Chat' ? 'bottom' : ''}
-          focusOnOpen={menu === 'Chat' || menu === 'Activity' || menu === 'Prompt inspector' || menu === 'Extensions'}
+          focusOnOpen={menu === 'Chat layout' || menu === 'Chat' || menu === 'Activity' || menu === 'Prompt inspector' || menu === 'Extensions'}
         >
-          {summaryOpen ? (
+          {menu==='Chat layout' ? (
+            <PresentationPicker value={p.layout} change={v=>{closeMenu();p.setLayout(v)}} placement={p.placement}
+              move={side=>{closeMenu();p.moveChat(side)}} split={p.split} toggleSplit={()=>{closeMenu();p.toggleSplit()}}
+              mobile={mobile} secondary={secondary} hide={p.hideChat?()=>{closeMenu();p.hideChat?.()}:undefined}/>
+          ) : menu==='Regenerations'? <RegenCount regens={p.regens} setRegens={p.setRegens}/> : summaryOpen ? (
             <Summary
               key={thread.chat.leaf + ':' + thread.chat.contextId + ':' + preview?.job}
               thread={thread}
@@ -2244,7 +2085,7 @@ export function ChatPane(props: ChatProps) {
               model={model} supported={p.supported} comparing={!!p.models} installedApps={p.installedApps}
               stop={running ? {label:stopLabel,run:()=>void act('stop',{job:job.id})} : undefined}/>
           ) : menu === 'Live view' ? (
-            <ViewSettings choices={p.choices} running={running} thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported} installedApps={p.installedApps}/>
+            <ViewSettings previewing={p.previewing} choices={p.choices} running={running} thread={thread} act={act} layout={viewLayout} close={closeMenu} supported={p.supported} installedApps={p.installedApps}/>
           ) : menu === 'Prompt inspector' ? (
             <PromptInspector
               installedApps={p.installedApps}

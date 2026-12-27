@@ -125,8 +125,13 @@ export function createChatRevisions({
           chat.id,
           greeting,
         );
-        if (found) select(chat.id, tree.descendantLeaf(chat.id, found.id));
-        else append(chat.id, null, 'assistant', greeting, '', chat.leaf);
+        result = transaction(() => {
+          const leaf = found ? tree.descendantLeaf(chat.id, found.id)
+            : append(chat.id, null, 'assistant', greeting, '', p.local ? turn.id : chat.leaf);
+          if (p.local && !found) select(chat.id, chat.leaf);
+          if (!p.local && found) select(chat.id, leaf);
+          return { leaf };
+        });
       } else if (['edit', 'messageHistory', 'restoreMessage'].includes(type)) {
         // A visible comparison sibling can be edited without moving the
         // reader to it or revising a different descendant's context.

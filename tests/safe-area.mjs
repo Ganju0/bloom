@@ -27,13 +27,13 @@ export async function checkSafeArea(p, shot) {
   const check = async ({ width, height, insets = {} }, sheet = 'full', keyboardTop) => {
     const { top = 0, left = 0, right = 0 } = insets;
     // The browser already fits the bottom. A stale inset must not reveal the
-    // gray root below the bar, even though the bar itself measures 34 pixels.
+    // gray root below the bar, even though the bar itself measures 58 pixels.
     const edge = keyboardTop ?? height;
     await p.waitForTimeout(320); // let the sheet transition finish
     const bar = await nav.boundingBox();
     assert.ok(await nav.evaluate((bar, y)=>bar.contains(document.elementFromPoint(innerWidth/2,y-1)),edge),
       'The last visible pixel belongs to navigation, even with a nonzero bottom inset');
-    assert.equal(bar.height, 34, 'A gesture inset must never increase the bar height');
+    assert.equal(bar.height, 58, 'A gesture inset must never increase the bar height');
     assert.equal(bar.y + bar.height, edge, 'Bar flush with the usable bottom edge');
     assert.equal(bar.width, width);
     assert.equal((await phone.boundingBox()).height, edge);
@@ -55,10 +55,11 @@ export async function checkSafeArea(p, shot) {
     assert.equal(chat.x, left);
     assert.equal(chat.width, width - left - right);
     assert.equal(chat.y + chat.height, bar.y);
-    assert.equal(grip.y, chat.y);
-    assert.equal(grip.height, 24);
+    assert.ok(Math.abs(grip.y-chat.y)<=1,'Header follows the top border');
+    assert.ok(grip.height>=44,'Phone controls have full touch targets');
     if (sheet === 'full') {
-      assert.equal(chat.y, top);
+      const exposed = Math.min(180, Math.max(0, (edge-540)*.46));
+      assert.ok(Math.abs(chat.y-top-exposed)<1,'Wallpaper strip contracts when keyboard opens');
       const input = await composer.boundingBox();
       assert.ok(input.y >= grip.y + grip.height && input.y + input.height <= bar.y);
     } else {
@@ -67,7 +68,7 @@ export async function checkSafeArea(p, shot) {
       assert.equal(app.x, left);
       assert.equal(app.width, width - left - right);
       assert.ok(Math.abs(app.y + app.height - grip.y) < 1, 'App should meet the grip');
-      if (sheet === 'peek') assert.equal(chat.height, 24);
+      if (sheet === 'peek') assert.equal(chat.height, 44);
       if (sheet === 'half') assert.ok(Math.abs(chat.height - (bar.y - top) / 2) < 1);
     }
   };

@@ -55,13 +55,13 @@ async function conversation(core) {
 }
 
 async function visibleChoice(list) {
-  const current = list.locator('button[aria-pressed=true]');
+  const current = list.locator('button[aria-pressed=true], .replyChoice[data-current]');
   assert.equal(await current.count(), 1);
   assert.ok(
     await current.evaluate((el) => {
       const box = el.getBoundingClientRect();
-      const outer = el.closest('.results').getBoundingClientRect();
-      return box.top >= outer.top - 1 && box.bottom <= outer.bottom + 1;
+      const outer = el.closest('.results, .replyList').getBoundingClientRect();
+      return box.top >= outer.top - 1 && box.top + Math.min(box.height,outer.height) <= outer.bottom + 1;
     }),
     'The current choice should be visible inside the scrolling list',
   );
@@ -75,36 +75,36 @@ export async function checkBranches(p, core, shot, waitForPage) {
   const usage = core.state().modelStats;
   const draft = p.locator('.composer textarea');
   const tap = (name) => p.getByRole('button', { name, exact: true }).tap();
-  const counter = p.locator('.alternates').last().getByRole('button', { name: '96/221' });
-  const dialog = p.getByRole('dialog', { name: 'Alternatives' });
-  const results = dialog.locator('.results');
+  const counter = p.getByRole('button', { name: 'Compare 221 replies' });
+  const dialog = p.getByRole('dialog', { name: 'Compare replies' });
+  const results = dialog.locator('.replyList');
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   await counter.waitFor();
-  assert.equal(await p.locator('.alternatesBottom, .altFoot').count(), 0);
-  assert.equal(await p.locator('.stream > article').last().locator('.alternates').count(), 1);
+  assert.equal(await p.locator('.alternates, .alternatesBottom, .altFoot').count(), 0);
+  assert.equal(await p.locator('.stream > article').last().locator('.replyCompare').count(), 1);
   await draft.fill('Keep the lantern lit');
   await counter.tap();
   await shot('alternatives-390');
   await visibleChoice(results);
-  const saved = results.locator('button[aria-pressed=true]');
+  const saved = results.locator('.replyChoice[data-current]');
   assert.match(await saved.innerText(), /Studio\/Cedar-v2/);
   assert.match(await saved.innerText(), /\d+\.\d tok\/s/);
   assert.doesNotMatch(await saved.innerText(), /draft reasoning|~/);
-  const continued = results.getByRole('button', { name: /At sunrise/ });
+  const continued = results.locator('.replyChoice', { hasText: /At sunrise/ });
   assert.match(await continued.innerText(), /Qwen-27B/);
   assert.match(await continued.innerText(), /~\d+\.\d tok\/s/);
-  assert.doesNotMatch(await results.getByText('95. Variation 94').innerText(), /tok\/s/);
+  assert.doesNotMatch(await results.locator('.replyChoice',{hasText:'Variation 94'}).innerText(), /tok\/s/);
   assert.doesNotMatch(await results.innerText(), /Canvas source/);
-  const search = dialog.getByPlaceholder('Search alternatives');
+  const search = dialog.getByLabel('Search replies');
   await search.fill('cedar');
-  assert.equal(await results.locator('button').count(), 3);
+  assert.equal(await results.locator('.replyChoice').count(), 3);
   await search.fill('Variation 217');
-  assert.equal(await results.locator('button').count(), 1);
+  assert.equal(await results.locator('.replyChoice').count(), 1);
   await search.fill('');
   await visibleChoice(results);
   await tap('Previous page');
-  assert.equal(await results.locator('button[aria-pressed=true]').count(), 0);
+  assert.equal(await saved.count(), 0);
   await tap('Back to #96');
   await visibleChoice(results);
   for (const [width, height] of [
@@ -117,9 +117,8 @@ export async function checkBranches(p, core, shot, waitForPage) {
     await visibleChoice(results);
     assert.ok(await dialog.locator('.interior').evaluate((el) => el.scrollWidth <= el.clientWidth));
     if (height === 390) {
-      const next = await continued.boundingBox();
-      const box = await results.boundingBox();
-      assert.ok(next.y + next.height <= box.y + box.height + 1, 'Room for a second reply');
+      await continued.scrollIntoViewIfNeeded();
+      assert.ok(await continued.evaluate(el => el.getBoundingClientRect().top < innerHeight));
     }
   }
   await p.setViewportSize({ width: 390, height: 844 });
@@ -201,8 +200,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   assert.equal(await branches.locator('button').count(), 0);
   await filter.fill('At sunrise');
   await branches.getByRole('button', { name: /At sunrise/ }).tap();
-  const next = p.locator('.alternates').last().getByRole('button', { name: '97/221' });
-  await next.waitFor();
+  await p.locator('.stream').getByText(/At sunrise/).waitFor();
   // Choosing a branch dismisses the manager. A return to this chat keeps its search.
   await tap('Chat menu');
   await tap('Chats & branches');
@@ -212,20 +210,21 @@ export async function checkBranches(p, core, shot, waitForPage) {
   assert.equal(await tree.getByRole('switch', { name: 'Endings only' }).getAttribute('aria-checked'), 'true');
   await branches.getByRole('button', { name: /At sunrise/ }).tap();
   await tree.waitFor({state:'hidden'});
-  assert.equal(await draft.inputValue(), 'Keep the lantern lit');
-  await next.tap();
+  assert.equal(await draft.inputValue(), '');
+  await counter.tap();
   await visibleChoice(results);
   await search.fill('midnight crossing');
   await results
     .getByText(/Midnight crossing/)
     .first()
     .waitFor();
-  assert.equal(await results.locator('button').count(), 1);
+  assert.equal(await results.locator('.replyChoice').count(), 1);
+  await results.getByText('Keep the lantern lit',{exact:false}).waitFor();
   await search.fill('Variation 217');
-  await results.getByRole('button', { name: /Variation 217/ }).tap();
+  await results.getByRole('button', { name: 'Use reply' }).tap();
   const last = p.locator('.stream article').last();
   await last.getByText('Variation 217', { exact: true }).waitFor();
-  assert.equal(await draft.inputValue(), 'Keep the lantern lit');
+  assert.equal(await draft.inputValue(), '');
   await p.reload();
   await last.getByText('Variation 217', { exact: true }).waitFor();
   // Reload starts at the newest page. Bring the greeting back before switching openings.
@@ -233,12 +232,13 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: /Load earlier messages/ }).tap();
   await p.locator('.loadEarlier').waitFor({state:'detached'});
   const start = p.locator('.stream article').first();
-  await start.getByRole('button', { name: '1/2' }).tap();
-  await results.getByText('2. A different opening').waitFor();
-  await results.locator('button[aria-pressed=true]').tap();
-  await dialog.waitFor({ state: 'hidden' });
+  await start.getByRole('button', { name: 'Openings · 2' }).tap();
+  const openings = p.getByRole('dialog', {name:'Openings'});
+  await openings.getByText('A different opening').waitFor();
+  await openings.getByRole('button',{name:'Dismiss'}).tap();
+  await openings.waitFor({ state: 'hidden' });
   await last.getByText('Variation 217', { exact: true }).waitFor();
-  const arrows = last.locator('.alternates button');
+  const arrows = last.locator('.replyTools button');
   assert.ok(
     await arrows.evaluateAll(
       (buttons) =>
@@ -247,7 +247,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   );
   for (const width of [1280, 1920]) {
     await p.setViewportSize({ width, height: 850 });
-    await last.getByRole('button', { name: '220/221' }).click();
+    await counter.click();
     await visibleChoice(results);
     await dialog.getByLabel('Previous page').click();
     await dialog.getByRole('button', { name: 'Back to #220' }).press('Enter');

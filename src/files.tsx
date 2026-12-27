@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { api, type Note } from './api';
 import { Btn, Icon } from './ui';
 import './files.css';
@@ -12,6 +12,11 @@ const stamp = (at:number) => new Date(at).toLocaleString(undefined,{dateStyle:'m
 const filename = (name:string) => /\.[^.]+$/.test(name.trim()) ? name.trim() : name.trim()+'.md';
 const copyName = (name:string) => name.replace(/(\.(?:md|txt))$/i,' copy$1');
 const isPreviewImage = (mime?: string) => !!mime && /^image\/(png|jpeg|webp|gif|avif)$/.test(mime);
+function saveShortcut(e: KeyboardEvent, canSave: boolean, save: () => void) {
+  if ((!e.ctrlKey && !e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 's') return;
+  e.preventDefault();
+  if (canSave && !e.repeat && !e.nativeEvent.isComposing) save();
+}
 function formatSize(bytes: number) {
   if (bytes < 1024) return bytes + ' bytes';
   if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
@@ -81,6 +86,7 @@ export function Files({revision}:{revision:string}) {
   const [offset,page]=useState(0);
   const [reload,retry]=useState(0);
   const [list,results]=useState<Listing>();
+  const [listError,setListError]=useState('');
   const [busy,wait]=useState('');
   const [issue,error]=useState('');
   const [status,tell]=useState('');
@@ -91,6 +97,7 @@ export function Files({revision}:{revision:string}) {
     if(view==='edit'||view==='asset'||snapshot) return;
     let current=true;
     results(undefined);
+    setListError('');
     const timer=setTimeout(async()=>{
       try {
         const value=await api<Listing>(view==='files'?'listFiles':'fileHistory',
@@ -98,7 +105,7 @@ export function Files({revision}:{revision:string}) {
         if(!current) return;
         if(offset && !value.items.length) page(0);
         else results(value);
-      } catch(e) { if(current) error(message(e)); }
+      } catch(e) { if(current) setListError(message(e)); }
     },query && view==='files'?200:0);
     return ()=>{current=false;clearTimeout(timer);};
   },[view,base.name,snapshot,query,offset,reload,revision]);
@@ -148,18 +155,24 @@ export function Files({revision}:{revision:string}) {
     if(!batch.length) return;
     void run(batch.length>1?'Uploading '+batch.length+' files…':'Uploading…',async()=>{
       const saved: Entry[] = [];
-      for(const f of batch){
-        if(f.size > 50 * 1024 * 1024) throw Error(f.name+' exceeds the 50 MB upload limit.');
-        const res=await fetch('/api/file-upload?name='+encodeURIComponent(f.name),{
-          method:'POST',
-          headers:{'x-bloom':'1','Content-Type':'application/octet-stream'},
-          body:f,
-        });
-        const data=await res.json().catch(()=>({}));
-        if(!res.ok) throw Error(data.error || 'Upload failed.');
-        saved.push(data as Entry);
+      try {
+        for(const f of batch){
+          if(f.size > 50 * 1024 * 1024) throw Error('Each file must be 50 MB or smaller.');
+          const res=await fetch('/api/file-upload?name='+encodeURIComponent(f.name),{
+            method:'POST',
+            headers:{'x-bloom':'1','Content-Type':'application/octet-stream'},
+            body:f,
+          });
+          const data=await res.json().catch(()=>({}));
+          if(!res.ok) throw Error(data.error || 'Upload failed.');
+          saved.push(data as Entry);
+        }
+      } catch (e) {
+        const progress = saved.length ? 'Uploaded '+saved.length+' of '+batch.length+'. ' : '';
+        throw Error(progress+'Could not upload '+batch[saved.length].name+'. '+message(e));
+      } finally {
+        if (saved.length) retry(n=>n+1);
       }
-      retry(n=>n+1);
       tell(saved.length===1
         ? 'Uploaded '+saved[0].name+' ('+formatSize(saved[0].bytes)+') to files/'
         : 'Uploaded '+saved.length+' files to files/');
@@ -180,15 +193,24 @@ export function Files({revision}:{revision:string}) {
   const notice=issue ? <small role="alert">{issue}</small> :
     (busy || status) ? <small role="status">{busy || status}</small> : null;
   const back=(run:()=>void)=><Btn label="Back" icon="ArrowLeft" disabled={!!busy} run={run}/>;
-  const wrap=(children:React.ReactNode)=><div className="library fileApp">{children}</div>;
+  const canSave=!busy && (dirty||conflict) && !!draft.name.trim();
+  const wrap=(children:React.ReactNode)=><div className="library fileApp"
+    onKeyDown={view==='edit' ? e=>saveShortcut(e,canSave && !conflict,save) : undefined}>{children}</div>;
   if(view==='edit') return wrap(<>
     <div className="row">
       {back(()=>{if(!dirty||confirm('Discard unsaved file changes?')){mark(false);navigate('files');}})}
       {base.revision ? <strong title={base.name}>{base.name}</strong> :
         <input aria-label="Filename" autoComplete="off" placeholder="Name.md" value={draft.name} disabled={!!busy}
           onChange={e=>update({name:e.target.value})}/>}
-      <button className="primary" disabled={!!busy||(!dirty&&!conflict)||!draft.name.trim()} onClick={save}>{conflict?'Save a copy':'Save'}</button>
+      <button className="primary" disabled={!canSave} aria-keyshortcuts={conflict?undefined:'Control+s Meta+s'}
+        title={conflict?undefined:'Save (Ctrl / ⌘ S)'} onClick={save}>{conflict?'Save a copy':'Save'}</button>
     </div>
+    {conflict ? <small role="alert">The saved file changed or was removed. Reopening discards this draft.</small> :
+      notice || <small>{dirty?'Unsaved changes':base.revision?formatSize(base.bytes)+' · '+stamp(base.at):'Shared across rooms · .md or .txt · 1 MB max'}</small>}
+    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body}
+      markdown={/\.md$/i.test(filename(draft.name))}/></article> :
+      <textarea className="fileText" aria-label="File contents" placeholder="Start writing…" value={draft.body}
+        disabled={!!busy} onChange={e=>update({body:e.target.value})}/>}
     <div className="row fileTools">
       <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
       <i/>
@@ -206,15 +228,6 @@ export function Files({revision}:{revision:string}) {
           navigate('files');tell('Moved to Trash');
         });}}/>}
     </div>
-    {conflict ? <small role="alert">The saved file changed or was removed. Your draft is shown here. Reopening discards it.</small> :
-      notice || <small>{dirty?'Unsaved changes':base.revision?base.bytes+' bytes · '+stamp(base.at):'Shared across rooms · .md or .txt · 1 MB max'}</small>}
-    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body}
-      markdown={/\.md$/i.test(filename(draft.name))}/></article> :
-      <textarea className="fileText" aria-label="File contents" placeholder="Start writing…" value={draft.body}
-        disabled={!!busy} onChange={e=>update({body:e.target.value})}
-        onKeyDown={e=>{if((e.ctrlKey||e.metaKey)&&e.key==='s'){
-          e.preventDefault();if(dirty && draft.name.trim()) save();
-        }}}/>}
   </>);
   if(view==='asset' && asset) return wrap(<>
     <div className="row">
@@ -275,27 +288,32 @@ export function Files({revision}:{revision:string}) {
     </div> : <>
       <div className="row fileTopRow">
         <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
-        <Btn label="Import" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
-        <Btn label="Upload" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
+        <Btn label="Import" hint="Import .md or .txt for editing" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import</Btn>
+        <Btn label="Upload" hint="Upload files up to 50 MB each" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
         <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
           onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>
         <input ref={upload} type="file" hidden aria-label="Import text file" accept=".md,.txt"
           onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importText(f);}}/>
-        <i/><button disabled={!!busy} onClick={()=>navigate('trash')}>Trash</button>
+        <i/><Btn label="Trash" icon="Trash2" disabled={!!busy} run={()=>navigate('trash')}/>
       </div>
       <input type="search" aria-label="Search files" placeholder="Search names and text" maxLength={256}
         value={query} onChange={e=>{search(e.target.value);page(0);error('');tell('');}}/>
     </>}
-    {notice}
-    {issue && !list && <button onClick={()=>{error('');retry(reload+1);}}>Retry</button>}
-    {!list && !issue && <small role="status">Loading…</small>}
-    {list && !list.total && <p>{history?'No earlier versions of this filename.':trash?'Trash is empty.':
-      query?'No matching files.':'Write a Markdown or text file, or upload any file (up to 50 MB) straight to the server files folder. Files are shared across all rooms.'}</p>}
+    {listError ? <div className="row"><small role="alert">{listError}</small>
+      <button onClick={()=>retry(n=>n+1)}>Retry</button></div> :
+      notice || (!list && <small role="status">Loading…</small>)}
+    {list && !list.total && <div className="libraryEmpty">
+      <Icon name={query?'Search':trash?'Trash2':history?'RotateCcw':'Folder'} size={28}/>
+      <strong>{history?'No earlier versions':trash?'Trash is empty':query?'No matching files':'No files yet'}</strong>
+      {!history && !trash && !query && <p>Files are shared across all rooms. Start a text file or upload up to 50 MB per file.</p>}
+    </div>}
     {!!list?.total && <>
-      <small>
-        {trash?'Open a deleted file to restore it.':history?'Select a version to review before saving.':
-          'Shared across rooms'+(list.folder?' · '+list.folder:'')}
-      </small>
+      {trash || history ? <small>{trash?'Open a deleted file to restore it.':'Select a version to review before saving.'}</small> :
+        <details className="fileLocation">
+          <summary>{list.total} {list.total===1?'file':'files'} · Shared across rooms</summary>
+          {list.folder && <code>{list.folder}</code>}
+          <p>Import opens a text draft. Upload stores files directly in the shared folder.</p>
+        </details>}
       <div className="results" key={offset}>
         {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
           onClick={()=>void run('Opening…',async()=>{
@@ -357,7 +375,8 @@ export function useNoteDrafts() {
   return { forRoom };
 }
 
-export function Notes({room,notes,refresh,drafts,trash=[]}:{
+export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
+  roomName?:string;
   trash?:{token:string;title:string;at:number}[];
   room:string;notes:Note[];refresh:()=>Promise<void>;drafts:RoomDrafts;
 }) {
@@ -464,16 +483,23 @@ export function Notes({room,notes,refresh,drafts,trash=[]}:{
       void refresh().catch(()=>{});
     } finally {wait('');}
   }
-  return <div className="library fileApp">
-    <div className="row">
-      <select aria-label="Notes" value={missing?'':base.id} disabled={!!busy}
+  const canSave=!busy && dirty && !!draft.title.trim() && target===undefined && !stale && !missing;
+  return <div className="library fileApp notebook" onKeyDown={e=>saveShortcut(e,canSave,save)}>
+    <div className="row notebookHead">
+      <div className="notePicker">
+        <Icon name="BookOpen"/>
+        <span aria-hidden="true">{notes.length===1?'1 note':notes.length+' notes'}</span>
+        <Icon name="ChevronDown" size={14}/>
+        <select aria-label="Notes" value={missing?'':base.id} disabled={!!busy}
         onChange={e=>e.target.value==='trash'?chooseTrash(trash[0].token):open(notes.find(n=>n.id===e.target.value)||blank)}>
         <option value="">New note{drafts.items?.has('')?' · Draft':''}</option>
         {trash.length>0 && <option value="trash">Trash ({trash.length})</option>}
         {notes.map(n=><option key={n.id} value={n.id}>{n.title}{drafts.items?.has(n.id)?' · Draft':''}</option>)}
-      </select>
+        </select>
+      </div>
       <Btn label="New note" icon="Plus" disabled={!!busy} run={()=>open(blank)}/>
-      <button className="primary" disabled={!!busy||!dirty||!draft.title.trim()||target!==undefined||!!stale||missing}
+      <i/>
+      <button className="primary" disabled={!canSave} title="Save (Ctrl / ⌘ S)" aria-keyshortcuts="Control+s Meta+s"
         onClick={()=>void save()}>Save</button>
     </div>
     {restoring && <div className="row">
@@ -485,9 +511,15 @@ export function Notes({room,notes,refresh,drafts,trash=[]}:{
       <button disabled={!!busy||!trash.some(n=>n.token===restoring)} onClick={()=>void restore()}>Restore</button>
       <Btn label="Close Trash" icon="X" disabled={!!busy} run={()=>chooseTrash('')}/>
     </div>}
-    <input aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
+    <input className="noteTitle" aria-label="Note title" value={draft.title} placeholder="Title" maxLength={160}
       disabled={!!busy} onChange={e=>update({title:e.target.value})}/>
-    {target===undefined ? <div className="row">
+    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
+      <textarea ref={editor} onBlur={rememberPosition} onScroll={rememberPosition}
+        className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={!!busy}
+        value={draft.body} onChange={e=>update({body:e.target.value})}/>}
+    {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
+      <small role="status">{busy||status|| (unsaved?'Unsaved note':'Room note')+(roomName?' · '+roomName:' · This room only')}</small>}
+    {target===undefined ? <div className="row fileTools">
       <button onClick={()=>{rememberPosition();show(!preview);}}>{preview?'Edit':'Preview'}</button>
       <i/><Btn label="Copy to Files" icon="Folder" disabled={!!busy||!draft.body} run={()=>{
         error('');tell('');copy(filename(draft.title.replace(/[\\/:]/g,'-').replace(/^\.+/,'') || 'Note'));
@@ -520,11 +552,5 @@ export function Notes({room,notes,refresh,drafts,trash=[]}:{
       <small>{matches?'Kept in this tab':kept?'Earlier draft kept':'This tab only'} · Lost on reload</small>
       {kept && <button disabled={!!busy} onClick={()=>open(current || blank,true)}>Discard</button>}
     </div>}
-    {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
-      <small role="status">{busy||status|| (unsaved?'Unsaved note · This room':'This room only')}</small>}
-    {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body} markdown/></article> :
-      <textarea ref={editor} onBlur={rememberPosition} onScroll={rememberPosition}
-        className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={!!busy}
-        value={draft.body} onChange={e=>update({body:e.target.value})}/>}
   </div>;
 }

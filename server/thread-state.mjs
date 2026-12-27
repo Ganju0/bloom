@@ -30,7 +30,7 @@ export function createThreadState({
       const activeLive = live.get(id);
       if (activeLive?.target) keepIds.add(activeLive.target);
     }
-    const {turns, path} = tree.transcript(chat, {compact, pageSize, keepIds});
+    const {turns, path, replyTips} = tree.transcript(chat, {compact, pageSize, keepIds});
     const liveView = views.access(chat);
     const preview = summaryPreview(chat);
     const consistencyTrial = consistency.get(id, chat.leaf, chat.contextId);
@@ -54,6 +54,7 @@ export function createThreadState({
       appActivity: access.activity(id),
       recentActions: history.recent(id),
       ...(labels && { labels }),
+      ...(replyTips.length && { replyTips }),
       ...(preview && { summaryPreview: preview }),
       ...(consistencyTrial && { consistencyTrial }),
       ...(consistencyTrials && { consistencyTrials }),

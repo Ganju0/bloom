@@ -118,6 +118,10 @@ export async function valuesReply(body, requests) {
 export async function checkValues(p, core, shot) {
   const press = 'tap';
   const tap = (name) => p.getByRole('button', { name, exact: true }).first()[press]();
+  const layout = async (name) => {
+    await tap('Chat layout');
+    await p.locator('.bPresentation').getByRole('button', { name, exact: true }).tap();
+  };
   const screen = (width) => p.setViewportSize({ width, height: width === 320 ? 660 : 820 });
   const composer = p.locator('.composer textarea').first();
   const pane = p.locator('.liveView').first();
@@ -199,6 +203,18 @@ export async function checkValues(p, core, shot) {
   const path = core.thread(chat.id).turns;
   const earlier = path.find((turn) => turn.role === 'assistant' && turn.content.includes('lights settle'));
   assert.ok(earlier);
+  await p.locator('article', { hasText: earlier.content }).getByRole('button', { name: 'Message actions' }).tap();
+  await tap('Reply from here');
+  await waitFor(() => viewText('status', 'p'), 'Evening');
+  await waitFor(() => decoText('label'), 'Evening');
+  await waitFor(() => decoText('level'), '4');
+  assert.equal(core.thread(chat.id).chat.leaf, latest, 'local preview keeps the selected reply');
+  await tap('Return to branch');
+  await waitFor(() => decoText('label'), '<b>Midnight</b>');
+  await waitFor(() => viewText('status', 'p'), '<b>Midnight</b>');
+  assert.equal(await deco.evaluate(() => window.__token), token, 'preview uses the existing decoration frame');
+
+  // A saved branch change from another client also updates both displays.
   await core.action('select', { chat: chat.id, turn: earlier.id });
   await waitFor(() => viewText('status', 'p'), 'Evening');
   await waitFor(() => decoText('label'), 'Evening');
@@ -279,8 +295,8 @@ export async function checkValues(p, core, shot) {
   await tap('Toggle chat');
   await p.waitForSelector('.composer textarea');
 
-  // Switch to Compact chat on desktop (1280px): decoration stays visible & inert, latest reply + meter + choices usable
-  await tap('Compact chat');
+  // Dialogue keeps the decoration inert and exposes the latest reply, meter and choices.
+  await layout('Dialogue');
   await p.locator('.chat.compact').waitFor();
   assert.equal(await p.locator('.chat.compact .streamWrap').count(), 0, 'compact mode hides full transcript');
   assert.equal(await p.locator('.liveView').count(), 0, 'compact mode does not render full LiveView overlay');
@@ -309,14 +325,14 @@ export async function checkValues(p, core, shot) {
   await p.locator('.compactView .viewName').tap();
   await p.getByRole('button', { name: 'Hide on this device' }).tap();
   assert.equal(await p.locator('.compactView').count(), 0, 'Hide on this device hides compact live view');
-  await p.locator('.compactHead button[aria-label="Chat menu"]').tap();
+  await tap('Chat menu');
   await p.getByRole('button', { name: 'Live view' }).tap();
   await p.getByRole('button', { name: 'Auto' }).tap();
   if (await p.locator('.pop').count()) await p.keyboard.press('Escape');
   await p.locator('.compactView').waitFor();
 
   // Desktop Hide -> Toggle chat preserves Compact mode
-  await p.locator('.compactHead button[aria-label="Hide chat"]').tap();
+  await layout('Hide chat');
   assert.equal(await p.locator('.chat.compact').count(), 0, 'Hide chat hides compact pane');
   await p.locator('.taskbar button[aria-label="Toggle chat"]').tap();
   await p.locator('.chat.compact').waitFor();
@@ -339,7 +355,7 @@ export async function checkValues(p, core, shot) {
   await tap('Full chat');
   await p.locator('.streamWrap').waitFor();
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives compact -> full');
-  await tap('Compact chat');
+  await layout('Dialogue');
   await p.locator('.chat.compact').waitFor();
   assert.ok(await p.locator('.composer button.stopCompose').isVisible(), 'active stream survives full -> compact');
   await p.locator('.composer button.stopCompose').tap();
@@ -382,9 +398,9 @@ export async function checkValues(p, core, shot) {
   await p.setViewportSize({ width: 390, height: 844 });
   await tap('Full chat');
   await p.locator('.streamWrap').waitFor();
-  await p.locator('button[aria-label="Compact chat"]').first().tap();
+  await layout('Dialogue');
   await p.locator('.chat.compact').waitFor();
-  await tap('Hide chat');
+  await layout('Hide chat');
   await p.locator('.chat.peek').waitFor();
   await tap('Chat');
   await p.locator('.chat.compact').waitFor();
@@ -408,7 +424,7 @@ export async function checkValues(p, core, shot) {
   await tap('Send');
   await pane.waitFor();
   await waitFor(() => pane.locator('[data-block="progress"] progress').getAttribute('value'), '55');
-  await tap('Compact chat');
+  await layout('Dialogue');
   await p.locator('.chat.compact').waitFor();
   await composer.fill('Draft for dashboard only');
   await p.locator('.compactView .viewChoices button', { hasText: 'Promote canary' }).tap();
@@ -417,7 +433,7 @@ export async function checkValues(p, core, shot) {
 
   // Switch back to full + open reference pane (Side by side) and verify no cross-chat draft leak
   await tap('Full chat');
-  await tap('Side by side');
+  await layout('Side by side');
   const secondComposer = p.locator('[data-pane="second"] .composer textarea');
   await secondComposer.waitFor();
   assert.notEqual(await secondComposer.inputValue(), 'Draft for dashboard only\nPromote canary');

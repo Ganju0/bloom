@@ -1,7 +1,7 @@
+import { SceneDialogueButton } from './scene-dialogue';
 import { canvasIssues } from '../server/canvas-issues.mjs';
 import { extractCanvasHtml, canvasIntent } from '../server/canvas-html.mjs';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { pausedBuiltins } from '../server/app-tools.mjs';
 import { useEscapeLayer } from './ui';
 import {
@@ -528,62 +528,14 @@ function formatTime(ms: number) {
   }
 }
 
-let fullscreenGameCount = 0;
-
-export function FloatingHtmlWindow({
-  title,
-  onClose,
-  onOpenManager,
-  children,
-}: {
-  title: string;
-  onClose: () => void;
-  onOpenManager?: () => void;
-  children: ReactNode;
-}) {
-  useEffect(() => {
-    const host = document.querySelector('main');
-    fullscreenGameCount++;
-    host?.setAttribute('data-game-fullscreen', 'true');
-    return () => {
-      fullscreenGameCount = Math.max(0, fullscreenGameCount - 1);
-      if (fullscreenGameCount === 0) host?.removeAttribute('data-game-fullscreen');
-    };
-  }, []);
-  useEscapeLayer(onClose);
-
-  const target = document.querySelector('main') || document.body;
-  return createPortal(
-    <div
-      className="floatingCanvasBackdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="floatingCanvasWin"
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-      >
-        <header className="floatingCanvasBar">
-          <strong>{title}</strong>
-          <i />
-          {onOpenManager && (
-            <Btn
-              icon="PanelsTopLeft"
-              label="Open in Canvas app"
-              size={14}
-              run={onOpenManager}
-            />
-          )}
-          <Btn icon="X" label="Close fullscreen HTML" size={15} run={onClose} />
-        </header>
-        <div className="floatingCanvasBody">{children}</div>
-      </section>
-    </div>,
-    target,
-  );
+// Full screen resizes the existing window. Reparenting the document
+// through a portal would reset its inputs, media and JavaScript state.
+export function CanvasFullscreenControls({ close }: { close: () => void }) {
+  useEscapeLayer(close);
+  return <div className="vaultFsBar">
+    <SceneDialogueButton/>
+    <Btn icon="Minimize2" label="Close fullscreen HTML" cls="vaultFsBtn" run={close}/>
+  </div>;
 }
 
 export function Canvas({
@@ -595,8 +547,9 @@ export function Canvas({
   onOpenApp,
   onPopOut,
   onCloseWindow,
+  onFullscreen,
   ...props
-}: Props & { roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
+}: Props & { onFullscreen: () => void; roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -610,8 +563,7 @@ export function Canvas({
     turn.bodyDeferred && titles.has(turn.id) ? titles.get(turn.id)! : titleOfTurn(turn,index);
   const initial = selected && !selected.startsWith('vault-') ? 'turn:' + selected : '';
   const [selection, setSelection] = useState(initial);
-  const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
-  const [fullscreen, setFullscreen] = useState(false);
+  const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash' | 'actions'>('none');
   const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [statusMsg, setStatusMsg] = useState('');
@@ -862,9 +814,11 @@ export function Canvas({
     }
     return (
       <div className="stack fill canvasApp">
-        <p>
-          Quick one-off HTML games and widgets from chats appear here. Saved standalone apps launch from Home / Apps.
-        </p>
+        {!trashCount && <div className="libraryEmpty">
+          <Icon name="PanelsTopLeft" size={28}/>
+          <strong>No canvases yet</strong>
+          <p>Ask for an interactive game or widget in chat. You can reopen it here.</p>
+        </div>}
         {trashCount > 0 && (
           <div className="stack compact canvasPanel">
             <strong>Trash ({trashCount})</strong>
@@ -906,6 +860,7 @@ export function Canvas({
     );
   }
 
+  const expand = <Btn icon="Maximize2" label="Fullscreen HTML" cls="canvasFullBtn" size={14} run={onFullscreen} />;
   return (
     <div className="stack fill canvasApp">
       {(!pinned || menuOpen) && <div className="canvasToolbar">
@@ -939,16 +894,11 @@ export function Canvas({
                 </optgroup>
               )}
             </select>
-          <Btn
-            icon="Maximize2"
-            label="Fullscreen HTML"
-            cls="canvasFullBtn"
-            size={14}
-            run={() => setFullscreen(true)}
-          />
+          {expand}
         </div>}
 
         <div className="canvasActions">
+          {pinned && expand}
           {resolved.kind === 'chat' && (
             <button
               type="button"
@@ -968,28 +918,6 @@ export function Canvas({
             <Icon name="AppWindow" />
             Save to Apps
           </button>
-          {downloadHref && (
-            <a className="button" download href={downloadHref}>
-              <Icon name="Download" />
-              HTML
-            </a>
-          )}
-          {resolved.kind === 'chat' && onPopOut && (
-            <button
-              type="button"
-              aria-label="Pop out into new window"
-              onClick={() => onPopOut(resolved.turn.id)}
-            >
-              <Icon name="ExternalLink" />
-              Pop out
-            </button>
-          )}
-          {resolved.kind === 'chat' && (
-            <button type="button" aria-label="Delete" onClick={deleteCurrent}>
-              <Icon name="Trash2" />
-              Delete
-            </button>
-          )}
           {trashCount > 0 && (
             <button
               type="button"
@@ -999,7 +927,31 @@ export function Canvas({
               Trash ({trashCount})
             </button>
           )}
+          {resolved.kind === 'chat' ? (
+            <button type="button" aria-label="More canvas actions" title="More canvas actions"
+              aria-expanded={panel === 'actions'} onClick={() => setPanel(panel === 'actions' ? 'none' : 'actions')}>
+              <Icon name="Ellipsis"/>
+            </button>
+          ) : downloadHref && (
+            <a className="button" download href={downloadHref}><Icon name="Download"/>Download HTML</a>
+          )}
         </div>
+        {panel === 'actions' && resolved.kind === 'chat' && (
+          <div className="canvasActions canvasMore" role="group" aria-label="Canvas actions">
+            {downloadHref && (
+              <a className="button" download href={downloadHref}><Icon name="Download"/>Download HTML</a>
+            )}
+            {onPopOut && (
+              <button type="button" aria-label="Pop out into new window"
+                onClick={() => {setPanel('none');onPopOut(resolved.turn.id);}}>
+                <Icon name="ExternalLink"/>Pop out
+              </button>
+            )}
+            <button type="button" className="danger" aria-label="Delete" onClick={deleteCurrent}>
+              <Icon name="Trash2"/>Delete
+            </button>
+          </div>
+        )}
       </div>}
 
       {statusMsg && (
@@ -1217,7 +1169,7 @@ export function Canvas({
         </section>
       )}
 
-      {!fullscreen && resolved.kind === 'chat' && (
+      {resolved.kind === 'chat' && (
         <Game
           key={resolved.turn.id}
           {...props}
@@ -1230,7 +1182,7 @@ export function Canvas({
         />
       )}
 
-      {!fullscreen && resolved.kind === 'room' && (
+      {resolved.kind === 'room' && (
         <>
           <small>
             Viewing room history from “{resolved.entry.chatTitle}”. Save to Apps or download HTML to reuse it.
@@ -1244,37 +1196,6 @@ export function Canvas({
         </>
       )}
 
-      {fullscreen && (
-        <FloatingHtmlWindow
-          title={
-            resolved.kind === 'chat'
-              ? titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
-              : resolved.entry.title
-          }
-          onClose={() => setFullscreen(false)}
-        >
-          {resolved.kind === 'chat' && (
-            <Game
-              key={resolved.turn.id}
-              {...props}
-              turn={resolved.turn}
-              reloadKey={reloadKey}
-              onSaved={() => {
-                void loadLibrary();
-                if (panel === 'versions') void loadVersions();
-              }}
-            />
-          )}
-          {resolved.kind === 'room' && (
-            <iframe
-              title={resolved.entry.title}
-              sandbox="allow-scripts"
-              key={`room-fs:${resolved.entry.turnId}`}
-              src={'/canvas?id=' + encodeURIComponent(resolved.entry.turnId)}
-            />
-          )}
-        </FloatingHtmlWindow>
-      )}
     </div>
   );
 }

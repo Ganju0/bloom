@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   tuningFor,
   type Candidate,
@@ -37,13 +37,6 @@ export type CompareTarget = {
   comparison?: Comparison;
   turn?: Turn;
   seed?: { choiceId?: string; tuning?: Partial<Tuning>; label?: string; extension?: Candidate['extension'] };
-};
-
-export type FocusedComparison = {
-  comparison: string;
-  turn?: string;
-  job?: string;
-  item: Candidate;
 };
 
 const SHORT_LABELS: Partial<Record<keyof Tuning, string>> = {
@@ -386,20 +379,17 @@ type ReaderProps = {
   runs: Map<string, Run>;
   turns: Map<string, Turn>;
   selected?: string;
-  latest: boolean;
   busy: boolean;
   add: () => void;
   tweak: (item: Candidate) => void;
   saveSetup?: (item: Candidate, mode: 'chat' | 'custom', name?: string) => Promise<boolean>;
-  keep: (entry: Entry) => void;
-  onFocus?: (focused: FocusedComparison) => void;
+  preview: (turn: string) => void;
   regens: number;
   retry: (items: Candidate[], count?: number) => void;
   message: (reply: Turn, item: Candidate) => ReactNode;
 };
 
-// Keep one lane per model/variant. Focusing a lane at the latest turn selects it
-// automatically when you send your next message — no extra "Use reply" click needed.
+// Browsing a model or run never changes the destination of the composer.
 export function ComparisonReplies({
   owner,
   group,
@@ -407,13 +397,11 @@ export function ComparisonReplies({
   runs,
   turns,
   selected,
-  latest,
   busy,
   add,
   tweak,
   saveSetup,
-  keep,
-  onFocus,
+  preview,
   regens,
   retry,
   message,
@@ -496,12 +484,6 @@ export function ComparisonReplies({
   const entry = entryFor(id);
   const { turn, run, item } = entry;
 
-  useEffect(() => {
-    if (onFocus) {
-      onFocus({ comparison: group.id, turn: turn?.id, job: run?.id, item });
-    }
-  }, [group.id, turn?.id, run?.id, item.name, item.variant]);
-
   useLayoutEffect(() => {
     const el = track.current!;
     const align = () => {
@@ -527,7 +509,6 @@ export function ComparisonReplies({
   }, [index]);
 
   const isActive = turn && turn.id === selected;
-  const earlier = !latest && !!selected && selected !== thread.chat.leaf;
 
   // Selecting an answer on another device resets local preview.
   useLayoutEffect(() => {
@@ -639,12 +620,6 @@ export function ComparisonReplies({
           Model
         </Btn>
       </div>
-      {!running && earlier && chosen && !isActive && (
-        <small className="testPreview">
-          Preview · Current branch follows{' '}
-          {lanes.get(chosen)!.find((e) => e.turn?.id === selected)?.item.name}
-        </small>
-      )}
       {run?.status === 'done' && run.settings?.round && run.settings.params.seed == null && (
         <small className="testPreview">Seed unavailable for this model</small>
       )}
@@ -768,9 +743,9 @@ export function ComparisonReplies({
             Regen all<small>+{regens} per model</small>
           </button>
         )}
-        {!running && earlier && isFinished && !isActive && (
-          <button type="button" className="primary" disabled={busy} onClick={() => keep(entry)}>
-            Branch here
+        {!running && isFinished && !isActive && (
+          <button type="button" className="primary" disabled={busy} onClick={() => preview(turn!.id)}>
+            Preview reply
           </button>
         )}
         {!running && !isFinished && !item.staged && item.connection && item.model && (

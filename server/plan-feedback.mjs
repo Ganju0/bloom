@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { readPlan } from './plan.mjs';
 
-const file = join(process.env.BLOOM_A_DATA || join(homedir(), '.bloom-a'), 'bloom.db');
+const file = join(process.env.BLOOM_B_DATA || join(homedir(), '.bloom-b'), 'bloom.db');
 if (!existsSync(file)) console.log('The local database has not been created.');
 else {
   const db = new DatabaseSync(file, { readOnly: true });

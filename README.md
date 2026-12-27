@@ -1,12 +1,36 @@
-# Bloom
+# Bloom B
 
 A fresh, single-owner browser desktop for character and game conversations. New databases start with Sakura and Pi. See the [living design](docs/design/language.md) for scope and current status. The build runs independently of OpenBloom and other project directories.
 
 **Continuing development?** Start with the [handoff](docs/HANDOFF.md) for the next proposed change, shipped features, remaining work, code map and real-device test list. The reconciled [project plan](docs/PROJECT-PLAN.md) and [application controls](docs/APPLICATION-CONTROLS.md) travel with this repository.
 
-## Find the December cleanup
+## Try a sample conversation
 
-- **Switch chats** within a room to keep your open windows. **Chat menu → Restore chat theme** resumes a saved look. **Show room theme** pauses it for this visit. On a phone, **Compact chat** exposes the desktop while keeping the composer.
+Run `npm run demo` in this folder with Node 22.13+ and OpenSSL. Use the printed HTTPS address on a trusted network. The demo uses its own temporary folder on port 3005. Anyone on the private network can use this shared demo without a password. Use sample text only. Restarting starts fresh. Its two voices are scripted. Host agents, live providers and the two saved installations are unavailable here.
+
+1. Send **map** and choose **Radio room** in the ferry log.
+2. On desktop use **Canvas menu → Fullscreen HTML**. On a phone use **Open in Canvas app → Fullscreen HTML**. The speech bubble raises the real composer. Try a reply, then close Dialogue. The radio room should still be selected.
+3. Return to Chat. Open **Studio → Compare models**, check both voices and send **Who is on the radio?**. Open **Compare 2 replies**, preview an answer and type a draft. Try returning to that answer after looking at the other one.
+
+## Try the three layouts
+
+Tap **Chat** at the top of the conversation. The layout changes in place, even while a reply streams. Tap the character name to switch chats.
+
+- **Chat** keeps the conversation next to your apps. On a laptop choose **Dock left**, **Window**, **Dock right** or **Side by side**. Drag the dock edge to resize it. On a phone, drag the grip or tap **Chat** in the bottom bar to return to an open app.
+- **Studio → Compare models** sends the same prompt to the models you check. The send button shows how many will run. Chat and Dialogue use one model even if Studio remembers a comparison. Use **Samplers** or **Prompt** to see what you’re testing.
+- **Dialogue** puts the latest reply and the input over the room. In a full-screen Canvas or installed HTML app, tap the speech bubble to talk while the app keeps running. Closing Dialogue leaves the app in place. The app gets no new access to chat.
+
+Try **Regenerate**, then **Compare 2 replies**. You can read a different answer and draft a continuation without changing the selected path. **Use reply** or send from the preview to choose it. The short branch list shows continued paths. **Full tree** still shows the individual attempts.
+
+Use **Ctrl+K** to find an app or **Alt+K** to open Ask.
+
+## Separate installation
+
+Bloom B uses port 3004 and its own database and files under `~/.bloom-b`. Bloom A stays on 3003. For a fresh installation only, run `python3 scripts/seed-bloom-b.py` before the first launch to copy the local databases and media from `~/.bloom-a`. It reads `BLOOM_A_DATA` as the source and refuses to overwrite an existing destination. The copy includes saved connections and grants. Later changes in the two installations are independent. Host files, external services and running models can still be shared. Browser drafts and preferences stay at their original address.
+
+## Additional controls
+
+- **Switch chats** within a room to keep your open windows. **Chat menu → Restore chat theme** resumes a saved look. **Show room theme** pauses it for this visit. On a phone, **Dialogue** exposes the desktop while keeping the composer.
 - **Chats → Stats → trash icon → Move to Trash** keeps the conversation and all its branches. Use **Chats → Trash → Restore and open** to recover it. Chat-only grants end and bound apps disconnect when you remove a chat. Permanent deletion requires a second confirmation.
 
 - In **Agents**, tap the back arrow to return to Sessions. Tapping the conversation title opens a switcher. Selecting a row opens it in the main pane. Usage depends on the connected CLI.
@@ -34,7 +58,7 @@ The local skill in `.agents/skills/herdr/SKILL.md` comes from `herdr --skill` in
 
 ## Start on the LAN
 
-Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL. Open the printed HTTPS URL on your phone and laptop. LAN access is required on every launch. The client is already built, so no install is needed to run it. The host also has [local access](https://127.0.0.1:3003). Use `PORT` to choose a different port.
+Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL. Open the printed HTTPS URL on your phone and laptop. LAN access is required on every launch. The client is already built, so no install is needed to run it. The host also has [local access](https://127.0.0.1:3004). Use `PORT` to choose a different port.
 
 1. In chat, press **Connect model**, or open **Models** from Home on a phone or Apps on desktop.
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
@@ -44,7 +68,7 @@ Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL
 
 ## Switching models and providers
 
-Use **Chat menu → Switch model** on a phone or the chat header on a laptop. Stars sync across devices for each connection. Loaded models and favorites appear first. Open an older browser once to import its saved stars. Tap the model name to switch. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
+Tap the model just below the message box to open **Switch model**. Stars sync across devices for each connection. Loaded models and favorites appear first. Open an older browser once to import its saved stars. Tap the model name to switch. The choice applies to the next request in either chat pane on this device. A running reply keeps its original model. Bloom remembers tuning for each connection and exact model ID, including IDs containing a colon. If a refresh removes the selected model, choose another one and press Send when ready. Bloom keeps the draft open.
 
 Set the provider for an existing connection in **Models → APIs**. This setting is shared across devices. Existing connections keep their provider. New connections default to **Auto-detect**. Unidentified models start with OpenAI-compatible controls. Use **Refresh models** on existing connections to pick up the optional `supported_parameters` list for each exact model. Explicit sampler choices remain available across backends. Bloom translates provider wire names. An engine can still reject unsupported settings. Bloom retains a reply cap. Provider routing belongs to the connection. For OpenRouter, zero reasoning budget switches Thinking off. Turning it on again clears that zero. Individual models, templates and server versions can impose further limits.
 
@@ -52,7 +76,7 @@ The [provider profiles](server/providers.mjs) target OpenAI-compatible endpoints
 
 ### Comparing models in chat
 
-Use **Compare with another model** on an assistant reply to keep that answer and test alternatives. **Switch model** selects one model for chat. Choose a candidate, adjust **Samplers** and **System & note**, and tap **Add to comparison**. Tap **Start** in the empty bubble to run it. Swipe to focus the result you want to continue from before sending. **Chat menu → Number of regens** sets how many attempts the regeneration button requests. **Regen all** repeats every model in that comparison. A round shares one seed where supported. The local queue groups work by loaded base model across chats and finishes a preset’s repeats before moving on. Tools are off for comparison runs.
+Use **Compare with another model** on an assistant reply to keep that answer and test alternatives. **Switch model** selects one model for chat. Choose a candidate, adjust **Samplers** and **System & note**, and tap **Add to comparison**. Tap **Start** in the empty bubble to run it. Open **Compare replies** to preview each result and choose the one to continue. **Chat menu → Number of regens** sets how many attempts the regeneration button requests. **Regen all** repeats every model in that comparison. A round shares one seed where supported. The local queue groups work by loaded base model across chats and finishes a preset’s repeats before moving on. Tools are off for comparison runs.
 
 **Switch model → Comparison history** finds old tests. **Prompt & settings** shows a run’s saved input and parameters. **+ Model** adds another candidate to the saved prompt. New comparison records survive restarts. Earlier tests can lack a saved prompt. Keep the original answer and branch when adding candidates.
 
@@ -92,15 +116,15 @@ Existing databases keep their rooms. Only Sakura and Pi ship in `server/starters
 
 The **OpenBloom** appearance option uses saved palette colors, chat and bubble settings, and text size. It starts selected for rooms with saved transparency settings unless the browser already has an appearance preference. Switch to **Room glass** for adaptive tint or **Classic** for the original flat look. Wallpapers follow the phone or desktop layout. The two local HTML backgrounds run in sandboxed frames. Video, Live2D, app permissions, conversation history and model configuration are outside this import.
 
-Only the optional migration needs the original character store and sibling OpenRoom assets. For an explicit private local migration run `BLOOM_A_IMPORT_LOCAL=1 node server/openbloom.mjs`, then `BLOOM_A_IMPORT_LOCAL=1 ./start.sh`. Staging replaces the local snapshot. Without that flag the staging command selects only Sakura and Pi. It reads the character list in `~/.openroom` and copies the referenced local media into the ignored snapshot. Previously imported IDs are skipped. Use `CHECK_OPENBLOOM=1 npm run test:browser` to check this snapshot against a temporary database.
+Only the optional migration needs the original character store and sibling OpenRoom assets. For an explicit private local migration run `BLOOM_B_IMPORT_LOCAL=1 node server/openbloom.mjs`, then `BLOOM_B_IMPORT_LOCAL=1 ./start.sh`. Staging replaces the local snapshot. Without that flag the staging command selects only Sakura and Pi. It reads the character list in `~/.openroom` and copies the referenced local media into the ignored snapshot. Previously imported IDs are skipped. Use `CHECK_OPENBLOOM=1 npm run test:browser` to check this snapshot against a temporary database.
 
 ## Connect your phone and laptop
 
-Bloom listens on `0.0.0.0:3003` over HTTPS. Open the printed phone URL on the same private network. The wildcard address is for the server only. The browser uses the host's LAN address.
+Bloom listens on `0.0.0.0:3004` over HTTPS. Open the printed phone URL on the same private network. The wildcard address is for the server only. The browser uses the host's LAN address.
 
 There is **no password** during development. Clients on private IPv4 networks, Tailscale's `100.64.0.0/10` range and localhost have full access to chats and model controls. Use a trusted network and keep the port off the public internet. The self-signed certificate may cause a browser warning. Compare the fingerprint to the terminal.
 
-For a device outside the LAN, open `https://<tailscale-ip>:3003`. To print the tailnet address and put it on the certificate instead, start with `BLOOM_LAN_IP=<tailscale-ip> ./start.sh`.
+For a device outside the LAN, open `https://<tailscale-ip>:3004`. To print the tailnet address and put it on the certificate instead, start with `BLOOM_LAN_IP=<tailscale-ip> ./start.sh`.
 
 If the host has several interfaces, select the address printed in the URL and used on the certificate with `BLOOM_LAN_IP=192.168.1.194 ./start.sh`. The bind address stays `0.0.0.0`.
 
@@ -145,10 +169,10 @@ A widget can offer a result with `window.bloom.result(actionId, value)`, using a
 
 ## Storage and behavior
 
-- Default database: `~/.bloom-a/bloom.db`. Override the directory with `BLOOM_A_DATA`. Stop the server before copying the entire directory for backup.
+- Default database: `~/.bloom-b/bloom.db`. Override the directory with `BLOOM_B_DATA`. Stop the server before copying the entire directory for backup.
 - SQLite stores card originals and edits, chat trees, job checkpoints, notes, game saves and API connections. API keys are stored in plaintext in the local database and excluded from client state. Only connect models you trust with character and chat text.
 - When explicitly enabled, legacy Ovis can keep recent Codex dialogue in this tab’s session storage. When Herdr identifies the terminal and its lifetime, Bloom saves up to 32 text turns or 32,000 characters per pane across eight recent panes. The preview excludes tool records, images, thinking, terminal excerpts and drafts. It can contain private chat text. Reloading the same tab can restore the preview while waiting for live history. Changing the reported session or terminal invalidates it. Clear site data to remove it explicitly. The preview never goes into Diagnostics.
-- Look, pins, tabs, preset selection and the selected Ovis pane are local browser preferences. This browser keeps unsent text and one attached image per chat in IndexedDB for this Bloom address. Branches share the draft. Reloading restores it without sending it. Clear the text and remove the attachment to discard it. Clearing site data also removes saved drafts. Minimized applications stay mounted within the room.
+- Look, pins, tabs, preset selection and the selected Ovis pane are local browser preferences. This browser saves unsent text and an attached image separately for each chat and reply in IndexedDB at this Bloom address. Return to that reply to resume its draft. Reloading reopens the selected conversation. A local preview or second pane may need to be reopened. Clear the text and remove the attachment to discard it. Clearing site data also removes saved drafts. Minimized applications stay mounted within the room.
 - A running generation belongs to the server. Closing the browser leaves it running. A page that reconnects can replay missed updates. The server keeps up to 256 events or 2 MiB in memory. Opening a fresh page, missing more than that or reconnecting after a restart loads current state from SQLite.
 - Stop reply cancels one generation. Hard Stop cancels all current generations, including title and summary requests. Bloom releases the chat and ignores late data even if a provider keeps computing.
 - For a stopped or interrupted reply, tap Retry on the unanswered prompt or Continue on the saved text. An empty regeneration returns to the previous branch. These actions use the currently selected model. Continue uses the provider’s text completions endpoint. Nothing resubmits automatically. A server shutdown saves the partial reply. After a crash, Bloom recovers the last SQLite checkpoint.
@@ -159,13 +183,13 @@ Use **+** beside the message box to attach an image. Paste also works. The palet
 
 ## History and statistics
 
-The persona, author’s note, depth and system prompt follow the selected path. New branches inherit those settings. Use the pencil to edit a user or assistant message in place on this branch. Save keeps later messages and makes no model request. Choose Regenerate on the reply to answer the revised prompt. Open the pencil again for **Version history**. Restoring earlier text saves another version. Use **Branch from here** to create a separate path. Continuing an earlier reply with descendants also creates an alternative so later messages keep their original parent.
+The persona, author’s note, depth and system prompt follow the selected path. New branches inherit those settings. Use **Message actions → Edit message** to edit a user or assistant message in place on this branch. Save keeps later messages and makes no model request. Choose Regenerate on the reply to answer the revised prompt. Open the editor again for **Version history**. Restoring earlier text saves another version. Use **Branch from here** to create a separate path. Continuing an earlier reply with descendants also creates an alternative so later messages keep their original parent.
 
 Use **Chats → Stats → Local backups** to save every path, message version, attachment, canvas save, live view snapshot, branch setting and generation record in one conversation. **Restore as new chat** creates a separate copy in the same room. The copy references the current room card. Re-enable live view access to see a restored scene. Its historical runs do not increase model-wide totals. These backups live in the same database and cannot recover a lost database file. JSON export is separate and does not include binary images or private canvas saves.
 
 **Generation settings** shows each new call’s API type, context size, reply limit and translated sampler fields. This survives a server restart, even when a reply was continued or the API disconnected. Older calls may have no settings. The model has no debug-log access.
 
-Tap the counter between the arrows on a reply to compare alternatives. Search by text, number or recorded model. The checkmark identifies the current reply. Clearing search returns to it. On another page, use **Back to** followed by the current number. The same controls work in the branch tree. Browsing and switching leave generation totals unchanged.
+Tap **Compare replies** under an answer with alternatives. Search by text, number or recorded model. The checkmark identifies the current reply. Clearing search returns to it. On another page, use **Back to** followed by the current number. The same controls work in the branch tree. Browsing and switching leave generation totals unchanged.
 
 **Chats → Branches** shows the active path, alternatives and child counts. Tap the pencil to name a path or clear its name. Tap the star to save it as a favorite. Search by name or filter to **Starred**. **Endings only** puts starred endings first. Names and stars follow an ending as it grows. A fork or regenerated sibling starts with its own blank label. Labeling an earlier point bookmarks that point. Collapse a branch to browse its siblings. Search includes collapsed descendants. **Chats → Stats** holds rename and JSON export, the active text estimate, and recorded usage across one path or all branches. Tap a token count beside a message to review that reply's model calls.
 
@@ -251,7 +275,7 @@ Live checks require separate flags even with `--all`. Replace both example value
 
 Optional runtime environment variables:
 
-- `BLOOM_A_DATA`: override the default `~/.bloom-a` data directory.
+- `BLOOM_B_DATA`: override the default `~/.bloom-b` data directory.
 - `BLOOM_LAN_IP`: override the LAN/Tailscale IP printed in startup URLs and placed on the self-signed TLS certificate.
 - `STABILITY_MATRIX_DATA`: path to a Stability Matrix Data folder for ComfyUI workflow/LoRA metadata sync.
 - `VLLM_PROMPT`: override the prompt-format hint used by vLLM connections.

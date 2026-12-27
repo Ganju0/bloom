@@ -163,7 +163,7 @@ function npm(work, script, opts) {
   const file = join(work, 'output');
   const log = openSync(file, 'w');
   const env = { PATH: process.env.PATH, HOME: work, TMPDIR: work, LANG: process.env.LANG,
-    BLOOM_A_DATA: join(work, 'data'), SHOTS: join(work, 'shots'), BLOOM_LAN_IP: process.env.BLOOM_LAN_IP,
+    BLOOM_B_DATA: join(work, 'data'), SHOTS: join(work, 'shots'), BLOOM_LAN_IP: process.env.BLOOM_LAN_IP,
     PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH || join(process.env.XDG_CACHE_HOME ||
       join(homedir(), process.platform === 'darwin' ? 'Library/Caches' : '.cache'), 'ms-playwright'),
     BLOOM_TEST_BROWSER: opts.browsers.join(','), npm_config_offline: 'true', npm_config_update_notifier: 'false' };

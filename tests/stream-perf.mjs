@@ -72,7 +72,7 @@ export async function checkStreamPerf(p, core, story, shots) {
     await p.goto('/');
     await input.fill('Retain this draft');
     if (mode === 'split') {
-      await click('Split chat');
+      await click('Side by side');
       await reference.getByText(/History item reference 47/).waitFor();
     }
     if (mode !== 'phone') {

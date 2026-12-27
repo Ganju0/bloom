@@ -6,6 +6,7 @@ data/
 .codex/
 .commandcode/
 .bloom-a/
+.bloom-b/
 .env
 .env.*
 *.sqlite*

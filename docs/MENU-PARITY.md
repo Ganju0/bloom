@@ -1,5 +1,9 @@
 # Menu parity with OpenBloom
 
+**Bloom B · 27 December** · Use the presentation button in the chat header to change between Chat, Studio and Dialogue. Keep the model picker beside the draft, make comparison and sampling directly accessible from Studio, and keep advanced message controls behind the message menu. Keep the full history available from Chats.
+
+**Canvas** · On desktop open the Canvas menu in the title bar and choose Fullscreen HTML. On a phone choose Open in Canvas app, then Fullscreen HTML. Expand canvas still enlarges the inline phone document. Installed apps use App menu → Full screen. The speech bubble opens Dialogue in each full-screen view. Close Dialogue to return to the same running document.
+
 Use the design audit (local `../../OPENBLOOM-DESIGN-AUDIT.md`) and reference captures (local `../../design-audit/screenshots/`) alongside this map. The focus is character and game conversations, app switching and model controls. MiniMax’s bundled social and casual game apps are outside this pass.
 
 | Entry point | Implemented in Bloom A | Remaining differences |

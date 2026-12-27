@@ -17,7 +17,9 @@ export async function checkCompare(p, core, story, requests, shot) {
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   const tap = (name, root = p) => root.getByRole('button', { name, exact: true }).first().tap();
-  const dialog = p.getByRole('dialog');
+  const dialog = p.getByRole('dialog').last();
+  const replies = p.locator('.replySheet');
+  const original = () => core.thread(core.state().chats[0].id).chat.leaf;
   const prompt = 'What did they find under the pier?';
   const compose = p.locator('.composer textarea').first();
 
@@ -46,7 +48,9 @@ export async function checkCompare(p, core, story, requests, shot) {
   await p.locator('.composer').getByRole('button', { name: 'Send', exact: true }).waitFor();
   assert.equal(requests.length, 1);
 
-  // Promote the reply into a comparison right from the chat bubble.
+  const firstReply = original();
+  await compose.fill('Original draft');
+  await p.locator('.stream').getByRole('button',{name:'Message actions'}).last().tap();
   await p.getByRole('button', { name: 'Compare with another model' }).last().tap();
   await dialog.waitFor();
   const capture = async (name, width) => {
@@ -72,29 +76,29 @@ export async function checkCompare(p, core, story, requests, shot) {
 
   const group = p.locator('.comparison').first();
   const active = group.locator('.testSlide:not([inert])');
-  await group.waitFor();
-  await dialog.waitFor({ state: 'hidden' });
+  await replies.waitFor();
   assert.equal(requests.length, 1, 'Staging a comparison model must not send a request yet');
-  // Empty staged lane shows Start right inside the bubble.
-  await active.getByRole('button', { name: 'Start', exact: true }).tap();
-  await active.getByText(/river had swallowed/).waitFor();
+  await tap('Start',replies);
+  await replies.getByText(/river had swallowed/).waitFor();
   assert.equal(requests.length, 2);
   assert.equal(requests[1].temperature, 0.9);
-  assert.equal(await group.getByRole('button', { name: 'Use reply' }).count(), 0);
+  assert.equal(await replies.locator('[data-reply]').count(), 2);
+  assert.equal(original(), firstReply);
 
   for (const width of [320, 360, 768, 1280, 1920, 390]) {
     await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
     await shot('answers-' + width);
-    assert.ok(await group.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(await replies.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
 
   // Inspect prompt & settings of the focused lane.
+  await tap('Model tools',replies);
   await tap('Prompt & settings', group);
   await dialog.getByText('Generation settings').tap();
   await dialog.getByText(/"temperature": 0.9/).waitFor();
   await dialog.getByText('Sent prompt').waitFor();
   await capture('settings', 390);
-  await tap('Dismiss');
+  await tap('Dismiss',dialog);
 
   // Tweak & compare the same model using the quick Samplers UI + System & note tab, then press Start.
   await group.getByRole('button', { name: 'Tweak & compare' }).tap();
@@ -103,8 +107,9 @@ export async function checkCompare(p, core, story, requests, shot) {
   await dialog.getByLabel('Author’s note').fill('Mention brass compass.');
   await tap('Add to comparison', dialog);
   assert.equal(requests.length, 2);
-  await active.getByRole('button', { name: 'Start', exact: true }).tap();
-  await active.getByText('Attempt 3').waitFor();
+  await tap('Start',replies);
+  await replies.getByText('Attempt 3').waitFor();
+  await tap('Model tools',replies);
   assert.equal(requests.length, 3);
   assert.equal(requests[2].temperature, 0.51);
   assert.match(requests[2].messages.map((m) => m.content).join('\n'), /Mention brass compass/);
@@ -114,23 +119,39 @@ export async function checkCompare(p, core, story, requests, shot) {
   await dialog.locator('input').fill('Brass Compass Preset');
   await tap('Save as custom model', dialog);
   await dialog.getByText(/Saved as custom model/).waitFor();
-  await tap('Dismiss');
+  await tap('Dismiss',dialog);
 
-  // Edit the focused comparison reply, then send a follow-up — sending auto-selects it (no Use reply needed!).
-  await active.getByRole('button', { name: 'Edit message' }).tap();
+  // Browsing runs and editing a candidate do not change the original destination.
+  await tap('Message actions',active);
+  await tap('Edit message',dialog);
   await dialog.locator('textarea[name=text]').fill('A drowned city.');
   await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
   await active.getByText('A drowned city.').waitFor();
+  assert.equal(original(), firstReply);
+  assert.equal(await compose.inputValue(), 'Original draft');
+  await tap('Preview reply',group);
+  await p.locator('.bPreview').waitFor();
   await compose.fill('How deep?');
+  await tap('Return to branch');
+  await p.locator('.stream').getByText(/tiny lantern/).waitFor();
+  assert.equal(original(), firstReply);
+  assert.equal(await compose.inputValue(), 'Original draft');
+  await tap('Compare 3 replies');
+  await tap('Resume draft',replies);
+  await p.locator('.bPreview').waitFor();
+  assert.equal(await compose.inputValue(), 'How deep?');
+  assert.equal(original(), firstReply);
   await tap('Send');
   await p.getByText('Attempt 4').waitFor();
   assert.equal(requests.length, 4);
   assert.equal(requests[3].messages.at(-2).content, 'A drowned city.');
   assert.equal(requests[3].messages.at(-1).content, 'How deep?');
 
-  // Extending an earlier comparison preserves unsaved draft and shows Branch here.
+  // Extending an earlier comparison preserves the current descendant and its draft.
+  const descendant = original();
   await compose.fill('Unsaved draft');
-  await group.getByRole('button', { name: 'Add models' }).tap();
+  await tap('Compare 3 replies');
+  await tap('Add model',replies);
   const preciseValue = await dialog
     .getByLabel('Model to compare')
     .locator('option')
@@ -138,12 +159,36 @@ export async function checkCompare(p, core, story, requests, shot) {
   await dialog.getByLabel('Model to compare').selectOption(preciseValue);
   await tap('Add to comparison', dialog);
   assert.equal(requests.length, 4);
-  await active.getByRole('button', { name: 'Start', exact: true }).tap();
-  await active.getByText('Attempt 5').waitFor();
+  await tap('Start',replies);
+  await replies.getByText('Attempt 5').waitFor();
   assert.equal(requests[4].temperature, 0.2);
   assert.equal(await compose.inputValue(), 'Unsaved draft');
-  await group.getByRole('button', { name: 'Branch here' }).waitFor();
+  assert.equal(original(), descendant);
   await shot('extended');
+  const extra = replies.locator('[data-reply]', {hasText:'Attempt 5'});
+  await tap('Preview reply', extra);
+  await p.locator('.bPreview').waitFor();
+  await compose.fill('A new way home.');
+  await tap('Send');
+  await p.locator('.stream').getByText('Attempt 6').waitFor();
+  await tap('Branches · 2');
+  assert.equal(await replies.locator('.branchChoice').count(),2);
+  await replies.locator('.branchChoice',{hasText:'Unsaved draft'}).tap();
+  await p.locator('.stream').getByText('Attempt 4').waitFor();
+  assert.equal(original(), descendant);
+  assert.equal(await compose.inputValue(),'Unsaved draft');
+
+  // Regeneration streams into the picker while the original path stays visible.
+  await tap('Regenerate');
+  await replies.getByRole('button', { name:'Stop', exact:true }).waitFor();
+  story.write('A second lantern breaks the surface.');
+  await replies.getByText(/second lantern/).waitFor();
+  assert.equal(await p.locator('.stream').getByText(/second lantern/).count(), 0);
+  await tap('Stop', replies);
+  await replies.getByRole('button', { name:'Stop', exact:true }).waitFor({state:'hidden'});
+  assert.equal(original(), descendant);
+  assert.equal(await compose.inputValue(), 'Unsaved draft');
+  await tap('Dismiss', replies);
 
   // Comparison history remains accessible from Switch model.
   await openSwitch();
@@ -187,10 +232,14 @@ export async function checkRegens(p, core, requests, shot, story) {
   await compose.fill('Where does the path lead?');
   await tap('Send');
   await p.getByText('Result 1', { exact: true }).waitFor();
+  const firstReply = core.thread(core.state().chats[0].id).chat.leaf;
   await tap('Regenerate');
   await p.getByText('Result 4', { exact: true }).waitFor();
   assert.equal(requests.length, 4);
   assert.equal(await p.locator('.comparison').count(), 0);
+  assert.equal(core.thread(core.state().chats[0].id).chat.leaf, firstReply);
+  const replies = p.locator('.replySheet');
+  assert.equal(await replies.locator('[data-reply]').count(),4);
   await shot('ordinary');
 
   // Promote reply to comparison and test multi-regen across lanes.
@@ -198,6 +247,7 @@ export async function checkRegens(p, core, requests, shot, story) {
   await tap('Chat menu');
   assert.equal(await number.inputValue(), '3');
   await tap('Dismiss');
+  await p.locator('.stream').getByRole('button',{name:'Message actions'}).last().tap();
   await p.getByRole('button', { name: 'Compare with another model' }).last().tap();
   const regenCreative = await dialog
     .getByLabel('Model to compare')
@@ -206,12 +256,15 @@ export async function checkRegens(p, core, requests, shot, story) {
   await dialog.getByLabel('Model to compare').selectOption(regenCreative);
   await tap('Add to comparison', dialog);
   const group = p.locator('.comparison');
-  const active = group.locator('.testSlide:not([inert])');
-  await active.getByRole('button', { name: 'Start', exact: true }).tap();
+  await tap('Start',replies);
+  await replies.getByText('Result 5').waitFor();
+  assert.equal(await replies.locator('[data-reply]').count(),5);
+  await tap('Dismiss',replies);
+  await compose.fill('A draft for later');
+  await tap('Compare 5 replies');
+  await tap('Model tools',replies);
   await group.getByRole('button', { name: 'Regenerate all' }).waitFor();
   assert.equal(requests.length, 5);
-  await active.getByText('Result 5').waitFor();
-  await compose.fill('A draft for later');
   await tap('Regenerate all', group);
   await p.locator('.runningBar').getByText(/\/6/).waitFor();
   await group.getByRole('button', { name: 'Regenerate all' }).waitFor({ timeout: 8000 });
@@ -222,4 +275,12 @@ export async function checkRegens(p, core, requests, shot, story) {
     await shot('results-' + width);
     assert.ok(await group.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
+  await tap('Back to replies',replies);
+  assert.equal(await replies.locator('[data-reply]').count(),11);
+  await replies.getByLabel('Search replies').fill('Result 9');
+  const picked = replies.locator('[data-reply]', {hasText:'Result 9'});
+  const target = await picked.getAttribute('data-reply');
+  await tap('Use reply',picked);
+  await p.locator('.stream').getByText('Result 9',{exact:true}).waitFor();
+  assert.equal(core.thread(core.state().chats[0].id).chat.leaf,target);
 }

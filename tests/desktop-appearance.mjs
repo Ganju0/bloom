@@ -181,7 +181,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
     assert.equal((await readStyle()).menuBg, '#282828');
     assert.doesNotMatch((await readStyle()).wallpaper, /scope=chat/);
     await page.locator('.chat [aria-label="Chat menu"]').first().click();
-    const button = page.getByRole('button', {name:'Restore chat theme', exact:true});
+    const button = page.locator('.pop').getByRole('button', {name:'Restore chat theme', exact:true});
     await button.waitFor();
     await shot('restore-chat-theme-320');
     await button.click();

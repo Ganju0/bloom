@@ -1,5 +1,9 @@
 # How characters should operate Bloom
 
+**Bloom B · 27 December** · A display change does not start a job, grant access, or copy a conversation. Dialogue renders the existing chat stream in native UI. Sandboxed wallpaper and decorations keep their current boundaries. Keep the focused app and its save independent of reading a different reply.
+
+**Verified in browsers** · The speech bubble and composer belong to Bloom. The browser keeps the current Canvas frame mounted while switching full screen on and off. Its input and script state survive opening and closing Dialogue. Installed HTML apps retain their separate saves. Selecting another reply does not revert host files, tools or shared notes. A proposed change to branch-linked saves shows which state will be replaced before applying it.
+
 **26 December · Chat visits and recovery** · Changing the primary conversation preserves the room workspace. Saved chat styling stays paused until the owner restores it or makes a new change, including via a character. This choice is local to the tab. A stored desktop or shared value is not proof that a particular device can see it. Full chat can cover decorations on a phone. Compact chat reveals more of the desktop.
 
 Moving a conversation to Trash disconnects its bound apps, ends its chat-only Notes, Files and character grants and hides its tree, pictures, Canvas entries and visual overrides from ordinary use. Restoring recovers the same conversation and reconnects the source of retained memories. Regrant access and reconnect apps intentionally. Restore and permanent deletion require the current room and removal token. No new model tools can empty Trash.

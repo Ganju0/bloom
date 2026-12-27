@@ -35,7 +35,7 @@ export function collect(home, project) {
   }
   return Object.values(entries)
     .filter(
-      (c) => !c.trashed && (['sakura', 'pi'].includes(c.id) || process.env.BLOOM_A_IMPORT_LOCAL === '1'),
+      (c) => !c.trashed && (['sakura', 'pi'].includes(c.id) || process.env.BLOOM_B_IMPORT_LOCAL === '1'),
     )
     .map((c) => {
       const palette = { ...mocha };

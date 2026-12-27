@@ -34,7 +34,7 @@ Bloom is a single-owner browser desktop for phone and laptop. A room contains pr
 
 1. Verify the checkout with `git status -sb` and `git log -1 --oneline`. Compare with current upstream when accessible. Report the local revision if offline. Use Node 22.13+ and OpenSSL. On a clean clone run `npm install` and `npx playwright install firefox` if needed.
 2. Run `npm run plan:comments`. Read [the design](design/language.md), [plan](PROJECT-PLAN.md), [menu inventory](MENU-PARITY.md) and [application controls](APPLICATION-CONTROLS.md) for the relevant area. Use the finding ID in the [audit](INTEGRATION-FINDINGS.md) to locate the original evidence. Confirm paths and functions in the current source. Keep private feedback and local captures out of the PR.
-3. Use the fixtures and mock providers. Browser scenarios use temporary data. For a separate manual test instance, use `BLOOM_A_DATA="$(mktemp -d)" PORT=3004 ./start.sh` on the trusted LAN. Preserve the existing HTTPS, LAN and development login behavior. Leave the owner's running instance and data alone.
+3. Use the fixtures and mock providers. Browser scenarios use temporary data. For a separate manual test instance, use `BLOOM_B_DATA="$(mktemp -d)" PORT=3006 ./start.sh` on the trusted LAN. Preserve the existing HTTPS, LAN and development login behavior. Leave the owner's running instance and data alone.
 4. Update the matching plan topic, design and affected companion notes. Mark a repair complete only with evidence. Keep the audit as the historical record. Run the checks below and the assignment's targeted checks. Each browser flag needs its own invocation. Rebuild before testing the browser.
 
 ```sh

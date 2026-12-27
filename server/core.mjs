@@ -723,6 +723,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       'The branch changed. Review the selected messages again.',
     );
   }
+  // A preview or pinned split can point away from the shared cursor. Require
+  // both snapshots before assembling a prompt. Never select just to preview.
+  function replyBranch(chat, input) {
+    if (!input.branchOrigin) return chat;
+    checkBranchVersion(chat, input.branchOrigin);
+    const selected = tree.context({ ...baseline(chat.id), leaf: getTurn(chat.id, input.leaf).id });
+    checkBranchVersion(selected, input);
+    return selected;
+  }
   const thread = createThreadState({
     baseline, one, tree, tests, live, views, summaryPreview, consistency, withBooks, canvas,
     valuesAccess, edits, fileToolsAccess, piAgent, access, history, media, extensions,
@@ -756,6 +765,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     executeCanvas, executePi, executeStudio, executeMemory,
   });
   const { compare, regenerate } = comparisonQueue({
+    replyBranch,
     checkBranchVersion, getTurn, onPath, pathTo, groups, resolveGroupMemberProfile, resolveModel,
     getRoom, withBooks, regenCount, one, connections, fetcher, getChat, live, tests, transaction,
     append, attach, run, eventRules, tree, baseline, installedApps, changed, modelQueue,
@@ -1021,7 +1031,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       result = { stopped };
     } else if (type === 'new') result = transaction(() => newChat(p.room)); else {
-      const chat = getChat(p.chat);
+      let chat = getChat(p.chat);
       if (type === 'branchThinking') {
         const selected=p.local && p.leaf && p.leaf!==chat.leaf
           ? tree.context({...baseline(chat.id),leaf:getTurn(chat.id,p.leaf).id}) : chat;
@@ -1090,6 +1100,12 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         return res;
       }
       ensure(!live.has(chat.id), 'Stop the current reply before changing this chat.');
+      if (type === 'generate' && p.branchOrigin) {
+        ensure(['send','speak','regen'].includes(p.mode) && !p.keepComparison,
+          'Choose the reply you want to use before generating.');
+        chat = replyBranch(chat, p);
+      }
+      if (type === 'select' && p.branchOrigin) replyBranch(chat, p);
       const canvasChat = () =>
         p.leaf && p.leaf !== chat.leaf && one('SELECT 1 FROM turns WHERE chat=? AND id=?', chat.id, p.leaf)
           ? tree.context({ ...chat, leaf: p.leaf })
@@ -1366,7 +1382,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     vaultEditPreview(appId, room) {
       const st = appEdits.status({ appId, room });
       if (st.status !== 'done' || !st.html) return null;
-      const appRow = canvas.getVaultApp(appId);
+      const appRow = canvas.getVaultApp(appId, room);
       if (!appRow || appRow.room !== room || appRow.deleted_at) return null;
       return { room: appRow.room, html: st.html, state: appRow.state };
     },

@@ -84,6 +84,7 @@ export function Characters({
   const [favorites, star] = usePref<string[]>('favorites', []);
   const [onlyStars, filterStars] = useState(false);
   const [list, toggle] = usePref('compactCharacters', rooms.length > 18);
+  const importPicker = useRef<HTMLInputElement>(null);
   const matches = rooms.filter(
     (r) =>
       (!onlyStars || favorites.includes(r.id)) &&
@@ -213,24 +214,26 @@ export function Characters({
     );
   return (
     <Pages labels={['Characters', 'Personas']}>
-      <div className="library">
-        <div className="row">
+      <div className="library characterLibrary">
+        <div className="row characterTools">
           {filter}
-          <label className="button">
-            <Icon name="Upload" />
-            Import
-            <input
-              hidden
-              type="file"
-              accept=".json,.png,.charx" aria-label="Import JSON, PNG or CHARX"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) void act('import', file);
-                e.target.value = '';
-              }}
-            />
-          </label>
-          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')} />
+          <Btn label="Import" hint="Import JSON, PNG or CHARX" icon="Upload" run={() => importPicker.current?.click()}>
+            <span>Import</span>
+          </Btn>
+          <input
+            ref={importPicker}
+            hidden
+            type="file"
+            accept=".json,.png,.charx" aria-label="Import JSON, PNG or CHARX"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void act('import', file);
+              e.target.value = '';
+            }}
+          />
+          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')}>
+            <span>New</span>
+          </Btn>
         </div>
         <div className="row libraryActions">
           <button
@@ -251,9 +254,9 @@ export function Characters({
           >
             Favorites
           </button>
+          <i />
           <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)} />
           <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)} />
-          <i />
           <Btn
             icon={list ? 'Grid2X2' : 'Menu'}
             label={list ? 'Grid view' : 'List view'}
@@ -262,10 +265,16 @@ export function Characters({
         </div>
         {controls}
         <div className={'gallery' + (list ? ' list' : '')} key={page}>
-          {!matches.length && <p>{query ? 'No matches' : 'Star a character to see them here.'}</p>}
+          {!matches.length && <div className="libraryEmpty">
+            <Icon name={query?'Search':'Users'} size={28}/>
+            <strong>{query ? 'No matches' : 'No favorites yet'}</strong>
+            {query ? <button onClick={()=>{setQuery('');reset();}}>Clear search</button> :
+              <p>Star a character to see them here.</p>}
+          </div>}
           {rows.map((r) => (
             <div key={r.id} className={'portrait ' + (active === r.id ? 'chosen' : '')}>
-              <button className="cover" aria-label={'Open ' + r.card.name} onClick={() => enter(r.id)}>
+              <button className="cover" aria-current={active === r.id || undefined}
+                aria-label={'Open ' + r.card.name} onClick={() => enter(r.id)}>
                 {r.art ? (
                   <img loading="lazy" src={art(r)} alt={r.card.name} />
                 ) : (
@@ -292,7 +301,7 @@ export function Characters({
                   )
                 }
               >
-                {favorites.includes(r.id) ? '★' : '☆'}
+                <Star favorite={favorites.includes(r.id)}/>
               </button>
               <Btn
                 cls="edit-character"
@@ -524,26 +533,15 @@ export function Models({
   return (
     <Pages labels={['Models', 'APIs', 'Stats']}>
       {connections.some((c) => c.models.length) ? (
-        <div className="stack">
-          <div className="row apiHead">
-            <strong>Models</strong>
-            <i />
-            <Btn
-              label="Add API"
-              icon="Plus"
-              run={() => {
-                setEditing(null);
-                setNewProvider('auto');
-                add(true);
-              }}
-              cls="primary"
-            >
-              Add API
-            </Btn>
-          </div>
+        <div className="stack modelCatalogue">
           <ModelList
             position={position}
             manage
+            addConnection={() => {
+              setEditing(null);
+              setNewProvider('auto');
+              add(true);
+            }}
             stars={stars}
             connections={connections}
             customModels={customModels}
@@ -652,6 +650,7 @@ export function Models({
 export function ModelList({
   position,
   manage = false,
+  addConnection,
   connections,
   customModels = [],
   model,
@@ -663,6 +662,7 @@ export function ModelList({
 }: {
   position?: React.RefObject<ModelPosition>;
   manage?: boolean;
+  addConnection?: () => void;
   connections: Connection[];
   customModels?: CustomModel[];
   model: string;
@@ -712,7 +712,28 @@ export function ModelList({
     ...(hasCustom ? ([['custom', 'Custom']] as [typeof filter, string][]) : []),
   ];
   return (
-    <div className="modelListWrap">
+    <div className="modelListWrap" onKeyDown={e => {
+      if (e.nativeEvent.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+      const target = e.target as HTMLElement;
+      const searching = target.matches('input[type="search"]');
+      if (!searching && !target.matches('button.modelPick')) return;
+      if (!['ArrowUp', 'ArrowDown', 'Enter'].includes(e.key)) return;
+      const rows = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('button.modelPick'));
+      if (e.key === 'Enter') {
+        if (searching && rows.length === 1 && !e.repeat) {
+          e.preventDefault();
+          rows[0].click();
+        }
+        return;
+      }
+      if (!rows.length) return;
+      e.preventDefault();
+      const index = rows.indexOf(target as HTMLButtonElement);
+      const next = e.key === 'ArrowDown' ? Math.min(index + 1, rows.length - 1) :
+        searching ? rows.length - 1 : index - 1;
+      if (next < 0) e.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
+      else rows[next].focus();
+    }}>
       {chips.length > 1 && (
         <div className="modelFilterChips" role="group" aria-label="Filter models">
           {chips.map(([key, label]) => (
@@ -735,6 +756,9 @@ export function ModelList({
         position={position}
         items={models}
         search="Search models"
+        pageStatus={addConnection ? () => (
+          <Btn label="Add API" icon="Plus" run={addConnection}>Add API</Btn>
+        ) : undefined}
         extract={(m) =>
           m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
         }

@@ -22,8 +22,8 @@ mkdir "$work/src"
 git archive HEAD | tar -x -C "$work/src"
 if [ -d node_modules ]; then cp -a node_modules "$work/src/"; fi
 cd "$work/src"
-export BLOOM_A_DATA="$work/data"
-unset BLOOM_A_IMPORT_LOCAL
+export BLOOM_B_DATA="$work/data"
+unset BLOOM_B_IMPORT_LOCAL
 cp build-manifest.json "$work/committed-manifest.json"
 npm run build
 diff -u "$work/committed-manifest.json" build-manifest.json

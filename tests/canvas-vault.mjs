@@ -103,6 +103,12 @@ export async function checkCanvasVault(p, core, shot) {
   const canvasApp = p.locator('.canvasApp');
   await canvasApp.waitFor();
   await canvasApp.locator('select[aria-label="Canvas"]').waitFor();
+  const more = canvasApp.getByRole('button', {name: 'More canvas actions'});
+  await more.tap();
+  assert.match(await canvasApp.locator('a[download]').getAttribute('href'), /^\/api\/canvas-download\?id=/);
+  await canvasApp.getByRole('button', {name: 'Delete', exact: true}).waitFor();
+  await more.tap();
+  assert.equal(await canvasApp.locator('.canvasMore').count(), 0);
 
   // Interact inside the Canvas iframe to save two distinct versions
   const frame = canvasApp.frameLocator('iframe[title="Game canvas"]');
@@ -136,6 +142,19 @@ export async function checkCanvasVault(p, core, shot) {
   // Tap Undo last and verify iframe reloads with Count: 1
   await verSection.getByRole('button', { name: 'Undo last' }).tap();
   await canvasApp.getByText(/Undid last canvas save/i).waitFor();
+  await frame.getByText('Count: 1').waitFor();
+
+  // The chat overlay is a host surface, so it must preserve both the live frame and its draft.
+  const overlay = p.locator('main[data-scene-dialogue] [data-layout=dialogue]');
+  const overlayDraft = overlay.locator('.composer textarea');
+  const dialogueButton = p.getByRole('button', {name:'Dialogue over app',exact:true});
+  await canvasApp.getByRole('button',{name:'Fullscreen HTML'}).tap();
+  await p.frameLocator('.window.fullscreen .canvasApp iframe').getByText('Count: 1').waitFor();
+  await dialogueButton.tap();
+  await overlayDraft.fill('A lantern for the road');
+  await shot('canvas-dialogue-phone');
+  await overlay.getByRole('button',{name:'Hide dialogue'}).tap();
+  await p.getByRole('button',{name:'Close fullscreen HTML'}).tap();
   await frame.getByText('Count: 1').waitFor();
 
   // Promote to HTML Apps via Save to Apps -> notice offers Open app directly
@@ -178,6 +197,16 @@ export async function checkCanvasVault(p, core, shot) {
   const fsBox = await p.locator('.window.fullscreen').boundingBox();
   assert.ok(fsBox && fsBox.x === 0 && fsBox.y === 0 && fsBox.width === 1280 && fsBox.height === 800);
   await shot('canvas-vault-fullscreen-desktop');
+  const liveFrame = p.locator('.window.fullscreen iframe').first();
+  await liveFrame.evaluate(el => { el.dataset.original='yes'; });
+  await dialogueButton.click();
+  await overlayDraft.waitFor();
+  assert.equal(await overlayDraft.inputValue(),'A lantern for the road');
+  await overlayDraft.click();
+  await shot('vault-dialogue-desktop');
+  await p.keyboard.press('Escape');
+  await overlay.waitFor({state:'hidden'});
+  assert.equal(await liveFrame.getAttribute('data-original'),'yes');
   await p.locator('.vaultFsBar button[aria-label="Exit full screen"]').click();
   await p.locator('.window.fullscreen').waitFor({ state: 'detached' });
   await p.setViewportSize({ width: 390, height: 844 });
@@ -186,7 +215,13 @@ export async function checkCanvasVault(p, core, shot) {
   await p.locator('.window.fullscreen').waitFor();
   const fsPhone = await p.locator('.window.fullscreen').boundingBox();
   assert.ok(fsPhone && fsPhone.x === 0 && fsPhone.y === 0 && Math.abs(fsPhone.width-390)<0.5 && Math.abs(fsPhone.height-844)<0.5);
+  await dialogueButton.tap();
+  await overlayDraft.waitFor();
+  assert.equal(await overlayDraft.inputValue(),'A lantern for the road');
+  await overlayDraft.fill('');
+  await shot('vault-dialogue-phone');
   await p.locator('.vaultFsBar button[aria-label="Exit full screen"]').tap();
+  await overlay.waitFor({state:'hidden'});
   await p.locator('.window.fullscreen').waitFor({ state: 'detached' });
 
   // Delete standalone app from its hamburger menu -> restore cleanly from Canvas Trash
@@ -330,6 +365,7 @@ export async function checkCanvasVault(p, core, shot) {
   await menu.getByRole('menuitem',{name:'App chat',exact:true}).waitFor();
   await openMenu(true);
   assert.equal(await draft.count(),0);
+  await button('Apps').click();
   await button('Wallpaper').click();
   await button('Reset wallpaper').click();
   await wall.waitFor({state:'detached'});
@@ -337,7 +373,8 @@ export async function checkCanvasVault(p, core, shot) {
   await p.locator('iframe.wall[src*="view=mobile"]').waitFor();
 
   await button('Home').tap();
-  await button('Lantern Counter').tap();
+  const lanternShortcut = p.getByLabel('Home apps').getByRole('button',{name:'Lantern Counter',exact:true});
+  await lanternShortcut.tap();
   await openMenu();
   await menu.getByRole('menuitem',{name:'Model task'}).tap();
   await panel.getByText('Driftwood',{exact:true}).waitFor();
@@ -368,7 +405,13 @@ export async function checkCanvasVault(p, core, shot) {
   await editPanel.getByRole('button',{name:'Generate edit'}).tap();
   await editPanel.getByRole('button',{name:'Apply v2'}).waitFor();
   await editPanel.getByRole('button',{name:'Preview'}).tap();
-  await editPanel.locator('iframe.vaultEditPreview').waitFor();
+  await editPanel.frameLocator('iframe.vaultEditPreview').getByText('Compact: 0').waitFor();
+  const previewUrl = new URL(await editPanel.locator('iframe.vaultEditPreview').getAttribute('src'), p.url());
+  assert.equal((await p.request.get(previewUrl.href)).status(), 200);
+  previewUrl.searchParams.set('room', 'unrelated-room');
+  assert.equal((await p.request.get(previewUrl.href)).status(), 404);
+  previewUrl.searchParams.delete('room');
+  assert.equal((await p.request.get(previewUrl.href)).status(), 404);
   await editPanel.getByRole('button',{name:'Apply v2'}).tap();
   await editPanel.waitFor({state:'detached'});
   await viewer.getByText('Compact: 0').waitFor();
@@ -382,7 +425,7 @@ export async function checkCanvasVault(p, core, shot) {
   assert.ok(removed);
   await core.action('vaultDeleteApp',{room:removed.room,appId:removed.id});
   await button('Home').tap();
-  await button('Lantern Counter').waitFor({state:'detached'});
+  await lanternShortcut.waitFor({state:'detached'});
   await button('Chat').tap();
   const transcript = p.locator('.stream');
   await transcript.getByText('Light the lantern',{exact:true}).waitFor();

@@ -239,9 +239,10 @@ export function trees({ one, all, run, tests }) {
       `SELECT t.*, (SELECT data FROM lore_events WHERE turn=t.id) AS loreEvents,
       EXISTS(SELECT 1 FROM pictures WHERE turn=t.id) AS picture,
       json_extract(v.data,'$.revisions."' || t.id || '"') AS ownHead,
-      ts.speaker_id AS speakerId, ts.speaker_name AS speakerName
+      ts.speaker_id AS speakerId, ts.speaker_name AS speakerName, d.leaf=t.id AS chosen
       FROM turns t LEFT JOIN turn_context tc ON tc.turn=t.id
       LEFT JOIN context_versions v ON v.id=tc.revision
+      LEFT JOIN branch_descendants d ON d.turn=t.parent
       LEFT JOIN turn_speakers ts ON ts.turn=t.id WHERE t.chat=? ORDER BY t.rowid`,
       chat.id,
     );
@@ -264,7 +265,11 @@ export function trees({ one, all, run, tests }) {
         hydrate.add(pathList[pathList.length - limit - 1]);
       }
     }
-    const resolvedTurns = turns.map(({ ownHead, ...turn }) => {
+    // Only send remembered immediate replies, never an ancestor map for
+    // the whole transcript. This also works for branches outside the page.
+    const replyTips = [];
+    const resolvedTurns = turns.map(({ ownHead, chosen, ...turn }) => {
+      if (chosen && turn.role === 'assistant') replyTips.push(turn.id);
       const resolved = resolve(chat, turn, path.has(turn.id) ? chat.revisions?.[turn.id] : ownHead);
       if (!hydrate || hydrate.has(turn.id)) return resolved;
       const fullContent = resolved.content || '';
@@ -281,7 +286,7 @@ export function trees({ one, all, run, tests }) {
         ...(hasCanvas && { hasCanvas: true }),
       };
     });
-    return {turns: resolvedTurns, path};
+    return {turns: resolvedTurns, path, replyTips};
   }
 
   function turnPage(chat, ids) {
