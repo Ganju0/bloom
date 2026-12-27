@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**27 December · Recovered scope · In progress** · See [the ten steps](../public/ten-steps.html#steps). Step 8 includes expressive themes, interactive desktops, the taskbar and saved configurations. Step 9 includes navigation from Home, the laptop tray and every native app. Evaluate the launcher and taskbar together with the room palette. Keep Stop and a way back to Chat reachable over interactive HTML. Use the owner’s UI review section 3 during the final readability pass. Automatic app repair and the broader access experience also remain open under steps 1 and 4.
+
 **27 December · Owner direction · Step 7 trial implemented** · Make the desktop responsive through Interactive, Reactive and Proactive. Start with a café order, opening Notes, and a single check-in on a visible desktop. Test Stop, branching and two devices before expanding the event set.
 
 **27 December · Owner clarification · Web Apps from a folder in progress** · Restore the original §6.1 goal of independent local projects. Freedoom runs inside Bloom. Local Qwen 4 set launch options through the app. A separate TypeScript build exercised an approved model task, updates and rollback. [Test the folder route](WEB-APPS.md). Physical phone checks, large persistent saves and archives remain open. The Vault experiments proved installed HTML apps. Keep the final readability pass after this work. See the Project Plan topic **Web Apps from a folder**.

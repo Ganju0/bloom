@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**27 December · Taskbar and themes · In progress** · Settings → Theme → Style → Taskbar changes color, opacity and blur on both devices. Phone navigation uses Recents, Home, Chat, Ask and one changing action. Laptop navigation has Apps, Chat, pinned and running apps, system tools and a clock. The return action for an app used as the desktop still has a generic visible label. Review icon colors, crowded controls and the return action together. Preserve access to running work and Stop.
+
 **27 December · Owner direction · Implemented in B** · Chat menu → Initiative. Interactive responds to messages and deliberate app moves. Reactive adds opening apps. Proactive adds a later check-in requested by the model. Verify this choice on phone and laptop with a draft and without a second chat.
 
 **27 December · Owner terminology** · Settings → AI Access → HTML Apps and Project Plan → Document → HTML App lab refer to Vault apps. The Web App trial adds an Install shortcut in the existing app grid and Update from folder in the installed window. Existing session titles may still say Web Apps.
