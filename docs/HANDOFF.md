@@ -1,6 +1,6 @@
 # Continuing Bloom
 
-**27 December · App names** · Canvas means a chat artifact. HTML Apps are installed Vault packages. Web Apps are planned independently built folder projects. Older entries below use the previous wording. Keep existing tool and API identifiers. Existing Pi sessions retain their titles. New shared delegation sessions use Pi tasks because they include general work too. The final UI readability review follows the app work.
+**27 December · App names** · Canvas means a chat artifact. HTML Apps are installed Vault packages. Web Apps are independently built folder projects. [Run a Web App](WEB-APPS.md) from the existing grid. Schema 6 adds the build index without converting existing apps. Back up web-builds with the database. The local walkthrough is under Project Plan → Document → Freedoom - Web Apps from a folder.html. Test a clean install with `node tests/folder-apps-browser.mjs` and optionally `CHECK_FREEDOOM=1` on the original host. Older entries below use the previous wording. Keep existing tool and API identifiers. Existing Pi sessions retain their titles. New shared delegation sessions use Pi tasks because they include general work too. The final UI readability review follows the app work.
 
 **Bloom B · 27 December** · Experimental worktree forked at e04de07. Use ~/.bloom-b and port 3004. Never run the experiment on the original database. Keep test providers and browser profiles disposable.
 

@@ -275,12 +275,12 @@ Today • Settings → Apps & Jobs lists installed tools, descriptions, activity
 Next • Verify reinstall and rollback, and test pause and resume on physical phone and laptop clients with live providers. Test a shared memory tool with separated character data and room-specific overrides. Add background execution only after these controls work.
 
 ### Web Apps from a folder
-<!-- external-web-apps | Planned | Owner clarification • Original Bloom blueprint §6.1 and §6.2 -->
+<!-- external-web-apps | In progress | Owner trial • Original Bloom blueprint §6.1 and §6.2 -->
 Build an independent project outside Bloom’s source tree. Put its browser-ready files in a folder. Launch it on a phone or laptop through Bloom. Keep it through Bloom upgrades. A 3D board or a large local WebAssembly game is the scale to test. Use the same window controls, model connections and save choices as an installed HTML app.
 
-Today • A Canvas belongs to a message. An HTML app is installed in Bloom’s Vault as HTML or a small .bloom.json package. An app’s file count does not decide its type. The aquarium, Wayfarer, Starfall and Darkroom are HTML apps. The lab imports known examples. Bloom B has no general folder loader. The existing HTML app grant and Pi tools apply to Vault apps.
+Today • Put a browser build with manifest.json, index.html and local assets in ~/.bloom-b/apps/<id>/. Use Apps or Recents to find it. Install opens it in this room. Update from folder publishes a new build. Versions restores older code with the latest Bloom save. The existing HTML Apps grant covers the smaller Vault packages. A separately built Web App can publish values, register actions and ask for a model task using the same window.bloom bridge. Search for Freedoom on the test host. Choose Install Freedoom. Before Play, ask Sakura to set level 3 and difficulty 2. Local Qwen 4 completed that change through the real game window. The engine loaded the selected level. Bloom remembers launch settings. In-game save slots last only for the running window. A compiled TypeScript app also passed an approved task with a simulated model and cross-device update and rollback checks in three browser engines.
 
-Next • Test the proposed ~/.bloom-b/apps/<id>/ folder with manifest.json, index.html and assets. Discover a new project without editing or rebuilding Bloom. Launch the same copy on both devices. Exercise a large binary asset, WebAssembly, input, audio and one model request through Bloom. Update the project, keep the save and recover the working version after a bad update. Keep backend processes separate from loading browser files. ZIP import and export remain later goals.
+Next • Check real phone and laptop controls, sound and sleep. Evaluate durable game saves and cleanup of unused build snapshots. Backend processes, ZIP transfer and building arbitrary projects in the HTML editor remain separate.
 
 ### Building and repairing HTML apps with Pi
 <!-- coding-harness | In progress | Owner request • Original OpenBloom swappable harness goal • 25 December owner decision -->

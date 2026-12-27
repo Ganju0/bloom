@@ -24,6 +24,7 @@ import { groupsCommands } from './groups-commands.mjs';
 import { desktopCommands } from './desktop-commands.mjs';
 import { studioCommands } from './studio-commands.mjs';
 import { diagnosticsCommands } from './diagnostics-commands.mjs';
+import { webBuilds } from './web-builds.mjs';
 import { vaultCommands } from './vault-commands.mjs';
 import { piCommands } from './pi-commands.mjs';
 import { notesCommands } from './notes-commands.mjs';
@@ -92,6 +93,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   const views = liveViews({ one, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.view) });
   const history = appHistory({all,run});
   const access = appAccess({ one, all, run, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.notes) });
+  const builds = directory ? webBuilds(directory) : null;
   const files = fileStore(directory, { one, all, run });
   const fileToolsAccess = fileAccess({ one, all, run, files, isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.files) });
   const consistency = createConsistencyStore({ one, all, run });
@@ -816,7 +818,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     }),
     diagnosticsCommands({ getRoom, diagnostics, all, connections, one, fetcher, changed, publish }),
     vaultCommands({
-      files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
+      builds, files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
       getChat, run, values, installedApps, cancel, live, publish,
     }),
     piCommands({ piAgent, tasks, appEdits, changed }),
@@ -1302,6 +1304,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       getRoom(roomId);
       return canvas.listLibrary(roomId, chatId || '');
     },
+    builds,
+    webAssetDigest: (appId,version) => one(`SELECT b.digest FROM web_app_builds b JOIN vault_apps a
+      ON a.id=b.app_id AND a.version=b.version WHERE b.app_id=? AND b.version=? AND a.deleted_at IS NULL`,appId,version)?.digest,
     vaultApp(appId, roomId = '', chatId = '', leafId = '') {
       let targetRoom = roomId;
       let targetChat = chatId;
@@ -1319,12 +1324,13 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       }
       const app = canvas.getVaultApp(appId, targetRoom, { allowHomeFallback });
       if (!app || app.deleted_at) return null;
-      const html = canvas.rewriteBundleHtml(app.id, app.html);
+      const build = canvas.webBuild(app.id,app.version);
+      const html = build ? '' : canvas.rewriteBundleHtml(app.id, app.html);
       const exposed = canvas.vaultSelection(app, targetChat, targetLeaf);
       if (app.branch_linked && targetChat && targetLeaf) {
-        return { ...app, html, exposed, state: canvas.readBranchState(appId, targetChat, targetLeaf, app.room) };
+        return { ...app, build, html, exposed, state: canvas.readBranchState(appId, targetChat, targetLeaf, app.room) };
       }
-      return { ...app, html, exposed };
+      return { ...app, build, html, exposed };
     },
     vaultAppFile: (appId, filePath) => canvas.getVaultAppFile(appId, filePath),
     canvasDownload: (turnId) => {
@@ -1338,7 +1344,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     },
     vaultDownload: (appId) => {
       const app = canvas.getVaultApp(appId, '', { allowHomeFallback: true });
-      if (!app || app.deleted_at) return null;
+      if (!app || app.deleted_at || canvas.webBuild(app.id,app.version)) return null;
       const filename = sanitizeDownloadFilename(app.title, 'vault-app');
       const bundle = canvas.exportVaultBundle(app.room, app.id);
       if (!bundle.files.length) return { filename, html: app.html };

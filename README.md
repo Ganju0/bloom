@@ -8,7 +8,7 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 - **Canvas** stays with a message and can be opened in a window.
 - **HTML app** installs in the Vault. Use Files → Upload → Install app with an HTML file or a small multi-file `.bloom.json` bundle. The aquarium and the lab examples use this path.
-- **Web App** is the planned name for a separate project in an app folder. Bloom B does not yet discover these folders or launch WebAssembly packages. See **Project Plan → Web Apps from a folder**.
+- **Web App** installs from a browser build under `~/.bloom-b/apps/<id>/`. Search for it in Apps or Recents and choose Install. [Try Freedoom or build your own](docs/WEB-APPS.md).
 - **Built-in app** ships with Bloom. Notes and Models are examples.
 
 ## Try the latest changes

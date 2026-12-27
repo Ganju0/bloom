@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Freedoom</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="doom.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main id="cover">
+    <section>
+      <h1>Freedoom</h1>
+      <p class="edition">Phase 2</p>
+      <div id="options">
+        <label>Level<select id="level"></select></label>
+        <label>Difficulty<select id="skill">
+          <option value="1">1 · Very easy</option>
+          <option value="2">2 · Easy</option>
+          <option value="3">3 · Normal</option>
+          <option value="4">4 · Hard</option>
+          <option value="5">5 · Nightmare</option>
+        </select></label>
+      </div>
+      <button id="play" disabled>Loading…</button>
+      <p id="status" role="status">Loading engine and levels…</p>
+      <p id="keys">WASD to move · Arrows to turn<br>Ctrl to fire · Space to use · Esc to release the mouse</p>
+      <p>In-game saves last until this window closes.</p>
+    </section>
+  </main>
+  <canvas id="canvas" width="960" height="720" tabindex="0" aria-label="Freedoom game screen" hidden></canvas>
+  <button id="touch" aria-pressed="false" aria-controls="pad">Touch controls</button>
+  <div id="pad" hidden>
+    <div class="move">
+      <button data-key="KeyA" aria-label="Strafe left">⇤</button>
+      <button data-key="ArrowUp" aria-label="Move forward">↑</button>
+      <button data-key="KeyD" aria-label="Strafe right">⇥</button>
+      <button data-key="ArrowLeft" aria-label="Turn left">↶</button>
+      <button data-key="ArrowDown" aria-label="Move backward">↓</button>
+      <button data-key="ArrowRight" aria-label="Turn right">↷</button>
+    </div>
+    <div class="actions">
+      <button data-key="Escape">Menu</button>
+      <button data-key="Enter">OK</button>
+      <button data-key="Space">Use</button>
+      <button data-key="ControlLeft" id="fire">Fire</button>
+    </div>
+  </div>
+</body>
+</html>

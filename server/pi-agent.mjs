@@ -468,6 +468,7 @@ export function createPiAgent({
       room,
     );
     check(appRow, 'Selected HTML app was not found in that room.');
+    canvas.requireHtmlApp(appRow.id);
     check(appRow.version === version, 'Selected HTML app changed to a newer version. Re-select it before running.');
     return { ...appRow, kind: 'edit' };
   }
@@ -727,6 +728,7 @@ export function createPiAgent({
           reqAppId,
         );
         check(appRow, `HTML app not found: ${reqAppId}. Call rooms_list to check available app IDs.`);
+        canvas.requireHtmlApp(appRow.id);
         return makeDraftForExisting(appRow);
       }
       if (!forCreate && targetSpec?.kind === 'edit') {
@@ -1114,7 +1116,8 @@ export function createPiAgent({
               const apps = all(
                 `SELECT a.id, a.title, a.description, a.version, a.updated_at,
                         (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count
-                 FROM vault_apps a WHERE a.room = ? AND a.deleted_at IS NULL ORDER BY a.updated_at DESC`,
+                 FROM vault_apps a WHERE a.room = ? AND a.deleted_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM web_app_builds b WHERE b.app_id=a.id) ORDER BY a.updated_at DESC`,
                 r.id,
               ).map((a) => ({
                 appId: a.id,
@@ -2369,6 +2372,7 @@ export function createPiAgent({
       room,
     );
     check(appRow, 'Installed HTML app not found in this room. Call pi_list_webapps first.');
+    canvas.requireHtmlApp(appRow.id);
     const filesMap = loadBundleFilesMap(appRow.id);
     const bundlePaths = [...filesMap.keys()].sort();
     const allFiles = ['index.html', ...bundlePaths];
@@ -2424,6 +2428,7 @@ export function createPiAgent({
       room,
     );
     check(appRow, 'Installed HTML app not found in this room. Call pi_list_webapps first.');
+    canvas.requireHtmlApp(appRow.id);
 
     const filesMap = loadBundleFilesMap(appRow.id);
     let nextHtml = appRow.html || '';

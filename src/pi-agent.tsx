@@ -121,6 +121,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
     const list: { key: string; room: string; label: string; appId: string; title: string; version: number }[] = [];
     for (const r of rooms) {
       for (const app of r.vaultApps || []) {
+        if (app.webApp) continue;
         list.push({
           key: `${r.id}:${app.id}`,
           room: r.id,

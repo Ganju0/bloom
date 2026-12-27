@@ -333,7 +333,22 @@ function characterPiAccess({ db, all }, originalVersion) {
   if (!columns.has('pi_model'))
     db.exec('ALTER TABLE room_tool_options ADD COLUMN pi_model TEXT');
 }
-const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections, characterPiAccess];
+function webAppBuilds({ db }) {
+  db.exec(`
+    -- An installed Web App has a snapshot per code version. Its files stay on
+    -- disk, outside both the room database and the mutable build output.
+    CREATE TABLE IF NOT EXISTS web_app_builds (
+      app_id TEXT NOT NULL REFERENCES vault_apps ON DELETE CASCADE,
+      version INTEGER NOT NULL,
+      folder TEXT NOT NULL,
+      release TEXT NOT NULL,
+      digest TEXT NOT NULL,
+      description TEXT NOT NULL,
+      PRIMARY KEY (app_id, version)
+    );
+  `);
+}
+const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections, characterPiAccess, webAppBuilds];
 export const schemaVersion = upgrades.length;
 
 function version(db) {

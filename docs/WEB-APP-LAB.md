@@ -12,9 +12,7 @@ Use **Project Plan → Document → HTML App lab**. Install adds an app to this 
 
 The original blueprint describes an external apps directory. The three current examples are explicitly named in `server/web-app-examples.mjs`. Installing one copies its entry page and two assets into the Vault. Editing the folder later does not update an installed copy.
 
-A temporary Bloom B database was started with a sample project in `apps/sample/` containing a manifest, an entry page and a script. It never appeared in the launcher. A Vault import of the same script worked. The importer rejected a WebAssembly module, a binary data asset and a 270,000-byte script. See `server/canvas.mjs` for allowed formats and the size limits of 32 secondary files, 256 KiB each, 1 MiB total plus a 512 KiB HTML entry.
-
-The next proof is to run a separate browser-ready project without changing Bloom source or rebuilding Bloom. Load local assets and use a named action, a save and a model request. A browser build and a backend process have different startup requirements. For this proof, load an already built directory and keep any backend launch explicit.
+HTML apps keep their existing limits of 32 secondary files, 256 KiB each, 1 MiB total and a 512 KiB entry. For projects that ship a separate build, large assets or WebAssembly, use [Web Apps from a folder](WEB-APPS.md). Both use the same live actions, app windows and Bloom saves. The folder route keeps versioned builds on disk.
 
 ## What to keep separate
 

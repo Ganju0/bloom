@@ -44,7 +44,7 @@ function uploadedBundle(files, file, titles) {
 }
 
 export function vaultCommands({
-  files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
+  builds, files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
   getChat, run, values, installedApps, cancel, live, publish,
 }) {
   function checkCopySource(p,room) {
@@ -55,6 +55,38 @@ export function vaultCommands({
       'The app or save mode changed. Check the source before copying.');
   }
   return {
+    async webAppInstall(p) {
+      ensure(builds, 'Web App folders are unavailable.');
+      getRoom(p.room);
+      const target = () => {
+        if (p.appId !== undefined) {
+          const app = one('SELECT version FROM vault_apps WHERE id=? AND room=? AND deleted_at IS NULL',p.appId,p.room);
+          ensure(app && app.version === p.expectedVersion && canvas.webBuild(p.appId,app.version)?.id === p.id,
+            'Web App changed. Reopen it before updating.');
+        } else {
+          ensure(!one(`SELECT 1 FROM web_app_builds b JOIN vault_apps a ON a.id=b.app_id AND b.version=a.version
+            JOIN vault_app_availability av ON av.app_id=a.id
+            WHERE b.folder=? AND av.room=? AND av.enabled=1 AND a.deleted_at IS NULL`,p.id,p.room),
+            'Already installed. Use Update from folder in the app menu.');
+        }
+      };
+      ensure(typeof p.id==='string','Choose a Web App folder.');
+      target();
+      // File I/O runs outside the SQLite transaction. Check again after copying,
+      // since another device may have installed, updated or trashed this app.
+      const build = await builds.publish(p.id);
+      const app = transaction(() => {
+        getRoom(p.room);
+        target();
+        return canvas.saveVaultApp({roomId:p.room,appId:p.appId,expectedVersion:p.expectedVersion,
+          title:build.name,description:build.description,note:'Web App · '+build.version,html:''},build);
+      });
+      if (app.version !== p.expectedVersion) {
+        tasks.revokeInvalid();
+        changed();
+      }
+      return {app};
+    },
     vaultSaveApp(p) {
       getRoom(p.room);
       if (p.install) ensure(p.chat && p.turn && typeof p.reviewedHtml === 'string', 'Review the app first.');

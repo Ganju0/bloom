@@ -278,6 +278,7 @@ export function vaultEdits({
 
   function start(p) {
     viewer.checkApp(p);
+    canvas.requireHtmlApp(p.appId);
     const instruction = String(p.instruction || '').trim();
     requireValue(instruction.length > 0 && instruction.length <= 8000, 'Describe what to change (up to 8,000 characters).');
     const prev = jobs.get(p.appId);

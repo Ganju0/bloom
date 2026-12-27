@@ -542,7 +542,7 @@ export function VaultFrame({
   onIssue?: (kind:string)=>void;
   onPort?: (port: MessagePort | null) => void;
   roomId: string;
-  app: Pick<VaultLauncher, 'id' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision' | 'chatId'>;
+  app: Pick<VaultLauncher, 'id' | 'webApp' | 'title' | 'version' | 'branchLinked' | 'worldSaveId' | 'worldSaveRevision' | 'chatId'>;
   chatId: string;
   leafId?: string;
   contextId?: string | null;
@@ -699,10 +699,10 @@ export function VaultFrame({
     <>
       <iframe
         title={app.title}
-        sandbox="allow-scripts"
+        sandbox={app.webApp ? 'allow-scripts allow-pointer-lock' : 'allow-scripts'}
         ref={frame}
         key={`vault:${app.id}:${app.version}:${documentKey}`}
-        src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked || app.chatId ? '&chat='+encodeURIComponent(chatId) : ''}${app.branchLinked && leafId ? '&leaf='+encodeURIComponent(leafId) : ''}`}
+        src={`${app.webApp ? '/web-app/'+encodeURIComponent(app.id)+'/'+app.version+'/index.html' : '/vault-app'}?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked || app.chatId ? '&chat='+encodeURIComponent(chatId) : ''}${app.branchLinked && leafId ? '&leaf='+encodeURIComponent(leafId) : ''}`}
       />
       {!error && selection.disclosure}
       {error && (
@@ -830,7 +830,7 @@ export function Canvas({
     [allChatTurns, hiddenIds],
   );
   const roomCanvases = library?.roomCanvases || [];
-  const vaultApps = library?.vaultApps || [];
+  const vaultApps = library?.vaultApps.filter(a=>!a.webApp) || [];
   const hiddenCanvases = library?.hiddenCanvases || [];
   const trashedApps = library?.trashedApps || [];
 

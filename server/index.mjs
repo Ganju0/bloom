@@ -288,6 +288,14 @@ else ready();
         if (path === '/api/turnPage' || path === '/api/searchTurns') return await sendSnapshot(req,res,result);
         return json(result);
       }
+      // Give the entry a real directory URL. Relative imports, CSS and
+      // WebAssembly fetches then work without rewriting compiled code.
+      const web = /^\/web-app\/([\w-]+)\/([1-9]\d*)\/(.+)$/.exec(path);
+      if (web && web[3] !== 'index.html' && (req.method === 'GET' || req.method === 'HEAD')) {
+        const digest = core.webAssetDigest(web[1],Number(web[2]));
+        if (!digest) return json({error:'Web App asset unavailable.'},404);
+        return await core.builds.serve(req,res,digest,web[3]);
+      }
       if (path === '/api/media' && (req.method === 'GET' || req.method === 'HEAD')) {
         const thumb = url.searchParams.get('thumb') === '1' || url.searchParams.get('thumb') === 'true';
         if (thumb) {
@@ -320,6 +328,7 @@ else ready();
         });
         return res.end(file.bytes);
       }
+      if (path === '/api/webApps') return json({apps:await core.builds.list()});
       if (path === '/api/plan-documents') return json(documents.list());
       if (path === '/api/plan-document') return json(documents.read(id));
       if (path === '/api/plan-comments') return json(core.planComments());
@@ -373,11 +382,12 @@ else ready();
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
         return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult,t.exposed)+canvasIssueBridge);
       }
-      if (path === '/vault-app') {
+      if (path === '/vault-app' || web) {
         const roomParam = (url.searchParams.get('room') || '').trim();
         if (!roomParam) return json({ error: 'Saved app not found.' }, 404);
         const app = core.vaultApp(id, roomParam, url.searchParams.get('chat') || '', url.searchParams.get('leaf') || '');
-        if (!app || (url.searchParams.has('v') && url.searchParams.get('v') !== String(app.version)))
+        if (!app || !!app.build !== !!web || (web && (web[1] !== id || web[2] !== String(app.version))) ||
+            (url.searchParams.has('v') && url.searchParams.get('v') !== String(app.version)))
           return json({ error: 'Saved app not found.' }, 404);
         const bridge = url.searchParams.get('viewer') === '1' ? viewerBridge(app.version) : '';
         const reloadToken = url.searchParams.get('r') || '0';
@@ -390,7 +400,28 @@ else ready();
           reloadKey: reloadToken,
         }).replace(/</g, '\\u003c');
         const revBridge = `<script>parent.postMessage(${revPayload},'*')</script>`;
-        return renderCanvas(app.room, app.html, canvasBridge(app.state, null, app.exposed) + canvasIssueBridge + revBridge + bridge, app.id);
+        const sdk = canvasBridge(app.state, null, app.exposed) + canvasIssueBridge + revBridge + bridge;
+        if (!web) return renderCanvas(app.room,app.html,sdk,app.id);
+        const host = String(req.headers.host || '');
+        if (!/^[a-zA-Z0-9.\[\]:-]+$/.test(host)) return json({error:'Invalid host.'},400);
+        const assets = (req.socket?.encrypted ? 'https://' : 'http://') + host + '/web-app/' + web[1] + '/' + web[2] + '/';
+        let source;
+        try { source = await core.builds.entry(app.build.digest); }
+        catch { return json({error:'Build missing. Update from folder or restore a version.'},404); }
+        // The host remains off limits. Only this installed build gains local
+        // fetch, WebAssembly compilation and user-initiated mouse capture.
+        res.writeHead(200, {
+          'Content-Type':'text/html; charset=utf-8',
+          'Referrer-Policy':'no-referrer',
+          'Content-Security-Policy':[
+            "sandbox allow-scripts allow-pointer-lock", "default-src 'none'",
+            `script-src 'unsafe-inline' 'wasm-unsafe-eval' ${assets}`,
+            `style-src 'unsafe-inline' ${assets}`, `connect-src ${assets} blob: data:`,
+            ...['img','media','font'].map(kind=>`${kind}-src ${assets} data: blob:`),
+            "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+          ].join('; '),
+        });
+        return res.end(injectHead(source,sdk.replace(/^<!doctype html>/i,'')));
       }
       if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {
         let assetAppId = id;

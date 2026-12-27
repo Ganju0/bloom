@@ -189,8 +189,8 @@ const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
 const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/ten-steps.html','/project-plan.html',
   '/sample-wayfarer.jpg','/sample-darkroom.jpg','/sample-starfall.jpg',
-  ...'state thread events turn-bodies system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k), '/api/vault-download']);
-const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultSetBranchLinked vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
+  ...'state thread events turn-bodies webApps system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k), '/api/vault-download']);
+const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave webAppInstall vaultSaveApp vaultSaveState vaultSetBranchLinked vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{
   let pathname;
   try { pathname=new URL(req.url,'https://demo.invalid').pathname; }
@@ -200,7 +200,9 @@ const {server,describe}=lanServer(directory,(req,res)=>{
       'Content-Security-Policy':"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; frame-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"});
     return res.end(pathname==='/demo.js'?script:html);
   }
-  if ((req.method==='GET' && (reads.has(pathname)||pathname.startsWith('/vault-app-asset/')||pathname.startsWith('/fonts/'))) ||
+  // A demo can only discover builds staged in its own temporary apps directory.
+  if ((['GET','HEAD'].includes(req.method) && pathname.startsWith('/web-app/')) ||
+      (req.method==='GET' && (reads.has(pathname)||pathname.startsWith('/vault-app-asset/')||pathname.startsWith('/fonts/'))) ||
       (req.method==='POST' && writes.has(pathname))) return service.handle(req,res);
   res.writeHead(403,{'Content-Type':'application/json'});
   res.end(JSON.stringify({error:'Unavailable in the shared demo. Open the full installation to use this feature.'}));

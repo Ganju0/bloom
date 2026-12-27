@@ -304,7 +304,7 @@ export type PiProposal = {
 };
 export type VaultLauncher = Pick<
   VaultApp,
-  'id' | 'room' | 'homeRoom' | 'shared' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked' | 'worldSaveId' | 'worldSaveName' | 'worldSaveRevision' | 'forkedFrom'
+  'id' | 'room' | 'webApp' | 'homeRoom' | 'shared' | 'title' | 'version' | 'sourceTurn' | 'task' | 'branchLinked' | 'worldSaveId' | 'worldSaveName' | 'worldSaveRevision' | 'forkedFrom'
 > & {
   chatId?: string;
   linkIcon?: string;
@@ -1315,6 +1315,7 @@ export type VaultWorldSave = {
   updatedAt: number;
 };
 export type VaultApp = {
+  webApp?: {id:string; version:string};
   task?: VaultTask;
   branchLinked?: boolean;
   homeRoom?: string;

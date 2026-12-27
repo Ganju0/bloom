@@ -36,15 +36,24 @@ function byteRange(header, size) {
 }
 
 export async function sendMedia(req, res, { file, mime }, { cache = true } = {}) {
+  return sendFile(req, res, {
+    file,
+    headers: safeMediaHeaders(mime),
+    cacheControl: cache ? 'private,max-age=86400' : 'no-store',
+  });
+}
+
+// Takes ownership of the open descriptor, including on HEAD and aborted reads.
+export async function sendFile(req, res, { file, headers: responseHeaders, cacheControl }) {
   try {
-    // Stat the same descriptor we stream from, even if Gallery changes.
+    // Stat the same descriptor we stream from, even if the path changes.
     const stat = await file.stat();
     if (!stat.isFile()) return res.writeHead(404).end();
     const size = stat.size;
-    const headers = { 'Accept-Ranges': 'bytes', ...safeMediaHeaders(mime) };
+    const headers = { 'Accept-Ranges': 'bytes', ...responseHeaders };
     // No validators are issued, so an If-Range condition cannot be verified.
-    const range = req.method === 'GET' && !req.headers['if-range']
-      ? byteRange(req.headers.range, size) : null;
+    const range = req.method === 'GET' && !req.headers?.['if-range']
+      ? byteRange(req.headers?.range, size) : null;
     if (range && range.start > range.end) {
       res.writeHead(416, { ...headers, 'Content-Range': 'bytes */' + size, 'Content-Length': '0' });
       return res.end();
@@ -53,7 +62,7 @@ export async function sendMedia(req, res, { file, mime }, { cache = true } = {})
     res.writeHead(range ? 206 : 200, {
       ...headers,
       'Content-Length': String(range ? range.end - range.start + 1 : size),
-      'Cache-Control': cache ? 'private,max-age=86400' : 'no-store',
+      'Cache-Control': cacheControl,
     });
     if (req.method === 'HEAD' || !size) return res.end();
     await pipeline(file.createReadStream(range || { end: size - 1 }), res);

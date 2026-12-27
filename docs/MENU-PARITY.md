@@ -1,6 +1,6 @@
 # Menu parity with OpenBloom
 
-**27 December · Owner terminology** · Settings → AI Access → HTML Apps and Project Plan → Document → HTML App lab refer to Vault apps. A folder-based Web App has no launcher yet. Existing session titles may still say Web Apps.
+**27 December · Owner terminology** · Settings → AI Access → HTML Apps and Project Plan → Document → HTML App lab refer to Vault apps. The Web App trial adds an Install shortcut in the existing app grid and Update from folder in the installed window. Existing session titles may still say Web Apps.
 
 **27 December · Owner’s ten-step plan · Steps 2–6 implemented in B** · App menu → Save progress groups the room, story and shared world choices. Open app chat navigates. Share a reply opens review. Settings → AI Access separates app building from shell access and offers a coding model. Compare in Studio. Switch ordinary Chat replies with arrows. Check the phone first, then a second browser.
 

@@ -207,3 +207,27 @@ test('an interrupted writer leaves a readable database with no half-applied upgr
     assert.equal(one('PRAGMA quick_check').quick_check, 'ok');
   } finally { db.close(); }
 });
+
+test('v5 installations gain folder snapshots without converting HTML apps or changing saved progress', t => {
+  const path = fixture(t);
+  const old = openDatabase(path);
+  old.db.exec(`
+    DROP TABLE web_app_builds;
+    PRAGMA user_version=5;
+    INSERT INTO rooms VALUES('original','{}',null);
+    INSERT INTO vault_apps(id,room,title,html,state,created_at,updated_at)
+      VALUES('tank','original','Aquarium','<p>Tank</p>','{"meals":11}',1,2);
+  `);
+  old.db.close();
+  for (let i=0; i<2; i++) {
+    const upgraded = openDatabase(path);
+    try {
+      assert.equal(upgraded.one('PRAGMA user_version').user_version,schemaVersion);
+      assert.deepEqual(upgraded.all('SELECT * FROM web_app_builds'),[]);
+      const app = upgraded.one(`SELECT a.title,a.state,b.folder FROM vault_apps a
+        LEFT JOIN web_app_builds b ON b.app_id=a.id AND b.version=a.version WHERE a.id='tank'`);
+      assert.deepEqual({...app},{title:'Aquarium',state:'{"meals":11}',folder:null});
+      assert.deepEqual(upgraded.all('PRAGMA foreign_key_check'),[]);
+    } finally { upgraded.db.close(); }
+  }
+});

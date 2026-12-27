@@ -91,6 +91,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
                     (SELECT COUNT(*) FROM vault_app_files f WHERE f.app_id = a.id) AS file_count
              FROM vault_apps a
              WHERE a.room = ? AND a.deleted_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM web_app_builds b WHERE b.app_id=a.id)
              ORDER BY a.updated_at DESC`,
             chat.room,
           ).map((r) => ({

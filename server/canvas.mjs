@@ -728,10 +728,23 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return Boolean(one('SELECT 1 FROM vault_app_availability WHERE app_id=? AND room=? AND enabled=1', appId, roomId));
   }
 
+  function webBuild(appId,version) {
+    return one('SELECT folder AS id,release AS version,digest,description FROM web_app_builds WHERE app_id=? AND version=?',appId,version);
+  }
+  function recordBuild(appId,version,build) {
+    if (build) run('INSERT INTO web_app_builds(app_id,version,folder,release,digest,description) VALUES(?,?,?,?,?,?)',
+      appId,version,build.id,build.version,build.digest,build.description);
+  }
+  function requireHtmlApp(appId) {
+    check(!one('SELECT 1 FROM web_app_builds WHERE app_id=? LIMIT 1',appId),
+      'This Web App is built separately. Use Update from folder in its menu.');
+  }
+
   function formatVaultApp(row, forRoom = null) {
     if (!row) return null;
     const room = forRoom || row.room;
     const roomState = readRoomState(row.id, room);
+    const build = webBuild(row.id,row.version);
     const sharedRooms = all(
       'SELECT room FROM vault_app_availability WHERE app_id=? AND enabled=1 ORDER BY created_at',
       row.id,
@@ -743,6 +756,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       id: row.id,
       room,
       homeRoom: row.room,
+      ...(build && {webApp:{id:build.id,version:build.version}}),
       shared: room !== row.room,
       sharedRooms: sharedRooms.length ? sharedRooms : [row.room],
       title: row.title,
@@ -764,13 +778,13 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     };
   }
 
-  function saveVaultApp({ roomId, title, description = '', note = '', appId = undefined, html, sourceChat = null, sourceTurn = null, initialState = null, expectedVersion = undefined }) {
+  function saveVaultApp({ roomId, title, description = '', note = '', appId = undefined, html, sourceChat = null, sourceTurn = null, initialState = null, expectedVersion = undefined }, build = null) {
     const cleanTitle = String(title || '').trim().slice(0, 80);
     check(cleanTitle.length > 0, 'Enter a title for the saved app.');
     const cleanDesc = String(description || '').trim().slice(0, 240);
     const cleanNote = String(note || '').trim().slice(0, 160);
     const rawHtml = String(html || '');
-    check(rawHtml.trim().length > 0, 'Canvas HTML is empty.');
+    check(build || rawHtml.trim().length > 0, 'Canvas HTML is empty.');
     check(Buffer.byteLength(rawHtml) <= MAX_VAULT_HTML_BYTES, 'Saved HTML app must be under 512 KB.');
     const now = Date.now();
 
@@ -781,6 +795,11 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       if (expectedVersion !== undefined) {
         check(existing.version === Number(expectedVersion), 'This app changed elsewhere. Reload before saving.');
       }
+      if (build) {
+        const current = webBuild(existing.id,existing.version);
+        check(current?.id === build.id, 'Choose this Web App’s original folder.');
+        if (current.digest === build.digest) return formatVaultApp(existing,roomId);
+      } else requireHtmlApp(existing.id);
       const nextVersion = existing.version + 1;
       run(
         `UPDATE vault_apps SET title=?, description=?, html=?, version=?, source_chat=?, source_turn=?, updated_at=?
@@ -813,6 +832,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         now,
         now,
       );
+      recordBuild(existing.id,nextVersion,build);
       return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', existing.id), roomId);
     }
 
@@ -860,6 +880,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         now,
       );
     }
+    recordBuild(id,1,build);
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', id), roomId);
   }
 
@@ -987,6 +1008,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(target, 'Selected app version not found.');
     const nextVersion = app.version + 1;
     const now = Date.now();
+    const build = webBuild(app.id,target.version);
+    if (!build) requireHtmlApp(app.id);
     const targetFiles = parseVaultVersionFiles(target.files_json);
     if (targetFiles !== null) {
       run('DELETE FROM vault_app_files WHERE app_id=?', app.id);
@@ -1003,8 +1026,9 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     }
     const nextFilesJson = snapshotVaultAppFiles(app.id);
     run(
-      'UPDATE vault_apps SET title=?, html=?, version=?, updated_at=? WHERE id=?',
+      'UPDATE vault_apps SET title=?, description=?, html=?, version=?, updated_at=? WHERE id=?',
       target.title,
+      build?.description ?? app.description,
       target.html,
       nextVersion,
       now,
@@ -1021,6 +1045,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       `Rolled back to v${target.version}`,
       now,
     );
+    recordBuild(app.id,nextVersion,build);
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id), roomId);
   }
 
@@ -1375,6 +1400,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         now,
       );
     }
+    recordBuild(newId,1,webBuild(src.id,src.version));
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', newId), destRoom);
   }
 
@@ -1424,6 +1450,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function putVaultAppFile(roomId, appId, { path, mime, content, encoding = 'utf8' }, snapshot=true) {
+    requireHtmlApp(appId);
     const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     const safePath = normalizeBundlePath(path);
@@ -1457,6 +1484,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function deleteVaultAppFile(roomId, appId, rawPath) {
+    requireHtmlApp(appId);
     const app = one('SELECT id, version, deleted_at FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     const safePath = normalizeBundlePath(rawPath);
@@ -1468,6 +1496,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   function exportVaultBundle(roomId, appId) {
+    requireHtmlApp(appId);
     const app = one('SELECT * FROM vault_apps WHERE id=? AND room=?', appId, roomId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
     const files = all('SELECT path, mime, content FROM vault_app_files WHERE app_id=? ORDER BY path ASC', app.id).map((r) => ({
@@ -1592,7 +1621,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   }
 
   return {
-    selection, expose, copySelections, copies, vaultSelection, vaultReview,
+    selection, expose, copySelections, copies, vaultSelection, vaultReview, webBuild, requireHtmlApp,
     stage,
     review,
     dismiss,

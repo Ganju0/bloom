@@ -1,0 +1,108 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { app } from '../server/index.mjs';
+import { httpGet } from './http-get.mjs';
+
+function setup(t) {
+  const directory=mkdtempSync(join(tmpdir(),'bloom-folders-'));
+  const folder=join(directory,'apps','orbits');
+  let service=app({directory});
+  const {room}=service.core.state().chats[0];
+  const other=service.core.state().rooms.find(r=>r.id!==room).id;
+  t.after(async()=>{await service.close();rmSync(directory,{recursive:true,force:true});});
+  const write=(name,content)=>writeFileSync(join(folder,name),content);
+  const build=version=>{
+    mkdirSync(folder,{recursive:true});
+    write('manifest.json',JSON.stringify({id:'orbits',name:'Orbits',version,description:'Build '+version}));
+    write('index.html','<!doctype html><head><script type="module" src="orbit.js"></script></head><body>'+version+'</body>');
+    write('orbit.js','window.release='+JSON.stringify(version));
+  };
+  const act=(action,p)=>service.core.action(action,{room,...p});
+  const install=(update={})=>act('webAppInstall',{id:'orbits',...update});
+  const restart=async()=>{await service.close();service=app({directory});};
+  return {folder,service,core:()=>service.core,room,other,write,build,act,install,restart};
+}
+
+test('Web App discovery, scoped frame, saved versions, failed update, rollback and restart',async t=>{
+  const f=setup(t);
+  const {room,build,install,act}=f;
+  const {get,origin}=await httpGet(t,f.service);
+  assert.deepEqual(await (await get('/api/webApps')).json(),{apps:[]});
+  build('one');
+  const list=await (await get('/api/webApps')).json();
+  assert.equal(list.apps[0].name,'Orbits');
+  assert.equal(f.core().state().rooms.find(r=>r.id===room).vaultApps.length,0);
+  const {app:{id:appId}}=await install();
+  assert.deepEqual(f.core().state().rooms.find(r=>r.id===room).vaultApps[0].webApp,{id:'orbits',version:'one'});
+  const open=()=>f.core().vaultApp(appId,room);
+  const first=open().build.digest;
+  const entry=(v=1,r=room)=>'/web-app/'+appId+'/'+v+'/index.html?id='+appId+'&room='+r+'&v='+v+'&viewer=1';
+  const response=await get(entry());
+  assert.equal(response.status,200);
+  const html=await response.text(), policy=response.headers.get('content-security-policy');
+  assert.ok(html.includes('window.bloom.action') && html.includes('proposeTask') && html.includes('bloom:vault-loaded'));
+  assert.ok(policy.includes("sandbox allow-scripts allow-pointer-lock") && policy.includes("'wasm-unsafe-eval'"));
+  assert.ok(policy.includes('connect-src '+origin+'/web-app/'+appId+'/1/'));
+  assert.doesNotMatch(policy,/allow-same-origin|['"]unsafe-eval['"]/);
+  assert.equal((await get(entry(1,f.other))).status,404);
+  assert.equal((await get(entry(2))).status,404);
+  assert.equal((await get('/vault-app?id='+appId+'&room='+room)).status,404);
+  const update={appId,expectedVersion:1};
+  await act('vaultSaveState',{appId,version:1,state:{distance:4}});
+  const unchanged=await install(update);
+  assert.equal(unchanged.app.version,1);
+  f.write('manifest.json','{');
+  await assert.rejects(install(update),/manifest/);
+  assert.equal(open().build.digest,first);
+  build('two');
+  assert.match(await (await get(entry())).text(),/<body>one/);
+  assert.equal((await install(update)).app.version,2);
+  assert.equal((await get(entry())).status,404);
+  await assert.rejects(install(update),/changed/);
+  assert.equal(open().state,'{"distance":4}');
+  assert.notEqual(open().build.digest,first);
+  await act('vaultSaveState',{appId,version:2,state:{distance:8}});
+  const {versions}=await act('vaultAppVersions',{appId});
+  assert.equal(versions.length,2);
+  rmSync(f.folder,{recursive:true});
+  const {app:rolled}=await act('vaultRollbackApp',{appId,versionId:versions.find(v=>v.version===1).id});
+  assert.equal(rolled.description,'Build one');
+  assert.equal(rolled.webApp.version,'one');
+  assert.equal(open().build.digest,first);
+  assert.match(await (await get(entry(3))).text(),/<body>one/);
+  await f.restart();
+  assert.equal(open().state,'{"distance":8}');
+  assert.match(await f.core().builds.entry(open().build.digest),/<body>one/);
+});
+
+test('Web App install races, HTML editor boundaries, room sharing, independent copies and trash',async t=>{
+  const f=setup(t);
+  f.build('v1');
+  const result=await Promise.allSettled([f.install(),f.install()]);
+  assert.equal(result.filter(r=>r.status==='fulfilled').length,1);
+  assert.match(result.find(r=>r.status==='rejected').reason.message,/already installed/i);
+  const {id:appId}=result.find(r=>r.status==='fulfilled').value.app;
+  const {act,other}=f;
+  for (const type of ['vaultSaveApp','vaultFilePut','vaultFileDelete','vaultBundleExport'])
+    await assert.rejects(act(type,{appId,title:'bad',html:'bad',path:'orbit.js',content:'bad'}),/Update from folder/);
+  assert.equal(f.core().vaultDownload(appId),null);
+  const html=await act('vaultSaveApp',{title:'HTML',html:'<p>hello</p>'});
+  await assert.rejects(f.install({appId:html.app.id,expectedVersion:1}),/changed/);
+  await act('vaultSaveState',{appId,version:1,state:{score:12}});
+  const source=f.core().vaultApp(appId,f.room);
+  await act('vaultShareApp',{appId,targetRoom:other});
+  assert.equal(f.core().vaultApp(appId,other).state,null);
+  assert.equal(f.core().vaultApp(appId,other).build.digest,source.build.digest);
+  await assert.rejects(f.install({room:other,appId,expectedVersion:1}),/changed/);
+  const {app:fork}=await act('vaultForkApp',{appId,targetRoom:other,copyState:true});
+  assert.equal(fork.webApp.id,'orbits');
+  assert.equal(f.core().vaultApp(fork.id,other).state,source.state);
+  await act('vaultDeleteApp',{appId});
+  assert.equal(f.core().webAssetDigest(appId,1),undefined);
+  assert.equal(f.core().webAssetDigest(fork.id,1),source.build.digest);
+  await act('vaultRestoreApp',{appId});
+  assert.equal(f.core().webAssetDigest(appId,1),source.build.digest);
+});

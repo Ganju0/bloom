@@ -82,6 +82,8 @@ import './menus.css';
 import './bloom-b.css';
 import './apps-b.css';
 
+type FolderApp = { id: string; name?: string; version?: string; description?: string; error?: string };
+
 function TaskbarClock() {
   const [time, setTime] = useState(() => new Date());
   useEffect(() => {
@@ -157,6 +159,9 @@ function Bloom() {
   const sceneDialogue = useMemo(()=>({owner:sceneOwner,set:setSceneOwner}),[sceneOwner]);
   const [front,setFront] = useState(false);
   const [appQuery,setAppQuery] = useState('');
+  const [folderApps, setFolderApps] = useState<FolderApp[]>([]);
+  const [folderScan, scanFolders] = useState(0);
+  const [installing, setInstalling] = useState<{ id: string; visit: number; appId?: string }>();
 
   const [sheet, setSheet] = usePref<Sheet>('sheet', 'full');
   const [sheetHeight, setSheetHeight] = useState<string | null>(null);
@@ -319,7 +324,19 @@ function Bloom() {
   );
   const drafts = useDrafts(threads[id], other && other !== id ? threads[other] : undefined);
   const desktop = useChatWindows(!!other, width, dock, setDock, setPreferredWidth, maxDockWidth);
-  useEffect(()=>{ if (pop !== 'apps') setAppQuery(''); },[pop]);
+  useEffect(() => {
+    if (pop === 'apps') scanFolders(n => n + 1);
+    else setAppQuery('');
+  }, [pop]);
+  useEffect(() => {
+    const request = new AbortController();
+    void api<{ apps: FolderApp[] }>('webApps', undefined, request.signal)
+      .then(({ apps }) => { if (!request.signal.aborted) setFolderApps(apps); })
+      .catch(() => {
+        if (!request.signal.aborted && folderScan) alert('Could not read Web App folders.');
+      });
+    return () => request.abort();
+  }, [folderScan]);
   const forceOpenChatRef = useRef<string | null>(null);
   const suppressedSnapRef = useRef<{ chatId: string; sig: string } | null>(null);
   const pendingSplitExitRef = useRef(false);
@@ -1030,7 +1047,7 @@ function Bloom() {
   const wide = innerWidth - right > 325 ? innerWidth - right : innerWidth;
   const offsetX = !mobile && !other && dock==='left' && wide !== innerWidth ? right : 0;
   const errorOf = (e: unknown) => alert(e instanceof Error ? e.message : String(e));
-  const modelStars = useModelFavorites(data?.favoriteModels, refreshFavorites, errorOf);
+  const modelStars = useModelFavorites(data?.favoriteModels, refreshLatest, errorOf);
   const pageSizeRef = useRef(prefs.pageSize ?? 50);
   pageSizeRef.current = prefs.pageSize ?? 50;
 
@@ -1162,9 +1179,9 @@ function Bloom() {
     return request;
   }
 
-  async function refreshFavorites() {
-    // A server event can supersede the read started by a tap. Keep the optimistic
-    // order until a snapshot actually reaches setData, or the latest read fails.
+  async function refreshLatest() {
+    // A server event can supersede the read started by a tap. Wait for a
+    // snapshot to reach setData or for the latest read to fail.
     let request = refresh();
     for (;;) {
       try {
@@ -1645,6 +1662,12 @@ function Bloom() {
         window.dispatchEvent(new CustomEvent('bloom-present-canvas',{detail:item.turn}));
     }
   },[presentations,threads,data,visible,id,other,splitLeaf,mobile]);
+  // open() reads this render's launchers. Wait for the installation to reach the room snapshot.
+  useEffect(() => {
+    if (!installing?.appId || !thread) return;
+    setInstalling(undefined);
+    if (installing.visit === roomVisitEpochRef.current) open('vault-' + installing.appId);
+  }, [installing, thread]);
   if (!data || !room || !chat || !thread)
     return (
       <main className="boot">
@@ -2784,13 +2807,34 @@ function Bloom() {
       />
     );
   }
+  const query = appQuery.trim().toLowerCase();
+  const shortcuts = ids.filter(k => !hidden.includes(k));
+  const matches = shortcuts.filter(k => appTitle(k).toLowerCase().includes(query));
+  const installedFolders = new Set(room.vaultApps?.map(app => app.webApp?.id));
+  const available = folderApps.filter(folder => !installedFolders.has(folder.id));
+  const folderMatches = available.filter(folder =>
+    [folder.name, folder.id].some(name => name?.toLowerCase().includes(query)));
+  async function installFolderApp(folder: FolderApp) {
+    if (folder.error) return alert(folder.id + ' · ' + folder.error);
+    if (installing) return;
+    const visit = roomVisitEpochRef.current;
+    setInstalling({ id: folder.id, visit });
+    try {
+      const { app } = await api<{ app: { id: string } }>('webAppInstall', { room: rid, id: folder.id });
+      await refreshLatest();
+      setInstalling({ id: folder.id, visit, appId: app.id });
+    } catch (error) {
+      setInstalling(undefined);
+      if (visit === roomVisitEpochRef.current) errorOf(error);
+    }
+  }
   const grid = (launcher: boolean) => (
     <div className="appgrid">
-      {ids
-        .filter((k) => !hidden.includes(k) && (!launcher || appTitle(k).toLowerCase().includes(appQuery.trim().toLowerCase())))
+      {(launcher ? matches : shortcuts)
         .map((k) => (
           <div key={k}>
-            <button className="shortcut" onClick={() => open(k)}>
+            <button className="shortcut" onClick={() => open(k)}
+              style={vault.get(k)?.webApp ? { whiteSpace: 'normal' } : undefined}>
               <Badge id={k} mark={vault.get(k)?.linkIcon} title={appTitle(k)} large />
               {appTitle(k)}
             </button>
@@ -2805,6 +2849,20 @@ function Bloom() {
             )}
           </div>
         ))}
+      {(launcher ? folderMatches : available).map(folder => {
+        const name = folder.name || folder.id;
+        const pending = installing?.id === folder.id;
+        const action = folder.error ? 'Check folder' : pending ? 'Installing…' : 'Install';
+        return (
+          <div key={'folder-' + folder.id}>
+            <button className="shortcut" style={{ whiteSpace: 'normal' }} disabled={!!installing} aria-busy={pending}
+              title={folder.error || folder.description} onClick={() => void installFolderApp(folder)}>
+              <Badge id={`vault-${folder.id}`} title={name} large />
+              <span><strong>{action}</strong><br />{name}</span>
+            </button>
+          </div>
+        );
+      })}
     </div>
   );
   const busy =
@@ -3045,6 +3103,7 @@ function Bloom() {
             label="Home"
             icon="House"
             run={() => {
+              scanFolders(n => n + 1);
               mobileReturnToChat.current = null;
               windows(wins.map((w) => ({ ...w, hidden: true })));
               setSheetHeight(null);
@@ -3156,8 +3215,8 @@ function Bloom() {
             <input autoFocus={!mobile} type="search" placeholder="Find an app" aria-label="Find an app" value={appQuery}
               onKeyDown={event=>{
                 if(event.key!=='Enter'||event.nativeEvent.isComposing)return;
-                const match=ids.find(key=>!hidden.includes(key)&&appTitle(key).toLowerCase().includes(appQuery.toLowerCase().trim()));
-                if(match)open(match);
+                if (matches.length) open(matches[0]);
+                else if (query && folderMatches.length) void installFolderApp(folderMatches[0]);
               }} onChange={e=>setAppQuery(e.target.value)}/>
             {!mobile && !appQuery && <kbd>Ctrl K</kbd>}
           </label>
@@ -3187,7 +3246,7 @@ function Bloom() {
             </div>
           )}
           {(!mobile || !!appQuery) && grid(true)}
-          {appQuery && !ids.some(k=>!hidden.includes(k)&&appTitle(k).toLowerCase().includes(appQuery.toLowerCase().trim()))&&
+          {appQuery && !matches.length && !folderMatches.length &&
             <p role="status">No matching apps.</p>}
           {!appQuery&&<div className="recents">
             {recording && <button className="line" onClick={()=>{

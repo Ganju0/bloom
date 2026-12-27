@@ -119,6 +119,7 @@ function ChatBar({
   const [links, showLinks] = useState(false);
   const [taskDraft, openTask] = useState<string>();
   const [editOpen, setEditOpen] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [confirmUnshare, setConfirmUnshare] = useState(false);
   const [unsharingApp, setUnsharingApp] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -406,6 +407,34 @@ function ChatBar({
       if (current.current) setVersionsBusy(false);
     }
   }, [app.room, app.id]);
+
+  function showVersions() {
+    setMenuOpen(false);
+    setVersionsOpen(true);
+    void loadVersions();
+  }
+
+  async function updateFromFolder() {
+    if (updating || !app.webApp || app.shared) return;
+    setUpdating(true);
+    report('');
+    try {
+      await flushSelections(effectiveChat.id);
+      const { app: updated } = await api<{ app: { version: number } }>('webAppInstall', {
+        room: app.room, id: app.webApp.id, appId: app.id, expectedVersion: app.version,
+      });
+      if (updated.version === app.version) {
+        report('Already up to date.');
+        return;
+      }
+      setMenuOpen(false);
+      await sync();
+    } catch (error) {
+      if (current.current) report(error instanceof Error ? error.message : 'Could not update the app.');
+    } finally {
+      if (current.current) setUpdating(false);
+    }
+  }
 
   async function rollbackVersion(versionId: string) {
     setVersionsBusy(true);
@@ -768,7 +797,7 @@ function ChatBar({
                     v{v.version} {v.current ? '(current) ' : ''}· {v.note || v.title}
                   </span>
                   <small>
-                    {formatTime(v.createdAt)} · {v.chars} chars
+                    {formatTime(v.createdAt)}{!app.webApp && ` · ${v.chars} chars`}
                     {v.fileCount ? ` · ${v.fileCount} ${v.fileCount === 1 ? 'file' : 'files'}` : ''}
                   </small>
                 </div>
@@ -973,7 +1002,19 @@ function ChatBar({
               Shared{homeRoomName ? ` · from ${homeRoomName}` : ''}
             </small>
           )}
-          {!paused && !app.shared && (
+          {!paused && !app.shared && app.webApp && (
+            <button
+              type="button"
+              role="menuitem"
+              className="vaultMenuItem"
+              disabled={updating}
+              onClick={() => void updateFromFolder()}
+            >
+              <Icon name="RefreshCw" size={14} />
+              <span>{updating ? 'Updating…' : 'Update from folder'}</span>
+            </button>
+          )}
+          {!paused && !app.shared && !app.webApp && (
             <button
               type="button"
               role="menuitem"
@@ -1233,27 +1274,27 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
-            onClick={() => {
-              setMenuOpen(false);
-              setVersionsOpen(true);
-              void loadVersions();
-            }}
+            onClick={showVersions}
           >
             <Icon name="RotateCcw" size={14} />
             <span>Versions</span>
-            <small>v{app.version}</small>
+            {app.webApp
+              ? <small style={{ maxWidth: '50%', whiteSpace: 'normal' }}>{app.webApp.version}</small>
+              : <small>v{app.version}</small>}
           </button>
-          <a
-            role="menuitem"
-            className="button vaultMenuItem"
-            download
-            href={'/api/vault-download?id=' + encodeURIComponent(app.id)}
-            onClick={() => setMenuOpen(false)}
-          >
-            <Icon name="Download" size={14} />
-            <span>Download app</span>
-            <small>Code only</small>
-          </a>
+          {!app.webApp && (
+            <a
+              role="menuitem"
+              className="button vaultMenuItem"
+              download
+              href={'/api/vault-download?id=' + encodeURIComponent(app.id)}
+              onClick={() => setMenuOpen(false)}
+            >
+              <Icon name="Download" size={14} />
+              <span>Download app</span>
+              <small>Code only</small>
+            </a>
+          )}
           <button
             type="button"
             role="menuitem"
@@ -1403,7 +1444,9 @@ function ChatBar({
     return <div className="vaultChat vaultChatOverlay vaultFault">
       <div className="row">
         <span role="alert">{issue==='resource'?'A script could not load.':'An app script stopped.'}</span>
-        <button onClick={()=>setEditOpen(true)}>Repair app</button>
+        {app.webApp
+          ? <button onClick={showVersions}>Versions</button>
+          : <button onClick={()=>setEditOpen(true)}>Repair app</button>}
         <Btn label="Dismiss report" icon="X" size={14} run={dismissIssue}/>
       </div>
     </div>;
