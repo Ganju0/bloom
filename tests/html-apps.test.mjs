@@ -10,7 +10,7 @@ async function propose(t, kind) {
   await f.done();
   assert.ok(f.requests[0].messages.some(m => m.content?.includes('bloom:' + kind)));
   const source = {room:f.room, chat:f.chat, turn:f.thread().chat.leaf, reviewedHtml};
-  assert.deepEqual(f.profileRoom().vaultApps, []);
+  assert.equal(f.profileRoom().vaultApps.length, kind==='app' ? 1 : 0);
   assert.equal(f.core().wallpaper(f.room, 'mobile'), undefined);
   return {f, source};
 }
@@ -41,7 +41,7 @@ test('standalone apps have room-local launchers, independent revisions and rever
   await assert.rejects(install({reviewedHtml:undefined}), /Review/);
   await assert.rejects(install({reviewedHtml:'stale'}), /changed/);
   await assert.rejects(install({room:f.other}), /another room/);
-  const {app} = await install();
+  const [app] = f.profileRoom().vaultApps;
   await assert.rejects(install(), /Already installed/);
   await f.restart();
   const launcher = f.profileRoom().vaultApps[0];

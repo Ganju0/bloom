@@ -45,7 +45,7 @@ import {
 import { ChatContext, FindList, LinkRow } from './menus';
 import { prose } from './prose';
 import { Btn, Icon, Pop } from './ui';
-import { FloatingHtmlWindow, Game, HtmlActions, htmlProposal } from './canvas';
+import { ReplyCanvas, htmlProposal } from './canvas';
 import { GroupCastModal } from './group';
 import './chat-mobile.css';
 export { Canvas, htmlOf } from './canvas';
@@ -427,8 +427,6 @@ function Message({
   const n = choices.length;
   const position = choices.indexOf(turn);
   const [panel, show] = useState('');
-  const [inline, setInline] = useState(false);
-  const [floatingHtml, setFloatingHtml] = useState(false);
   const [copied, copy] = useState(false);
   const change = (type: string, data = {}) =>
     act(type, { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, turn: turn.id, ...data });
@@ -611,48 +609,11 @@ function Message({
         )}
         {body}
         {pending && !body && !thought && <small>Waiting for the model…</small>}
-        {html && (
-          <div className="game">
-            <div className="row">
-              <button className="line" aria-expanded={inline} onClick={() => setInline(!inline)}>
-                <Icon name={html.intent==='wallpaper' ? 'Image' : html.intent==='app' ? 'PanelsTopLeft' : 'Gamepad2'} />
-                <span>{html.title || (html.intent ? 'HTML' : 'Play inline')}</span>
-                {html.intent && <small aria-hidden="true">{inline ? 'Hide' : 'Preview'}</small>}
-              </button>
-              <Btn
-                icon="Maximize2"
-                label="Expand canvas"
-                run={() => {
-                  setInline(false);
-                  setFloatingHtml(true);
-                }}
-              />
-            </div>
-            {inline && <Game turn={turn} character={room.card.name} thread={thread} act={act} model={p.model} profile={p.profile} busy={job?.status==='running'} installedApps={p.installedApps} />}
-            <HtmlActions proposal={html} key={turn.revision || turn.id} turn={turn} room={room} mobile={p.mobile} act={act} open={p.open}/>
-            {floatingHtml && (
-              <FloatingHtmlWindow
-                title={turn.content.match(/<title>(.*?)<\/title>/i)?.[1] || 'HTML view'}
-                onClose={() => setFloatingHtml(false)}
-                onOpenManager={() => {
-                  setFloatingHtml(false);
-                  p.open('canvas:' + turn.id);
-                }}
-              >
-                <Game
-                  turn={turn}
-                  character={room.card.name}
-                  thread={thread}
-                  act={act}
-                  model={p.model}
-                  profile={p.profile}
-                  busy={job?.status === 'running'}
-                  installedApps={p.installedApps}
-                />
-              </FloatingHtmlWindow>
-            )}
-          </div>
-        )}
+        {html && <ReplyCanvas
+          key={turn.revision || turn.id} proposal={html} turn={turn} room={room}
+          mobile={p.mobile} open={p.open} act={act} thread={thread} character={room.card.name}
+          model={p.model} profile={p.profile} busy={job?.status==='running'} installedApps={p.installedApps}
+        />}
         {thread.characterEdits?.filter(d=>d.turn===turn.id).map(edit=>
           <CharacterReview key={edit.id} edit={edit} room={room} chat={thread.chat.id} owner={p.owner} act={act}/>)}
         {(thread.piProposals || [])
@@ -1284,7 +1245,7 @@ export function ChatPane(props: ChatProps) {
       return;
     const hasBranchCanvas = path.some((t) => t.role === 'assistant' && Boolean(htmlProposal(t.content)));
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null, canvas: { present:false } }
       : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room.piWebApps ? { enabled: true } : null, hasBranchCanvas ? { enabled: true } : null);
     const report = draftPrompt(
       room.card,

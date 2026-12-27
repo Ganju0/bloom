@@ -1,5 +1,14 @@
 # Continuing Bloom
 
+## 26 December · Engineering and assistant-controlled Canvas
+
+Start with [measurements and limits](CLEANUP-SPRINT.md). Open **Canvas and app windows** or **Engineering and live desktop checks** in the host’s Project Plan dropdown for local screenshots. Leave the independent visual audit alone. After updating a running installation, restart when Agents is idle and reload both browsers.
+
+- The latest owner decision supersedes earlier click-to-install notes. See [application controls](APPLICATION-CONTROLS.md). Trace a finished reply from `server/presentation.mjs` through the live completion event to `src/main.tsx` and `src/canvas.tsx`. Preserve manual promotion in Canvas and the independent installed copy.
+- Use `server/database.mjs` for schema upgrades and add a migration test. Look up actions in `server/command-registry.mjs`. Keep generation setup, tool handlers and scheduling separate. Run `npm run build`, `npm run check`, `npm test` and `npm run bench:library`.
+- Run `BLOOM_TEST_BROWSER=firefox,chromium,webkit npm run test:matrix -- CANVAS CANVAS_VAULT PAGES PLAN AGENTS_TYPING STREAM_PERF` and the [native reconnect checks](../README.md#development). Use a trusted model for opt-in desktop rendering. Keep generated content, user data and screenshots out of Git.
+- On physical devices verify one inline phone interaction, a requested popup with unsaved input, two independent desktop windows, a room app install and reopen, fresh launch versus reconnect, keyboard, Stop and rotation while typing. Check the exact app contents as well as the tool receipts.
+
 ## 26 December · Room continuity and Chat Trash
 
 **Start here.** The owner’s UI comparison research is separate. Leave its files, the private audit ZIP and bug report alone. The current plan has 41 stable topics. Read the [design](design/language.md), [plan](PROJECT-PLAN.md) and latest [checks](CLEANUP-SPRINT.md). The host has a private **Room continuity and recovery** screenshot report in Project Plan. No release or server restart was requested.
@@ -144,7 +153,7 @@ printf 'Screenshots and video in %s\n' "$shots"
 
 **22 December · App chat** · Ask for a standalone chat app using the [reply bridge](APPLICATION-CONTROLS.md#model-access-for-html-apps). Test with `node --test tests/vault-chat.test.mjs tests/swap-queue.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. This shares one reply at a time with the installed app. User-initiated sends can use a dedicated blank chat. Background proposals go to review. Pause covers this bridge. Assignment A now covers all six built-ins. Test LAN reconnect and real models before extending access.
 
-**22 December · HTML apps and wallpapers** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
+**22 December · HTML apps and wallpapers · historical installation flow superseded above** · Ask for a single self-contained HTML document in chat. Install app adds a room-local Vault window to Home and desktop Apps. Set wallpaper applies the preview to phone, desktop or both. Use Wallpaper → Reset wallpaper for the current display. Run `node --test tests/html-apps.test.mjs tests/canvas-vault.test.mjs` and `CHECK_CANVAS_VAULT=1 npm run test:browser`. If loopback is denied the HTTP test exercises the same handler in process. Verify real phone, laptop and provider separately. CHARX (B) and Live view test (C) are fixed here. Check the remote base before assigning those PRs. A remains first in the repair queue.
 
 **22 December · Working on a PR?** Start with the [fresh-agent guide](PR-GUIDE.md). F-07 (backups), F-08 (CHARX), F-06 (Live view phone test), and F-02 (built-in Pause enforcement) are repaired in this checkout. Diagnostics (D, F-09/F-10) and Last run activity (E, F-11) are also repaired. Check the current source before relying on older status notes.
 

@@ -47,14 +47,13 @@ test('an invalid call can be corrected in the same reply using native object arg
 for (const install of [false, true]) {
   test('chat preview reports linked installation accurately and edits only the reply, installed=' + install, async t => {
     const f = await fixture(t);
-    const document = '<!-- bloom:app -->\n<html><title>Label</title><body>Original</body></html>';
+    const document = (install ? '<!-- bloom:app -->\n' : '')+'<html><title>Label</title><body>Original</body></html>';
     f.script(() => ({ content: document }));
     await f.send();
     await f.done();
     const turn = f.thread().chat.leaf;
-    const saved = install ? (await f.act('vaultSaveApp', {
-      room: f.room, chat: f.chat, turn, title: 'Label', install: true, reviewedHtml: document,
-    })).app : null;
+    const saved = install ? f.profileRoom().vaultApps[0] : null;
+    if (install) assert.equal(saved.sourceTurn,turn);
     f.script(body => {
       const out = results(body);
       if (!out.length) return tools(call('canvas_read', {}, 'read'));

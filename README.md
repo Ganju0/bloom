@@ -202,13 +202,19 @@ On a phone or laptop, open **Chats → Import chat**. Choose a JSON file up to 8
 
 `room` accepts a room id or an exact card name. Replace it with `"card": { "name": "Mira", "description": "...", "first_mes": "..." }` to create a room. `--room`, `--card` and `--title` override the file. `--url` selects another server and `--dry-run` prints the payload. Only user and assistant text is imported; branches and images are not.
 
+## Canvas and apps
+
+Ask a character for a one-off HTML document. Bloom saves it in Canvas automatically. A laptop opens a movable window and leaves a reopen button in chat. A phone shows the document inline with Hide and Show unless the assistant requests a popup. Close the popup to return to the message. To keep a separate copy, choose **Save to Apps** in Canvas. You can also ask the assistant to install a standalone room app directly or open an available app. Editing a one-off preserves the installed copy.
+
 ## Development
 
 The browser client uses React and TypeScript. The backend uses Node HTTP and node:sqlite. Production startup requires only Node and the supplied public files. Lucide icon licensing is in public/icons-license.txt.
 
-For a fresh development machine run `npm install` and `npx playwright install firefox`. Use `npm run check`, `npm run build`, `npm test` and `npm run test:browser`. To refresh screenshots use `SHOTS=/tmp/bloom-screens npm run test:browser`. The browser suite routes requests to the actual HTTP handler in process, bridges event records into Firefox and supplies a controlled model response and a simulated Ovis bridge. It uses a disposable database.
+On a development machine run `npm install` and `npx playwright install firefox chromium webkit`. Run `npm run build`, `npm run check` (including server checkJs), `npm test` and `npm run test:browser`. Use `SHOTS=/tmp/bloom-screens npm run test:browser` for screenshots. Each browser worker uses an isolated temporary HTTPS listener, a disposable database, test-only access, controlled model responses and simulated hardware and Ovis. The browser uses native requests, downloads and events. Use `npm run bench:library` to measure synthetic chat workloads and transfer sizes.
 
-`npm run test:reconnect` uses two Firefox sessions, a temporary LAN HTTPS port, a disposable database and a simulated model. It exercises native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Test screen lock and wake on the physical phone separately.
+Run `BLOOM_TEST_BROWSER=chromium,webkit,firefox npm run test:reconnect` or `./test-bloom.sh --reconnect --browsers chromium,webkit,firefox` for native event streaming, interrupted connections, restart, Stop and recovery while reading a long reply. The npm command defaults to Firefox. Set `BLOOM_LAN_IP` as for normal startup if the host has several interfaces. Screen lock and wake still need the physical phone.
+
+With a trusted local model, add `--tasks desktop` to a live test to check an initial display value and its next-turn update. Add `--render-desktop` to explicitly run the generated page in isolated Chromium, measure the visible text at phone and laptop sizes and restore the theme. The default check examines saved data only.
 
 Use `npm run test:matrix` for the public browser suite, or `npm run test:matrix -- SETTINGS PI SAFE_AREA` for selected cases. Each gets a fresh process and a separate log and screenshot folder. Set `BLOOM_TEST_BROWSER=firefox,chromium,webkit` for multiple installed engines and `BLOOM_TEST_WORKERS=3` for concurrent functional checks. Typing and streaming benchmarks run alone. See the [cleanup checkpoint](docs/CLEANUP-SPRINT.md) for current results, limits and device checks.
 

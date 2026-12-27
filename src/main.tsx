@@ -19,7 +19,7 @@ import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
 import { useDrafts, imageData } from './drafts';
 import { ProjectPlan } from './plan';
-import { listen, withCheckpoint, type Checkpoint } from './events';
+import { listen, withCheckpoint, type Checkpoint, type Presentation } from './events';
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
 import { Theme, Wallpaper, type Chrome, type ScopeInfo } from './theme';
@@ -932,6 +932,7 @@ function Bloom() {
   const pinnedThreads = useRef<Set<string>>(new Set());
   pinnedThreads.current = new Set([id, other, ...wins.map(w => canvasOriginMeta[w.id]?.chatId)]
     .filter((key): key is string => !!key));
+  const [presentations,present] = useState<Array<Presentation & {chat:string}>>([]);
   const views = useRef({ id, other, visible, room: room?.id, splitLeaf });
   views.current = { id, other, visible, room: room?.id, splitLeaf };
   const reads = useRef(new Map<string, { patch?: Checkpoint }>());
@@ -975,14 +976,14 @@ function Bloom() {
     });
   }
 
-  async function load(key: string, keepHydratedArg?: unknown) {
+  async function load(key: string, keepHydratedArg?: unknown, signal?:AbortSignal) {
     const keepHydrated = typeof keepHydratedArg === 'boolean' ? keepHydratedArg : true;
     // A full read may finish after a newer checkpoint, including one replayed on wake.
     const read: { patch?: Checkpoint } = {};
     reads.current.set(key, read);
     const limit = pageSizeRef.current || 50;
     try {
-      const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit);
+      const result = await api<Thread>('thread?id=' + key + '&compact=1&pageSize=' + limit, undefined, signal);
       const thread = withCheckpoint(result, read.patch);
       if (!deletedChatsRef.current.has(key)) {
         const pinned = pinnedThreads.current;
@@ -995,7 +996,7 @@ function Bloom() {
       if (key === views.current.id && views.current.splitLeaf) {
         const leaf = views.current.splitLeaf;
         const token = ++splitRead.current;
-        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf) + '&compact=1&pageSize=' + limit)
+        void api<Thread>('thread?id=' + key + '&leaf=' + encodeURIComponent(leaf) + '&compact=1&pageSize=' + limit, undefined, signal)
           .then((t) => {
             if (splitRead.current === token && views.current.id === key && views.current.splitLeaf === leaf)
               setSplitThread((prev) => mergeHydrated(prev, t, keepHydrated));
@@ -1026,8 +1027,9 @@ function Bloom() {
     replacements.current.set(key, pending);
     return pending;
   }
-  function refresh() {
-    const request = api<Data>('state').then(async (d) => {
+  function refresh() { return refreshSnapshot(); }
+  function refreshSnapshot(signal?:AbortSignal) {
+    const request = api<Data>('state',undefined,signal).then(async (d) => {
       if (stateRequest.current !== request) return;
       const current = views.current;
       if (current.id && !d.chats.some(c => c.id === current.id)) {
@@ -1259,7 +1261,7 @@ function Bloom() {
           (key): key is string =>
             !!key && (!job || !!data?.jobs.some((j) => j.chat === key && j.id === job)),
         );
-        await Promise.all([refresh(), ...panes.map(load)]);
+        await Promise.all([refresh(), ...panes.map(key => load(key))]);
         return result;
       }
       let deletedSplitChat = false;
@@ -1411,6 +1413,11 @@ function Bloom() {
               : 'Deleted a saved memory';
         notify({ text });
       },
+      present(chat, target) {
+        const view = views.current;
+        if (document.hidden || !view.visible || (chat!==view.id && (chat!==view.other || view.splitLeaf))) return;
+        present(queue => [...queue.filter(item => item.chat!==chat), {...target,chat}]);
+      },
       studio(_chat, patch) {
         if (patch?.openStudio && patch.room === views.current.room) window.dispatchEvent(new Event('bloom-open-media'));
       },
@@ -1421,14 +1428,15 @@ function Bloom() {
         signalDevice('checkpoint',0,'chat');
         streams.publish(chat, patch);
       },
-      async update(changes) {
+      async update(changes,signal) {
         const { id, other, visible } = views.current;
         // A full sync can mean another client just archived the visible
         // conversation. Resolve membership first to avoid a failed thread
         // request triggering a needless EventSource reconnect.
         const requests: Promise<void>[] = [];
-        if (changes) requests.push(refresh());
-        else await refresh();
+        if (changes) requests.push(refreshSnapshot(signal));
+        else await refreshSnapshot(signal);
+        if (signal?.aborted) return;
         for (const [chat, event] of changes ?? [
           [id, 'sync'],
           [other, 'sync'],
@@ -1436,7 +1444,7 @@ function Bloom() {
           const open = chat === id || chat === other;
           if (!chat || deletedChatsRef.current.has(chat) || (!open && event !== 'done')) continue;
           requests.push(
-            load(chat).then((t) => {
+            load(chat, true,signal).then((t) => {
               const viewed = appViewer.current;
               if (viewed && visibleApps.current.includes(viewed.app) && viewed.leaf === t.chat.leaf) return;
               if (event === 'done' && (!visible || !open)) {
@@ -1485,6 +1493,38 @@ function Bloom() {
     const timer = setTimeout(() => notify(undefined), 8000);
     return () => clearTimeout(timer);
   }, [toast]);
+  // Only live completion events ask for focus. Wait for both refreshed snapshots
+  // so the window has a source and a newly installed app has a launcher.
+  useEffect(() => {
+    if (!presentations.length) return;
+    const expire = window.setTimeout(() => present([]), 10000);
+    return () => clearTimeout(expire);
+  }, [presentations]);
+  useEffect(() => {
+    if (!data || !room || !chat || !thread || !presentations.length) return;
+    for (const item of presentations) {
+      const secondary = item.chat !== id;
+      const current = threads[item.chat];
+      const discard = () => present(q => q.filter(p => p !== item));
+      if (!visible || document.hidden || (secondary && (mobile || other!==item.chat || splitLeaf))) {
+        discard();
+        continue;
+      }
+      if (current?.chat.leaf!==item.turn || data.jobs.some(j => j.chat===item.chat && j.status==='running') ||
+          !current.runs?.some(r => r.target===item.turn && r.status==='done') ||
+          (item.app && !installed(item.app as AppId))) continue;
+      discard();
+      const pane = secondary ? 'second' : 'first';
+      if (item.installFailed) notify({text:'App could not be installed. The original is in Canvas.'});
+      if (item.canvas && !mobile) open('canvas:'+item.turn, pane);
+      if (item.app) {
+        open(item.app, pane);
+        if (mobile) mobileReturnToChat.current=item.app as AppId;
+      }
+      else if (mobile && item.popup)
+        window.dispatchEvent(new CustomEvent('bloom-present-canvas',{detail:item.turn}));
+    }
+  },[presentations,threads,data,visible,id,other,splitLeaf,mobile]);
   if (!data || !room || !chat || !thread)
     return (
       <main className="boot">
@@ -1807,6 +1847,7 @@ function Bloom() {
           roomId={room.id}
           selected={turnId}
           pinned
+          menuOpen={!!appMenus[key]}
           libraryRevision={room.vaultApps?.map((a) => a.id + ':' + a.version).join(',')}
           thread={pinnedThread}
           character={room.card.name}
@@ -2733,9 +2774,9 @@ function Bloom() {
             }}
             patch={(v) => patch(w.id, v)}
             headerLeft={
-              vault.has(w.id) ? (
+              vault.has(w.id) || isCanvasWindowId(w.id) ? (
                 <Btn
-                  label="App menu"
+                  label={isCanvasWindowId(w.id) ? 'Canvas menu' : 'App menu'}
                   icon="Menu"
                   active={!!appMenus[w.id]}
                   cls={'appMenuBtn' + (appAlerts[w.id] ? ' hasAlert' : '')}

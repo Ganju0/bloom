@@ -183,6 +183,8 @@ export function consistencyCommands({
         groupContext,
         preview.desktop,
         preview.values,
+        null,
+        { present: !isGroup && !installedApps.pausedBuiltins().canvas },
       );
     },
     async consistencyTry(chat, p) {

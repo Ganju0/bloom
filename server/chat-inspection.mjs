@@ -99,7 +99,7 @@ export function createInspector({
       preview.desktop,
       preview.values,
       preview.piWebApps,
-      preview.canvas,
+      isGroupRoom ? {present:false} : preview.canvas,
     );
     const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);
     const activeExts = extensions.activeForPath(chat, path.map((t) => t.id));

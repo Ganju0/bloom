@@ -1,5 +1,31 @@
 # Bloom cleanup · 26 December
 
+## Engineering and Canvas · current checkpoint
+
+**Owner direction** · A one-off belongs in Canvas history. On desktop open a movable window beside chat. On phone keep it in the message unless a popup was requested. Dismissal must preserve unsaved input. The assistant can install a standalone app or open a room app. Manual promotion lives in Canvas. [Application controls](APPLICATION-CONTROLS.md) describes the scope of actions and temporary issue reports.
+
+**Reproduce** · Run `npm run bench:library` with Node 22.23.2 for an in-memory fixture of 120 rooms, 2,000 messages and 150 branches. These are samples on the development host before and during the pass. They predict neither physical device latency nor real model speed.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Import | 22,581 ms | 10.53 ms |
+| Create branches | 3,787 ms | 498 ms |
+| Library read, median | 5.42 ms | 1.46 ms |
+| Compact thread, median | 44.93 ms | 10.20 ms |
+| Previous page, median | 2.38 ms | 0.50 ms |
+| Split view with Notes, 17 streaming updates, Chromium total React render time | 39.4 ms | 5.4 ms |
+| Split view with Notes, 17 draft changes, Chromium total React render time | 53.8 ms | 5.8 ms |
+
+The two split-view checks went from 17 unrelated window updates to zero. Sample transfer sizes were 1,085,332 bytes raw and 68,108 bytes compressed for a chat snapshot. For 200 streaming checkpoints the full events were 491,872 bytes and the incremental events were 38,641. Reconnect starts from full state. Search now reaches older hits beyond 200 without returning every excerpt up front.
+
+**Storage** · Created a synthetic database with the previous main at `8bdf89b`, including edited chat history, a branch, Notes, memory and a saved app. Opened and reopened it under schema version 2. Compared table contents for all 2,037 rows across 22 populated tables. Integrity and foreign key checks passed at each stage. Covered failed upgrades, retry, process interruption and a newer unsupported schema separately. The owner's database was not used.
+
+**Checks** · Build, client and server type checks and 519 Node tests passed. The Chromium functional baseline passed 64 scenarios. Coverage across Firefox, WebKit and Chromium includes focused reruns on successive builds. All three passed Canvas, installed apps, deep paging, Project Plan, native HTTPS reconnect and Stop, streaming, Agents typing and the legacy Ovis typing fixture. The automated Agents adapter simulates the protocol. No signed-in session was used. Keep the separate visual review and physical checks open.
+
+**Real model** · Qwen4-35B-A3B-EXL3 through llama-swap exercised a one-off compass, requested phone popup, standalone bell, opening Notes and reopening the installed bell. The first compass had a recursive render loop. After a general failure report, Qwen read the temporary issue category and applied two targeted edits. Checked the needle at 390 and 1366 pixels and verified persisted state. A second test checked a bound tide value, a follow-up change in the same decoration and a theme restore. Two consecutive live runs passed the six checks after an earlier exact-answer mismatch on an otherwise correct Notes write. Generated code and model responses can still fail. ComfyUI was checked for availability only during this pass.
+
+**Still to verify** · On WebKit a rapid 390 → 1280 resize produced a 296 ms p95 frame delay during typing, compared with 16 ms at each steady size. No characters were lost. Try physical rotation, the on-screen keyboard, background and wake, two-device Stop and a signed-in Agents conversation. Confirm the owner’s actual model follows the intended interaction in a long chat. Check the two host-only screenshot reports in Project Plan. No private reports ship in Git.
+
 ## Room continuity and recovery
 
 **Scope** · TypeScript, build and 485 Node tests passed. Recovery tests include a server restart, last chat replacement, attachment and tree backup restoration, stale deletion, restore and purge tokens, a busy reply, separate room Trash, original app ticket expiry and retained memory and model statistics. The cross-device browser scenario changes the server state directly and checks that the original Settings window remains mounted.

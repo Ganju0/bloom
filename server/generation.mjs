@@ -17,13 +17,13 @@ export function createGenerator({
   fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
   toolOptions, checkConnection, fetcher, probe, modelCatalog, picture, installedApps, memory,
   studioGrant, viewer, shutdown, finishJob, markFilesChanged, beginGeneration, executeDesktop,
-  executeCanvas, executePi, executeStudio, executeMemory,
+  executeCanvas, executePi, executeStudio, executeMemory, presenter,
 }) {
   return async function generate(chat, options, batch, canvasResult, vaultRequest) {
     const {
       info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
-      permission, naming,
+      permission, naming, appTools,
     } = beginGeneration(chat, options, batch, canvasResult, vaultRequest);
     const { answer, job, messages, prior } = info;
     const controller = batch?.task.controller ?? new AbortController();
@@ -39,7 +39,9 @@ export function createGenerator({
     live.set(chat.id, task);
     if (!auxiliary && !comparing) { try { prompts.remember(job, answer, info.report); } catch {} }
     changed(chat.id);
-    let suggestion;
+    let suggestion, presentation;
+    let truncated = false;
+    const canvasDraft = {html:'', turn:'', open:''};
     const done = (async () => {
       let started = Date.now();
       let text = '',
@@ -237,7 +239,6 @@ export function createGenerator({
           task.progress = null;
           text = running;
         } else {
-          const canvasDraft = {html:'', turn:''};
           while (true) {
             if (info.report.viewEnabled && !viewSession.valid()) {
               ensure(!apps.log.some(entry=>entry.tool.startsWith('view_') && entry.status==='ok'),
@@ -282,7 +283,7 @@ export function createGenerator({
             }
             if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
               roundTools = roundTools?.filter(
-                (tool) => !['canvas_read', 'canvas_edit', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
+                (tool) => !['canvas_read', 'canvas_edit', 'canvas_install', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
               );
               if (!roundTools?.length) roundTools=null;
             }
@@ -373,6 +374,7 @@ export function createGenerator({
             // A provider can return well-formed arguments for the first action
             // even when it ran out of room halfway through a multi-action turn.
             if (outcome?.finishReason === 'length') {
+              truncated = true;
               ensure(!calls.length, 'The provider reached its output limit during a tool request. No actions from that round ran. Increase the output limit or ask for a smaller change.');
               ensure(text.trim(), 'No visible answer returned. The provider reached its output limit. Allow more output tokens or reduce reasoning.');
             }
@@ -429,7 +431,7 @@ export function createGenerator({
               const isDesktopTool=fn.startsWith('desktop_');
               const isValuesTool=fn.startsWith('values_');
               const isPiTool=fn.startsWith('pi_');
-              const isCanvasTool=fn==='canvas_read' || fn==='canvas_edit';
+              const isCanvasTool=fn.startsWith('canvas_');
               if (parseError && offered) {
                 payload = { error: parseError, code: 'invalid_arguments' };
                 entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -465,7 +467,7 @@ export function createGenerator({
                   }
                 }
               } else if (isDesktopTool || isCanvasTool || isPiTool) {
-                const result = isDesktopTool ? executeDesktop(request, { chat, answer })
+                const result = isDesktopTool ? executeDesktop(request, { chat, answer, canvasDraft })
                   : isCanvasTool ? executeCanvas(request, { chat, before, info, canvasDraft })
                   : await executePi(request, { chat, answer, controller, conn, profile });
                 ({payload, entryLog} = result);
@@ -607,6 +609,8 @@ export function createGenerator({
           if (status !== 'done' && answer) {
             run("UPDATE pi_proposals SET status='revoked', updated_at=? WHERE source_turn=? AND status='pending'", Date.now(), answer);
           }
+          if (appTools && status==='done' && !truncated)
+            presentation = presenter.complete(chat,answer,job,text,canvasDraft);
           finishJob(job, status, error, controller.signal.reason === shutdown, viewSaved, valuesSaved);
           if (batch && !comparing && status === 'done') task.lastReply = answer;
         });
@@ -617,7 +621,7 @@ export function createGenerator({
         if (!batch) {
           live.delete(chat.id);
           // A finished helper request has no new chat reply to announce.
-          changed(chat.id, auxiliary ? 'change' : status);
+          changed(chat.id, auxiliary ? 'change' : status, presentation ? {presentation} : undefined);
         }
       }
     })();

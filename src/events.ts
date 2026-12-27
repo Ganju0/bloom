@@ -29,24 +29,28 @@ export type StudioNotice = {
   openStudio?: boolean;
 };
 
+export type Presentation = {turn:string; app?:string; canvas?:boolean; popup?:boolean; installFailed?:boolean};
+
 type Handlers = {
+  present?: (chat:string, target:Presentation) => void;
   connected: (online: boolean) => void;
   checkpoint: (chat: string, patch: Checkpoint) => void;
   memory?: (chat: string, patch: MemoryNotice) => void;
   studio?: (chat: string, patch: StudioNotice) => void;
   busy?: () => boolean;
-  update: (changes?: ReadonlyMap<string, string>) => Promise<void>;
+  update: (changes?: ReadonlyMap<string, string>, signal?:AbortSignal) => Promise<void>;
 };
 
 // EventSource sends Last-Event-ID on automatic retries. After phone sleep a socket can
 // look open but stop delivering data. Start a new one at the last event this page saw.
-export function listen({ connected, checkpoint, memory, studio, busy, update }: Handlers) {
+export function listen({ connected, checkpoint, memory, studio, present, busy, update }: Handlers) {
   let stream: EventSource;
   let lastId = '';
   let batch: number | undefined;
   let retry: number | undefined;
   let disposed = false;
   let suspended = false;
+  let pageReads = new AbortController();
   let sync = false;
   let plan = false;
   let memoryChanged = false;
@@ -72,7 +76,10 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     batch = undefined;
     if (plan || sync) window.dispatchEvent(new Event('bloom-plan-change'));
     if (memoryChanged || sync) window.dispatchEvent(new Event('bloom-memory-change'));
-    if (sync || changes.size) void update(sync ? undefined : changes).catch(recover);
+    if (sync || changes.size) {
+      const {signal} = pageReads;
+      void update(sync ? undefined : changes,signal).catch(()=>{if (!signal.aborted) recover();});
+    }
     changes = new Map();
     sync = plan = memoryChanged = false;
   }
@@ -124,6 +131,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
         window.dispatchEvent(new Event('bloom-llamaswap-change'));
         return;
       }
+      if (event==='done' && patch?.presentation) present?.(chat,patch.presentation);
       if (event === 'memory') {
         memory?.(chat, patch);
         memoryChanged = true;
@@ -146,6 +154,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   // never fetched its snapshot. Reopen there without an event cursor.
   function hidePage() {
     suspended = true;
+    pageReads.abort();
     stream.close();
     clearTimeout(retry);
     clearTimeout(batch);
@@ -157,6 +166,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   function showPage() {
     if (!suspended) return;
     suspended = false;
+    pageReads = new AbortController();
     open();
   }
   const wake = () => {
@@ -181,7 +191,8 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
     polling = true;
     lastPollAt = now;
     if (!isBusy) idleDelay = Math.min(idleDelay * 2, 15000);
-    void update().catch(recover).finally(() => {
+    const {signal}=pageReads;
+    void update(undefined,signal).catch(()=>{if (!signal.aborted) recover();}).finally(() => {
       polling = false;
     });
   }, 1000);
@@ -193,6 +204,7 @@ export function listen({ connected, checkpoint, memory, studio, busy, update }: 
   window.addEventListener('focus', focus);
   return () => {
     disposed = true;
+    pageReads.abort();
     stream.close();
     clearTimeout(batch);
     clearTimeout(retry);

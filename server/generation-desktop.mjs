@@ -7,9 +7,9 @@ import { desktopSurfaces, mergeSurfaces } from './desktop-surfaces.mjs';
 
 export function createDesktopTool({
   transaction, desktopAppearance, installedApps, getRoom, media, all,
-  validateWallpaperAsset,
+  validateWallpaperAsset, presenter,
 }) {
-  return function executeDesktop({ fn, args, parseError, overBudget, offered }, { chat, answer }) {
+  return function executeDesktop({ fn, args, parseError, overBudget, offered }, { chat, answer, canvasDraft }) {
     let payload, entryLog;
     let stateChanged = false;
     if (parseError) {
@@ -28,7 +28,14 @@ export function createDesktopTool({
       try {
         const actorName = getRoom(chat.room).card.name || 'Assistant';
         const meta = { actor: actorName, actorKind: 'ai', chatTurn: answer };
-        if (fn === 'desktop_read' && args.decoration != null) {
+        if (fn === 'desktop_open') {
+          const target=presenter.resolve(chat.room,args.app);
+          ensure(!canvasDraft.open || canvasDraft.open===target.key,'One app can come forward per reply.');
+          canvasDraft.open=target.key;
+          payload={status:'requested',app:target.title,note:'Opens on devices viewing this chat after the reply. Visibility is not confirmed.'};
+          installedApps.recordRun(BUILTIN_APP_IDS.desktop);
+          entryLog={tool:fn,status:'ok',summary:'Request app window',at:Date.now()};
+        } else if (fn === 'desktop_read' && args.decoration != null) {
           payload = desktopAppearance.decorationPage(chat, args.decoration, args.offset);
           installedApps.recordRun(BUILTIN_APP_IDS.desktop);
           entryLog = { tool: fn, status: 'ok', summary: 'Read decoration HTML', readDecoration: true, at: Date.now() };
@@ -48,6 +55,7 @@ export function createDesktopTool({
             room: chat.room,
             chat: chat.id,
             presets: Object.keys(DESKTOP_PRESETS),
+            ...(!installedApps.isPaused(BUILTIN_APP_IDS.canvas) && { roomApps:presenter.roomApps(chat.room).slice(0,40) }),
             ...desktopAppearance.configNames(chat.room, args.configOffset),
             ...(decorationScope && { activeDecoration: {
               source: decorationScope,

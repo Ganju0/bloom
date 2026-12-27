@@ -29,8 +29,10 @@ export function eventStream() {
     const id = prefix + ++seq;
     const record = frame(id, chat, event, patch);
     // Checkpoints include all text so far. Bound both event count and UTF-8 payload.
-    const size = Buffer.byteLength(record);
-    history.push({ record, size });
+    // Reconnect refreshes the transcript without stealing focus a second time.
+    const replay = event==='done' && patch?.presentation ? frame(id,chat,event,undefined) : record;
+    const size = Buffer.byteLength(replay);
+    history.push({ record:replay, size });
     bytes += size;
     while (history.length > 256 || bytes > limit) bytes -= history.shift().size;
 

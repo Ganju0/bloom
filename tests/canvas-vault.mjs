@@ -69,7 +69,8 @@ export function canvasVaultReply(request) {
   const html = wallpaper ? `<!-- bloom:wallpaper --><title>Night sky</title>
     <style>body{background:linear-gradient(140deg,#251443,#054256);color:white}</style>
     <body><script>document.body.textContent = window.bloom ? 'Preview' : 'Night sky'</script></body>`
-    : '<!-- bloom:app -->' + counterCanvasHtml;
+    : request.messages.at(-1).content === 'Make a standalone app'
+      ? '<!-- bloom:app -->' + counterCanvasHtml : counterCanvasHtml;
   return Response.json({
     choices: [
       {
@@ -94,7 +95,7 @@ export async function checkCanvasVault(p, core, shot) {
   // Send a message to receive the interactive HTML canvas
   await p.locator('.composer textarea').fill('Build a lantern counter');
   await p.getByRole('button', { name: 'Send', exact: true }).tap();
-  await p.getByRole('button', { name: 'Lantern Counter', exact: true }).first().waitFor();
+  await p.frameLocator('.game iframe').getByText('Count: 0').waitFor();
 
   // Open Canvas app from Home
   await p.getByRole('button', { name: 'Home', exact: true }).tap();
@@ -216,13 +217,9 @@ export async function checkCanvasVault(p, core, shot) {
   await p.locator('.composer textarea').fill('Make a standalone app');
   await button('Send').tap();
   const reply = p.locator('.stream article').filter({hasText:'Here is the counter.'});
-  await reply.getByText(/Try adding one/).waitFor();
+  await reply.getByText(/Try adding one/).waitFor({state:'attached'});
   assert.doesNotMatch(await reply.innerText(), /<script>|bloom:app|<!doctype/i);
-  await reply.locator('.game .line').tap();
-  await reply.frameLocator('.game iframe').getByText('Count: 0').waitFor();
-  await reply.locator('.game .line').tap();
-  await button('Install app').tap();
-  await button('Open app').nth(1).tap();
+  assert.equal(await reply.getByText('Install app').count(),0);
   title = 'Lantern Counter';
   const standalone = p.locator('.standaloneHtml iframe[title="Lantern Counter"]');
   await standalone.waitFor();
@@ -289,9 +286,7 @@ export async function checkCanvasVault(p, core, shot) {
   await button('Chat').tap();
   await p.locator('.composer textarea').fill('Set a live wallpaper');
   await button('Send').tap();
-  await button('Night sky').tap();
-  await p.frameLocator('.game iframe').getByText('Preview').waitFor();
-  await button('Night sky').tap();
+  await p.locator('.game').last().frameLocator('iframe').getByText('Preview').waitFor();
   await p.locator('.htmlActions button.suggested').filter({hasText:'Set wallpaper'}).tap();
   await shot('wallpaper-action-390');
   await button('Both').tap();

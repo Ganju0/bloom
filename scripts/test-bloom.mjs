@@ -313,8 +313,8 @@ async function liveTrial(options, task, fetcher, key) {
   const desktop = task === 'desktop';
   const sent = [];
   const allowed = desktop
-    ? ['desktop_read', 'desktop_update', 'desktop_config', 'values_read', 'values_set', 'view_create', 'view_read', 'view_patch']
-    : task === 'reply' || comparison ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit']
+    ? ['desktop_open', 'desktop_read', 'desktop_update', 'desktop_config', 'values_read', 'values_set', 'view_create', 'view_read', 'view_patch']
+    : task === 'reply' || comparison ? [] : task === 'canvas' ? ['canvas_read', 'canvas_edit', 'canvas_install']
     : ['notes_list', 'notes_read', ...(task === 'write' ? ['notes_write'] : [])];
   let problem, requests = 0, httpStatus;
   const transport = async (url, init) => {

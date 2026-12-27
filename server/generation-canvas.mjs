@@ -4,9 +4,10 @@ import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
 import { paginateTextLines, applyTextPatch } from './pi-host-tools.mjs';
 
-export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }) {
+export function createCanvasTool({ issues, presenter, transaction, installedApps, pathTo, one, recordCanvasRun }) {
   return function executeCanvas({ fn, args, parseError, overBudget, offered }, { chat, before, info, canvasDraft }) {
     let payload, entryLog;
+    let stateChanged=false;
     if (parseError) {
       payload = { error: parseError };
       entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
@@ -29,6 +30,7 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
           if (!h) return;
           branchCanvases.push({
             turnId: t.id,
+            reportedIssue: issues.read(chat.id,t),
             messageIndex: idx + 1,
             title: extractCanvasTitle(h) || 'Interactive HTML canvas',
             html: h,
@@ -53,8 +55,8 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
         ensure(
           targetCanvas,
           requestedTurnId
-            ? `No inline HTML canvas found for turnId "${requestedTurnId}" on this chat branch.`
-            : 'No inline HTML canvas exists on this chat branch yet.',
+            ? `No HTML canvas found for turnId "${requestedTurnId}" on this chat branch.`
+            : 'No HTML canvas exists on this chat branch yet.',
         );
 
         // The branch holds the original HTML even if the installed copy has
@@ -67,21 +69,31 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
           ? { appId: linkedApp.id, title: linkedApp.title, version: linkedApp.version }
           : null;
 
-        if (fn === 'canvas_read') {
+        if (fn === 'canvas_install') {
+          ensure(!useStaged,'Finish this reply before installing its edited Canvas.');
+          ensure(!canvasDraft.open,'An app is already set to open after this reply.');
+          const app=transaction(()=>presenter.install(chat,targetCanvas.turnId,targetCanvas.html,args.title));
+          canvasDraft.open='vault-'+app.id;
+          stateChanged=!app.existing;
+          payload={status:app.existing?'already_installed':'installed',appId:app.id,title:app.title,version:app.version,
+            note:'Opening requested after this reply. Existing versions and state are preserved.'};
+          entryLog={tool:fn,status:'ok',summary:'Install room app',at:Date.now()};
+        } else if (fn === 'canvas_read') {
           const page = paginateTextLines(targetCanvas.html, { offset: args.offset, limit: args.limit });
           payload = {
             turnId: targetCanvas.turnId,
             title: targetCanvas.title,
             stagedInThisReply: useStaged,
+            reportedIssue: useStaged ? undefined : targetCanvas.reportedIssue,
             installedWebApp,
             source: useStaged ? 'staged reply preview' : 'chat preview',
             note: installedWebApp
               ? 'This is the chat source. The linked installation can differ. Use Edit app in its menu or an offered app editing tool.'
-              : 'No installed copy linked to this turn. The user can choose Install app on the preview.',
+              : 'No installed copy linked to this turn. Use canvas_install to install and open it. The user can also choose Save to Apps inside Canvas.',
             canvases: branchCanvases.map(({ html: _h, ...meta }) => meta),
             ...page,
           };
-          entryLog = { tool: fn, status: 'ok', summary: `Read inline HTML canvas · ${targetCanvas.title}`, at: Date.now() };
+          entryLog = { tool: fn, status: 'ok', summary: `Read HTML canvas · ${targetCanvas.title}`, at: Date.now() };
         } else if (fn === 'canvas_edit') {
           const patched = applyTextPatch(targetCanvas.html, {
             oldText: args.oldText,
@@ -108,7 +120,7 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
             installedAppChanged: false,
             note: 'A new preview attaches to your reply automatically. Do not paste it again. No app was installed or updated. Existing installations and saved state are unchanged.',
           };
-          entryLog = { tool: fn, status: 'ok', summary: `Edited inline HTML canvas · ${targetCanvas.title}`, at: Date.now() };
+          entryLog = { tool: fn, status: 'ok', summary: `Edited HTML canvas · ${targetCanvas.title}`, at: Date.now() };
         }
       } catch (toolError) {
         const msg = toolError instanceof Error ? toolError.message : String(toolError);
@@ -116,6 +128,6 @@ export function createCanvasTool({ installedApps, pathTo, one, recordCanvasRun }
         entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
       }
     }
-    return {payload, entryLog};
+    return {payload, entryLog, stateChanged};
   };
 }

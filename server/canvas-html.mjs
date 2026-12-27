@@ -1,7 +1,7 @@
 // Shared by chat, prompt assembly and the sandbox routes. Never interpret
 // arbitrary tags in prose as apps. Raw replies need a complete HTML root.
 const documentStart =
-  /\s*(?:<!--\s*bloom:(?:app|wallpaper)\s*-->\s*)?(?:<!doctype\s+html\s*>\s*)?<html(?=[\s>])/iy;
+  /\s*(?:<!--\s*bloom:(?:app|wallpaper|popup)\s*-->\s*)?(?:<!doctype\s+html\s*>\s*)?<html(?=[\s>])/iy;
 
 function findFenceClose(text, fenceChar, fenceLen, from) {
   const re = new RegExp(`^[ \\t]*${fenceChar}{${fenceLen},}[ \\t]*(?=\\r?\\n|$)`, 'gm');
@@ -93,7 +93,7 @@ function insideRanges(pos, ranges) {
 }
 
 const opening =
-  /^[ \t]*(`{3,}|~{3,})[ \t]*(html)?[ \t]*\r?\n|<!--\s*bloom:(?:app|wallpaper)\s*-->|<!doctype\s+html\s*>|^[ \t]*<html(?=[\s>])/gim;
+  /^[ \t]*(`{3,}|~{3,})[ \t]*(html)?[ \t]*\r?\n|<!--\s*bloom:(?:app|wallpaper|popup)\s*-->|<!doctype\s+html\s*>|^[ \t]*<html(?=[\s>])/gim;
 
 function* blocks(text) {
   // Most chat turns contain no potential HTML document or block fence.
@@ -154,4 +154,10 @@ export function replaceCanvasHtml(content, replacement = '[Interactive HTML canv
     offset = block.end;
   }
   return result + content.slice(offset);
+}
+
+// Only a leading instruction is actionable. Never scan script, example or
+// body text for a command to publish the containing document.
+export function canvasIntent(html) {
+  return html?.match(/^\s*<!--\s*bloom:(app|wallpaper|popup)\s*-->/i)?.[1].toLowerCase();
 }

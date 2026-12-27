@@ -69,11 +69,23 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   // Hold the full transcript reads that race a settings acknowledgement.
   // A second slider change must use the new revision immediately, without
   // waiting for either the event stream or a large transcript to return.
-  let resume;
-  const gate = new Promise(done => { resume = done; });
-  const blockRead = async route => { await gate; await route.continue(); };
-  const pattern = '**/api/thread?*';
-  await p.route(pattern, blockRead);
+  // Delay the page's read before dispatch. Firefox can retire a protocol
+  // route while it is waiting, leaving no active request to continue.
+  await p.evaluate(() => {
+    const original = window.fetch;
+    const gate = new Promise(resolve => {
+      window.releaseThreadReads = () => {
+        window.fetch = original;
+        delete window.releaseThreadReads;
+        resolve();
+      };
+    });
+    window.fetch = async function (request, options) {
+      const url = new URL(request instanceof Request ? request.url : request, location.href);
+      if (url.pathname === '/api/thread') await gate;
+      return original.call(this, request, options);
+    };
+  });
   try {
     let previous = null;
     for (const amount of [256, 512]) {
@@ -86,8 +98,7 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
       assert.ok(previous);
     }
   } finally {
-    resume();
-    await p.unroute(pattern, blockRead);
+    await p.evaluate(() => window.releaseThreadReads());
   }
   await quick.getByLabel('Reasoning message', { exact: true }).fill('Wrap up');
   assert.match(

@@ -1,5 +1,5 @@
-import { titleOfHtml } from './desktop-layout.mjs';
-import { extractCanvasHtml } from '../server/canvas-html.mjs';
+import { canvasIssues } from '../server/canvas-issues.mjs';
+import { extractCanvasHtml, canvasIntent } from '../server/canvas-html.mjs';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { pausedBuiltins } from '../server/app-tools.mjs';
@@ -25,36 +25,27 @@ export const htmlOf = extractCanvasHtml;
 export function htmlProposal(text: string) {
   const html = htmlOf(text);
   if (!html) return;
-  const intent = html.match(/<!--\s*bloom:(wallpaper|app)\s*-->/i)?.[1].toLowerCase();
+  const intent = canvasIntent(html);
   const title = html.match(/<title>([\s\S]*?)<\/title>/i)?.[1].replace(/\s+/g,' ').trim().slice(0,80);
   return {html, intent, title};
 }
 
-// A model can suggest a destination. Only a click in the host can publish the document.
-export function HtmlActions({ turn, room, mobile, act, open, proposal }: {
-  turn: Turn; room: Room; mobile: boolean; act: Action; open: (key: string) => void;
-  proposal: NonNullable<ReturnType<typeof htmlProposal>>;
+// Wallpaper selection remains an explicit destination choice on a wallpaper
+// offer. Promotion of one-off HTML lives in the Canvas library.
+function WallpaperOffer({turn,room,mobile,act,html}: {
+  turn:Turn; room:Room; mobile:boolean; act:Action; html:string;
 }) {
-  const {html, intent, title} = proposal;
-  const installed = room.vaultApps?.find(app => app.sourceTurn === turn.id);
-  const [choosing, choose] = useState(false);
-  const [applied, appliedTo] = useState('');
-  const [busy, setBusy] = useState(false);
-  const source = { room:room.id, chat:turn.chat, turn:turn.id, reviewedHtml:html };
-  async function publish(view?: string) {
+  const [choosing,choose]=useState(false);
+  const [applied,appliedTo]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function publish(view:string) {
     setBusy(true);
     try {
-      if (view) {
-        if (await act('htmlWallpaper', {...source, view})) {
-          appliedTo(view === 'both' ? 'Phone and desktop' : view === 'mobile' ? 'Phone' : 'Desktop');
-          choose(false);
-        }
-      } else {
-        await act('vaultSaveApp', {...source, title:title || 'HTML app', install:true});
+      if (await act('htmlWallpaper',{room:room.id,chat:turn.chat,turn:turn.id,reviewedHtml:html,view})) {
+        appliedTo(view==='both' ? 'Phone and desktop' : view==='mobile' ? 'Phone' : 'Desktop');
+        choose(false);
       }
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   }
   return <div className="htmlActions">
     {choosing ? <>
@@ -65,16 +56,76 @@ export function HtmlActions({ turn, room, mobile, act, open, proposal }: {
         </button>)}
       <button disabled={busy} onClick={()=>choose(false)}>Cancel</button>
     </> : <>
-      <button disabled={busy} className={intent==='app' ? 'suggested' : ''}
-        onClick={()=>installed ? open('vault-'+installed.id) : void publish()}>
-        <Icon name={installed ? 'Play' : 'Plus'} size={14}/>{installed ? 'Open app' : 'Install app'}
-      </button>
-      <button disabled={busy} className={intent==='wallpaper' ? 'suggested' : ''} onClick={()=>choose(true)}>
-        <Icon name="Image" size={14}/>Set wallpaper
-      </button>
+      <button className="suggested" onClick={()=>choose(true)}><Icon name="Image" size={14}/>Set wallpaper</button>
       {applied && <small role="status">Wallpaper applied · {applied}</small>}
     </>}
   </div>;
+}
+
+type ReplyCanvasProps = Props & {
+  turn:Turn; room:Room; mobile:boolean; open:(name:string)=>void;
+  proposal:NonNullable<ReturnType<typeof htmlProposal>>;
+};
+
+export function ReplyCanvas(props:ReplyCanvasProps) {
+  const {turn,room,mobile,open,proposal,act}=props;
+  const app=room.vaultApps?.find(a=>a.sourceTurn===turn.id);
+  const title=proposal.title || 'Canvas';
+  const manager=()=>open('canvas:'+turn.id);
+  return <div className="game">
+    {mobile && !app ? <PhoneCanvas {...props} /> : <div className="row">
+      <button className="line" onClick={app ? ()=>open('vault-'+app.id) : manager}>
+        <Icon name={app?'Play':'PanelsTopLeft'} />
+        <span>{app ? app.title : title}</span>
+        <small>{app ? 'Open app' : 'Open canvas'}</small>
+      </button>
+      {app && <Btn icon="PanelsTopLeft" label="Open original in Canvas" run={manager}/>}
+    </div>}
+    {proposal.intent==='wallpaper' && <WallpaperOffer {...{turn,room,mobile,act}} html={proposal.html}/>}
+  </div>;
+}
+
+// Keep one iframe mounted while moving into and out of the browser's top
+// layer. A portal swap would reload the document and erase unsaved inputs.
+function PhoneCanvas(props:ReplyCanvasProps) {
+  const {turn,proposal,open}=props;
+  const dialog=useRef<HTMLDialogElement>(null);
+  const [hidden,hide]=useState(false);
+  const [popup,setPopup]=useState(false);
+  const title=proposal.title || 'Canvas';
+  useLayoutEffect(()=>{
+    function present(event:Event) {
+      if ((event as CustomEvent).detail===turn.id) { hide(false); setPopup(true); }
+    }
+    window.addEventListener('bloom-present-canvas',present);
+    return ()=>window.removeEventListener('bloom-present-canvas',present);
+  },[turn.id]);
+  useLayoutEffect(()=>{
+    const el=dialog.current;
+    if (!el) return;
+    if (el.open) el.close();
+    if (popup) el.showModal();
+    else if (!hidden) el.setAttribute('open','');
+  },[popup,hidden]);
+  return <>
+    <div className="row">
+      <button className="line" aria-expanded={!hidden} aria-label={hidden?'Show canvas':'Hide canvas'}
+        onClick={()=>hide(!hidden)}>
+        <Icon name="PanelsTopLeft"/><span>{title}</span><small>{hidden?'Show':'Hide'}</small>
+      </button>
+      <Btn icon="Maximize2" label="Expand canvas" run={()=>{hide(false);setPopup(true);}}/>
+      <Btn icon="Layers" label="Open in Canvas app" run={()=>open('canvas:'+turn.id)}/>
+    </div>
+    <dialog ref={dialog} className="phoneCanvas" aria-label={title}
+      onCancel={e=>{e.preventDefault();setPopup(false);}}
+      onClick={e=>{if (popup && e.target===e.currentTarget) setPopup(false);}}>
+      {popup && <header className="floatingCanvasBar">
+        <strong>{title}</strong><i/>
+        <Btn icon="X" label="Close canvas popup" run={()=>setPopup(false)}/>
+      </header>}
+      {!hidden && <Game {...props} lazy={!popup}/>}
+    </dialog>
+  </>;
 }
 
 type Props = {
@@ -100,11 +151,13 @@ export function Game({
   busy,
   installedApps,
   reloadKey = 0,
+  lazy = false,
   onSaved,
-}: Props & { turn: Turn; reloadKey?: number; onSaved?: () => void }) {
+}: Props & { turn: Turn; lazy?:boolean; reloadKey?: number; onSaved?: () => void }) {
   const { chat } = thread;
   const paused = pausedBuiltins(installedApps).canvas;
   const frame = useRef<HTMLIFrameElement>(null);
+  const issueSent = useRef('');
   const [error, report] = useState('');
   const [saving, wait] = useState(false);
   const [receipt, show] = useState<Receipt>();
@@ -184,6 +237,14 @@ export function Game({
     const receive = async (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
       const data = e.data;
+      if (data?.type==='bloom:canvas-issue') {
+        const key=JSON.stringify([scope.turn,scope.revision]);
+        if (active && !paused && issueSent.current!==key && canvasIssues.includes(data.kind)) {
+          issueSent.current=key;
+          void api('canvasIssue',{...scope,kind:data.kind}).catch(()=>{});
+        }
+        return;
+      }
       if (!data || !['bloom:save', 'bloom:result'].includes(data.type)) return;
       const savingState = data.type === 'bloom:save';
       if (!active || (!savingState && (outstanding || performance.now() - last < 400))) return;
@@ -215,7 +276,7 @@ export function Game({
       stopped = true;
       window.removeEventListener('message', receive);
     };
-  }, [scope, active, refresh, notify, onSaved]);
+  }, [scope, active, paused, refresh, notify, onSaved]);
 
   const decide = async (send: boolean) => {
     if (!receipt || saving) return;
@@ -236,6 +297,7 @@ export function Game({
     <>
       <iframe
         title="Game canvas"
+        loading={lazy ? 'lazy' : 'eager'}
         sandbox="allow-scripts"
         ref={frame}
         key={turn.id + ':' + (turn.revision || '') + ':' + view.epoch + ':' + reloadKey}
@@ -529,19 +591,23 @@ export function Canvas({
   selected,
   libraryRevision,
   pinned = false,
+  menuOpen = false,
   onOpenApp,
   onPopOut,
   onCloseWindow,
   ...props
-}: Props & { roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
+}: Props & { roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
-    () => props.thread.turns.filter((t) => t.role === 'assistant' && htmlOf(t.content)),
-    [props.thread.turns],
+    () => props.thread.turns.filter(t => t.role === 'assistant' && (t.hasCanvas || htmlOf(t.content)) && (!pinned || t.id===selected)),
+    [props.thread.turns,pinned,selected],
   );
 
   const [library, setLibrary] = useState<CanvasLibrary | null>(null);
+  const titles = useMemo(()=>new Map(library?.chatCanvases.map(entry=>[entry.turnId,entry.title])),[library]);
+  const titleFor = (turn:Turn, index:number) =>
+    turn.bodyDeferred && titles.has(turn.id) ? titles.get(turn.id)! : titleOfTurn(turn,index);
   const initial = selected && !selected.startsWith('vault-') ? 'turn:' + selected : '';
   const [selection, setSelection] = useState(initial);
   const [panel, setPanel] = useState<'none' | 'versions' | 'saveApp' | 'trash'>('none');
@@ -575,8 +641,9 @@ export function Canvas({
   }, [effectiveRoom, chatId]);
 
   useEffect(() => {
+    if (pinned && !menuOpen) { setPanel('none'); return; }
     void loadLibrary();
-  }, [loadLibrary, libraryRevision, props.thread.turns.length, props.thread.chat.leaf]);
+  }, [loadLibrary, libraryRevision, props.thread.turns.length, props.thread.chat.leaf, pinned, menuOpen]);
 
   useEffect(() => {
     if (initial) setSelection(initial);
@@ -657,7 +724,7 @@ export function Canvas({
     if (!resolved) return;
     const defaultTitle =
       resolved.kind === 'chat'
-        ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
+        ? titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
         : resolved.entry.title;
     setAppTitle(defaultTitle);
     setAppDesc('');
@@ -738,7 +805,7 @@ export function Canvas({
     if (!resolved || resolved.kind !== 'chat') return;
     setErrMsg('');
     try {
-      const title = titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
+      const title = titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
       await api('canvasHide', { chat: chatId, turn: resolved.turn.id });
       setSavedAppNotice(null);
       setUndoAction({ kind: 'unhide', turnId: resolved.turn.id, title });
@@ -841,13 +908,8 @@ export function Canvas({
 
   return (
     <div className="stack fill canvasApp">
-      <div className="canvasToolbar">
-        <div className="canvasTopRow">
-          {pinned ? (
-            <strong className="canvasPicker" aria-label="Pinned canvas">
-              {resolved.kind === 'chat' ? titleOfHtml(resolved.turn.content, 'Canvas') : resolved.entry.title}
-            </strong>
-          ) : (
+      {(!pinned || menuOpen) && <div className="canvasToolbar">
+        {!pinned && <div className="canvasTopRow">
             <select
               className="canvasPicker"
               value={pickerValue}
@@ -862,7 +924,7 @@ export function Canvas({
                 <optgroup label="This chat">
                   {visibleChatTurns.map((m, i) => (
                     <option key={m.id} value={`turn:${m.id}`}>
-                      {titleOfTurn(m, i)}
+                      {titleFor(m, i)}
                     </option>
                   ))}
                 </optgroup>
@@ -877,7 +939,6 @@ export function Canvas({
                 </optgroup>
               )}
             </select>
-          )}
           <Btn
             icon="Maximize2"
             label="Fullscreen HTML"
@@ -885,7 +946,7 @@ export function Canvas({
             size={14}
             run={() => setFullscreen(true)}
           />
-        </div>
+        </div>}
 
         <div className="canvasActions">
           {resolved.kind === 'chat' && (
@@ -939,7 +1000,7 @@ export function Canvas({
             </button>
           )}
         </div>
-      </div>
+      </div>}
 
       {statusMsg && (
         <div className="row canvasNotice" role="status">
@@ -1163,7 +1224,7 @@ export function Canvas({
           turn={resolved.turn}
           reloadKey={reloadKey}
           onSaved={() => {
-            void loadLibrary();
+            if (!pinned || menuOpen) void loadLibrary();
             if (panel === 'versions') void loadVersions();
           }}
         />
@@ -1187,7 +1248,7 @@ export function Canvas({
         <FloatingHtmlWindow
           title={
             resolved.kind === 'chat'
-              ? titleOfTurn(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
+              ? titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
               : resolved.entry.title
           }
           onClose={() => setFullscreen(false)}

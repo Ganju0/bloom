@@ -1,3 +1,4 @@
+import { canvasIssueBridge } from './canvas-issues.mjs';
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
 import { canvasBridge, extractCanvasHtml } from './canvas.mjs';
@@ -360,7 +361,7 @@ else ready();
         const t = core.canvas(id);
         const html = extractCanvasHtml(t?.content);
         if (!html) return json({ error: 'No HTML in this reply' }, 404);
-        return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult));
+        return renderCanvas(t.room,html,canvasBridge(t.state,t.lastResult)+canvasIssueBridge);
       }
       if (path === '/vault-app') {
         const roomParam = (url.searchParams.get('room') || '').trim();

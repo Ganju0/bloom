@@ -180,6 +180,9 @@ export const valueTools=[
 
 const desktopScope = { ...text, enum: ['chat', 'room'] };
 export const desktopTools = [
+  definition('desktop_open',
+    'Open a Bloom window by name (e.g. Notes, Media Studio, Settings) or room app title/ID from desktop_read. Launch only.',
+    { app: {...text,maxLength:120} }, ['app']),
   definition(
     'desktop_read',
     'Read appearance, Gallery IDs and saved names (configOffset for more). With decoration, read only its HTML and revision. Page via offset.',
@@ -311,20 +314,23 @@ export const piHostCharacterTools = [
 ];
 
 export const canvasTools = [
+  definition('canvas_install',
+    'Install and open an earlier Canvas from this branch as a standalone room app. Omit turnId for latest. Reuses any existing installation without overwriting it. For a new app write an HTML block starting with <!-- bloom:app --> instead.',
+    {turnId:{...text,maxLength:120},title:{...text,maxLength:80}}),
   definition(
     'canvas_read',
-    'Read the HTML source (with 1-indexed line numbers and offset/limit paging) of an inline [Interactive HTML canvas] from this chat branch, plus other branch canvases. installedWebApp identifies a saved copy linked to this turn, or null. Omit turnId to read the latest inline HTML canvas.',
+    'Read Canvas source and list others on this branch. Defaults to latest. reportedIssue is a recent browser failure category, if known. installedWebApp identifies a linked copy or null.',
     {
-      turnId: { ...text, maxLength: 120, description: 'Optional turnId of a specific inline Canvas on this branch (defaults to the latest Canvas).' },
+      turnId: { ...text, maxLength: 120, description: 'Optional turnId of a specific Canvas on this branch (defaults to the latest Canvas).' },
       offset: { type: 'integer', minimum: 1, description: '1-indexed start line (default 1).' },
       limit: { type: 'integer', minimum: 1, maximum: 500, description: 'Maximum lines to read (default 250).' },
     },
   ),
   definition(
     'canvas_edit',
-    'Apply exact text replacements (oldText/newText or edits array) to an inline [Interactive HTML canvas] from this chat branch. This attaches a new preview to your reply automatically. Installed apps and their state stay unchanged.',
+    'Apply exact text replacements (oldText/newText or edits array) to an [Interactive HTML canvas] from this chat branch. This attaches a new preview to your reply automatically. Installed apps and their state stay unchanged.',
     {
-      turnId: { ...text, maxLength: 120, description: 'Optional turnId of the inline Canvas to patch (defaults to the latest Canvas on this branch).' },
+      turnId: { ...text, maxLength: 120, description: 'Optional turnId of the Canvas to patch (defaults to the latest Canvas on this branch).' },
       oldText: { ...text, maxLength: 65536, description: 'Exact text to find (for a single edit).' },
       newText: { ...text, maxLength: 65536, description: 'Replacement text (for a single edit).' },
       edits: {

@@ -316,7 +316,7 @@ export function createGenerationStart({
         desktopForPrompt,
         valuesForPrompt,
         piWebAppsForPrompt,
-        canvasForPrompt,
+        { ...canvasForPrompt, present: appTools && !installedApps.isPaused(BUILTIN_APP_IDS.canvas) },
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -411,7 +411,7 @@ export function createGenerationStart({
     return {
       info, conn, profile, mode, auxiliary, comparing, continuing, notePermission, filePermission,
       characterPermission, viewGrant, valuesGrant, activeTools, candidate, engine, summarizing, before,
-      permission, naming,
+      permission, naming, appTools,
     };
   };
 }

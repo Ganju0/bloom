@@ -26,7 +26,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const pathTurns = branch(thread);
   const hasBranchCanvas = pathTurns.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
   const grants = room.group
-    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null, tools: null }
+    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: { present:false }, tools: null }
     : promptTools(
         room.memory,
         room.comfy?.active ? room.comfy : null,

@@ -6,12 +6,14 @@ import { createInspector } from './chat-inspection.mjs';
 import { consistencyCommands } from './consistency-commands.mjs';
 import { createChatRevisions } from './chat-revisions.mjs';
 import { createDesktopTool } from './generation-desktop.mjs';
+import { canvasIssues, recentCanvasIssues } from './canvas-issues.mjs';
 import { createCanvasTool } from './generation-canvas.mjs';
 import { createPiTool } from './generation-pi.mjs';
 import { createStudioTool } from './generation-studio.mjs';
 import { createMemoryTool } from './generation-memory.mjs';
 import { modelProfiles } from './model-profiles.mjs';
 import { createGenerationStart } from './generation-start.mjs';
+import { createPresenter } from './presentation.mjs';
 import { createGenerator } from './generation.mjs';
 import { comparisonQueue } from './comparison-queue.mjs';
 import { createViewUpdater } from './view-updater.mjs';
@@ -122,7 +124,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
   timerTick.unref?.();
   const recentActions = [];
   function recordRecentAction(type, scope = null) {
-    if (type === 'assistantAsk' || type === 'inspect') return;
+    if (type === 'assistantAsk' || type === 'inspect' || type === 'canvasIssue') return;
     recentActions.unshift({ type, scope, at: Date.now() });
     if (recentActions.length > 20) recentActions.length = 20;
   }
@@ -732,17 +734,21 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     run, getChat, attach, scopeFor, withBooks, copyTurn, tree, transaction, history, viewer,
     eventRules,
   });
+  const presenter = createPresenter({one,all,run,canvas,installedApps,history,recordCanvasRun});
   const executeDesktop = createDesktopTool({
+    presenter,
     transaction, desktopAppearance, installedApps, getRoom, media, all,
     validateWallpaperAsset,
   });
-  const executeCanvas = createCanvasTool({ installedApps, pathTo, one, recordCanvasRun });
+  const issues = recentCanvasIssues();
+  const executeCanvas = createCanvasTool({ issues, presenter, transaction, installedApps, pathTo, one, recordCanvasRun });
   const executePi = createPiTool({ toolOptions, installedApps, getRoom, all, recordCanvasRun, piAgent });
   const executeStudio = createStudioTool({
     run, transaction, history, edits, installedApps, media, validateWallpaperAsset,
   });
   const executeMemory = createMemoryTool({ transaction, installedApps, memory });
   const generate = createGenerator({
+    presenter,
     modelQueue, live, prompts, changed, run, tree, getChat, getTurn, transaction, access,
     fileToolsAccess, history, edits, views, values, desktopAppearance, lastDisplayOutcome,
     toolOptions, checkConnection, fetcher, probe, modelCatalog, picture, installedApps, memory,
@@ -1050,6 +1056,15 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
         const task = live.get(chat.id);
         if (task?.view) await cancel([task]);
         changed(chat.id);
+        return {};
+      }
+      if (type === 'canvasIssue') {
+        ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas),'Canvas is paused.');
+        ensure(canvasIssues.includes(p.kind),'Unknown Canvas issue.');
+        const turn=tree.resolve(chat,getTurn(chat.id,p.turn));
+        ensure(turn.role==='assistant' && onPath(chat,turn.id) && extractCanvasHtml(turn.content) &&
+          (turn.revision || null)===(p.revision || null),'Canvas changed.');
+        issues.save(chat.id,turn,p.kind);
         return {};
       }
       if (type === 'canvasReview') return canvas.review(chat,p);

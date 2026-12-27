@@ -503,3 +503,36 @@ main.phone .floatingCanvasWin {
     padding: 8px;
   }
 }
+
+/* Native top layer preserves the active document across popup dismissal. */
+.phoneCanvas {
+  position: static;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  max-width: none;
+  border: 0;
+  color: inherit;
+  background: transparent;
+}
+.phoneCanvas:modal {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  margin: auto;
+  width: min(92vw, 640px);
+  height: min(76dvh, 680px);
+  max-height: calc(var(--phone-height, 100dvh) - 64px);
+  border-radius: 14px;
+  background: var(--popup, #161a23);
+  border: 1px solid var(--line);
+  box-shadow: 0 18px 48px #0006;
+}
+.phoneCanvas::backdrop { background: rgb(6 7 12 / 50%); }
+.phoneCanvas:modal iframe { min-height: 120px; flex: 1; border-radius: 0; }
+.phoneCanvas:modal .canvasResult { padding: 8px; overflow: auto; }
+.phoneCanvas .floatingCanvasBar { background: transparent; }
+.phoneCanvas .floatingCanvasBar button,
+main.phone .game > .row button { min-width: 44px; min-height: 44px; }
+.game .line { min-width: 0; }
+.game .line small { flex: none; }

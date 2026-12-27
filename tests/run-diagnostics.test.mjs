@@ -114,7 +114,7 @@ test('Real Bloom validates replies, Notes reads/writes and Canvas edits in fresh
     assert.equal(options.redirect, 'error');
     assert.equal(body.model, model);
     assert.equal(body.reasoning_effort, 'low');
-    assert.ok(tools.every(name => ['notes_list', 'notes_read', 'notes_write', 'canvas_read', 'canvas_edit'].includes(name)));
+    assert.ok(tools.every(name => ['notes_list', 'notes_read', 'notes_write', 'canvas_read', 'canvas_edit', 'canvas_install'].includes(name)));
     assert.ok(!summary.includes(user));
   }
 });
@@ -125,7 +125,7 @@ test('A success claim cannot substitute for a write or a correct Canvas. Raw pro
     if (url.endsWith('/models')) return catalog({ loaded: true });
     const tools = JSON.parse(init.body).tools;
     if (!tools) return new Response('private response', { status: 503 });
-    if (tools[0].function.name === 'canvas_read') return respond({ content: 'DONE' });
+    if (tools.some(t=>t.function.name==='canvas_read')) return respond({ content: 'DONE' });
     return respond({ content: 'SAVED' });
   } });
   assert.equal(result.status, 'failed');
