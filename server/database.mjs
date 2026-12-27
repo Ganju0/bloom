@@ -321,7 +321,19 @@ function vaultSelections({ db }) {
     CREATE INDEX IF NOT EXISTS vault_selection_leaf ON vault_app_selections(leaf) WHERE leaf IS NOT NULL;
   `);
 }
-const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections];
+function characterPiAccess({ db, all }, originalVersion) {
+  const columns = new Set(all('PRAGMA table_info(room_tool_options)').map(c => c.name));
+  if (!columns.has('pi_host')) {
+    db.exec('ALTER TABLE room_tool_options ADD COLUMN pi_host INTEGER NOT NULL DEFAULT 0');
+    // Every numbered build had the combined switch. Unnumbered builds also
+    // used this field for the builder alone, so never infer host consent there.
+    if (originalVersion > 0)
+      db.exec('UPDATE room_tool_options SET pi_host=1 WHERE pi_webapps=1');
+  }
+  if (!columns.has('pi_model'))
+    db.exec('ALTER TABLE room_tool_options ADD COLUMN pi_model TEXT');
+}
+const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections, characterPiAccess];
 export const schemaVersion = upgrades.length;
 
 function version(db) {
@@ -335,8 +347,9 @@ function upgrade(store) {
   const {db} = store;
   db.exec('BEGIN IMMEDIATE');
   try {
-    for (let i = version(db); i < schemaVersion; i++) {
-      upgrades[i](store);
+    const originalVersion = version(db);
+    for (let i = originalVersion; i < schemaVersion; i++) {
+      upgrades[i](store, originalVersion);
       db.exec('PRAGMA user_version = ' + (i + 1));
     }
     db.exec('COMMIT');

@@ -4,7 +4,7 @@ import { promptEffort, comparisonReport, promptTools, draftPrompt } from './prom
 import { validateEdits, validSummaries, validateContextRules } from './context.mjs';
 import { modelProvider, parameters } from './providers.mjs';
 import { extractCanvasHtml } from './canvas.mjs';
-import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { BUILTIN_APP_IDS, piGrants } from './app-tools.mjs';
 import { prepareTurnRequest } from './extensions.mjs';
 import { storedJson } from './database.mjs';
 
@@ -80,9 +80,9 @@ export function createInspector({
     const inspectView = views.access(chat);
     const inspectHasCanvas = path.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
     const preview = isGroupRoom
-      ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: null }
+      ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, pi: null, canvas: null }
       : promptTools(memory.profile(chat.room), cg.active ? cg : null,
-          supported, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null, inspectHasCanvas ? { enabled: true } : null);
+          supported, access.grant(chat), edits.grant(chat.room), inspectView, installedApps.pausedBuiltins(), fileToolsAccess.grant(chat), desktopAppearance.promptAccess(chat), valuesAccess(chat, chat.leaf, inspectView.scene), piGrants(toolOptions(chat.room)), inspectHasCanvas ? { enabled: true } : null);
     const workspace=!isGroupRoom && (!supported || supported.includes("tools")) ? currentWorkspace(p.workspace,{
       one,chat,path,canvas,desktop:preview.desktop,notes:preview.notes,files:preview.files,
       paused:installedApps.pausedBuiltins(),commands:!!sendAppCommand,
@@ -103,7 +103,7 @@ export function createInspector({
       groupContext,
       preview.desktop,
       preview.values,
-      preview.piWebApps,
+      preview.pi,
       isGroupRoom ? {present:false} : {...preview.canvas,workspace},
     );
     const extPaused = installedApps.isPaused(BUILTIN_APP_IDS.extensions);

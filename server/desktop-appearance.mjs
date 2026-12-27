@@ -856,10 +856,14 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     if (Object.hasOwn(targetSnap, 'savedConfig')) return undoConfigSave(row, mode, targetSnap);
     const currentBefore = captureSnapshot(row.scope_type, row.scope_id, room.id);
     if (Array.isArray(targetSnap.windows) && Array.isArray(p.currentWindows)) currentBefore.windows = sanitizeWindows(p.currentWindows);
+    if (targetSnap.presentation && p.currentPresentation)
+      currentBefore.presentation = presentationFor(room.id, p.currentPresentation);
     const revision = applySnapshot(row.scope_type, row.scope_id, room.id, targetSnap);
     const currentAfter = captureSnapshot(row.scope_type, row.scope_id, room.id);
     const restoredWindows = Array.isArray(targetSnap?.windows) ? sanitizeWindows(targetSnap.windows) : undefined;
     if (restoredWindows) currentAfter.windows = restoredWindows;
+    if (restoredWindows && targetSnap.presentation)
+      currentAfter.presentation = presentationFor(room.id, targetSnap.presentation);
     const historyId = recordHistory({
       scopeType: row.scope_type,
       scopeId: row.scope_id,
@@ -873,6 +877,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     });
     const out = { scopeType: row.scope_type, scopeId: row.scope_id, revision, historyId };
     if (restoredWindows) out.windows = restoredWindows;
+    if (currentAfter.presentation) out.presentation = currentAfter.presentation;
     return out;
   }
 
@@ -1184,8 +1189,23 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     return { scopeType: 'global', scopeId: 'bloom', cleared: true, revision, data };
   }
 
+  // The desktop refers to an installed app in this room, never a copy of
+  // its code, chat binding or save. Sharing can be revoked between devices.
+  function presentationFor(room, value, saving = false) {
+    ensure(value && ['chat', 'studio', 'dialogue'].includes(value.mode), 'Choose Chat, Studio or Dialogue.');
+    const { mode, desktopApp } = value;
+    if (desktopApp === null) return { mode, desktopApp };
+    ensure(typeof desktopApp === 'string' && desktopApp.startsWith('vault-'), 'Choose an installed desktop app.');
+    const available = one(`SELECT 1 FROM vault_apps a JOIN vault_app_availability av ON av.app_id=a.id
+      WHERE a.id=? AND av.room=? AND av.enabled=1 AND a.deleted_at IS NULL`, desktopApp.slice(6), room);
+    ensure(available || !saving, 'This desktop app is unavailable in this room.');
+    return available ? { mode, desktopApp } : { mode, desktopApp: null, missing: true };
+  }
+
   function formatConfig(row) {
     if (!row) return null;
+    // Original manual layouts are arrays. Character-created looks store null.
+    const layout = JSON.parse(row.windows_json || '[]');
     return {
       id: row.id,
       room: row.room,
@@ -1193,8 +1213,9 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
       scope: row.scope === 'room' ? 'room' : 'chat',
       look: JSON.parse(row.look_json || '{}'),
       theme: JSON.parse(row.theme_json || '{}'),
-      windows: JSON.parse(row.windows_json || '[]') ?? [],
-      appearanceOnly: row.windows_json === 'null',
+      windows: Array.isArray(layout) ? layout : layout?.windows ?? [],
+      ...(layout?.presentation && { presentation: layout.presentation }),
+      appearanceOnly: layout === null,
       hasDecoration: Boolean(row.decoration_html),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -1287,9 +1308,14 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const automatic = meta.actorKind === 'ai';
     const existing = one('SELECT id,created_at,updated_at FROM desktop_configs WHERE room=? AND name=?', target.roomId, name);
     ensure(!automatic || !existing, 'That name is already saved. Choose another name or apply the saved desktop.');
+    ensure(p.expectedUpdated === undefined || p.expectedUpdated === (existing?.updated_at ?? null),
+      'This desktop changed on another device. Check the latest version before saving.');
     // Characters can change presentation only. An absent window list leaves
     // device-local arrangements untouched, even during a later manual restore.
     const windows = automatic ? null : sanitizeWindows(Array.isArray(p.windows) ? p.windows.filter(w => w?.id !== 'settings') : []);
+    const layout = !automatic && p.presentation !== undefined
+      ? { windows, presentation: presentationFor(target.roomId, p.presentation, true) }
+      : windows;
     const wallpapers = {
       ...captureSnapshot('room', target.roomId, target.roomId).wallpapers,
       ...(scope === 'chat' && captureSnapshot('chat', target.scopeId, target.roomId).wallpapers),
@@ -1298,7 +1324,7 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const row = {
       id: existing?.id || uid(), room: target.roomId, name, scope,
       look_json: JSON.stringify(look), theme_json: JSON.stringify(theme),
-      windows_json: JSON.stringify(windows), decoration_html: dec?.html ?? null,
+      windows_json: JSON.stringify(layout), decoration_html: dec?.html ?? null,
       wallpapers_json: JSON.stringify(wallpapers), created_at: existing?.created_at ?? now,
       updated_at: Math.max(now, (existing?.updated_at || 0) + 1),
     };
@@ -1315,6 +1341,8 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     const target = resolveTarget({ scope, room: p.room, chat: p.chat });
     const row = one('SELECT * FROM desktop_configs WHERE id=? AND room=?', p.id, target.roomId);
     ensure(row, 'Saved desktop configuration not found in this room.');
+    ensure(p.expectedUpdated === undefined || p.expectedUpdated === row.updated_at,
+      'This desktop changed on another device. Check the latest version before restoring.');
     const config = formatConfig(row);
     const before = captureSnapshot(scope, target.scopeId, target.roomId);
     const data = {};
@@ -1329,12 +1357,17 @@ export function desktopAppearances({ one, all, run, getRoom, getChat, ensure }) 
     if (!config.appearanceOnly && meta.actorKind !== 'ai') {
       if (Array.isArray(p.currentWindows)) before.windows = sanitizeWindows(p.currentWindows.filter(w => w?.id !== 'settings'));
       after.windows = sanitizeWindows(config.windows);
+      if (config.presentation) {
+        if (p.currentPresentation) before.presentation = presentationFor(target.roomId, p.currentPresentation);
+        after.presentation = presentationFor(target.roomId, config.presentation);
+      }
     }
     const revision = applySnapshot(scope, target.scopeId, target.roomId, after);
     const historyId = recordHistory({
       ...target, ...meta, action: 'config', summary: `Restored "${row.name}"`, before, after,
     });
-    return { applied: true, scopeType: scope, scopeId: target.scopeId, revision, historyId, config, windows: after.windows };
+    return { applied: true, scopeType: scope, scopeId: target.scopeId, revision, historyId, config,
+      windows: after.windows, presentation: after.presentation };
   }
 
   function configNames(room, offset = 0) {

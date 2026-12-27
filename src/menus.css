@@ -2264,6 +2264,7 @@ label.groupCheckRow > span {
   overflow-wrap: anywhere;
 }
 .savedDesktopName small {
+  display: block;
   color: var(--muted);
 }
 .savedDesktopActions {

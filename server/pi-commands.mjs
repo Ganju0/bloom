@@ -3,6 +3,7 @@ export function piCommands({ piAgent, tasks, appEdits, changed }) {
   return {
     piState: p => piAgent.state(p),
     piConfigure: p => piAgent.workspace.configure(p),
+    piCodingModel: p => piAgent.setCodingModel(p),
     piFork: p => piAgent.workspace.fork(p),
     piSteer: p => piAgent.workspace.steer(p),
     piCanvasResult: p => piAgent.canvases.stage(p),

@@ -132,9 +132,22 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await click(p.locator('.taskPanel'),'Back to app');
     await d.locator('#apply').click();await d.locator('#save').click();
     await until(()=>save('Darkroom').collection?.length===1);
+    // A direct click publishes its mood and asks the character to reply.
+    // The initial publication must finish before binding a dedicated chat.
+    const delayed=[];
+    await p.route('**/api/vaultExpose',async route=>{
+      const {value,boundChat}=route.request().postDataJSON();
+      if(!boundChat && value?.character==='Liora' && value.mood==='worried' && value.turn===0) {
+        await delay(220);
+        delayed.push(Boolean(data('Starfall').chatId));
+      }
+      await route.continue();
+    });
     await click(p,'Home');await click(p,'Starfall');
     await s.locator('#first').click();
     await until(()=>save('Starfall').turn===1);
+    assert.deepEqual(delayed,[false]);
+    await p.unroute('**/api/vaultExpose');
     assert.equal(save('Starfall').history[0].line,'I hear my own voice.');
     assert.equal(save('Starfall').mood,'worried');
     assert.notEqual(data('Starfall').chatId,chat);

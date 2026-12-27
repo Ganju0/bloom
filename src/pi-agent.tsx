@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { api, usePref, type Connection, type ModelChoice, type PiProposal, type Room, type Tuning } from './api';
 import { Btn, Icon, pushEscapeLayer } from './ui';
 import { PiCanvas, type PiCanvasItem } from './pi-canvas';
+import { PiModelSelect } from './pi-model';
 import { RunLog, SessionSearch, SessionSettings, sessionSnapshot, type PiContext } from './pi-workspace';
 import './pi-agent.css';
 
@@ -417,18 +418,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           <button type="button" aria-pressed={panel === 'Run log'}
             onClick={() => setPanel(panel === 'Run log' ? '' : 'Run log')}>Run log</button>
           {choices.length > 0 ? (
-            <select
-              aria-label="Pi model"
-              value={choice?.id || ''}
-              onChange={(e) => setSelectedModelId(e.target.value)}
-              className="piModel"
-            >
-              {choices.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · {c.server}
-                </option>
-              ))}
-            </select>
+            <PiModelSelect choices={choices} value={choice?.id || ''} change={setSelectedModelId} />
           ) : (
             <button type="button" className="primary piModel" onClick={openModels}>
               Set up model

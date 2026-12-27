@@ -495,4 +495,6 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await page.locator('.pop .historyRow').first().getByRole('button', { name: 'Undo', exact: true }).click();
   await page.locator('iframe.decoration').waitFor({ state: 'detached' });
   assert.equal(countTurns(), initialTurns);
+  await (await import('./saved-desktops.mjs')).checkSavedDesktops(page, core);
+  assert.equal(countTurns(), initialTurns);
 }

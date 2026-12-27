@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { piToolGrant } from '../server/app-tools.mjs';
 import { branch, type InstalledApp, type Room, type Thread } from './api';
 import { Btn } from './ui';
 import './activity.css';
@@ -28,15 +29,21 @@ const names: Record<string, string> = {
   canvas: 'Canvas',
   app: 'Live apps',
   desktop: 'Desktop styling',
-  pi: 'Pi Agent & shell',
+  piWebApps: 'Web Apps',
+  piHost: 'Pi Agent & shell',
   job: 'Job diagnostics',
   unknown: 'Other',
 };
+
+function toolGroup(tool: string) {
+  return piToolGrant(tool) || tool.split('_')[0];
+}
 
 const statuses: Record<string, string> = {
   ok: 'Completed',
   done: 'Completed',
   error: 'Failed',
+  unconfirmed: 'Unconfirmed',
   blocked: 'Blocked',
   stale: 'Outdated',
   invalid: 'Rejected',
@@ -58,7 +65,7 @@ export function AppActivity(props: Props) {
   const path = new Map(branch(props.thread).map((turn, index) => [turn.id, index + 1]));
   const turns = new Set(props.thread.turns.map((t) => t.id));
   const history = props.thread.recentActions || [];
-  const entries = history.filter((e) => (!current || path.has(e.turn)) && (!app || e.tool.split('_')[0] === app));
+  const entries = history.filter((e) => (!current || path.has(e.turn)) && (!app || toolGroup(e.tool) === app));
   const groups = new Map<string, typeof entries>();
   for (const entry of entries) {
     const key = entry.job || 'event-' + entry.receipt;
@@ -112,8 +119,8 @@ export function AppActivity(props: Props) {
               {group.map((entry) => (
                 <li key={entry.receipt}>
                   <div>
-                    <small>{names[entry.tool.split('_')[0]] || names.unknown}</small>
-                    <strong>{statuses[entry.status] || entry.status}</strong>
+                    <small>{names[toolGroup(entry.tool)] || names.unknown}</small>
+                    <strong>{entry.tool === 'app_action' && entry.status === 'ok' ? 'App confirmed' : statuses[entry.status] || entry.status}</strong>
                   </div>
                   <span>{entry.summary}</span>
                 </li>

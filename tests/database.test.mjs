@@ -7,6 +7,51 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { openDatabase, schemaVersion } from '../server/database.mjs';
 import { canvasSchema } from '../server/canvas.mjs';
 
+test('v4 combined character grants split once and remain independent after restart', t => {
+  const path = fixture(t);
+  const old = openDatabase(path);
+  old.db.exec(`
+    ALTER TABLE room_tool_options DROP COLUMN pi_host;
+    ALTER TABLE room_tool_options DROP COLUMN pi_model;
+    INSERT INTO rooms VALUES ('enabled','{}',null),('disabled','{}',null),('unset','{}',null);
+    INSERT INTO room_tool_options(room,unlimited,pi_webapps) VALUES('enabled',1,1),('disabled',1,0);
+    PRAGMA user_version=4;
+  `);
+  old.db.close();
+  const upgraded = openDatabase(path);
+  const query = 'SELECT room,pi_webapps,pi_host,unlimited,pi_model FROM room_tool_options ORDER BY room';
+  try {
+    assert.deepEqual(upgraded.all(query).map(row => Object.values(row)), [
+      ['disabled',0,0,1,null], ['enabled',1,1,1,null],
+    ]);
+    upgraded.run("UPDATE room_tool_options SET pi_host=0 WHERE room='enabled'");
+    upgraded.run("INSERT INTO room_tool_options (room) VALUES('unset')");
+  } finally { upgraded.db.close(); }
+  const current = openDatabase(path);
+  try {
+    assert.deepEqual(current.all(query).map(row => Object.values(row)), [
+      ['disabled',0,0,1,null], ['enabled',1,0,1,null], ['unset',0,0,0,null],
+    ]);
+    assert.deepEqual(current.all('PRAGMA foreign_key_check'), []);
+  } finally { current.db.close(); }
+});
+
+test('unversioned builder grants do not imply access to the host', t => {
+  const path = fixture(t);
+  const old = new DatabaseSync(path);
+  old.exec(`
+    CREATE TABLE rooms(id TEXT PRIMARY KEY,card TEXT NOT NULL,image BLOB);
+    INSERT INTO rooms VALUES ('r','{}',null);
+    CREATE TABLE room_tool_options(room TEXT PRIMARY KEY,horde_base TEXT,unlimited INTEGER,pi_webapps INTEGER);
+    INSERT INTO room_tool_options VALUES('r',null,0,1);
+  `);
+  old.close();
+  const { db, one } = openDatabase(path);
+  try {
+    assert.deepEqual({...one('SELECT pi_webapps,pi_host FROM room_tool_options')}, {pi_webapps:1, pi_host:0});
+  } finally { db.close(); }
+});
+
 test('v3 upgrades add an empty vault disclosure table without moving private app data', t=>{
   const path=fixture(t);
   const previous=openDatabase(path);
@@ -94,7 +139,7 @@ test('an unversioned installation gains fields and keeps data, then resumes from
   old.close();
   const first = openDatabase(path);
   assert.deepEqual({...first.one('SELECT * FROM room_tool_options')},
-    {room:'r', horde_base:null, unlimited:1, pi_webapps:0});
+    {room:'r', horde_base:null, unlimited:1, pi_webapps:0, pi_host:0, pi_model:null});
   first.db.exec("DROP INDEX chats_recent; PRAGMA user_version=1;");
   first.db.close();
   const {db, one} = openDatabase(path);

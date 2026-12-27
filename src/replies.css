@@ -42,6 +42,28 @@ main.bloomB .body button.replyMore {
 .bloomB .body > .row > .replyMore { margin: -6px -6px -6px auto; }
 .bloomB .replyTools button:hover { background: var(--b-wash); }
 .bloomB .user .replyTools { justify-content: flex-end; }
+.bloomB .replyPager {
+  display: inline-flex;
+  align-items: center;
+  color: var(--b-muted);
+  font-size: calc(13px * var(--ui,1));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+main.bloomB .replyPager button {
+  border: none;
+  background: transparent;
+  color: var(--b-accent);
+  padding: 0;
+}
+.bloomB .replyPager[aria-busy=true] span { opacity: .7; }
+@container replies (max-width: 305px) {
+  .bloomB .replyTools:has(.replyPager) button[aria-label="Regenerate"] span { display: none; }
+}
+@container replies (max-width: 245px) {
+  .bloomB .replyTools:has(.replyPager) { gap: 0; }
+  .bloomB .replyTools:has(.replyPager) button[aria-label="Regenerate"] b { display: none; }
+}
 @container replies (max-width: 340px) {
   .bloomB .replyTools button { padding-inline: 6px; }
 }
@@ -240,6 +262,161 @@ main.bloomB .replySheet .branchChoice[aria-current=true] {
 .bloomB .replySheet .testSlide .prose { max-height: 36dvh; overflow-y: auto; }
 .bloomB .replySheet .testFoot { padding-block: 8px; }
 .bloomB.phone .replySheet :is(.testBar,.testFoot) button { min-width: 44px; }
+
+/* Studio pairs two model outputs under the same prompt. Let the transcript
+   handle long answers so they scroll with their prompt on touch screens. */
+.bloomB .chat[data-layout=studio] .stream {
+  --studio-sheet: color-mix(in srgb, var(--b-solid) max(70%, var(--b-message-strength)), transparent);
+  --studio-highlight: color-mix(in srgb, var(--b-accent) 14%, var(--b-solid));
+}
+.bloomB .chat[data-layout=studio] .stream > .studioPrompt {
+  padding: 0 12px 12px;
+  border-inline-start: 3px solid var(--b-accent);
+  background: color-mix(in srgb,var(--studio-highlight) 88%,transparent);
+  border-radius: 0 12px 12px 0;
+  overflow-wrap: anywhere;
+}
+main.bloomB .chat[data-layout=studio] .stream .studioPrompt .body { gap: 0; }
+.bloomB .studioPrompt .studioTitle .studioInfo strong { color: var(--b-accent); }
+.bloomB .studioRound {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: 12px;
+  background: var(--studio-sheet);
+  border: var(--b-rule);
+  overflow: clip;
+}
+.bloomB .studioRound, .bloomB .studioPrompt {
+  backdrop-filter: blur(var(--frost));
+  -webkit-backdrop-filter: blur(var(--frost));
+}
+.bloomB .studioGrid {
+  display: grid;
+  grid-template-columns: minmax(0,1fr);
+}
+.bloomB .studioGrid .studioAnswer {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 4px 12px 12px;
+  gap: 6px;
+  container: answer / inline-size;
+}
+.bloomB .studioAnswer + .studioAnswer { border-block-start: var(--b-rule); }
+@container conversation (min-width:440px) {
+  .bloomB .studioGrid:has(> :nth-child(2)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .bloomB .studioAnswer + .studioAnswer { border-block-start: none; border-inline-start: var(--b-rule); }
+}
+.bloomB .studioTitle, main.bloomB .chat button.studioInfo {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--b-hit);
+  padding: 0;
+  min-width: 0;
+  justify-content: space-between;
+}
+main.bloomB .chat button.studioInfo { border: 0; background: transparent; flex: 1; }
+main.bloomB .studioAnswer .studioTitle .studioInfo {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+  min-width: 0;
+  justify-content: center;
+}
+.bloomB .studioMeta {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+}
+.bloomB .studioTitle strong {
+  color: var(--b-pink);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(14px * var(--ui,1));
+  font-weight: 650;
+}
+.bloomB .studioTitle small {
+  white-space: nowrap;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--b-small);
+  color: var(--b-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bloomB .studioTitle select {
+  min-width: 0;
+  width: 100%;
+  flex: 1;
+  min-height: var(--b-hit);
+  color: var(--b-pink);
+  font-size: calc(14px * var(--ui,1));
+  padding: 0 4px;
+  text-overflow: ellipsis;
+}
+.bloomB .studioAnswer .prose {
+  color: var(--b-text);
+  font-size: clamp(14px,var(--size),42px);
+  line-height: 1.52;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bloomB .studioTitle .studioCurrent {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--b-small);
+  color: var(--b-accent);
+}
+.bloomB .studioAnswer .studioTitle .replyTools {
+  container: none;
+  margin: 0;
+  gap: 4px;
+  flex: none;
+}
+@container answer (max-width:365px) {
+  .bloomB .studioTitle .replyTools [aria-label=Regenerate] span { display: none; }
+  .bloomB .studioTitle .replyTools button { padding-inline: 6px; }
+}
+@container answer (max-width:270px) {
+  .bloomB .studioTitle .replyTools button :is(span,b) { display: none; }
+  .bloomB .studioTitle .studioMeta { flex-wrap: nowrap; gap: 4px; }
+  .bloomB .studioTitle .studioCurrent { font-size: 0; gap: 0; flex: none; }
+}
+@container phoneStage (max-height:540px) {
+  main.bloomB.phone .chat[data-layout=studio] .stream { padding-block: 4px; }
+  .bloomB .studioGrid .studioAnswer { padding-block: 0 8px; gap: 0; }
+  main.bloomB .chat .stream .studioAnswer .body { gap: 0; }
+  .bloomB .studioActions { padding-block: 0; }
+}
+.bloomB .studioActions {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 4px;
+  gap: 4px;
+  border-block-start: var(--b-rule);
+  background: var(--b-wash);
+}
+.bloomB .studioActions button {
+  flex: 1 0 auto;
+  min-height: var(--b-hit);
+  padding: 0 6px;
+  font-size: calc(13px * var(--ui,1));
+  color: var(--b-accent);
+}
+@container conversation (max-width:355px) {
+  .bloomB .studioActions button { padding: 0 4px; font-size: var(--b-small); }
+  .bloomB .studioActions button:first-child svg { display: none; }
+}
 @media (max-height: 520px) {
   main.bloomB.phone .shade:not(.attached):has(.replySheet) { padding-bottom: var(--b-gutter); }
   main.bloomB.phone .shade:not(.attached) .pop.replySheet {

@@ -19,25 +19,31 @@ export const selection = ({chat}: Thread): Selection => ({ leaf: chat.leaf, cont
 export function useReplyPreview(base: Thread | undefined, shared: Thread | undefined,
   pageSize: number, report: (message: string) => void) {
   const [state, set] = useState<{thread: Thread; origin: Selection; request: number}>();
+  const [loading, setLoading] = useState(false);
   const serial = useRef(0);
   const id = base?.chat.id;
   useLayoutEffect(() => {
     ++serial.current;
     set(undefined);
+    setLoading(false);
   }, [id]);
   const current = state?.thread.chat.id === id ? state : undefined;
   async function previewReply(leaf: string | null) {
     const request = ++serial.current;
     if (!leaf || leaf === base?.chat.leaf) {
+      setLoading(false);
       set(undefined);
       return;
     }
     if (!id || !shared) return;
+    setLoading(true);
     try {
       const thread = await readBranch(id, leaf, pageSize);
       if (serial.current === request) set({ thread, origin: selection(shared), request });
     } catch (error) {
       if (serial.current === request) report(error instanceof Error ? error.message : String(error));
+    } finally {
+      if (serial.current === request) setLoading(false);
     }
   }
   function finish() {
@@ -62,5 +68,5 @@ export function useReplyPreview(base: Thread | undefined, shared: Thread | undef
     }).catch(() => {});
     return () => controller.abort();
   }, [shared, pageSize]);
-  return { thread: current?.thread, origin: current?.origin, previewReply, finish, patch };
+  return { thread: current?.thread, origin: current?.origin, previewReply, loading, finish, patch };
 }

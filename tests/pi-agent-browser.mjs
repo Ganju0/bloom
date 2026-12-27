@@ -259,21 +259,72 @@ export async function checkPiAgent(p, core, shot) {
 
   await checkPiWorkspace(p, core, piRoot, shot);
 
-  // Toggle "Pi Agent & shell" On in Settings -> AI Access, and delegate a multi-file web app from chat (installs directly!)
+  // Delegate a multi-file app from chat while the character's host access stays off.
   await p.getByRole('button', { name: /^Settings$/i }).first().click();
-  const piBuilderSwitch = p.getByRole('switch', { name: /Pi Agent & shell/i });
+  const piBuilderSwitch = p.getByRole('switch', { name: 'Web Apps', exact: true });
+  const hostSwitch = p.getByRole('switch', { name: 'Pi Agent & shell', exact: true });
   await piBuilderSwitch.waitFor();
   assert.equal(await piBuilderSwitch.getAttribute('aria-checked'), 'false');
+  assert.equal(await hostSwitch.getAttribute('aria-checked'), 'false');
   await piBuilderSwitch.click();
   await p.waitForFunction(
-    () => document.querySelector('[role="switch"][aria-label="Pi Agent & shell"]')?.getAttribute('aria-checked') === 'true',
+    () => document.querySelector('[role="switch"][aria-label="Web Apps"]')?.getAttribute('aria-checked') === 'true',
   );
+  assert.equal(await hostSwitch.getAttribute('aria-checked'), 'false');
+  const declarations = await p.locator('.toolNames code').textContent();
+  assert.match(declarations, /pi_build_webapp/);
+  assert.doesNotMatch(declarations, /pi_bash|pi_task|\bpi_(read|write|edit)\b/);
+  const [connection] = core.state().connections;
+  const { customModel } = await core.action('saveCustomModel', {
+    name: 'Developer with a long descriptive name', connection: connection.id, model: connection.models[0],
+    tuning: { temperature: 0.16 },
+  });
+  const destination = 'custom:' + customModel.id;
+  const phone = await p.context().browser().newPage({
+    ignoreHTTPSErrors: true, hasTouch: true, viewport: { width: 320, height: 660 },
+  });
+  phone.setDefaultTimeout(5000);
+  try {
+    await phone.context().addCookies(await p.context().cookies());
+    await phone.goto(p.url());
+    await phone.getByRole('button', { name: 'Home', exact: true }).first().tap();
+    await phone.getByRole('button', { name: 'Settings', exact: true }).first().tap();
+    const picker = phone.getByRole('combobox', { name: 'Coding model' });
+    assert.equal(await picker.inputValue(), '');
+    await picker.selectOption(destination);
+    const selected = ref => document.querySelector('select[aria-label="Coding model"]')?.value === ref;
+    await p.waitForFunction(selected, destination);
+    await phone.waitForFunction(selected, destination);
+    for (const [width, height] of [[320, 660], [390, 844], [844, 390]]) {
+      await phone.setViewportSize({ width, height });
+      await picker.scrollIntoViewIfNeeded();
+      assert.equal(await picker.inputValue(), destination);
+      assert.ok(await picker.evaluate(el => {
+        const b = el.getBoundingClientRect();
+        const visible = el.parentElement.querySelector('.piTargetText');
+        const fits = innerWidth > 390 || (visible.clientHeight && visible.innerText === el.selectedOptions[0].textContent &&
+          visible.scrollWidth <= visible.clientWidth + 1 && visible.getBoundingClientRect().bottom <= b.bottom);
+        return fits && b.height >= 44 && b.left >= 0 && b.right <= innerWidth &&
+          document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2) === el;
+      }), 'Reachable coding model at ' + width);
+      if (process.env.SHOTS) await phone.screenshot({ path: process.env.SHOTS + '/pi-coding-' + width + '.png' });
+    }
+    await p.getByRole('combobox', { name: 'Coding model' }).selectOption('');
+    await phone.waitForFunction(selected, '');
+    await picker.selectOption(destination);
+    await p.waitForFunction(selected, destination);
+  } finally {
+    await phone.close();
+  }
+  assert.equal(await p.locator('.composer textarea').inputValue(), 'Keep my room A draft intact');
   await p.locator('.composer textarea').fill('Build us a Radio Deck web app');
   await p.locator('.composer').getByRole('button', { name: /^Send$/i }).click();
   const inlineCard = p.getByLabel('Web app proposal: Radio Deck');
   await inlineCard.waitFor();
   await inlineCard.getByText(/index\.html, deck\.js/i).waitFor();
   await inlineCard.getByRole('button', { name: /^Open app$/i }).waitFor();
+  const delegated = (await core.action('piState', {})).sessions.find(s => s.title.endsWith(' · Web Apps'));
+  assert.equal(delegated.latestJob.label, customModel.name + ' · ' + connection.name);
   await shot('pi-chat-delegated-1280');
 }
 

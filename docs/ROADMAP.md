@@ -1,6 +1,6 @@
 # Bloom B development sequence
 
-**27 December · Owner priority shipped in B** · Window release and resizing, automatic room colors, branch-aware checklists and one installed app behind Dialogue. Verify the tour on real phone and laptop hardware next. Studio layout and group chat changes remain deferred.
+**27 December · Owner priority shipped in B** · Window release and resizing, automatic room colors, branch-aware checklists and one installed app behind Dialogue. Verify the tour on real phone and laptop hardware next. The comparison layout is now available in Studio. Further group chat changes remain deferred.
 
 **Bloom B · Implemented prototype** · Chat, Studio and Dialogue share a conversation and a composer. Each reply has its own browser draft. Comparison, chat switching, preview, recoverable drafts and in-place full screen have browser coverage. See [handoff](HANDOFF.md) for remaining physical checks. General app rewind and changes to the permission model remain outside this work.
 
@@ -183,6 +183,10 @@ Owner exploration · Could a user describe a different approach to character mem
 3. **Try the same experiment through a generated app.** First give it only fictional test data and compare its proposed context with the baseline in a preview. Require separate permission to use a proposal on a live turn. Test with text search before comparing [EmbeddingGemma 2](https://huggingface.co/google/embeddinggemma-2) as an optional embedding provider. Keep the experiment independent of autonomous scheduling and the built-in memory defaults.
 
 ## Named desktop configurations
+
+27 December · In **Settings → Theme → Saved desktops**, a manual **Save** remembers the look, window list, current desktop app (or the regular desktop) and Chat, Studio or Dialogue. Names belong to the room and are available to a second device. **Restore** applies the look to the selected scope and arranges the requesting device. It minimizes Settings, preserves open editors, and leaves app progress, grants, model choices and the current conversation alone. Use **Desktop history → Undo** to return to the previous layout. A missing app falls back to the regular desktop. Close a split before restoring Dialogue.
+
+Changing chats leaves the current workspace in place. A saved app is a reference to its current installation. Live page state and unsent drafts stay on their device. Older window lists leave the view and desktop app unchanged. Character saves and restores still affect appearance only.
 
 23 December · Owner chose C. People and authorized characters can transform any room during normal use, save named arrangements and restore them. Updated 26 December. Keep the room workspace on chat switches and offer the saved chat look on demand. A new chat inherits the room default even when created from a conversation with its own desktop. The early Scene renderer was removed at the owner’s request.
 

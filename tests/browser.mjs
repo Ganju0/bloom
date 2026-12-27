@@ -2161,9 +2161,9 @@ async function checkDefault() {
   await p.getByText('My second reply.').waitFor();
   assert.equal(requests.length, 2);
   assert.equal(requests[1].messages.at(-1).content, 'A coffee, please.');
-  await p.locator('.replySheet').getByText('Sakura waves.', { exact:true }).waitFor();
-  await p.keyboard.press('Escape');
-  await p.locator('.replySheet').waitFor({state:'hidden'});
+  await p.locator('.replyPager').getByText('2 / 2').waitFor();
+  assert.equal(await p.locator('.replySheet').count(),0);
+  await click('Previous reply');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   await chat.fill('draft one');
   await click('New chat');

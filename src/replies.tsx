@@ -1,16 +1,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import type { Candidate, Comparison, Room, Run, Tuning, Turn } from './api';
+import type { Candidate, Comparison, Room, Run, Turn } from './api';
 import type { ChatProps } from './chat';
-import { ComparisonReplies, modelRef } from './compare';
+import { ComparisonReplies, comparisonEntry, modelRef } from './compare';
 import { useDraftSnippet } from './drafts';
-import { alternative, BranchTree, visibleReply } from './history';
+import { alternative, BranchTree, totals, visibleReply } from './history';
 import { FindList, usePage } from './menus';
 import { prose } from './prose';
 import { continuations, type Ending, type ReplyIndex } from './reply-paths';
 import { Btn, Icon, Pop } from './ui';
 import './replies.css';
 
-export type ReplyPanel = { branches: true } | { parent: string | null; newest?: boolean };
+export type ReplyPanel = { branches: true } | { parent: string | null; tools?: boolean; focus?: string };
 type Greeting = { content: string; greeting: number };
 
 // Keep card order for greetings, then include edited openings and explicit forks.
@@ -55,22 +55,158 @@ function BranchRow({ p, end, choose }: { p: ChatProps; end: Ending; choose: () =
 }
 
 // A regenerated sample may be streaming outside the active path. Subscribe
-// only while the sheet is visible, and update just this reply on each patch.
-function ReplyBody({ p, turn, run }: { p: ChatProps; turn: Turn; run?: Run }) {
+// only while the reply is visible, and update just this reply on each patch.
+export function ReplyBody({ p, turn, run }: { p: ChatProps; turn: Turn; run?: Run }) {
   const chat = p.thread.chat;
   const subscribe = useMemo(() => (notify: () => void) => run?.status === 'running'
     ? p.streams.subscribe(chat.id, notify) : () => {}, [chat.id, p.streams, run?.status]);
   const patch = useSyncExternalStore(subscribe, () => {
     const latest = p.streams.latest(chat.id);
-    return latest?.id === turn.id && latest.job === run?.id ? latest : undefined;
+    return run?.status === 'running' && latest?.id === turn.id && latest.job === run.id ? latest : undefined;
   });
   const content = patch && patch.content.length >= turn.content.length ? patch.content : turn.content;
-  const text = turn.bodyDeferred ? turn.preview : visibleReply(content)
+  const text = turn.bodyDeferred && !patch ? turn.preview : visibleReply(content)
     .replace(/{{char}}/gi, () => turn.speakerName || p.room.card.name)
     .replace(/{{user}}/gi, () => chat.persona);
   const body = useMemo(() => text && prose(text), [text]);
-  return <div className="prose">{body || (run?.status === 'running'
+  return <div className="prose" data-sample-stream={run?.status === 'running' || undefined}>{body || (run?.status === 'running'
     ? (patch?.thought || turn.thought ? 'Thinking…' : 'Writing…') : excerpt(turn))}</div>;
+}
+
+export function ReplyPager({ p, turn, index, browse }: {
+  p: ChatProps; turn: Turn; index: ReplyIndex; browse: (turn: string, by: number, keyboard: boolean) => void;
+}) {
+  const siblings = index.replies.get(turn.parent) || [];
+  const position = siblings.findIndex(t => t.id === turn.id);
+  const busy = p.job?.status === 'running' || p.previewLoading;
+  function step(by: number, keyboard = false) {
+    const next = siblings[position + by];
+    if (next && !busy) browse(next.id, by, keyboard);
+  }
+  return <div className="replyPager" role="group" aria-label="Replies" aria-busy={p.previewLoading}
+    onKeyDown={event => {
+      if (!['ArrowLeft', 'ArrowRight', ' ', 'Enter'].includes(event.key)) return;
+      event.preventDefault();
+      const previous = event.key === 'ArrowLeft' || (event.key !== 'ArrowRight' &&
+        event.target === event.currentTarget.firstElementChild);
+      step(previous ? -1 : 1, true);
+    }}>
+    <Btn icon="ChevronLeft" label="Previous reply" disabled={busy || position <= 0} run={()=>step(-1)} />
+    <span aria-live="polite" aria-atomic="true">{position + 1} / {siblings.length}</span>
+    <Btn icon="ChevronRight" label="Next reply" disabled={busy || position >= siblings.length - 1} run={()=>step(1)} />
+  </div>;
+}
+
+export function StudioStats({ turn, runs }: { turn: Turn; runs: Run[] }) {
+  const counts = totals(runs);
+  const tokens = counts.output == null ? '~' + Math.ceil((turn.bodyChars ?? turn.content.length) / 3)
+    : (counts.estimatedOutput ? '~' : '') + counts.output;
+  const rate = alternative('', runs).rate;
+  return <small>{tokens}t{rate !== '—' && <> · {rate}</>}</small>;
+}
+
+type StudioOption = { key: string; name: string; turn?: Turn; number?: number; item?: Candidate };
+
+// Only the selected answer hosts live message content. Alternatives use the
+// read-only renderer, including when a model proposes a Canvas or an app.
+function StudioAlternative({ p, index, records, option, picker, group }: {
+  p: ChatProps; index: ReplyIndex; records: Map<string,Run[]>;
+  option: StudioOption; picker?: ReactNode; group?: Comparison;
+}) {
+  const { turn, item, name } = option;
+  const runs = turn && records.get(turn.id);
+  const job = item?.job ? index.runs.get(item.job) : runs?.[0];
+  const busy = p.job?.status === 'running' || p.previewLoading;
+  const running = job?.status === 'running';
+  const queued = group?.status === 'running' && !job && !item?.error;
+  const draft = useDraftSnippet(p.drafts, p.thread.chat.id, turn?.id || '');
+  const [failed, setFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    if (!turn?.bodyDeferred || !p.hydrateTurns) return;
+    let active = true;
+    setFailed(false);
+    p.hydrateTurns([turn.id]).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [turn?.id, turn?.bodyDeferred, retry, p.thread.chat.leaf]);
+  const inBranch = !!turn && index.originPath.has(turn.id);
+  return <div className="studioAnswer" data-reply={turn?.id}>
+    <div className="studioTitle">
+      <div className="studioInfo">
+        {picker || <strong title={name}>{name}</strong>}
+        {turn && !running && <StudioStats turn={turn} runs={runs || []} />}
+      </div>
+      {turn && !running && <div className="replyTools">
+        <button disabled={busy} onClick={()=>p.previewReply(inBranch ? null : turn.id)}
+          aria-label={inBranch ? 'Back to current' : draft ? 'Resume draft' : 'Preview reply'}>
+          <Icon name={inBranch ? 'ArrowLeft' : 'ArrowUpRight'} />
+          <span>{inBranch ? 'Current' : draft ? 'Resume draft' : 'Preview'}</span>
+        </button>
+      </div>}
+    </div>
+    {turn ? <>
+      <ReplyBody p={p} turn={turn} run={job} />
+      {failed && <button onClick={() => setRetry(retry+1)}>Reload full reply</button>}
+      {draft && <span className="replyDraft"><b>Draft</b> {draft}</span>}
+    </> : item && <>
+      <small>{item.error || job?.error || (queued ? 'Queued' : item.staged ? 'Ready · Tools off' : job?.status || 'Skipped')}</small>
+      {!queued && group && modelRef(item) && <div className="replyTools">
+        <button disabled={busy} onClick={() => p.testModels([comparisonEntry(item)],group,1)}>
+          <Icon name="Play"/>{item.staged ? 'Start' : 'Run again'}
+        </button>
+      </div>}
+    </>}
+  </div>;
+}
+
+// Keep one answer fixed while browsing the rest, even with hundreds of runs.
+// A new run replaces just the comparison side. Picking it never selects a branch.
+export function StudioRound({ p, index, parent, selected, records, open, children }: {
+  p: ChatProps; index: ReplyIndex; parent: string; selected?: Turn;
+  records: Map<string,Run[]>; open: (panel: ReplyPanel) => void; children?: ReactNode;
+}) {
+  const group = index.groups.get(parent);
+  const turns = index.replies.get(parent) || [];
+  const pending = index.pending.get(parent) || [];
+  const options: StudioOption[] = [];
+  for (const [i,turn] of turns.entries()) {
+    if (turn.id === selected?.id) continue;
+    const item = index.candidates.get(turn.id);
+    const run = records.get(turn.id)?.[0];
+    const name = item?.name || run?.reported || turn.model || turn.speakerName || p.room.card.name;
+    options.push({ key:turn.id, turn, number:i+1, name, item });
+  }
+  pending.forEach((item,i) => options.push({ key:item.job || 'pending-' + i, item, name:item.name }));
+  const [picked, setPicked] = useState<{key:string; count:number}>();
+  const first = !selected ? options.shift() : undefined;
+  const count = turns.length + pending.length;
+  const newestReply = options[options.length - pending.length - 1];
+  const current = (picked?.count === count && options.find(o=>o.key === picked.key)) ||
+    (p.job?.status === 'running' && options.find(o=>o.turn && o.turn.id === p.job?.target)) ||
+    options.find(o=>o.item?.staged) || newestReply || options.at(-1);
+  const picker = current && options.length > 1 &&
+    <select aria-label="Compare against" value={current.key}
+      onChange={e=>setPicked({key:e.target.value,count})}>
+      {options.map((o,i) => <option key={o.key} value={o.key}>
+        {o.name} · {o.turn ? 'Reply ' + o.number : o.item?.staged ? 'Ready' : 'Pending ' + (i+1)}
+      </option>)}
+    </select>;
+  const busy = p.job?.status === 'running' || p.previewLoading;
+  return <section className="studioRound" aria-label="Compare answers" data-parent={parent}>
+    <div className="studioGrid">
+      {children}
+      {first && <StudioAlternative p={p} index={index} records={records} group={group} option={first}/>}
+      {current && <StudioAlternative p={p} index={index} records={records} group={group} option={current} picker={picker}/>}
+    </div>
+    <div className="studioActions">
+      {(count > 1 || group) && <Btn icon="Layers" label={turns.length > 1 ? 'Compare ' + turns.length + ' replies' : 'All replies'}
+        run={()=>open({parent})}>{turns.length > 1 ? turns.length + ' replies' : 'All replies'}</Btn>}
+      {group && <Btn icon="SlidersHorizontal" label="Model tools"
+        run={()=>open({parent,tools:true,focus:current?.turn?.id})}>Model tools</Btn>}
+      {(group || selected) && <Btn icon="Plus" label="Add model" disabled={busy}
+        run={()=>p.open(group ? 'compare:' + group.id : 'compareTurn:' + selected!.id)}>Add model</Btn>}
+    </div>
+  </section>;
 }
 
 type RowProps = {
@@ -137,7 +273,7 @@ type SheetProps = {
 export function ReplySheet({ p, index, path, records, panel, close, message }: SheetProps) {
   const { thread, job } = p;
   const { chat } = thread;
-  const [tools, setTools] = useState(false);
+  const [tools, setTools] = useState('tools' in panel && !!panel.tools);
   const [query, setQuery] = useState('');
   const [switching, setSwitching] = useState(false);
   const list = useRef<HTMLDivElement>(null);
@@ -150,7 +286,6 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
   const position = path.findIndex(t => t.parent === parent && t.role === 'assistant');
   const selected = path[position]?.id;
   const pending = parent ? index.pending.get(parent) || [] : [];
-  const newest = !branches && panel.newest;
   const items = useMemo(() => {
     if (branches) return [];
     const siblings = index.replies.get(parent) ?? [];
@@ -165,9 +300,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
     return [number, ...title, 'id' in turn ? excerpt(turn) : turn.content].join(' ').toLowerCase().includes(search);
   });
   const current = items.findIndex(({turn}) => 'id' in turn && turn.id === selected);
-  const [returning, setReturning] = useState(false);
-  const follow = newest && !returning && !search;
-  const start = search ? 0 : follow ? results.length - 1 : current;
+  const start = search ? 0 : current;
   const pageSize = 20;
   const { rows, controls, page, reset } = usePage(results, pageSize, start);
   const lastPage = page === Math.max(0, Math.ceil(results.length / pageSize) - 1);
@@ -184,8 +317,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
-    const target = follow && lastPage ? el.lastElementChild as HTMLElement | null
-      : el.querySelector<HTMLElement>('[data-current]');
+    const target = el.querySelector<HTMLElement>('[data-current]');
     if (focusCurrent.current && target) {
       target.focus({preventScroll:true});
       focusCurrent.current = false;
@@ -199,7 +331,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
     const observer = new ResizeObserver(reveal);
     observer.observe(el);
     return () => observer.disconnect();
-  }, [page, query, follow, lastPage, tools, items.length, pending.length, missing, current]);
+  }, [page, query, tools, items.length, pending.length, missing, current]);
 
   const choose = async (id: string) => {
     if (switching) return;
@@ -221,12 +353,8 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
     close();
     p.open(group ? 'compare:' + group.id : 'compareTurn:' + selected);
   };
-  const run = (candidates: Candidate[], count?: number) => {
-    void p.testModels(candidates.map(item => ({
-      choiceId: modelRef(item), tuning: item.tuning as Tuning | undefined,
-      label: item.name, variant: item.variant, extension: item.extension,
-    })), group, count);
-  };
+  const run = (candidates: Candidate[], count?: number) =>
+    void p.testModels(candidates.map(comparisonEntry), group, count);
   const title = branches ? tools ? 'Full tree' : 'Branches'
     : tools ? 'Model tools' : parent ? 'Compare replies' : 'Openings';
   const row = (end: Ending) => <BranchRow key={end.turn.id} p={p} end={end} choose={() => choose(end.turn.id)} />;
@@ -239,6 +367,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
           {branches ? <BranchTree act={p.act} thread={thread} select={choose} /> : group && (
             <div className="replyList">
               <ComparisonReplies owner={p.owner} group={group} thread={thread} runs={index.runs}
+                initialTurn={'focus' in panel ? panel.focus : undefined}
                 turns={index.turns} selected={selected} busy={busy} add={add}
                 tweak={item => { close(); p.tweakComparison?.(group, item); }}
                 saveSetup={p.saveComparisonSetup} regens={p.regens} retry={run}
@@ -265,10 +394,9 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
             <input type="search" aria-label="Search replies" placeholder="Search replies or models" value={query}
               onChange={e => { reset(); setQuery(e.target.value); }} />
             {!query && current >= 0 && page !== Math.floor(current/pageSize) &&
-              <button onClick={() => { focusCurrent.current = true; setReturning(true); reset(); }}>Back to #{current+1}</button>}
+              <button onClick={() => { focusCurrent.current = true; reset(); }}>Back to #{current+1}</button>}
           </div>}
           {controls}
-          {newest && job?.mode === 'regen' && job.error && <div role="alert" className="replyLead">{job.error}</div>}
           {failed && <button onClick={() => retry(retryPage + 1)}>Reload full replies</button>}
           <div className="replyList" ref={list}>
             {rows.map(({ turn, number }) => 'greeting' in turn ? (

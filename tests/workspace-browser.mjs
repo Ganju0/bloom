@@ -134,6 +134,20 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     await phone.reload();await delay(500);
     assert.equal(await lamp(pf).getAttribute('aria-checked'),'true');
     assert.equal(replayed,false,'reopening a branch should not re-publish its previous selection');
+    const beforeReview=requests.length;
+    await phone.getByRole('button',{name:'Chat menu',exact:true}).first().tap();
+    await phone.getByRole('button',{name:'Activity',exact:true}).first().tap();
+    const panel=phone.getByRole('region',{name:'Chat activity'});
+    await panel.getByLabel('Filter by app').selectOption('app');
+    const actions=panel.locator('li').filter({hasText:'Action · setBeacon'});
+    await actions.first().waitFor();
+    assert.equal(await actions.count(),3);
+    assert.equal(await actions.getByText('App confirmed',{exact:true}).count(),3);
+    assert.doesNotMatch(await panel.innerText(),/Night Watch|\bcode\b/);
+    await phone.setViewportSize({width:320,height:568});
+    assert.ok(await actions.first().evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+      el.getBoundingClientRect().right<=innerWidth+1));
+    assert.equal(requests.length,beforeReview,'reviewing actions should not start a reply');
     await phone.close();
     await desktop.reload();await delay(600);
     if(await desktop.getByRole('button',{name:'Full chat'}).count()) await click(desktop,'Full chat');
@@ -161,5 +175,9 @@ for (const name of (process.env.BLOOM_TEST_BROWSER||'chromium').split(',')) {
     assert.equal(errors.length,1,JSON.stringify(errors));
     assert.match(errors[0][1],/api\/game$/);
     assert.match(receipts.at(-1)?.[1]?.error||'',/could not complete/);
+    await click(desktop,'Chat menu');await click(desktop,'Activity');
+    const last=desktop.getByRole('region',{name:'Chat activity'}).locator('li').first();
+    await last.getByText('Unconfirmed',{exact:true}).waitFor();
+    assert.match(await last.innerText(),/Action · setBeacon/);
   });
 }

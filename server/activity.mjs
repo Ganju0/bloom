@@ -1,4 +1,5 @@
 import { proposalLifetime } from './character-edits.mjs';
+import { validAppActionName } from './app-tools.mjs';
 
 // The prompt inspector can hold raw queries, results and provider errors.
 // Never serialize those call objects (or an unrecognized model-supplied name).
@@ -76,6 +77,12 @@ export function appHistory({all,run}) {
   function record(chat,job,turn,tool,status,detail={}) {
     const known=Object.hasOwn(actions,tool);
     let summary=known ? actions[tool] : 'Unknown action';
+    // Only a declared action that reached dispatch has a name here. A lost
+    // acknowledgement can mean the app already applied it.
+    if (tool==='app_action' && validAppActionName(detail.dispatchedAction)) {
+      summary='Action · '+detail.dispatchedAction;
+      if (status==='error') status='unconfirmed';
+    }
     if(status==='ok') {
       if(tool==='desktop_config' && ['Save desktop','Apply desktop'].includes(detail.summary)) summary=detail.summary;
       if(tool==='desktop_read' && detail.readDecoration) summary='Read decoration HTML';

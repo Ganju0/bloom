@@ -18,11 +18,14 @@ export function mergeHydrated(prevThread: Thread | undefined, nextThread: Thread
   if (!keepHydrated || !prevThread || prevThread.chat.id !== nextThread.chat.id || !nextThread.pagedBodies)
     return nextThread;
   const prevById = new Map(prevThread.turns.map((t) => [t.id, t]));
+  // A running regeneration can be sent in full, then paged away when it
+  // finishes. Its partial contents have the same revision as the final text.
+  const running = new Set(prevThread.runs?.filter(r => r.status === 'running').map(r => r.target));
   let reused = false;
   const turns = nextThread.turns.map((t) => {
     if (!t.bodyDeferred) return t;
     const old = prevById.get(t.id);
-    if (old && !old.bodyDeferred && old.revision === t.revision) {
+    if (old && !old.bodyDeferred && !running.has(t.id) && old.revision === t.revision) {
       reused = true;
       return old;
     }

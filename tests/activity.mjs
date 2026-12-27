@@ -66,6 +66,34 @@ export async function checkActivity(p, core, shot, requests) {
   // Inspect active tools directly on Settings -> AI Access (no circular read-only duplicate Permissions screen)
   const aiPage = p.locator('.page[aria-label="AI Access"]:visible').first();
   await aiPage.waitFor();
+  const web = 'Web Apps';
+  const host = 'Pi Agent & shell';
+  const switchFor = (name, checked) => aiPage.getByRole('switch', { name, exact:true, checked });
+  const toggle = async (name, checked) => {
+    await switchFor(name, !checked).tap();
+    await switchFor(name, checked).waitFor();
+  };
+  const activeTools = () => aiPage.locator('.toolNames code').textContent();
+  await toggle(web, true);
+  await switchFor(host, false).waitFor();
+  assert.match(await activeTools(), /pi_build_webapp/);
+  assert.doesNotMatch(await activeTools(), /pi_bash|pi_task|\bpi_(read|write|edit)\b/);
+  for (const width of [320, 360, 390, 412]) {
+    await p.setViewportSize({width,height:width === 320 ? 568 : 844});
+    await switchFor(web, true).scrollIntoViewIfNeeded();
+    for (const toggle of [switchFor(web, true),switchFor(host, false)]) {
+      assert.ok(await toggle.evaluate(el => el.offsetHeight >= 44 && el.scrollWidth <= el.clientWidth + 1 &&
+        el.getBoundingClientRect().right <= innerWidth + 1), 'Phone permission row fits at ' + width);
+    }
+    await shot('web-app-access-' + width);
+  }
+  await p.setViewportSize({width:320,height:568});
+  await toggle(host, true);
+  await toggle(web, false);
+  assert.match(await activeTools(), /pi_task/);
+  assert.doesNotMatch(await activeTools(), /pi_build_webapp/);
+  await toggle(host, false);
+  assert.doesNotMatch(await activeTools(), /\bpi_/);
   await aiPage.locator('summary').filter({ hasText: /Tools active for next reply/ }).tap();
   const tools = await aiPage.locator('code').innerText();
   assert.match(tools, /notes_read/);

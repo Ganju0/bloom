@@ -3,7 +3,7 @@ import { ensure } from './validation.mjs';
 import { randomUUID as uid } from 'node:crypto';
 
 export function studioCommands({
-  media, getRoom, toolOptions, run, transaction, one, studioGrant, stage, validateWallpaperAsset,
+  media, getRoom, toolOptions, live, run, transaction, one, studioGrant, stage, validateWallpaperAsset,
   publish,
 }) {
   return {
@@ -24,8 +24,19 @@ export function studioCommands({
       const base = typeof p.horde === 'boolean' ? (p.horde ? remote.baseUrl : null) : current?.horde_base;
       const unlimited = typeof p.unlimited === 'boolean' ? p.unlimited : !!current?.unlimited;
       const piWebApps = typeof p.piWebApps === 'boolean' ? p.piWebApps : !!current?.pi_webapps;
-      run('INSERT OR REPLACE INTO room_tool_options(room,horde_base,unlimited,pi_webapps) VALUES(?,?,?,?)',
-        p.room, base ?? null, Number(unlimited), Number(piWebApps));
+      const piHost = typeof p.piHost === 'boolean' ? p.piHost : !!current?.pi_host;
+      run(`INSERT INTO room_tool_options(room,horde_base,unlimited,pi_webapps,pi_host) VALUES(?,?,?,?,?)
+           ON CONFLICT(room) DO UPDATE SET horde_base=excluded.horde_base, unlimited=excluded.unlimited,
+             pi_webapps=excluded.pi_webapps, pi_host=excluded.pi_host`,
+        p.room, base ?? null, Number(unlimited), Number(piWebApps), Number(piHost));
+      // Only narrow a running reply, even if a second device switches access back on.
+      for (const task of live.values()) {
+        const pi = task.piAccess;
+        if (!pi || pi.room !== p.room) continue;
+        if (!piWebApps) pi.piWebApps = false;
+        if (!piHost) pi.piHost = false;
+        if (pi.running && !pi[pi.running]) task.controller.abort();
+      }
       result = {ok:true};
       return publish(p, result);
     },

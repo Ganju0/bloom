@@ -1,4 +1,28 @@
-# Late Night Frequency
+# Chat, Studio and Dialogue
+
+## Reply navigation · 27 December
+
+**Owner direction · Implemented in Bloom B** · Chat shows one reply at a time. Previous and next arrows move through regenerated answers in place. Studio groups answers by prompt so a reader can compare models directly. Dialogue keeps the latest line and the same composer over the room.
+
+### Chat
+
+**Design choice** · Regenerate streams in the message and opens the newest completed answer as a local preview. Long replies follow the bottom until you scroll up. Stop leaves the previous selection in place. With more than one answer the arrows flank a position such as **2 / 4**. Use Left and Right when an arrow has focus. Openings still have their own chooser because unused greetings can come from the character card.
+
+Each preview has its own draft on this device. **Return to branch** restores the original ending and draft, including any messages after the reply. Stepping back onto the original path with an arrow does the same. **Message actions → Use reply** selects an answer without sending. Sending continues from the preview. Live view fields still clear on a path change. The chat composer saves its text and attachment separately.
+
+### Studio
+
+Choose **Chat layout → Studio → Compare models** to prepare the next prompt. To test a saved answer use **Add model** beneath the answer or **Message actions → Compare with another model** from Chat. Staging a model leaves it ready until **Start**. The lineup for new prompts applies only in Studio.
+
+Each prompt has a pair of answers with the model name, output count and speed when available. Studio stacks the pair in narrow panes and aligns them side by side from 440 px. When there are more replies, **Compare against** changes the second answer while the current one stays in place. **Preview** switches the local composer to that answer. The reply count opens searchable history. **Model tools** opens the displayed comparison run for prompt inspection, tweaking, rerunning or saving a setup. A comparison rerun uses its own saved choices with tools off. The full tree and continued paths remain available separately.
+
+### Verification
+
+In disposable HTTPS fixtures the BLOOM_B, COMPARE, REGEN, BRANCHES, REPLY_DRAFTS and VIEWS scenarios passed in Chromium, Firefox and WebKit. Checks covered 320–1920 px viewports, keyboard focus after switching replies, a 221-reply history, separate drafts, split chat, preserving a continued path, staged models, reruns and Stop. The keyboard and completion checks were repeated after fixing a race between the job list and the transcript. Node tests cover the original path and clearing stale partial streams from the transcript cache.
+
+Physical touch, the on-screen keyboard, safe areas, sleep during a generation, reconnecting and a phone-to-laptop handoff with a live model remain to be checked.
+
+## Historical brief · Late Night Frequency
 
 Desktop design and test history · 23 December 2026
 

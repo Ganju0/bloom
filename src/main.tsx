@@ -44,6 +44,8 @@ import {
   usePref,
   type AppId,
   type Data,
+  type DesktopPresentation,
+  type SavedWindowRect,
   type DesktopScope,
   type Comparison,
   type ModelChoice,
@@ -149,6 +151,7 @@ function Bloom() {
   const width = Math.min(maxDockWidth, Math.max(326, preferredWidth));
   const [dock, setDock] = usePref<'left'|'right'>('b.dock', 'left');
   const [reader, setReader] = usePref<'chat'|'studio'>('b.reader', 'chat');
+  const [roomViews, setRoomViews] = usePref<Record<string, PresentationMode>>('b.roomViews', {});
   const [secondaryReader,setSecondaryReader] = useState<'chat'|'studio'>('chat');
   const [sceneOwner, setSceneOwner] = useState('');
   const sceneDialogue = useMemo(()=>({owner:sceneOwner,set:setSceneOwner}),[sceneOwner]);
@@ -551,6 +554,7 @@ function Bloom() {
     width,
     owner,
     mobile,
+    paused: !!pausedApps(data?.installedApps).canvas,
     chatIds: new Set<string>(chats.map((c) => c.id)),
   });
   latestArrangementStateRef.current = {
@@ -565,6 +569,7 @@ function Bloom() {
     width,
     owner,
     mobile,
+    paused: !!pausedApps(data?.installedApps).canvas,
     chatIds: new Set<string>(chats.map((c) => c.id)),
   };
   const [appOwners, assign] = useState<Record<string, string>>({});
@@ -588,6 +593,19 @@ function Bloom() {
     new Set([...(opened[room?.id || ''] || []), id, ...(other ? [other] : [])]),
   ).filter((k) => chatIds.has(k));
   const rid = room?.id || '';
+  function showPresentation(mode: PresentationMode) {
+    if (mode !== 'dialogue') setReader(mode);
+    setCompactMode(mode === 'dialogue');
+    setRoomViews(prev => prev[rid] === mode ? prev : { ...prev, [rid]: mode });
+  }
+  const viewRoom = useRef('');
+  useLayoutEffect(() => {
+    if (!rid || viewRoom.current === rid) return;
+    // Keep the current sheet on first load. Changing chats in a room never
+    // applies a named desktop, opens HTML or switches the primary view.
+    if (viewRoom.current) showPresentation(roomViews[rid] ?? 'chat');
+    viewRoom.current = rid;
+  }, [rid]);
   const roomVisibility = data?.appVisibility?.rooms[rid];
   const chatVisibility = data?.appVisibility?.chats[id];
   // Keep legacy device preferences until the room has an explicit shared list.
@@ -1170,6 +1188,8 @@ function Bloom() {
     const navRef = secondary ? secondaryNavigation : navigation;
     const n = ++navRef.current;
     try {
+      const leaving=secondary ? latestArrangementStateRef.current.other : latestArrangementStateRef.current.id;
+      if (leaving && leaving !== key) await flushSelections(leaving);
       if (!threads[key]) await load(key);
     } catch (e) {
       errorOf(e);
@@ -1307,7 +1327,7 @@ function Bloom() {
       const originInvalidation = localCursorInvalidationRef.current;
       const originSeq = localCursor ? ++localCursorNextSeqRef.current : 0;
       const originChatId = originSplit;
-      if (type === 'branch' || type === 'select') await flushSelections((input as {chat?:string}).chat);
+      if (['branch','select','backupTree','restoreTree','edit','restoreMessage','remove','greeting'].includes(type)) await flushSelections((input as {chat?:string}).chat);
       const preview = secondary ? secondPreview : firstPreview;
       const selectionGuard = type === 'select' && preview.thread && preview.thread.chat.id === (input as {chat?:string}).chat
         ? { ...selection(preview.thread), branchOrigin: preview.origin } : {};
@@ -1634,13 +1654,16 @@ function Bloom() {
     );
   const patch = (key: AppId, v: Partial<Win>) =>
     windows((prev) => prev.map((w) => (w.id === key ? { ...w, ...v } : w)));
-  const placeDesktop = (key?: AppId) => {
+  const setDesktopPlacement = (key?: AppId) => {
     setDesktopApps(prev => {
       const next = { ...prev };
       if (key) next[room.id] = key;
       else delete next[room.id];
       return next;
     });
+  };
+  const placeDesktop = (key?: AppId) => {
+    setDesktopPlacement(key);
     if (!key) return;
     // Replacing a desktop minimizes the old one, retaining its live iframe.
     windows(wins.map(w => w.id === key ? { ...w, hidden: true, fullscreen: false }
@@ -1857,6 +1880,57 @@ function Bloom() {
   // A model test stays armed only in Studio. Dialogue and Chat always
   // address the individual model displayed on the active device.
   const primaryView = sceneOwner || (mobile ? sheet==='compact' : chatMode==='compact') ? 'dialogue' : reader;
+  // Opening Settings on a phone puts the sheet in Peek, hiding Dialogue.
+  // Capture the view Chat would bring back, even with Settings in front.
+  const currentPresentation: DesktopPresentation = {
+    mode: (mobile ? sheet === 'peek' && lastSheetRef.current === 'compact'
+      : !chatOpen && lastChatModeRef.current === 'compact') ? 'dialogue' : primaryView,
+    desktopApp: desktopApp ? desktopApp as `vault-${string}` : null,
+  };
+  const currentWindows = wins.filter(w => w.id !== 'settings')
+    .map(w => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) }));
+  const roomVisit = roomVisitEpochRef.current;
+  function restoreLayout(list: SavedWindowRect[], presentation?: DesktopPresentation) {
+    const current = latestArrangementStateRef.current;
+    if (roomVisit !== roomVisitEpochRef.current || current.roomId !== rid || current.id !== id)
+      return 'Layout skipped because the active conversation changed.';
+    const allowed = new Set(current.ids.filter(key => key !== 'settings' && !(current.paused && key.startsWith('vault-'))));
+    for (const win of current.wins) if (isCanvasWindowId(win.id)) allowed.add(win.id);
+    let notice = '';
+    const target = presentation?.desktopApp;
+    const background = target && allowed.has(target) ? target : undefined;
+    const keepSplit = !!current.other && presentation?.mode === 'dialogue';
+    if (presentation) {
+      setDesktopPlacement(background);
+      if (presentation.missing || (target && !background)) notice = 'Desktop app unavailable. Using the regular desktop.';
+      if (keepSplit) notice += ' Close split view to use Dialogue.';
+      else showPresentation(presentation.mode);
+      setSceneOwner('');
+      setFront(true);
+      desktopAppFocused.current = false;
+      mobileReturnToChat.current = null;
+      popup('');
+    }
+    const docked = !floating && (keepSplit || (presentation ? presentation.mode !== 'dialogue' : reserved));
+    const space = innerWidth - current.width - 24 - (current.other ? 376 : 0);
+    const available = docked && space > 325 ? space : innerWidth;
+    const restored = normalizeWindowArrangement({ wins: list }, allowed, innerWidth, innerHeight, available).wins
+      .map(w => ({ id: w.id as AppId, rect: w.rect, hidden: !!w.hidden || w.id === background || !!(current.mobile && background) }));
+    // Keep every live editor and iframe mounted, including windows opened
+    // since this snapshot was saved. Older layouts leave Settings in front.
+    windows(prev => [
+      ...prev.filter(w => w.id !== 'settings' && !restored.some(r => r.id === w.id)).map(w => ({ ...w, hidden: true })),
+      ...restored,
+      ...prev.filter(w => w.id === 'settings').map(w => presentation ? { ...w, hidden: true } : w),
+    ]);
+    return notice.trim();
+  }
+  const layoutHistory = { room: rid, chatId: id, revision: historyRevision, act, currentWindows, currentPresentation,
+    onRestoreWindows(list: SavedWindowRect[], presentation?: DesktopPresentation) {
+      const message = restoreLayout(list, presentation);
+      if (message) notify({ text: message });
+    },
+  };
   const checked = lineups[compareChat] ?? (choice ? [choice.id] : []);
   function selectModels(ids: string[]) {
     setFollowLoaded(false);
@@ -1868,7 +1942,7 @@ function Bloom() {
     });
     if (ids.length > 1) {
       if (!mobile && owner === 'second' && otherThread) setSecondaryReader('studio');
-      else { setReader('studio'); setCompactMode(false); }
+      else showPresentation('studio');
       setFront(true);
     }
     if (ids.length < 2 || !choice) setModel(ids[0] || '');
@@ -1988,16 +2062,19 @@ function Bloom() {
       const win = wins.find(w => w.id === key);
       const boundChat = savedApp.chatId ? chats.find(c => c.id === savedApp.chatId) : undefined;
       const appChatId = boundChat?.id || id;
+      // Browsing a regenerated answer is a local preview. Running apps
+      // keep their state on the selected path until that selection changes.
+      const selectedThread = threads[id];
       return <StandaloneApp key={savedApp.id+':'+savedApp.version}
         onFollowing={leaf=>{appViewer.current = {app:key,leaf};}}
         choices={choices} preferred={choice?.id} connections={data.connections}
         apps={room.vaultApps || []} rooms={data.rooms.map(r => ({ id: r.id, name: r.card.name }))} launch={id=>open('vault-'+id)}
-        app={savedApp} chat={thread.chat} boundChat={boundChat} roomChats={chats}
+        app={savedApp} chat={selectedThread.chat} boundChat={boundChat} roomChats={chats}
         openChat={cid=>void openChatIntent(cid,room.id)}
-        profile={requestProfile} model={modelName}
+        profile={profileFor(threads[appChatId] || selectedThread)} model={modelName}
         paused={!data.installedApps?.some(a=>a.id==='builtin-canvas' && !a.paused)}
         busy={data.jobs.some(j=>j.chat===appChatId && j.status==='running')}
-        canFollow={boundChat ? !!boundChat.leaf : thread.turns.some(t=>t.id===thread.chat.leaf && !!t.parent && t.role==='assistant')}
+        canFollow={boundChat ? !!boundChat.leaf : selectedThread.turns.some(t=>t.id===selectedThread.chat.leaf && !!t.parent && t.role==='assistant')}
         fullscreen={!!win?.fullscreen}
         setFullscreen={v=>patch(key,{fullscreen:v})}
         desktop={desktopApp===key}
@@ -2174,6 +2251,7 @@ function Bloom() {
         return (
           <Settings
             access={{character:room, chat, chats, refresh, thread, model:modelName, supported:choice?.supported, comparing:primaryView==='studio' && !!lineups[id],
+              choices, connections:data.connections,
               diagnostics:data.diagnostics, hordeBase:data.comfy?.horde?.baseUrl,
               installedApps:data.installedApps || [],
               notes:data.notes.filter(n=>n.room===room.id)}}
@@ -2252,6 +2330,7 @@ function Bloom() {
                   if (res) notify({ text: 'Bloom default theme reset to Auto.' });
                 }}
                 configs={data.desktopConfigs?.[room.id] || []}
+                desktopTitle={key => vault.get(key)?.title || 'App unavailable'}
                 onSaveConfig={async (name) => {
                   if (!rid) return false;
                   try {
@@ -2260,9 +2339,9 @@ function Bloom() {
                       chat: id || undefined,
                       scope: themeScope === 'chat' && id ? 'chat' : 'room',
                       name,
-                      windows: wins
-                        .filter((w) => w.id !== 'settings')
-                        .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                      expectedUpdated: data.desktopConfigs?.[room.id]?.find(cfg => cfg.name === name)?.updatedAt ?? null,
+                      windows: currentWindows,
+                      presentation: currentPresentation,
                     });
                     await refresh();
                     notify({ text: res?.updated ? `Updated desktop "${name}".` : `Saved desktop "${name}".` });
@@ -2272,44 +2351,20 @@ function Bloom() {
                     return false;
                   }
                 }}
-                onApplyConfig={async (cfgId) => {
-                  const applyWinList = (list: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]) => {
-                    const restored = list
-                      .filter((w) => w.id !== 'settings' && installed(w.id as AppId))
-                      .map((w) => {
-                        const cw = Math.min(w.rect.w, Math.max(240, wide - 16));
-                        const ch = Math.min(w.rect.h, Math.max(180, innerHeight - 56));
-                        return {
-                          id: w.id as AppId,
-                          rect: {
-                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
-                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 60))),
-                            w: cw,
-                            h: ch,
-                          },
-                          hidden: Boolean(w.hidden),
-                        };
-                      });
-                    const settingsWin = wins.find((w) => w.id === 'settings');
-                    // A layout can minimize other editors, but should not destroy their drafts.
-                    windows(prev => [
-                      ...prev.filter(w=>w.id!=='settings' && !restored.some(r=>r.id===w.id)).map(w=>({...w,hidden:true})),
-                      ...restored, ...(settingsWin ? [settingsWin] : []),
-                    ]);
-                  };
+                onApplyConfig={async (config) => {
                   try {
-                    const res = await api<{ windows?: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; config?: { name: string } }>('desktopConfigApply', {
-                      id: cfgId,
+                    const result = await api<{ windows?: SavedWindowRect[]; presentation?: DesktopPresentation }>('desktopConfigApply', {
+                      id: config.id,
+                      expectedUpdated: config.updatedAt,
                       room: room.id,
                       chat: id,
                       scope: themeScope,
-                      currentWindows: wins
-                        .filter((w) => w.id !== 'settings')
-                        .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
+                      currentWindows,
+                      currentPresentation,
                     });
-                    if (Array.isArray(res?.windows)) applyWinList(res.windows);
+                    const notice = result.windows && restoreLayout(result.windows, result.presentation);
                     await refresh();
-                    notify({ text: `Restored "${res?.config?.name || 'desktop'}".` });
+                    notify({ text: notice || `Restored "${config.name}".` });
                     return true;
                   } catch (e: unknown) {
                     notify({ text: e instanceof Error ? e.message : 'Could not restore desktop.' });
@@ -2330,39 +2385,7 @@ function Bloom() {
                   }
                 }}
                 scopeInfo={makeScopeInfo(themeScope, setThemeScope)}
-                historyProps={rid ? {
-                  room: rid,
-                  chatId: id,
-                  revision: historyRevision,
-                  act,
-                  currentWindows: wins
-                    .filter((w) => w.id !== 'settings')
-                    .map((w) => ({ id: w.id, rect: w.rect, hidden: Boolean(w.hidden) })),
-                  onRestoreWindows: (list) => {
-                    const restored = list
-                      .filter((w) => w.id !== 'settings' && installed(w.id as AppId))
-                      .map((w) => {
-                        const cw = Math.min(w.rect.w, Math.max(240, wide - 16));
-                        const ch = Math.min(w.rect.h, Math.max(180, innerHeight - 56));
-                        return {
-                          id: w.id as AppId,
-                          rect: {
-                            x: Math.max(6, Math.min(w.rect.x, Math.max(6, wide - cw - 6))),
-                            y: Math.max(6, Math.min(w.rect.y, Math.max(6, innerHeight - ch - 60))),
-                            w: cw,
-                            h: ch,
-                          },
-                          hidden: Boolean(w.hidden),
-                        };
-                      });
-                    const settingsWin = wins.find((w) => w.id === 'settings');
-                    // A layout can minimize other editors, but should not destroy their drafts.
-                    windows(prev => [
-                      ...prev.filter(w=>w.id!=='settings' && !restored.some(r=>r.id===w.id)).map(w=>({...w,hidden:true})),
-                      ...restored, ...(settingsWin ? [settingsWin] : []),
-                    ]);
-                  },
-                } : undefined}
+                historyProps={layoutHistory}
               />
             }
             room={room.card.name}
@@ -2465,7 +2488,7 @@ function Bloom() {
       exitSplit();
       return;
     }
-    if (chatMode === 'compact') setCompactMode(false);
+    if (chatMode === 'compact') showPresentation(reader);
     if (splitCreatingRef.current !== null) return;
     const token = ++secondaryNavigation.current;
     const originRoom = latestArrangementStateRef.current.roomId;
@@ -2565,8 +2588,7 @@ function Bloom() {
         layout={layout}
         setLayout={(mode:PresentationMode)=>{
           if (secondary) { if(mode!=='dialogue') setSecondaryReader(mode); return; }
-          if (mode!=='dialogue') setReader(mode);
-          setCompactMode(mode==='dialogue');
+          showPresentation(mode);
           setFront(true);
         }}
         placement={floating?'float':dock}
@@ -2583,6 +2605,7 @@ function Bloom() {
         rooms={data!.rooms}
         thread={t}
         previewReply={preview.previewReply}
+        previewLoading={preview.loading}
         previewing={!!preview.thread}
         originLeaf={(secondary ? baseOther : threads[key])?.chat.leaf}
         pageSize={prefs.pageSize ?? 50}
@@ -3304,7 +3327,7 @@ function Bloom() {
             chatId={id}
             scope={wallScope}
             scopeInfo={makeScopeInfo(wallScope, setWallScope)}
-            historyProps={rid ? { room: rid, chatId: id, revision: historyRevision, act } : undefined}
+            historyProps={layoutHistory}
             activeSource={resolved.wallpaper.source}
             decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string } | null}
             clearDecoration={

@@ -1,9 +1,8 @@
 // @ts-check
 import { ensure, clean } from './validation.mjs';
 import { currentWorkspace } from './workspace.mjs';
-import { workspaceTools } from './app-tools.mjs';
+import { BUILTIN_APP_IDS, piGrants, workspaceTools } from './app-tools.mjs';
 import { availableFields } from './providers.mjs';
-import { BUILTIN_APP_IDS } from './app-tools.mjs';
 import { prepareTurnRequest } from './extensions.mjs';
 import { extractCanvasHtml } from './canvas.mjs';
 import {
@@ -116,14 +115,14 @@ export function createGenerationStart({
     let viewGrant=appTools ? views.access(chat,viewBase) : null;
     let valuesGrant=appTools ? valuesAccess(chat,viewBase,viewGrant?.scene) : null;
     const desktopGrant = appTools ? desktopAppearance.promptAccess(chat) : null;
-    const piWebAppsGrant = appTools && toolOptions(chat.room)?.pi_webapps ? { enabled: true } : null;
+    const piGrant = appTools ? piGrants(toolOptions(chat.room)) : null;
     const before = batch?.task.resume || batch?.task.lastReply || chat.leaf;
     const branchHasCanvas = (leafId) =>
       Boolean(leafId && beforeSend(leafId).some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content))));
     let canvasGrant = appTools && branchHasCanvas(viewBase || before) ? { enabled: true } : null;
     if (canvasResult) ensure(!installedApps.isPaused(BUILTIN_APP_IDS.canvas), 'Sandboxed Canvas is paused.');
-    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, piWebApps: piWebAppsForPrompt, canvas: canvasForPrompt, tools: activeTools } =
-      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant, canvasGrant);
+    let { view: viewForPrompt, character: characterForPrompt, notes: notesForPrompt, memory: memoryForPrompt, comfy: comfyForPrompt, files: filesForPrompt, desktop: desktopForPrompt, values: valuesForPrompt, pi: piForPrompt, canvas: canvasForPrompt, tools: activeTools } =
+      promptTools(memProfile, comfyActive ? comfyGrant : null, supported, notePermission, characterPermission, viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piGrant, canvasGrant);
     let workspace = null;
     function prepare() {
       if (batch) {
@@ -222,7 +221,7 @@ export function createGenerationStart({
                 files: filesForPrompt,
                 desktop: desktopForPrompt,
                 values: valuesForPrompt,
-                piWebApps: piWebAppsForPrompt,
+                pi: piForPrompt,
                 canvas: canvasForPrompt,
                 tools: activeTools,
               } = promptTools(
@@ -231,7 +230,7 @@ export function createGenerationStart({
                 supported,
                 notePermission,
                 characterPermission,
-                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piWebAppsGrant, canvasGrant,
+                viewGrant, installedApps.pausedBuiltins(), filePermission, desktopGrant, valuesGrant, piGrant, canvasGrant,
               ));
             }
           }
@@ -325,7 +324,7 @@ export function createGenerationStart({
         groupContext,
         desktopForPrompt,
         valuesForPrompt,
-        piWebAppsForPrompt,
+        piForPrompt,
         { ...canvasForPrompt, workspace, present: appTools && !installedApps.isPaused(BUILTIN_APP_IDS.canvas) },
       );
       ensure(

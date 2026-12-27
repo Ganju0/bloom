@@ -337,7 +337,7 @@ export async function checkCanvasVault(p, core, shot) {
   assert.equal(requests,1);
   await p.setViewportSize({width:390,height:844});
   await openMenu();
-  await menu.getByRole('menuitem',{name:'App chat',exact:true}).tap();
+  await menu.getByRole('menuitem',{name:'Share a reply',exact:true}).tap();
   await host.getByText('Share current reply').tap();
   await host.waitFor({state:'detached'});
   await viewer.getByText('done The lantern glows.',{exact:true}).waitFor();
@@ -387,7 +387,7 @@ export async function checkCanvasVault(p, core, shot) {
   assert.equal(requests,1);
   await core.action('appPause',{id:'builtin-canvas',paused:false});
   await openMenu(true);
-  await menu.getByRole('menuitem',{name:'App chat',exact:true}).waitFor();
+  await menu.getByRole('menuitem',{name:'Share a reply',exact:true}).waitFor();
   await openMenu(true);
   assert.equal(await draft.count(),0);
   await button('Apps').click();

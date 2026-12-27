@@ -44,3 +44,13 @@ test('late pages respect revisions, current leaf and evicted or deleted conversa
   assert.equal(mergeHydrated(full,edited),edited);
   assert.equal(hydratePage(edited,'main','leaf',page),edited);
 });
+
+test('a completed off-path regeneration must replace its partial stream even without an edit revision',()=>{
+  const pending=snapshot('main');
+  pending.turns[0]={id:'turn',revision:'r1',content:'Partial'};
+  pending.runs=[{target:'turn',status:'running'}];
+  const finished=snapshot('main');
+  finished.turns[0].preview='Complete';
+  finished.runs=[{target:'turn',status:'done'}];
+  assert.equal(mergeHydrated(pending,finished).turns[0],finished.turns[0]);
+});

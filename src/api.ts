@@ -343,6 +343,8 @@ export type GroupInfo = {
 export interface Room {
   unlimitedTools?: boolean;
   piWebApps?: boolean;
+  piCodingModel?: { connection: string; model: string; url: string; preset?: string } | null;
+  piHost?: boolean;
   vaultApps?: VaultLauncher[];
   editRevision?:string;
   backgrounds?:Partial<Record<string,string | null>>;
@@ -844,6 +846,23 @@ export type EventRuleRun = {
 };
 
 export type DesktopScope = 'chat' | 'room' | 'global';
+export type DesktopPresentation = {
+  mode: import('./presentation').PresentationMode;
+  desktopApp: `vault-${string}` | null;
+  missing?: boolean;
+};
+export type SavedWindowRect = { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean };
+export type DesktopConfig = {
+  id: string;
+  room: string;
+  name: string;
+  scope?: 'room' | 'chat';
+  appearanceOnly?: boolean;
+  windows: SavedWindowRect[];
+  presentation?: DesktopPresentation;
+  hasDecoration?: boolean;
+  updatedAt: number;
+};
 export type DesktopAppearanceEntry = {
   data: { look?: Partial<Look>; theme?: Record<string, unknown> };
   revision: string;
@@ -889,7 +908,7 @@ export type Data = {
   wallpapers?: { room: string; view: string; revision: string; live?: number }[];
   desktopAppearances?: DesktopAppearancesState;
   appVisibility?: { rooms: Record<string, AppVisibility>; chats: Record<string, AppVisibility> };
-  desktopConfigs?: Record<string, { id: string; room: string; name: string; scope?: 'room' | 'chat'; appearanceOnly?: boolean; windows: { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean }[]; hasDecoration?: boolean; updatedAt: number }[]>;
+  desktopConfigs?: Record<string, DesktopConfig[]>;
   scopedWallpapers?: ScopedWallpaper[];
   desktopDecorations?: DesktopDecorationMeta[];
   desktopHistoryVersion?: string;

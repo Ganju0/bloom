@@ -1,5 +1,27 @@
 # Display tool feedback · review for Command Code
 
+## App action receipts · 27 December
+
+**Proposal implemented in B** · A character twice described feeding a fish without calling the app. Open **Chat menu → Activity** and choose **Live apps** to check recent actions. A new **App confirmed** entry shows the declared action name when the app acknowledges the request. **Unconfirmed** means Bloom sent the request for dispatch and could not verify the outcome. Check the app before trying again. Requests rejected before dispatch show no action name. Text alone creates no receipt.
+
+The list keeps its existing 30-action limit across tools. It omits app titles, arguments, results and saves. Older receipts keep their generic descriptions. This change starts no replies and adds no subscriptions.
+
+**Verification** · Five focused Node suites and both type checks passed. The workspace browser test passed on Chromium, Firefox and WebKit with a disposable build. At phone widths it checked three confirmed actions after reload, a 320-pixel layout and no extra model request when reviewing. A simulated Canvas save conflict on desktop displayed **Unconfirmed**. A real phone and laptop check is still due.
+
+## Character access to Web Apps · 27 December
+
+**Owner direction · Implemented in B** · In Settings → AI Access, turn on **Web Apps** to let a character read, create and revise apps owned by its room. A direct edit saves a version immediately. A delegated build runs with tools for one target and saves at the end of the build. No host commands, host files or general Pi tasks come with this switch. The chat model can use `pi_list_webapps`, `pi_read_webapp`, `pi_edit_webapp` and `pi_build_webapp`. The prompt inspector, request preview, token estimate and next-reply list use the same grants. Chat activity separates Web Apps from host and general Pi actions.
+
+**Broad access** · **Pi Agent & shell** gives the character `pi_bash`, `pi_read`, `pi_write`, `pi_edit` and `pi_task`. General Pi can work across rooms, including apps, files and notes, even when the room’s direct Web Apps switch is off. A regression test caught a mismatched database argument that prevented `pi_task` from starting. The corrected command records the originating room. The existing **Enable tools and shell** and **Restrict access** shortcuts change both grants. Standalone Pi and the installed app editor have their own controls. Chat Canvas tools appear when a Canvas exists on this branch. Canvas Pause blocks those tools and Web Apps.
+
+**Revocation** · Turning a grant off removes its tools from subsequent rounds and blocks calls already requested by the model. Revoking during a matching operation stops that reply and cancels the operation, including any staged app build. Turning access back on applies to the next reply. A completed save, a host write already in progress or a detached background command can outlive Stop.
+
+**Upgrade** · Back up the database before upgrading. Reload each browser before using Settings. Version 5 copies the previous combined choice to both switches for versions 1–4. The earlier unnumbered builder and later host switch used the same field. For an unnumbered database Bloom keeps the builder choice and leaves host access off because that field alone cannot establish consent. New rooms and imported characters start with both off.
+
+**Verification** · Both TypeScript checks and ten focused Node suites passed on disposable data. The character permission and database tests cover separate and combined access, unsupported models, unavailable calls, room boundaries, import, Pause, restart, revocation during inference and cancellation during both kinds of delegation. Chromium, Firefox and WebKit exercised ACTIVITY, APPS and PI. Phone touch emulation checked the permission rows at 320, 360, 390 and 412 pixels. The new shortcut check first timed out in Firefox during tab motion. Checking it on the initial Settings page passed in all three engines. Physical touch, keyboard, lock and reconnect during a delegated build still need a phone and laptop pass.
+
+## Earlier review
+
 23 December 2026 · Observations and proposed work. This review leaves the running app and saved conversations unchanged. Read [the handoff](HANDOFF.md) and [shared display values](APPLICATION-CONTROLS.md#shared-display-values) first.
 
 **Status · 23 December follow-up** · Recommendations 1–4 are implemented (effective reads/targets, structured failures, budget/final-pass notices, branch-scoped last outcomes and timing aggregation). The diagnostic script now shows resolved effective displays, structured error fields, budget warnings and the final-pass notice. Visual verification, the inert-decoration tap boundary and PR 2 remain proposals or follow-ups.

@@ -1,5 +1,5 @@
 // The same bridge runs inside installed Web Apps built by a character or Pi.
-export const sharedControls = 'Publish only selected values via bloom.expose({key:value}) on load/change (4 KB), restore bloom.exposed. Private bloom.save({key: value}), restore bloom.state. Declare actions with bloom.action("setLight","Switch light {on:boolean}",({on})=>{return updateLight(on)}).';
+export const sharedControls = 'Publish only selected values via bloom.expose({key:value}) on load/change (4 KB), restore bloom.exposed. Private bloom.save({key: value}), restore bloom.state. Declare actions with bloom.action("setLight","Switch light {on:boolean}",({on})=>{return updateLight(on)}). Reject missing or invalid arguments before changing any state.';
 export const installedControls = 'Installed apps on click: window.bloom.propose(text) sends once, bloom.proposeTask(text) requests review. Show bloom:reply or bloom:task event.detail.text via textContent. bloom.proposeEvent(id,"location",value,"📍") offers data. Refresh bloom.links.location on bloom:links including Undo.';
 export const webAppGuide = [
   'Write responsive, self-contained Bloom Web Apps. Use inline code or relative assets like app.js and styles.css, no remote dependencies.',

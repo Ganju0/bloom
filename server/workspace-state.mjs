@@ -1,5 +1,6 @@
 import { modelStats } from './metrics.mjs';
 import { character } from './cards.mjs';
+import { piGrants } from './app-tools.mjs';
 import { storedJson } from './database.mjs';
 
 export function createWorkspaceState({
@@ -66,7 +67,8 @@ export function createWorkspaceState({
         fileGrants: fileGrants.get(r.id) || [],
         memory: memProfiles.get(r.id),
         unlimitedTools: !!optionsByRoom.get(r.id)?.unlimited,
-        piWebApps: !!optionsByRoom.get(r.id)?.pi_webapps,
+        ...piGrants(optionsByRoom.get(r.id)),
+        piCodingModel: storedJson(optionsByRoom.get(r.id)?.pi_model ?? null),
         comfy: studioGrant(r.id, comfyGrants.get(r.id), optionsByRoom.get(r.id) ?? null, remote, comfyReady),
         diagnosticDisclosures: disclosures.get(r.id) || [],
         original: r.style ? storedJson(r.style) : undefined,

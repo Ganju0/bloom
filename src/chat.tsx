@@ -6,9 +6,9 @@ import { AppActivity } from './activity';
 import { ChatExtensions } from './extensions';
 import { CompactLiveView, LiveView, ViewSettings, useViewLayout } from './live-view';
 import { CharacterReview } from './character-edit';
-import { laneKey, modelRef, type CompareDraftEntry } from './compare';
+import { comparisonEntry, laneKey, modelRef, type CompareDraftEntry } from './compare';
 import { indexReplies, type ReplyIndex } from './reply-paths';
-import { ReplySheet, openings, type ReplyPanel } from './replies';
+import { ReplyBody, ReplyPager, ReplySheet, StudioRound, StudioStats, openings, type ReplyPanel } from './replies';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
 import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
@@ -102,6 +102,7 @@ export type ChatProps = {
   toggleSplit: () => void;
   drafts: DraftSource;
   previewReply: (turn: string | null) => void;
+  previewLoading?: boolean;
   previewing?: boolean;
   originLeaf?: string;
   attach: (value?: Blob) => void;
@@ -167,6 +168,7 @@ function Guide({ turn, send, close }: { turn: Turn; send: ChatProps['send']; clo
 type MessageVersion = Pick<Turn, 'id' | 'content' | 'thought'> & { at: number };
 
 type ComparisonEdit = { comparison: string; candidate?: string; siblingRevision: string | null };
+type ReplyRequest = ReplyPanel | { sample: string } | { browse: string; by: number; keyboard: boolean };
 
 function MessageEditor({
   comparison,
@@ -393,15 +395,17 @@ function Message({
   replies,
   openReplies,
   comparison,
+  sampling,
 }: {
   comparison?: ComparisonEdit;
+  sampling?: Turn;
   turn: Turn;
   index: number;
   latest: boolean;
   p: ChatProps;
   records: Map<string, Run[]>;
   replies: ReplyIndex;
-  openReplies: (panel: ReplyPanel) => void;
+  openReplies: (panel: ReplyRequest) => void;
 }) {
   const { room, thread, act, job, send } = p;
   const { chat } = thread;
@@ -418,17 +422,22 @@ function Message({
   const siblings = replies.replies.get(parent) || [];
   const count = !parent ? openings(room.card, siblings).length : siblings.length;
   const group = parent ? replies.groups.get(parent) : undefined;
-  const staged = parent && replies.pending.get(parent)?.some(item => item.staged);
-  const busy = job?.status === 'running';
-  const displayModel = replies.candidates.get(turn.id)?.name || runs.at(-1)?.reported || turn.model;
+  const busy = job?.status === 'running' || p.previewLoading;
+  const candidate = replies.candidates.get(turn.id);
+  const displayModel = candidate?.name || runs.at(-1)?.reported || turn.model;
   const [panel, show] = useState('');
   const [copied, copy] = useState(false);
   const change = (type: string, data = {}) =>
     act(type, { chat: chat.id, leaf: chat.leaf, contextId: chat.contextId, turn: turn.id, ...data });
   const regenerate = async () => {
     show('');
-    if (await send(user ? 'retry' : 'regen', turn.id) && !user && !comparison)
-      openReplies({ parent, newest: true });
+    // Rerun a Studio candidate with its own preset, prompt and tool restrictions.
+    if (p.layout === 'studio' && !comparison && group && candidate) {
+      await p.testModels([comparisonEntry(candidate)],group);
+      return;
+    }
+    if (await send(user ? 'retry' : 'regen', turn.id) && !user && !comparison && p.layout === 'chat')
+      openReplies({ sample: parent! });
   };
   const pending = job?.status === 'running' && job.target === turn.id;
   const html = useMemo(() => !user && !pending ? htmlProposal(turn.content) : undefined,
@@ -457,14 +466,17 @@ function Message({
   const canRegenerate = !opening && (!user || (turn.id === chat.leaf && !recovery));
   const retryLabel = user ? 'Retry' : 'Regenerate';
   const quickRegen = canRegenerate && (latest || p.layout === 'studio' || comparison);
-  const showChoices = !comparison && (!user || latest) && (count > 1 || !!group);
-  const compareLabel = !parent ? 'Openings · ' + count : count > 1 ? 'Compare ' + count + ' replies'
-    : staged ? 'Start comparison' : 'Compare replies';
+  const studio = p.layout === 'studio' && !comparison;
+  const studioAnswer = studio && !user && !opening;
+  const showChoices = !comparison && !user && count > 1 && (!parent || !studio);
+  const compareLabel = 'Openings · ' + count;
   const moreButton = <Btn label="Message actions" icon="Ellipsis" cls="replyMore" run={() => show('Message actions')} />;
   const actions = (showChoices || quickRegen) && (
     <div className="replyTools">
-      {showChoices && <Btn label={compareLabel} icon="Columns2" cls="replyCompare"
-        run={() => openReplies({ parent, newest: !!staged })}>{compareLabel}</Btn>}
+      {showChoices && (parent ? <ReplyPager index={replies} turn={turn} p={p}
+        browse={(browse,by,keyboard)=>openReplies({browse,by,keyboard})}/> :
+        <Btn label={compareLabel} icon="Columns2" cls="replyCompare"
+          run={() => openReplies({ parent })}>{compareLabel}</Btn>)}
       {quickRegen && <Btn label={retryLabel} icon="RotateCcw" disabled={busy}
         hint={!user && p.regens > 1 ? 'Add ' + p.regens + ' replies from this model' : undefined}
         run={regenerate}>
@@ -489,7 +501,13 @@ function Message({
         } catch { show('Edit message'); }
       }} />
       {!user && !opening && !comparison && <LinkRow icon="Columns2" label="Compare with another model"
-        run={() => { show(''); p.open(group ? 'compare:' + group.id : 'compareTurn:' + turn.id); }} />}
+        run={() => { show(''); p.setLayout('studio'); p.open(group ? 'compare:' + group.id : 'compareTurn:' + turn.id); }} />}
+      {!user && !opening && !studio && !comparison && (count > 1 || group) &&
+        <LinkRow icon="Layers" label="Compare in Studio" run={() => {
+          show('');
+          p.setLayout('studio');
+          openReplies({ parent });
+        }} />}
       {!quickRegen && canRegenerate &&
         <Btn icon="RotateCcw" label={retryLabel} run={regenerate} disabled={busy}>{retryLabel}</Btn>}
       {!p.previewing && !user && !opening &&
@@ -545,14 +563,40 @@ function Message({
       )}
     </button>
   );
-  return (
-    <article
-      className={(user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}
-      data-latest={latest || undefined}
-    >
-      {!mobileCards && identityButton}
+  if (sampling) return (
+    <article className="card" data-latest={latest || undefined}>
       <div className="body">
-        <div className={mobileCards ? 'row cardHead' : 'row'}>
+        <div className="row"><strong>{author}</strong><i/><small className="replyModel">{sampling.model}</small></div>
+        <ReplyBody p={p} turn={sampling} run={records.get(sampling.id)?.[0]} />
+      </div>
+    </article>
+  );
+  const message = (
+    <article
+      className={studioAnswer ? 'studioAnswer' : studio ? 'studioPrompt' :
+        (user ? 'user ' : '') + (p.look.cards ? 'card' : 'bubble')}
+      data-latest={latest || undefined}
+      data-turn={turn.id}
+      data-reply={studioAnswer ? turn.id : undefined}
+    >
+      {!mobileCards && !studio && identityButton}
+      <div className="body">
+        {studio ? <div className="studioTitle">
+          <button className="studioInfo" aria-label={'Message details #' + (index+1)}
+            onClick={()=>show('Message details')}>
+            <strong title={studioAnswer ? displayModel || author : author}>
+              {studioAnswer ? displayModel || author : user ? 'Prompt' : author}
+            </strong>
+            {studioAnswer ? <span className="studioMeta">
+              {(count > 1 || group) && <small className="studioCurrent">
+                <Icon name="Check" size={12}/>{p.previewing && latest ? 'Preview' : 'Current'}
+              </small>}
+              <StudioStats turn={turn} runs={runs}/>
+            </span> : <small>#{index+1} · {tokenText}t</small>}
+          </button>
+          {studioAnswer && !pending && actions}
+          {!actions && moreButton}
+        </div> : <div className={mobileCards ? 'row cardHead' : 'row'}>
           {mobileCards ? (
             identityButton
           ) : (
@@ -563,7 +607,7 @@ function Message({
           )}
           {!user && displayModel && <small className="replyModel" title={displayModel}>{displayModel}</small>}
           {!pending && !actions && moreButton}
-        </div>
+        </div>}
         {annotation && <small className="messageChange">{annotation}</small>}
         {thought && (
           <details className="thinkingBlock">
@@ -709,7 +753,7 @@ function Message({
             </button>
           </div>
         )}
-        {(!pending || showChoices) && actions}
+        {!studioAnswer && (!pending || showChoices) && actions}
       </div>
       {panel && (
         <Pop
@@ -743,6 +787,13 @@ function Message({
       )}
     </article>
   );
+  if (studioAnswer) return <StudioRound parent={turn.parent!} p={p} index={replies} records={records}
+    selected={turn} open={openReplies}>{message}</StudioRound>;
+  if (studio && user && latest && group) return <>
+    {message}
+    <StudioRound parent={turn.id} p={p} index={replies} records={records} open={openReplies}/>
+  </>;
+  return message;
 }
 // Historical bubbles keep stable props during a stream. A snapshot, menu
 // action or changed parent prop still renders them with the current controls.
@@ -829,33 +880,59 @@ export function ChatPane(props: ChatProps) {
   const originLeaf = p.originLeaf || base.chat.leaf;
   const replies = useMemo(() => indexReplies(base, originLeaf), [base, originLeaf]);
   const [replyPanel, setReplyPanel] = useState<ReplyPanel>();
+  const [sample, setSample] = useState<{parent:string; leaf:string; count:number; previousJob?:string}>();
+  const arrowFocus = useRef<{turn:string; by:number} | undefined>(undefined);
   // Regeneration can be accepted after a tab or branch switch.
-  const activeLeaf = useRef(base.chat.leaf);
-  activeLeaf.current = base.chat.leaf;
-  const openReplies = useMemo(() => (panel: ReplyPanel) => {
-    if (base.chat.leaf === activeLeaf.current) setReplyPanel(panel);
-  }, [base.chat.leaf]);
+  const activeLeaf = useRef({leaf:base.chat.leaf, layout:p.layout});
+  activeLeaf.current = {leaf:base.chat.leaf, layout:p.layout};
+  const openReplies = useMemo(() => (panel: ReplyRequest) => {
+    if (base.chat.leaf !== activeLeaf.current.leaf) return;
+    if ('browse' in panel) {
+      if (panel.keyboard)
+        arrowFocus.current = {turn:panel.browse,by:panel.by};
+      props.previewReply(replies.originPath.has(panel.browse) ? null : panel.browse);
+    } else if ('sample' in panel) {
+      if (activeLeaf.current.layout === 'chat') setSample({
+        parent:panel.sample, leaf:base.chat.leaf, previousJob:job?.id,
+        count:replies.replies.get(panel.sample)?.length || 0,
+      });
+    } else setReplyPanel(panel);
+  }, [base.chat.leaf, replies, props.previewReply, job?.id]);
+  const sampling = sample && sample.leaf === base.chat.leaf && p.layout === 'chat' ? sample : undefined;
+  const family = sampling && replies.replies.get(sampling.parent);
+  const newest = sampling && family && family.length > sampling.count ? family.at(-1) : undefined;
+  // The server keeps the shared branch pinned during regeneration. Show the
+  // stream inline, then open a local preview of the newest completed reply.
+  useEffect(() => {
+    if (!sample) return;
+    // The job list and transcript refresh independently. A completed batch
+    // may still have only its first sample in this pane's earlier snapshot.
+    if (sampling && (!job || job.id === sampling.previousJob || job.status === 'running')) return;
+    if (sampling && job?.mode === 'regen' && job.status === 'done' && job.target) {
+      const run = replies.runs.get(job.id);
+      if (!run || run.status === 'running') return;
+      if (newest?.id === job.target) p.previewReply(newest.id);
+    }
+    setSample(undefined);
+  }, [sample, sampling, newest, job, replies.runs]);
   const branchCount = replies.endings.length;
   const openBranches = () => setReplyPanel(prev => prev && 'branches' in prev ? undefined : { branches: true });
-  const tail = basePath.at(-1);
-  const lastParent = tail?.role === 'assistant' ? tail.parent : tail?.id;
-  const latestReplyCount = lastParent ? replies.replies.get(lastParent)?.length || 0 : 0;
-  const openLatestReplies = () => setReplyPanel({ parent: lastParent ?? null });
   const previousGroups = useRef(replies.groups);
   useEffect(() => {
     const old = previousGroups.current;
     previousGroups.current = replies.groups;
-    if (!base.comparisons?.length) return;
+    if (p.layout !== 'studio' || !base.comparisons?.length) return;
     // A staged model has no reply yet. Expose Start immediately after adding it.
     for (const group of base.comparisons) {
       const before = old.get(group.parent)?.candidates.length || 0;
       if (group.candidates.length > before && group.candidates.at(-1)?.staged &&
           basePath.some(t => t.id === group.parent)) {
-        setReplyPanel({ parent: group.parent, newest: true });
+        stream.current?.querySelector<HTMLElement>('[data-parent="' + CSS.escape(group.parent) + '"]')
+          ?.scrollIntoView({ block:'nearest' });
         break;
       }
     }
-  }, [basePath, replies.groups, base.comparisons]);
+  }, [basePath, replies.groups, base.comparisons, p.layout]);
   useEffect(() => { setReplyPanel(undefined); }, [base.chat.id, base.chat.leaf]);
   const recent = path.at(-1);
   const compact = !!p.compact && !secondary;
@@ -1045,7 +1122,9 @@ export function ChatPane(props: ChatProps) {
       const switched = !path.some((turn) => turn.id === lastLeaf.current);
       if (switched) {
         prepend.current = null;
-        setStart(Math.max(0, path.length - pageSize));
+        const anchor = arrowFocus.current && path.findIndex(t=>t.id===arrowFocus.current?.turn);
+        const startPage = Math.max(0, path.length - pageSize);
+        setStart(anchor != null && anchor >= 0 ? Math.min(startPage,anchor) : startPage);
       }
       if (sending || switched) {
         stick.current = true;
@@ -1065,6 +1144,36 @@ export function ChatPane(props: ChatProps) {
       setStuck(true);
     }
   }, [thread, path, start, p.sheet, compact, job, sending, draft, imageURL]);
+  // A sibling replaces its message element. Restore keyboard focus to the
+  // same arrow, or the other arrow when the reader reaches an endpoint.
+  useLayoutEffect(() => {
+    const move = arrowFocus.current;
+    if (!move || p.previewLoading) return;
+    const target = stream.current?.querySelector('[data-turn="' + CSS.escape(move.turn) + '"] .replyPager');
+    if (!target && path.some((t,i)=>i<start && t.id===move.turn)) return;
+    arrowFocus.current = undefined;
+    if (!target || (document.activeElement !== document.body && !document.activeElement?.closest('.replyPager'))) return;
+    const buttons = target.querySelectorAll('button');
+    const next = buttons[move.by < 0 ? 0 : 1];
+    const focus = next.disabled ? buttons[move.by < 0 ? 1 : 0] : next;
+    focus.focus({preventScroll:true});
+    focus.scrollIntoView({block:'nearest'});
+  }, [path,start,p.previewLoading]);
+  // An alternative subscribes to its own stream. Its text can grow without a
+  // ChatPane render or any change to the scrollport's dimensions.
+  useLayoutEffect(() => {
+    const el = stream.current;
+    if (!el || !running || (!sampling && p.layout !== 'studio')) return;
+    const sample = el.querySelector('[data-sample-stream]');
+    if (!sample) return;
+    const observer = new ResizeObserver(() => {
+      if (!stick.current || !el.clientHeight) return;
+      el.scrollTop = el.scrollHeight;
+      readingTop.current = el.scrollTop;
+    });
+    observer.observe(sample);
+    return () => observer.disconnect();
+  }, [running, sampling, p.layout, base]);
   useLayoutEffect(() => {
     const el = stream.current;
     if (!el) return;
@@ -1214,8 +1323,8 @@ export function ChatPane(props: ChatProps) {
       return;
     const hasBranchCanvas = path.some((t) => t.role === 'assistant' && Boolean(htmlProposal(t.content)));
     const grants = room.group
-      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, piWebApps: null, canvas: { present:false } }
-      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room.piWebApps ? { enabled: true } : null, hasBranchCanvas ? { enabled: true } : null);
+      ? { memory: false, comfy: false, notes: false, character: false, view: false, files: null, desktop: null, values: null, pi: null, canvas: { present:false } }
+      : promptTools(room.memory, room.comfy?.active ? room.comfy : null, p.supported, notesGrant(room.noteGrants,thread.chat.id), room.characterGrant, thread.liveView, pausedBuiltins(p.installedApps), fileGrant(room.fileGrants, thread.chat.id), { enabled: true }, thread.displayValues, room, hasBranchCanvas ? { enabled: true } : null);
     const report = draftPrompt(
       room.card,
       thread.chat,
@@ -1232,7 +1341,7 @@ export function ChatPane(props: ChatProps) {
       room.group && activeSpeaker ? { speaker: activeSpeaker, members: groupMembers } : null,
       grants.desktop,
       grants.values,
-      grants.piWebApps,
+      grants.pi,
       grants.canvas,
     );
     return { ...budgetStatus(report), input: report.input };
@@ -1256,6 +1365,7 @@ export function ChatPane(props: ChatProps) {
     p.installedApps,
     room.characterGrant,
     room.piWebApps,
+    room.piHost,
     thread.liveView,
     thread.displayValues,
     p.supported,
@@ -1293,7 +1403,7 @@ export function ChatPane(props: ChatProps) {
         ? 'Stop title suggestion'
         : 'Stop reply';
   const submit = async () => {
-    if ((!draft.trim() && !image) || sending || running || tooLarge) return;
+    if ((!draft.trim() && !image) || sending || running || tooLarge || p.previewLoading) return;
     wait(true);
     try {
       if (p.models) {
@@ -1507,12 +1617,11 @@ export function ChatPane(props: ChatProps) {
       )}
       {p.layout==='studio' && !compact && (
         <div className="bStudio" role="toolbar" aria-label="Model studio">
-          <button type="button" onClick={()=>go('lineup')}><Icon name="Columns2"/>Compare models</button>
-          <button type="button" onClick={()=>go('quick')}><Icon name="SlidersHorizontal"/>Samplers</button>
-          <button type="button" onClick={()=>setMenu('Prompt inspector')}><Icon name="ScrollText"/>Prompt</button>
-          {latestReplyCount>0&&<button onClick={openLatestReplies}><Icon name="Layers"/>Replies · {latestReplyCount}</button>}
-          <button type="button" onClick={()=>setMenu('Regenerations')}><Icon name="RotateCcw"/>Regens · {p.regens}</button>
-          <button type="button" onClick={()=>setMenu('Activity')}><Icon name="Activity"/>Activity</button>
+          <Btn icon="Columns2" label="Compare models" run={()=>go('lineup')}>Compare models</Btn>
+          <Btn icon="SlidersHorizontal" label="Samplers" run={()=>go('quick')}><span>Samplers</span></Btn>
+          <Btn icon="ScrollText" label="Prompt" run={()=>setMenu('Prompt inspector')}><span>Prompt</span></Btn>
+          <Btn icon="RotateCcw" label={'Regens · '+p.regens} run={()=>setMenu('Regenerations')}><span>Regens</span>{p.regens}</Btn>
+          <Btn icon="Activity" label="Activity" run={()=>setMenu('Activity')}><span>Activity</span></Btn>
         </div>
       )}
       {compact ? (
@@ -1594,6 +1703,7 @@ export function ChatPane(props: ChatProps) {
                 replies={replies}
                 openReplies={openReplies}
                 turn={turn}
+                sampling={turn.role === 'assistant' && turn.parent === sampling?.parent ? newest : undefined}
                 index={index}
                 latest={index === path.length - 1}
                 p={updating ? p : props}
@@ -1699,7 +1809,6 @@ export function ChatPane(props: ChatProps) {
         </div>
       ) : (
         job?.mode !== 'compare' && job?.error &&
-        !(job.mode === 'regen' && replyPanel && 'newest' in replyPanel && replyPanel.newest) &&
         !(summaryOpen && job.mode === 'summary') &&
         !(
           job.status === 'interrupted' &&
@@ -1881,7 +1990,7 @@ export function ChatPane(props: ChatProps) {
             className="primary bSend"
             aria-label={p.models ? 'Send to ' + p.models.length : 'Send'}
             title={p.models ? 'Send to ' + p.models.length+' models' : 'Send'}
-            disabled={sending || tooLarge || (!draft.trim() && !image)}
+            disabled={sending || tooLarge || p.previewLoading || (!draft.trim() && !image)}
             onClick={submit}
           >
             <Icon name="Send" size={18}/>{p.models&&<span>{p.models.length}</span>}
@@ -1909,10 +2018,7 @@ export function ChatPane(props: ChatProps) {
             comparison={{ comparison: group.id, candidate: item.job || laneKey(item), siblingRevision: reply.revision ?? null }}
             p={{ ...p,
               send: (mode, target, text) => mode === 'regen'
-                ? p.testModels([{
-                    choiceId: modelRef(item), tuning: item.tuning as import('./api').Tuning | undefined,
-                    label: item.name, variant: item.variant, extension: item.extension,
-                  }], group)
+                ? p.testModels([comparisonEntry(item)], group)
                 : p.send(mode, target, text, modelRef(item) || undefined),
             }}
           />

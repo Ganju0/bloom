@@ -4,7 +4,7 @@ import { LinkPanel, useReceived, type Proposal } from './vault-links';
 import { api, type Chat, type VaultAppVersion, type VaultLauncher, type VaultWorldSave } from './api';
 import { TaskPanel, type TaskProps } from './vault-task';
 import { EditPanel } from './vault-edit';
-import { VaultFrame } from './canvas';
+import { VaultFrame, flushSelections } from './canvas';
 import { Btn, Icon, pushEscapeLayer } from './ui';
 import type { PromptProfile } from './inspector';
 import './app-desktop.css';
@@ -158,12 +158,14 @@ function ChatBar({
   const draftEdited = useRef(false);
   const sendingRef = useRef(false);
   const effectiveChat = boundChat || chat;
+  const saveMode = app.worldSaveId ? 'Shared world' : app.branchLinked ? 'Per branch' : 'Per room';
   const appScope = { room: app.room, appId: app.id, version: app.version };
   const cursor = {
     chat: effectiveChat.id,
     leaf: effectiveChat.leaf || null,
     contextId: effectiveChat.contextId ?? null,
   };
+  const copySource = { ...appScope, ...cursor, branchLinked: !!app.branchLinked, worldSaveId: app.worldSaveId ?? null };
   const [target, select] = useState(cursor);
   const stale =
     !!boundChat &&
@@ -187,6 +189,8 @@ function ChatBar({
 
   useEffect(() => {
     if (menuOpen) {
+      setWorldOpen(false);
+      setForkOpen(false);
       show(false);
       showLinks(false);
       openTask(undefined);
@@ -200,9 +204,11 @@ function ChatBar({
   }, [menuOpen]);
 
   useEffect(() => {
-    if (!menuOpen && !versionsOpen && !review && (!fullscreen || dialogueOpen)) return;
+    if (!menuOpen && !worldOpen && !forkOpen && !versionsOpen && !review && (!fullscreen || dialogueOpen)) return;
     return pushEscapeLayer(() => {
       if (menuOpen) setMenuOpen(false);
+      else if (worldOpen) setWorldOpen(false);
+      else if (forkOpen) setForkOpen(false);
       else if (versionsOpen) setVersionsOpen(false);
       else if (review) {
         draftEdited.current = false;
@@ -214,7 +220,7 @@ function ChatBar({
         setFullscreen(false);
       }
     });
-  }, [menuOpen, versionsOpen, review, fullscreen, dialogueOpen, setMenuOpen, setFullscreen, port]);
+  }, [menuOpen, worldOpen, forkOpen, versionsOpen, review, fullscreen, dialogueOpen, setMenuOpen, setFullscreen, port]);
 
   useLayoutEffect(() => {
     if (!port || paused) return;
@@ -421,6 +427,24 @@ function ChatBar({
     }
   }
 
+  async function changeSaveMode() {
+    if (!cursor.leaf || worldBusy) return;
+    setWorldBusy(true);
+    setWorldErr('');
+    try {
+      await flushSelections(cursor.chat);
+      await api('vaultSetBranchLinked', {
+        ...appScope, ...cursor, branchLinked: !app.branchLinked,
+      });
+      if (current.current) setWorldOpen(false);
+      await sync();
+    } catch (e) {
+      if (current.current) setWorldErr(e instanceof Error ? e.message : 'Could not change saves.');
+    } finally {
+      if (current.current) setWorldBusy(false);
+    }
+  }
+
   async function loadWorldSaves() {
     setWorldBusy(true);
     setWorldErr('');
@@ -440,6 +464,7 @@ function ChatBar({
     setWorldBusy(true);
     setWorldErr('');
     try {
+      await flushSelections(cursor.chat);
       const created = await api<{ worldSave: VaultWorldSave }>('vaultCreateWorldSave', {
         room: app.room,
         name,
@@ -489,6 +514,7 @@ function ChatBar({
     setWorldBusy(true);
     setWorldErr('');
     try {
+      await flushSelections(cursor.chat);
       await api('vaultLinkWorldSave', {
         room: app.room,
         appId: app.id,
@@ -510,9 +536,9 @@ function ChatBar({
     if (forking) return;
     setForking(true);
     try {
+      if (copyState) await flushSelections(effectiveChat.id);
       const res = await api<{ app: { id: string; title: string } }>('vaultForkApp', {
-        room: app.room,
-        appId: app.id,
+        ...copySource,
         copyState,
       });
       setForkOpen(false);
@@ -554,6 +580,7 @@ function ChatBar({
     setBindingChat(true);
     report('');
     try {
+      await flushSelections(effectiveChat.id);
       const res = await api<{ chatId: string | null }>('vaultBindChat', {
         room: app.room,
         appId: app.id,
@@ -596,6 +623,10 @@ function ChatBar({
     wait(true);
     report('');
     try {
+      // First send can bind the app to a fresh chat and replace its frame.
+      // Finish the current turn's writes before changing that destination.
+      await flushSelections(effectiveChat.id);
+      if (!current.current) return;
       let chatId = effectiveChat.id;
       let sendLeaf: string | null = (overrideTarget ?? target).leaf;
       let sendContext: string | null = (overrideTarget ?? target).contextId;
@@ -763,18 +794,33 @@ function ChatBar({
       <div className="vaultChat vaultChatOverlay" onClick={(e) => e.target === e.currentTarget && setWorldOpen(false)}>
         <section className="panel stack compact vaultMenuPanel">
           <div className="row">
-            <strong>Shared world save</strong>
+            <strong>Save progress · {saveMode}</strong>
             <i />
             <button type="button" className="quiet" onClick={() => setWorldOpen(false)}>
               Close
             </button>
           </div>
-          <small>
+          <div className="saveMode">
             {app.worldSaveId
-              ? `Linked to "${app.worldSaveName || 'Shared save'}" (rev ${app.worldSaveRevision ?? 1})`
-              : 'Using private app save'}
-            {app.forkedFrom ? ' · Forked copy' : ''}
-          </small>
+              ? <p>“{app.worldSaveName}” is shared across linked apps and rooms. Changes here affect every participant.</p>
+              : app.branchLinked
+                ? <p>Progress follows each branch in <strong>{effectiveChat.title}</strong>. A new reply inherits its starting point.</p>
+                : <p>All chats in this room use the same save. Switching branches keeps your progress.</p>}
+            {app.shared
+              ? <p>Only {homeRoomName || 'the original room'} can change how this app saves.</p>
+              : !app.worldSaveId && <>
+                {cursor.leaf ? <p>{app.branchLinked
+                  ? 'Switching to one room save copies this point into the room. Other branches keep their saves for later.'
+                  : <>Branch saves will start from this room save at the current point in <strong>{effectiveChat.title}</strong>. This replaces any older save at this point.</>}</p>
+                  : <p>Send a message to start a branch first.</p>}
+                <button type="button" disabled={worldBusy || !cursor.leaf || busy} onClick={() => void changeSaveMode()}>
+                  {app.branchLinked ? 'Use one room save' : 'Save per branch'}
+                </button>
+              </>}
+          </div>
+          {!app.shared && (!app.branchLinked || app.worldSaveId) && <details className="sharedSaveOptions" open={!!app.worldSaveId}>
+          <summary>Shared world saves</summary>
+          <small>Link apps to the same progress. Your private save stays here when you switch.</small>
           {app.worldSaveId && (
             <button
               type="button"
@@ -855,6 +901,7 @@ function ChatBar({
               })}
             </div>
           )}
+          </details>}
           {worldErr && <small role="alert">{worldErr}</small>}
         </section>
       </div>
@@ -872,10 +919,10 @@ function ChatBar({
             </button>
           </div>
           <small>
-            Creates a separate app in this room with its own private save (not linked to any shared world save).
+            The copy will have its own code and private save in this room.
           </small>
           <div className="row" style={{ gap: 6 }}>
-            <button type="button" disabled={forking} onClick={() => void forkApp(true)}>
+            <button type="button" disabled={forking || (!!app.branchLinked && !cursor.leaf)} onClick={() => void forkApp(true)}>
               {forking ? 'Forking…' : 'Fork with current save'}
             </button>
             <button type="button" className="quiet" disabled={forking} onClick={() => void forkApp(false)}>
@@ -944,39 +991,16 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
-            disabled={!app.branchLinked ? (!boundChat || !boundChat.leaf) : !effectiveChat?.leaf}
-            title={
-              !app.branchLinked && !boundChat
-                ? 'Open or bind an app chat before linking saves to a branch'
-                : !effectiveChat?.leaf
-                  ? 'Send a message first to link saves to a branch'
-                  : undefined
-            }
-            onClick={async () => {
-              const targetChat = !app.branchLinked ? boundChat : effectiveChat;
-              if (!targetChat?.leaf) return;
-              const effect = app.branchLinked
-                ? 'Use the save from “' + targetChat.title + '” as the room save? Turning branch saves back on will replace previous branch saves.'
-                : 'Start branch saves from the current room save? This replaces any earlier branch saves for this app.';
-              if (!confirm(effect)) return;
+            onClick={() => {
               setMenuOpen(false);
-              try {
-                await api('vaultSetBranchLinked', {
-                  room: app.room,
-                  appId: app.id,
-                  branchLinked: !app.branchLinked,
-                  chat: targetChat.id,
-                  leaf: targetChat.leaf || undefined,
-                });
-                await sync();
-              } catch (e) {
-                report(e instanceof Error ? e.message : 'Could not update branch-linked saves.');
-              }
+              setWorldErr('');
+              setWorldOpen(true);
+              if (!app.shared && (!app.branchLinked || app.worldSaveId)) void loadWorldSaves();
             }}
           >
-            <Icon name="GitBranch" size={14} />
-            <span>Branch-linked saves</span>
-            <small>{app.branchLinked ? 'On' : 'Off'}</small>
+            <Icon name={app.branchLinked ? 'GitBranch' : 'Layers'} size={14} />
+            <span>Save progress</span>
+            <small>{saveMode}</small>
           </button>
           {!app.shared && otherRooms.length > 0 && !shareOpen && (
             <button
@@ -1029,8 +1053,9 @@ function ChatBar({
                     setSharingApp(true);
                     report('');
                     try {
+                      if (shareCopyState) await flushSelections(effectiveChat.id);
                       await api('vaultShareApp', {
-                        appId: app.id,
+                        ...copySource,
                         targetRoom: shareTarget,
                         fromRoom: app.room,
                         copyState: shareCopyState,
@@ -1101,6 +1126,7 @@ function ChatBar({
               </div>
             </div>
           )}
+          {message && !shareOpen && !confirmUnshare && <small role="alert">{message}</small>}
           <hr className="vaultMenuDivider" />
           {!paused && port && (
             <>
@@ -1130,7 +1156,7 @@ function ChatBar({
                 }}
               >
                 <Icon name="MessageCircle" size={14} />
-                <span>App chat</span>
+                <span>Share a reply</span>
                 {active && <small>Live</small>}
               </button>
               {active && (
@@ -1232,20 +1258,6 @@ function ChatBar({
             type="button"
             role="menuitem"
             className="vaultMenuItem"
-            onClick={() => {
-              setMenuOpen(false);
-              setWorldOpen(true);
-              void loadWorldSaves();
-            }}
-          >
-            <Icon name="Layers" size={14} />
-            <span>Shared save</span>
-            <small>{app.worldSaveName ? 'Shared · ' + app.worldSaveName : 'Private'}</small>
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="vaultMenuItem"
             disabled={forking}
             onClick={() => {
               setMenuOpen(false);
@@ -1318,10 +1330,10 @@ function ChatBar({
                 disabled={bindingChat || pending}
                 value={boundChat?.id || ''}
                 onChange={(e) => {
-                  if (e.target.value) void bindAppChat({ chat: e.target.value });
+                  void bindAppChat(e.target.value ? { chat: e.target.value } : {});
                 }}
               >
-                {!boundChat && <option value="">New blank chat on first send</option>}
+                <option value="">{boundChat ? 'Unlink from this chat' : 'New blank chat on first send'}</option>
                 {roomChats.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.title}

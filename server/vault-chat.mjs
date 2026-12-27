@@ -116,7 +116,9 @@ export function viewerBridge(version) {
             if(typeof json==='string' && new TextEncoder().encode(json).length<=2048)resume=json;
           } catch {}
         }
-        port1.postMessage({type:'propose',text,userInitiated,...(resume && {resume})});
+        // Finish synchronous save/expose calls from the same gesture before
+        // asking Bloom to start a new conversation for this app.
+        queueMicrotask(()=>port1.postMessage({type:'propose',text,userInitiated,...(resume && {resume})}));
       }
     };
     window.bloom.proposeTask=text=>{

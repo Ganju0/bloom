@@ -179,3 +179,6 @@
     & > [role=alert] { max-height: 3lh; overflow-y: auto; }
   }
 }
+.piModelField { container: pi / inline-size; width: 100%; }
+.piModelField .piTarget { display: grid; margin-top: 6px; max-height: none; }
+.piModelField .piModel { width: 100%; min-height: 44px; }

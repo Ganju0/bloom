@@ -18,7 +18,9 @@ export function modelProfiles({ one, connections, modelCatalog }) {
     const engine = modelProvider({ ...conn, engines: catalog.engines }, selection.model);
     const legacy = selection.provider == null && (engine === 'custom' || engine === 'compatible');
     ensure(
-      legacy || selection.provider === engine,
+      // A saved coding destination has no browser-shaped wire settings.
+      // Translate the preset here using the current (possibly just probed) engine.
+      mode === 'coding' || legacy || selection.provider === engine,
       'The API provider changed. Review the model settings before sending.',
     );
     const limits = JSON.parse(conn.limits || '{}');

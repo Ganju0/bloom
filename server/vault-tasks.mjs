@@ -40,7 +40,7 @@ export function vaultTasks({ one, all, run, transaction, viewer, modelQueue, res
   // output or the connection profile on the state feed.
   function launchers() {
     return all(`SELECT a.id,av.room AS room,a.room AS homeRoom,a.title,a.version,a.source_turn AS sourceTurn,
-      COALESCE(av.chat_id, CASE WHEN av.room = a.room THEN a.chat_id ELSE NULL END) AS chatId,a.branch_linked AS branchLinked,a.html,
+      COALESCE(av.chat_id, CASE WHEN av.room = a.room THEN a.chat_id ELSE NULL END) AS chatId,(a.branch_linked AND a.room=av.room) AS branchLinked,a.html,
       a.world_save_id AS worldSaveId,w.name AS worldSaveName,w.revision AS worldSaveRevision,a.forked_from AS forkedFrom,
       t.id AS taskId,t.status,t.label,t.created,t.finished,t.input_tokens AS inputTokens,
       t.output_tokens AS outputTokens,t.result IS NOT NULL AS available

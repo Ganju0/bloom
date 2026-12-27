@@ -80,9 +80,15 @@ export async function checkBranches(p, core, shot, waitForPage) {
   const results = dialog.locator('.replyList');
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
-  await counter.waitFor();
+  const toStudio = async () => {
+    await tap('Chat layout');
+    await p.locator('.bPresentation').getByRole('button',{name:'Studio',exact:true}).tap();
+  };
+  await p.locator('.replyPager').getByText('96 / 221').waitFor();
   assert.equal(await p.locator('.alternates, .alternatesBottom, .altFoot').count(), 0);
-  assert.equal(await p.locator('.stream > article').last().locator('.replyCompare').count(), 1);
+  assert.equal(await p.locator('.stream > article').last().locator('.replyCompare').count(), 0);
+  await toStudio();
+  await counter.waitFor();
   await draft.fill('Keep the lantern lit');
   await counter.tap();
   await shot('alternatives-390');
@@ -224,6 +230,8 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await results.getByRole('button', { name: 'Use reply' }).tap();
   const last = p.locator('.stream article').last();
   await last.getByText('Variation 217', { exact: true }).waitFor();
+  await tap('Chat layout');
+  await p.locator('.bPresentation').getByRole('button',{name:'Chat',exact:true}).tap();
   assert.equal(await draft.inputValue(), '');
   await p.reload();
   await last.getByText('Variation 217', { exact: true }).waitFor();
@@ -242,9 +250,10 @@ export async function checkBranches(p, core, shot, waitForPage) {
   assert.ok(
     await arrows.evaluateAll(
       (buttons) =>
-        buttons.length === 3 && buttons.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44),
+        buttons.length === 4 && buttons.every((b) => b.offsetWidth >= 44 && b.offsetHeight >= 44),
     ),
   );
+  await toStudio();
   for (const width of [1280, 1920]) {
     await p.setViewportSize({ width, height: 850 });
     await counter.click();

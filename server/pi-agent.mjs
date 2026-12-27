@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { createPiCanvases, piCanvasSchema } from './pi-canvases.mjs';
 import { createPiWorkspace, piWorkspaceSchema } from './pi-workspace.mjs';
 import { awaitBase } from './swap-queue.mjs';
+import { fallbackContext } from './prompt.mjs';
+import { THINKING_LEVELS } from './providers.mjs';
 import { bundleUrls, changedBundleFiles, extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
 import {
@@ -277,7 +279,7 @@ function parseProposalFiles(filesJson) {
   }
 }
 
-function samplerValues(tuning) {
+function samplerValues(tuning, efforts = ['low', 'medium', 'high']) {
   const values = {};
   for (const [key, value] of Object.entries(tuning || {})) {
     if (typeof value === 'number' || (typeof value === 'string' && value.trim() && Number.isFinite(Number(value)))) {
@@ -287,7 +289,7 @@ function samplerValues(tuning) {
   if (['on', 'off'].includes(tuning?.thinking)) {
     values.chat_template_kwargs = { enable_thinking: tuning.thinking === 'on' };
   }
-  if (['low', 'medium', 'high'].includes(tuning?.reasoning_effort)) {
+  if (efforts.includes(tuning?.reasoning_effort)) {
     values.reasoning_effort = tuning.reasoning_effort;
   }
   return values;
@@ -349,6 +351,61 @@ export function createPiAgent({
       !isCanvasPaused(),
       'Web apps and Canvas are paused in Settings → Apps & Jobs. Resume them before creating or editing web apps.',
     );
+  }
+
+  const chooseCodingModel = 'Coding model unavailable. Choose another model in Settings → AI Access.';
+
+  // Persist the exact destination. A deleted preset or a connection redirected
+  // to another service must never cause source to be sent somewhere else.
+  function resolveCodingModel(selection) {
+    const { connection, model, url, preset } = selection;
+    check(typeof connection === 'string' && typeof model === 'string' && typeof url === 'string' &&
+      (preset === undefined || (typeof preset === 'string' && preset)), chooseCodingModel);
+    const custom = preset && one('SELECT * FROM custom_models WHERE id=?', preset);
+    check(!preset || (custom && custom.connection === connection && custom.model === model), chooseCodingModel);
+    const tuning = custom ? JSON.parse(custom.tuning) : {};
+    const params = samplerValues(tuning, THINKING_LEVELS);
+    // Keep explicit provider routing, while leaving the preset's roleplay
+    // instructions, templates and output grammar out of the coding request.
+    if (Array.isArray(tuning.route_order)) params.route_order = tuning.route_order;
+    for (const key of ['allow_fallbacks', 'cache_prompt']) {
+      if (['on', 'off', true, false].includes(tuning[key]))
+        params[key] = tuning[key] === 'on' || tuning[key] === true;
+    }
+    const reserve = tuning.autoReply || !Number.isSafeInteger(params.max_tokens) ? 0 : params.max_tokens;
+    let resolved;
+    try {
+      resolved = resolveModel({ connection, model, preset, params, reserve }, 'coding');
+    } catch {
+      throw Error(chooseCodingModel);
+    }
+    const { conn, profile, supported, engine } = resolved;
+    check(conn.url === url, chooseCodingModel);
+    check(!supported || supported.includes('tools'), 'Choose a coding model with tool support in Settings → AI Access.');
+    const limits = JSON.parse(conn.limits || '{}');
+    const reported = Object.hasOwn(limits, model) ? limits[model] : undefined;
+    const manual = tuning.autoContext === false && Number.isSafeInteger(params.context) && params.context > 0;
+    profile.context = manual ? Math.min(params.context, reported || Infinity) : reported || fallbackContext;
+    if (!custom && engine !== 'openai') profile.params.temperature = 0.2;
+    return { ...resolved, label: (custom?.name || model) + ' · ' + conn.name, updated: custom?.updated };
+  }
+
+  function setCodingModel({ room, selection, expected }) {
+    check(typeof room === 'string', 'Choose a character.');
+    const options = one('SELECT pi_webapps, pi_model FROM room_tool_options WHERE room=?', room);
+    check(options?.pi_webapps, 'Enable Web Apps for this character first.');
+    check((options.pi_model ?? 'null') === JSON.stringify(expected),
+      'The coding model changed on another device. Reopen Settings.');
+    let saved = null;
+    if (selection !== null) {
+      check(selection && typeof selection === 'object', chooseCodingModel);
+      const { connection, model, url, preset } = selection;
+      resolveCodingModel(selection);
+      saved = JSON.stringify({ connection, model, url, preset });
+    }
+    run('UPDATE room_tool_options SET pi_model=? WHERE room=?', saved, room);
+    changed('', 'sync');
+    return {};
   }
 
   function roomCardName(cardJson) {
@@ -950,6 +1007,7 @@ export function createPiAgent({
           execute: async (_id, params = {}) => {
             signal.throwIfAborted();
             const res = await readHostFile({
+              signal,
               path: params.path,
               offset: params.offset,
               limit: params.limit,
@@ -979,6 +1037,7 @@ export function createPiAgent({
           execute: async (_id, params = {}) => {
             signal.throwIfAborted();
             const res = await writeHostFile({
+              signal,
               path: params.path,
               content: params.content,
               cwd: activeCwd,
@@ -1021,6 +1080,7 @@ export function createPiAgent({
           execute: async (_id, params = {}) => {
             signal.throwIfAborted();
             const res = await editHostFile({
+              signal,
               path: params.path,
               oldText: params.oldText,
               newText: params.newText,
@@ -1909,7 +1969,7 @@ export function createPiAgent({
   }
 
   /**
-   * Executes a character-delegated Web App build/edit task inside the caller's active inference slot.
+   * Executes a character-delegated Web App build/edit in the chat slot or a chosen model's slot.
    * By default (`directSave = true` per owner decision for simple On/Off character permissions), saves
    * the created or updated Web App directly with full version rollback history.
    */
@@ -1924,6 +1984,8 @@ export function createPiAgent({
     title = '',
     goal = '',
     directSave = true,
+    codingModel = null,
+    yieldChatSlot,
     conn,
     baseProfile,
     signal,
@@ -1948,10 +2010,12 @@ export function createPiAgent({
       targetInput = { room, mode: 'create', title: String(title || '').trim().slice(0, 80) || 'Web App' };
     }
     const target = validateTarget(targetInput);
+    const selection = codingModel && JSON.parse(codingModel);
+    const coding = selection && resolveCodingModel(selection);
     const session = findOrCreateRoomSession(roomName);
     const now = Date.now();
     const jobId = randomUUID();
-    const label = `${baseProfile.model} · ${conn.name}`;
+    const label = coding?.label ?? `${baseProfile.model} · ${conn.name}`;
     const userEntryText = `[Delegated by ${actorName || 'Character'}] ${mode === 'create' ? `Create "${target.title}"` : `Update "${target.title}" (v${target.version})`}: ${cleanGoal}`;
 
     transaction(() => {
@@ -1966,9 +2030,10 @@ export function createPiAgent({
       run('UPDATE pi_sessions SET updated_at=? WHERE id=?', now, session.id);
       run(
         `INSERT INTO pi_jobs(id,session_id,status,model_label,target_room,target_app_id,target_version,error,chars,created_at)
-         VALUES(?,?,'running',?,?,?,?,'',0,?)`,
+         VALUES(?,?,?,?,?,?,?,'',0,?)`,
         jobId,
         session.id,
+        coding ? 'queued' : 'running',
         label,
         room,
         target.kind === 'edit' ? target.id : null,
@@ -1983,6 +2048,7 @@ export function createPiAgent({
         ? { kind: 'create', mode: 'create', room, title: target.title }
         : { kind: 'edit', room, appId: target.id, version: target.version };
 
+    const controller = new AbortController();
     const { tools, getProposalId, hasDraft, finishDraft } = buildWorkspaceTools({
       deferSave: directSave,
       sessionId: session.id,
@@ -1992,41 +2058,72 @@ export function createPiAgent({
       preferredRoom: room,
       directSave,
       strictTargetOnly: true,
-      signal,
+      signal: controller.signal,
       sourceChat: chatId || null,
       sourceTurn: turnId || null,
     });
 
-    const codingParams = { ...(baseProfile.params || {}) };
-    if (Object.hasOwn(codingParams, 'temperature') || !Object.keys(codingParams).length) {
-      codingParams.temperature = 0.2;
+    let codingProfile = coding?.profile;
+    if (!coding) {
+      const params = { ...(baseProfile.params || {}) };
+      if (Object.hasOwn(params, 'temperature') || !Object.keys(params).length) params.temperature = 0.2;
+      codingProfile = { ...baseProfile, params };
     }
-    const codingProfile = {
-      ...baseProfile,
-      params: codingParams,
-    };
 
     const promptForPi =
       target.kind === 'create'
         ? `Create a complete, polished, mobile- and desktop-friendly Web App titled "${target.title}" for this goal:\n${cleanGoal}\n\nYou can write single-file HTML via webapp_propose_create, or create modular files (e.g. styles.css, app.js, index.html) with webapp_write_file and finalize with webapp_propose_create.`
         : `Update the Web App "${target.title}" (v${target.version}) for this goal:\n${cleanGoal}\n\nStart with webapp_map (or vault_inspect_app) to understand the current structure, prefer webapp_patch_file for surgical edits, and finalize with vault_propose_edit.`;
 
-    const controller = new AbortController();
     const forwardAbort = () => controller.abort(signal?.reason);
     signal?.addEventListener('abort', forwardAbort, { once: true });
     if (signal?.aborted) controller.abort(signal.reason);
     const runEntry = { jobId, controller, target: targetSpec, done: Promise.resolve() };
     activeRuns.set(session.id, runEntry);
 
+    function recheckCoding() {
+      controller.signal.throwIfAborted();
+      validateTarget(targetSpec);
+      const options = one('SELECT pi_webapps, pi_model FROM room_tool_options WHERE room=?', room);
+      check(options?.pi_webapps && options.pi_model === codingModel, 'Web App access or coding model changed. Try again.');
+      checkConnection(coding.conn, selection.model);
+      const current = resolveCodingModel(selection);
+      check(current.updated === coding.updated && current.conn.router === coding.conn.router,
+        'Coding model settings changed. Try again.');
+      return current.profile;
+    }
+
+    let slot;
     try {
+      controller.signal.throwIfAborted();
+      if (coding) {
+        const { signal: child } = controller;
+        if (yieldChatSlot(coding.conn)) {
+          slot = modelQueue.acquire([{ resolved: coding }], child, modelQueue.ticket(), coding.conn.router !== 'llama-swap');
+          if (slot.ready) await slot.ready;
+        }
+        codingProfile = recheckCoding();
+        if (coding.conn.router === 'llama-swap') {
+          await awaitBase(fetcher, coding.conn, selection.model, child).catch(() => {
+            child.throwIfAborted();
+            throw Error('Could not load the coding model. Check llama-swap.');
+          });
+          child.throwIfAborted();
+          await probe(coding.conn.id, selection.model);
+          codingProfile = recheckCoding();
+        }
+        run("UPDATE pi_jobs SET status='running' WHERE id=?", jobId);
+        changed(chatId || '');
+      }
       const result = await runPiAgentTurn({
         systemPrompt: 'You are the delegated developer for one Bloom Web App. Use only its supplied app tools. Writes are staged. Finish after submitting the completed app once. Bloom saves the whole draft when you finish. '+webAppGuide,
         history: [],
         prompt: promptForPi,
         tools,
         fetcher,
-        conn,
+        conn: coding?.conn ?? conn,
         profile: codingProfile,
+        checkCodingModel: coding ? recheckCoding : undefined,
         signal: controller.signal,
         maxToolRounds: 8,
         onText: (_chunk, full) => {
@@ -2053,6 +2150,7 @@ export function createPiAgent({
       }
 
       controller.signal.throwIfAborted();
+      if (coding) recheckCoding();
       finishDraft();
       const doneAt = Date.now();
       const propId = getProposalId();
@@ -2113,6 +2211,7 @@ export function createPiAgent({
       if (signal?.aborted) signal.throwIfAborted();
       throw err;
     } finally {
+      if (slot?.entry) slot.release();
       signal?.removeEventListener('abort', forwardAbort);
       activeRuns.delete(session.id);
     }
@@ -2151,7 +2250,7 @@ export function createPiAgent({
       run('UPDATE pi_sessions SET updated_at=? WHERE id=?', now, session.id);
       run(
         `INSERT INTO pi_jobs(id,session_id,status,model_label,target_room,target_app_id,target_version,error,chars,created_at)
-         VALUES(?,?,'running',?,NULL,NULL,NULL,'',0,?)`,
+         VALUES(?,?,'running',?,?,NULL,NULL,'',0,?)`,
         jobId,
         session.id,
         label,
@@ -2600,6 +2699,7 @@ export function createPiAgent({
     createSession,
     deleteSession,
     send,
+    setCodingModel,
     runDelegated,
     draftEdit,
     runTask,

@@ -1,6 +1,15 @@
 import { extractCanvasHtml } from './canvas-html.mjs';
 import { appActionBridge } from './app-action-bridge.mjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+
+// An optimistic check on the exact private save loaded by an app frame.
+// Reopening a frame or replaying an identical startup save does not create a new revision.
+export function vaultSaveRevision(app, chat, leaf, state = app.state) {
+  const branch = app.branch_linked ? [chat,leaf] : [];
+  return createHash('sha256').update(JSON.stringify([
+    app.id, app.room, app.version, app.world_save_id, ...branch, state ?? null,
+  ])).digest('base64url');
+}
 
 export const canvasSchema = `
 CREATE TABLE IF NOT EXISTS canvas_results (
@@ -637,7 +646,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
   // An app's code can be shared across rooms. Its published selection never
   // travels with that code, with a world save, or into another bound chat.
   function vaultSelectionScope({id,room,version},chatId,leafId) {
-    const row = one(`SELECT a.branch_linked, a.world_save_id,
+    const row = one(`SELECT (a.branch_linked AND av.room=a.room) AS branch_linked, a.world_save_id,
         coalesce(av.chat_id,CASE WHEN a.room=av.room THEN a.chat_id END) AS bound
       FROM vault_apps a JOIN vault_app_availability av ON av.app_id=a.id
       WHERE a.id=? AND a.version=? AND av.room=? AND av.enabled=1 AND a.deleted_at IS NULL
@@ -690,6 +699,10 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     if (!write) return {exposed:previous};
     const encoded=selectionChange(p,previous);
     if (encoded===undefined) return {changed:false};
+    writeVaultSelection(scope, encoded, previous);
+    return {changed:true};
+  }
+  function writeVaultSelection(scope, encoded, previous = readVaultSelection(scope)) {
     const key=[scope.id,scope.room,scope.version,scope.world,scope.chat];
     // Editing an ancestor must preserve its existing continuations.
     if (scope.leaf) run(`INSERT OR IGNORE INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
@@ -697,7 +710,6 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       ...key,previous===null ? null : JSON.stringify(previous),scope.chat,scope.leaf);
     run(`INSERT OR REPLACE INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
       VALUES(?,?,?,?,?,?,?)`,...key,scope.leaf,encoded);
-    return {changed:true};
   }
 
   function readRoomState(appId, roomId) {
@@ -738,7 +750,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       version: row.version,
       bytes: Buffer.byteLength(row.html || ''),
       hasState: ws ? ws.state != null : roomState != null,
-      branchLinked: Boolean(row.branch_linked),
+      branchLinked: room === row.room && Boolean(row.branch_linked),
       worldSaveId: ws ? ws.id : undefined,
       worldSaveName: ws ? ws.name : undefined,
       worldSaveRevision: ws ? ws.revision : undefined,
@@ -866,10 +878,21 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       state = ws.state;
       extra = { world_save_name: ws.name, world_save_revision: ws.revision };
     }
-    return { ...app, room: targetRoom, homeRoom: app.room, state, ...extra };
+    // Sharing code keeps the other room's private save independent of the home story.
+    return { ...app, room: targetRoom, homeRoom: app.room,
+      branch_linked: targetRoom === app.room ? app.branch_linked : 0, state, ...extra };
   }
 
-  function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null, overwriteState = false } = {}) {
+  function currentCopyState(src,chat,leaf) {
+    check(src, 'Saved app not found in this room.');
+    if (!src.branch_linked) return src.state;
+    check(chat && leaf && vaultSelectionScope(src,chat,leaf) &&
+      one('SELECT 1 FROM chats WHERE id=? AND leaf=?',chat,leaf),
+      'The branch changed. Reopen the app before copying it.');
+    return readBranchState(src.id,chat,leaf,src.room);
+  }
+
+  function shareVaultApp(appId, targetRoomId, { copyState = false, fromRoom = null, overwriteState = false, chat = null, leaf = null } = {}) {
     const app = one('SELECT * FROM vault_apps WHERE id=? AND deleted_at IS NULL', appId);
     check(app, 'Saved app not found.');
     check(targetRoomId && targetRoomId !== app.room, 'App is already in its home room.');
@@ -893,9 +916,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       now,
     );
     if (copyState && (!hadSave || overwriteState)) {
-      const sourceState = app.world_save_id
-        ? (one('SELECT state FROM vault_world_saves WHERE id=?', app.world_save_id)?.state ?? null)
-        : readRoomState(app.id, sourceRoom);
+      const sourceState = currentCopyState(getVaultApp(appId,sourceRoom),chat,leaf);
       if (sourceState != null) {
         run(
           `INSERT INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
@@ -1007,7 +1028,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     check(isAvailableInRoom(appId, roomId), 'Saved app not found in this room.');
     const app = one('SELECT id, room, version, branch_linked, deleted_at, world_save_id FROM vault_apps WHERE id=?', appId);
     check(app && !app.deleted_at, 'Saved app not found in this room.');
-    check(!app.branch_linked, 'Branch-linked app saves require an active chat branch.');
+    check(!app.branch_linked || app.room !== roomId, 'Branch-linked app saves require an active chat branch.');
     check(version === undefined || version === app.version, 'App changed. Reopen it before saving.');
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'App save too large.');
@@ -1063,24 +1084,32 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     if (!app.branch_linked || !chatId || !leafId) return baseState;
     const chatRow = one('SELECT id, room FROM chats WHERE id=? AND id NOT IN (SELECT chat FROM chat_trash)', chatId);
     if (!chatRow || chatRow.room !== app.room) return baseState;
+    // Stop at the first explicit save (including a cleared save). Avoid
+    // concatenating the whole path on every step of a long conversation.
     const hit = one(
-      `WITH RECURSIVE path(id, depth, trail) AS (
-         SELECT id, 0, '/' || id || '/' FROM turns WHERE id = ? AND chat = ?
-         UNION ALL
-         SELECT t.parent, p.depth + 1, p.trail || t.parent || '/'
-         FROM turns t JOIN path p ON t.id = p.id
-         WHERE t.chat = ? AND t.parent IS NOT NULL AND instr(p.trail, '/' || t.parent || '/') = 0
-       )
-       SELECT s.state FROM path p
-       JOIN vault_app_branch_saves s ON s.turn = p.id AND s.chat = ? AND s.app_id = ?
-       ORDER BY p.depth ASC LIMIT 1`,
-      leafId,
-      chatId,
-      chatId,
-      chatId,
-      app.id,
+      `WITH RECURSIVE path(id,parent,found,state) AS (
+         SELECT t.id,t.parent,s.turn,s.state FROM turns t
+         LEFT JOIN vault_app_branch_saves s ON s.turn=t.id AND s.app_id=?
+         WHERE t.id=? AND t.chat=?
+         UNION
+         SELECT t.id,t.parent,s.turn,s.state FROM turns t JOIN path p ON t.id=p.parent
+         LEFT JOIN vault_app_branch_saves s ON s.turn=t.id AND s.app_id=?
+         WHERE p.found IS NULL AND t.chat=?
+       ) SELECT state FROM path WHERE found IS NOT NULL LIMIT 1`,
+      app.id, leafId, chatId, app.id, chatId,
     );
     return hit ? hit.state : baseState;
+  }
+
+  function writeBranchState(appId, chatId, leafId, encoded, previous) {
+    const now = Date.now();
+    // A past turn may already have several continuations. Preserve what
+    // each one inherited before replacing its parent, even an empty save.
+    run(`INSERT OR IGNORE INTO vault_app_branch_saves(app_id,chat,turn,state,updated_at)
+      SELECT ?,?,id,?,? FROM turns WHERE chat=? AND parent=?`,
+      appId, chatId, previous, now, chatId, leafId);
+    run(`INSERT OR REPLACE INTO vault_app_branch_saves(app_id,chat,turn,state,updated_at)
+      VALUES(?,?,?,?,?)`,appId,chatId,leafId,encoded,now);
   }
 
   function saveVaultBranchState(roomId, appId, chatId, leafId, stateObj, version) {
@@ -1093,14 +1122,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     getTurn(chatId, leafId);
     const encoded = stateObj == null ? null : JSON.stringify(stateObj);
     if (encoded != null) check(Buffer.byteLength(encoded) < MAX_VAULT_STATE_BYTES, 'App save too large.');
-    run(
-      'INSERT OR REPLACE INTO vault_app_branch_saves (app_id, chat, turn, state, updated_at) VALUES (?, ?, ?, ?, ?)',
-      app.id,
-      chatId,
-      leafId,
-      encoded,
-      Date.now(),
-    );
+    const previous = readBranchState(app.id,chatId,leafId,roomId);
+    if (encoded !== previous) writeBranchState(app.id,chatId,leafId,encoded,previous);
     return { saved: true, branchLinked: true };
   }
 
@@ -1117,19 +1140,23 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       getTurn(seedChatId, seedLeafId);
     }
     if (nextFlag === 1 && !app.branch_linked) {
-      run('DELETE FROM vault_app_branch_saves WHERE app_id=?', app.id);
+      check(!app.world_save_id, 'Unlink the shared world save before using branch saves.');
       const currentState = readRoomState(app.id, roomId);
-      if (seedChatId && seedLeafId && currentState != null) {
-        run(
-          'INSERT OR REPLACE INTO vault_app_branch_saves (app_id, chat, turn, state, updated_at) VALUES (?, ?, ?, ?, ?)',
-          app.id,
-          seedChatId,
-          seedLeafId,
-          currentState,
-          now,
-        );
+      if (seedChatId && seedLeafId) {
+        run('UPDATE vault_apps SET branch_linked=1 WHERE id=?',app.id);
+        const previous = readBranchState(app.id,seedChatId,seedLeafId,roomId);
+        writeBranchState(app.id,seedChatId,seedLeafId,currentState,previous);
+        // A room selection is not an opt-in for this path. Clear only this
+        // turn's old disclosure, preserving already played continuations.
+        const scope=vaultSelectionScope({id:app.id,room:roomId,version:app.version},seedChatId,seedLeafId);
+        if (scope && readVaultSelection(scope)!==null) writeVaultSelection(scope,null);
       }
     } else if (nextFlag === 0 && app.branch_linked && seedChatId && seedLeafId) {
+      // Freeze each existing tree's fallback before changing the shared
+      // baseline. Subsequent room saves must not rewrite an earlier route.
+      run(`INSERT OR IGNORE INTO vault_app_branch_saves(app_id,chat,turn,state,updated_at)
+        SELECT ?,t.chat,t.id,?,? FROM turns t JOIN chats c ON c.id=t.chat
+        WHERE c.room=? AND t.parent IS NULL`,app.id,readRoomState(app.id,roomId),now,roomId);
       const resolved = readBranchState(app.id, seedChatId, seedLeafId);
       run(
         `INSERT INTO vault_app_saves(id,app_id,room,chat_id,label,state,updated_at)
@@ -1142,6 +1169,8 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
         now,
       );
       run('UPDATE vault_apps SET state=?, updated_at=? WHERE id=?', resolved, now, app.id);
+      // Never surface an old room choice, or publish private branch data to the room.
+      run("DELETE FROM vault_app_selections WHERE app_id=? AND room=? AND leaf IS NULL AND world=''",app.id,roomId);
     }
     run('UPDATE vault_apps SET branch_linked=?, updated_at=? WHERE id=?', nextFlag, now, app.id);
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
@@ -1268,6 +1297,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
       run('UPDATE vault_apps SET world_save_id=NULL, updated_at=? WHERE id=?', Date.now(), app.id);
       return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
     }
+    check(!app.branch_linked, 'Turn off branch saves before linking a shared world save.');
     const ws = one('SELECT id FROM vault_world_saves WHERE id=?', worldSaveId);
     check(ws, 'Shared world save not found.');
     const member = one(
@@ -1280,7 +1310,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     return formatVaultApp(one('SELECT * FROM vault_apps WHERE id=?', app.id));
   }
 
-  function forkVaultApp(roomId, appId, { targetRoomId = undefined, title = undefined, copyState = false } = {}) {
+  function forkVaultApp(roomId, appId, { targetRoomId = undefined, title = undefined, copyState = false, chat = null, leaf = null } = {}) {
     const src = getVaultApp(appId, roomId);
     check(src && !src.deleted_at, 'Saved app not found in this room.');
     const destRoom = targetRoomId || roomId;
@@ -1288,7 +1318,7 @@ export function canvasResults({ one, all, run, onPath, getTurn, tree, checkBranc
     const forkTitle = String(title || '').trim().slice(0, 80) || fallbackTitle;
     const newId = randomUUID();
     const now = Date.now();
-    const initialState = copyState && src.state != null ? src.state : null;
+    const initialState = copyState ? currentCopyState(src,chat,leaf) : null;
     run(
       `INSERT INTO vault_apps(id,room,title,description,html,version,state,source_chat,source_turn,created_at,updated_at,world_save_id,forked_from)
        VALUES(?,?,?,?,?,1,?,?,?,?,?,NULL,?)`,
@@ -1623,7 +1653,9 @@ export function canvasBridge(state, lastResult, exposed = null) {
       if((value!==null && (!value || typeof value!=='object' || Array.isArray(value))) ||
           new TextEncoder().encode(encoded).length>4096) throw Error('Expose an object of up to 4 KB, or null.');
       this.exposed=JSON.parse(encoded);
-      parent.postMessage({type:'bloom:expose',value:this.exposed},'*');
+      // A click may call expose before save. Queue its published snapshot
+      // after synchronous saves so the parent can withhold it on conflict.
+      queueMicrotask(()=>parent.postMessage({type:'bloom:expose',value:JSON.parse(encoded)},'*'));
     },` : ''}
     result(id,value){parent.postMessage({type:'bloom:result',id,value},'*')}
   });

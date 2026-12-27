@@ -65,7 +65,7 @@ Traced through `src/menus.tsx`, `notes-access.tsx`, `apps-manager.tsx`, `theme.t
 
 | Controls | Storage, scope and overlap |
 | --- | --- |
-| Pi Agent & shell, Unlimited tool calls, AI Horde | `room_tool_options` per room. Horde grant tied to provider base URL. Standalone Pi's `piDirectSave` and session drafts `piDrafts` are separate device choices. |
+| Web Apps and its coding model, Pi Agent & shell, Unlimited tool calls, AI Horde | `room_tool_options` per room. Horde grant tied to provider base URL. Standalone Pi's `piDirectSave` and session drafts `piDrafts` are separate device choices. |
 | Shared Files, Room notes | `file_grants`, `app_grants` for notes. UI writes room-wide grants or clears them. Legacy chat selections can affect effective status. Files span rooms, notes belong to one room. |
 | Memory, Character card editing, ComfyUI and Ask before running | Room `room_profiles`, `app_grants` for character, `comfy_grants`. Profile and Memory in the card editor also edit card access and memory respectively. Studio provider setup (`comfy_config`, `sm_config`, `horde_config`) is installation-wide. |
 | Live views, Desktop styling, installed tool Pause | Same installation-wide `installed_apps.paused` via `appPause`. Individual branch views and scoped appearance data are separate. Register and remove affect the tool registry. |

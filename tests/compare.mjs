@@ -76,23 +76,24 @@ export async function checkCompare(p, core, story, requests, shot) {
 
   const group = p.locator('.comparison').first();
   const active = group.locator('.testSlide:not([inert])');
-  await replies.waitFor();
+  const pair = p.locator('.studioRound').first();
+  await pair.getByText('Creative',{exact:true}).waitFor();
   assert.equal(requests.length, 1, 'Staging a comparison model must not send a request yet');
-  await tap('Start',replies);
-  await replies.getByText(/river had swallowed/).waitFor();
+  await tap('Start',pair);
+  await pair.getByText(/river had swallowed/).waitFor();
   assert.equal(requests.length, 2);
   assert.equal(requests[1].temperature, 0.9);
-  assert.equal(await replies.locator('[data-reply]').count(), 2);
+  assert.equal(await pair.locator('[data-reply]').count(), 2);
   assert.equal(original(), firstReply);
 
   for (const width of [320, 360, 768, 1280, 1920, 390]) {
     await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
     await shot('answers-' + width);
-    assert.ok(await replies.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+    assert.ok(await pair.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
 
   // Inspect prompt & settings of the focused lane.
-  await tap('Model tools',replies);
+  await tap('Model tools',pair);
   await tap('Prompt & settings', group);
   await dialog.getByText('Generation settings').tap();
   await dialog.getByText(/"temperature": 0.9/).waitFor();
@@ -107,9 +108,18 @@ export async function checkCompare(p, core, story, requests, shot) {
   await dialog.getByLabel('Author’s note').fill('Mention brass compass.');
   await tap('Add to comparison', dialog);
   assert.equal(requests.length, 2);
-  await tap('Start',replies);
-  await replies.getByText('Attempt 3').waitFor();
-  await tap('Model tools',replies);
+  await tap('Start',pair);
+  await pair.getByText('Attempt 3').waitFor();
+  const against = pair.getByLabel('Compare against');
+  await against.selectOption({index:0});
+  await pair.getByText(/river had swallowed/).waitFor();
+  await tap('Model tools',pair);
+  await active.getByText(/river had swallowed/).waitFor();
+  await tap('Dismiss',replies);
+  await against.selectOption({index:1});
+  await pair.getByText('Attempt 3').waitFor();
+  assert.equal(original(), firstReply);
+  await tap('Model tools',pair);
   assert.equal(requests.length, 3);
   assert.equal(requests[2].temperature, 0.51);
   assert.match(requests[2].messages.map((m) => m.content).join('\n'), /Mention brass compass/);
@@ -133,6 +143,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   await p.locator('.bPreview').waitFor();
   await compose.fill('How deep?');
   await tap('Return to branch');
+  await p.locator('.bPreview').waitFor({state:'hidden'});
   await p.locator('.stream').getByText(/tiny lantern/).waitFor();
   assert.equal(original(), firstReply);
   assert.equal(await compose.inputValue(), 'Original draft');
@@ -159,13 +170,13 @@ export async function checkCompare(p, core, story, requests, shot) {
   await dialog.getByLabel('Model to compare').selectOption(preciseValue);
   await tap('Add to comparison', dialog);
   assert.equal(requests.length, 4);
-  await tap('Start',replies);
-  await replies.getByText('Attempt 5').waitFor();
+  await tap('Start',pair);
+  await pair.getByText('Attempt 5').waitFor();
   assert.equal(requests[4].temperature, 0.2);
   assert.equal(await compose.inputValue(), 'Unsaved draft');
   assert.equal(original(), descendant);
   await shot('extended');
-  const extra = replies.locator('[data-reply]', {hasText:'Attempt 5'});
+  const extra = pair.locator('[data-reply]', {hasText:'Attempt 5'});
   await tap('Preview reply', extra);
   await p.locator('.bPreview').waitFor();
   await compose.fill('A new way home.');
@@ -178,17 +189,32 @@ export async function checkCompare(p, core, story, requests, shot) {
   assert.equal(original(), descendant);
   assert.equal(await compose.inputValue(),'Unsaved draft');
 
-  // Regeneration streams into the picker while the original path stays visible.
-  await tap('Regenerate');
-  await replies.getByRole('button', { name:'Stop', exact:true }).waitFor();
+  // Regeneration in Studio streams beside the selected answer.
+  const lastPair = p.locator('.studioRound').last();
+  await tap('Regenerate',lastPair);
+  await p.locator('.stopCompose').waitFor();
   story.write('A second lantern breaks the surface.');
-  await replies.getByText(/second lantern/).waitFor();
-  assert.equal(await p.locator('.stream').getByText(/second lantern/).count(), 0);
-  await tap('Stop', replies);
-  await replies.getByRole('button', { name:'Stop', exact:true }).waitFor({state:'hidden'});
+  await lastPair.getByText(/second lantern/).waitFor();
+  assert.equal(await lastPair.getByText('Attempt 4').count(), 1);
+  await p.locator('.stopCompose').tap();
+  await p.locator('.stopCompose').waitFor({state:'hidden'});
   assert.equal(original(), descendant);
   assert.equal(await compose.inputValue(), 'Unsaved draft');
-  await tap('Dismiss', replies);
+  // Arrowing through an earlier turn is local. Going back to the original
+  // reply must return to the actual descendant and its unsent message.
+  await tap('Chat layout');
+  await tap('Chat',p.locator('.bPresentation'));
+  const earlier = p.locator('.replyPager').first();
+  await tap('Next reply',earlier);
+  await p.locator('.bPreview').waitFor();
+  assert.equal(original(), descendant);
+  assert.equal(await compose.inputValue(),'');
+  await tap('Previous reply',earlier);
+  await p.locator('.bPreview').waitFor({state:'hidden'});
+  await p.locator('.stream').getByText('Attempt 4').waitFor();
+  assert.equal(await compose.inputValue(),'Unsaved draft');
+  assert.equal(original(),descendant);
+  assert.equal(requests.length,7);
 
   // Comparison history remains accessible from Switch model.
   await openSwitch();
@@ -239,8 +265,31 @@ export async function checkRegens(p, core, requests, shot, story) {
   assert.equal(await p.locator('.comparison').count(), 0);
   assert.equal(core.thread(core.state().chats[0].id).chat.leaf, firstReply);
   const replies = p.locator('.replySheet');
-  assert.equal(await replies.locator('[data-reply]').count(),4);
+  assert.equal(await replies.count(),0);
+  assert.equal(await p.locator('.stream').getByText(/^Result \d+$/).count(),1);
+  const previous = p.getByRole('button',{name:'Previous reply',exact:true});
+  const next = p.getByRole('button',{name:'Next reply',exact:true});
+  await p.locator('.replyPager').getByText('4 / 4').waitFor();
+  assert.equal(await next.isDisabled(),true);
   await shot('ordinary');
+  await compose.fill('Draft at four');
+  await previous.tap();
+  await p.getByText('Result 3',{exact:true}).waitFor();
+  assert.equal(await compose.inputValue(),'');
+  await next.tap();
+  await p.getByText('Result 4',{exact:true}).waitFor();
+  await p.waitForFunction(()=>document.querySelector('.composer textarea')?.value==='Draft at four');
+  await tap('Return to branch');
+  await p.getByText('Result 1',{exact:true}).waitFor();
+  assert.equal(await previous.isDisabled(),true);
+  await next.press('ArrowRight');
+  await p.getByText('Result 2',{exact:true}).waitFor();
+  assert.ok(await next.evaluate(el=>document.activeElement===el));
+  await p.keyboard.press('ArrowLeft');
+  await p.getByText('Result 1',{exact:true}).waitFor();
+  assert.ok(await next.evaluate(el=>document.activeElement===el));
+  assert.equal(core.thread(core.state().chats[0].id).chat.leaf, firstReply);
+  assert.equal(requests.length,4);
 
   // Promote reply to comparison and test multi-regen across lanes.
   await p.reload();
@@ -256,8 +305,10 @@ export async function checkRegens(p, core, requests, shot, story) {
   await dialog.getByLabel('Model to compare').selectOption(regenCreative);
   await tap('Add to comparison', dialog);
   const group = p.locator('.comparison');
-  await tap('Start',replies);
-  await replies.getByText('Result 5').waitFor();
+  const pair = p.locator('.studioRound').last();
+  await tap('Start',pair);
+  await pair.getByText('Result 5').waitFor();
+  await tap('Compare 5 replies',pair);
   assert.equal(await replies.locator('[data-reply]').count(),5);
   await tap('Dismiss',replies);
   await compose.fill('A draft for later');
@@ -282,5 +333,35 @@ export async function checkRegens(p, core, requests, shot, story) {
   const target = await picked.getAttribute('data-reply');
   await tap('Use reply',picked);
   await p.locator('.stream').getByText('Result 9',{exact:true}).waitFor();
+  assert.equal(core.thread(core.state().chats[0].id).chat.leaf,target);
+  // The selected preset is independent of the chat's default model.
+  await tap('Regenerate',pair);
+  await pair.getByText('Result 14',{exact:true}).waitFor();
+  assert.equal(requests.length,14);
+  assert.ok(requests.slice(11).every(r=>r.temperature===requests[8].temperature && !r.tools?.length));
+  assert.equal(core.thread(core.state().chats[0].id).chat.leaf,target);
+  await tap('Chat layout');
+  await tap('Chat',p.locator('.bPresentation'));
+  await compose.fill('Unsent while stopped');
+  await tap('Regenerate');
+  await p.waitForFunction(()=>document.querySelector('.runningBar')?.textContent.includes('2/3'));
+  story.write('Partial regeneration');
+  await p.locator('.stream').getByText('Partial regeneration').waitFor();
+  assert.equal(await replies.count(),0);
+  const stream = p.locator('.stream').first();
+  story.write('\n\n' + 'The river widened beneath the moon. '.repeat(140));
+  await p.waitForFunction(()=>{
+    const el=document.querySelector('.stream');
+    return el && el.scrollHeight > 1200 && el.scrollHeight-el.clientHeight-el.scrollTop <= 2;
+  });
+  await stream.evaluate(el=>{el.scrollTop=0;});
+  await p.getByRole('button',{name:'Scroll to bottom'}).waitFor();
+  story.write(' A ship on the horizon.');
+  await stream.getByText(/ship on the horizon/).waitFor();
+  assert.ok(await stream.evaluate(el=>el.scrollTop < 5),'Reading an earlier message must pause auto-scroll');
+  await p.locator('.stopCompose').tap();
+  await p.locator('.stopCompose').waitFor({state:'hidden'});
+  await p.locator('.stream').getByText('Result 9',{exact:true}).waitFor();
+  assert.equal(await compose.inputValue(),'Unsent while stopped');
   assert.equal(core.thread(core.state().chats[0].id).chat.leaf,target);
 }

@@ -71,6 +71,7 @@ export async function runPiAgentTurn({
   fetcher,
   conn,
   profile,
+  checkCodingModel = undefined,
   signal,
   onText = undefined,
   onUsage = undefined,
@@ -95,7 +96,7 @@ export async function runPiAgentTurn({
     reasoning: false,
     input: ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128000,
+    contextWindow: profile.context ?? 128000,
     maxTokens: profile.params?.max_tokens ?? profile.params?.max_completion_tokens ?? 4096,
   };
 
@@ -108,6 +109,14 @@ export async function runPiAgentTurn({
         runSignal?.throwIfAborted();
         const messages = toOpenAiMessages(context.systemPrompt || systemPrompt, context.messages);
         const oaTools = openAiToolsOf(context.tools || []);
+        // A read or patch can exceed the coding model's window on a later step.
+        const current = checkCodingModel?.() ?? profile;
+        if (checkCodingModel) {
+          const input = Math.ceil(JSON.stringify({ messages, tools: oaTools }).length / 3) + 6 * messages.length;
+          if (input + Math.max(1, current.reserve) > current.context) {
+            throw Error('This build exceeds the coding model context. Choose a larger context or request a smaller change.');
+          }
+        }
         let text = '';
         let stepIn = 0;
         let stepOut = 0;
@@ -135,7 +144,7 @@ export async function runPiAgentTurn({
         const res = await complete(
           fetcher,
           conn,
-          profile,
+          current,
           messages,
           false,
           runSignal,
@@ -147,10 +156,19 @@ export async function runPiAgentTurn({
             if (Number.isSafeInteger(usage?.prompt_tokens)) stepIn = usage.prompt_tokens;
             if (Number.isSafeInteger(usage?.completion_tokens)) stepOut = usage.completion_tokens;
           },
-          { tools: oaTools.length ? oaTools : null },
-        );
+          { tools: oaTools.length ? oaTools : null, requireTools: !!checkCodingModel },
+        ).catch(error => {
+          runSignal?.throwIfAborted();
+          // A second provider can echo credentials or source in errors. Keep it
+          // out of both the Pi run log and the character's tool receipt.
+          if (checkCodingModel) throw Error('Coding model request failed. Check the connection and tool support in Models.');
+          throw error;
+        });
 
         runSignal?.throwIfAborted();
+        if (checkCodingModel && res.finishReason === 'length') {
+          throw Error('The coding model reached its output limit before finishing. Try a smaller change.');
+        }
         totalInputTokens += stepIn;
         totalOutputTokens += stepOut;
         onUsage?.({ inputTokens: totalInputTokens || null, outputTokens: totalOutputTokens || null });

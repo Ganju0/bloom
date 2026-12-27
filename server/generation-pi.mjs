@@ -1,30 +1,31 @@
 // @ts-check
-import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { BUILTIN_APP_IDS, piGrants, piToolGrant } from './app-tools.mjs';
 import { execHostBash, defaultHostCwd, readHostFile, writeHostFile, editHostFile } from './pi-host-tools.mjs';
 
 export function createPiTool({ toolOptions, installedApps, getRoom, all, recordCanvasRun, piAgent }) {
-  return async function executePi({ fn, args, parseError, overBudget, offered }, { chat, answer, controller, conn, profile }) {
+  return async function executePi({ fn, args, parseError, overBudget, offered }, { chat, answer, controller, conn, profile, task, yieldChatSlot }) {
     let payload, entryLog;
     let stateChanged = false;
-    const isWebAppPiTool =
-      fn === 'pi_list_webapps' || fn === 'pi_read_webapp' || fn === 'pi_edit_webapp' || fn === 'pi_build_webapp';
+    const grant = piToolGrant(fn);
     if (parseError) {
       payload = { error: parseError };
       entryLog = { tool: fn, status: 'error', error: parseError, at: Date.now() };
-    } else if (isWebAppPiTool && installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
+    } else if (grant === 'piWebApps' && installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
       payload = { error: 'Web apps and Canvas are paused.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
-    } else if (!toolOptions(chat.room)?.pi_webapps) {
-      payload = { error: 'Pi Agent & shell is turned off for this character.' };
+    } else if (grant && (!task.piAccess?.[grant] || !piGrants(toolOptions(chat.room))[grant])) {
+      payload = { error: grant === 'piHost' ? 'Pi Agent & shell is off for this character.' : 'Web Apps are off for this character.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
     } else if (overBudget) {
       payload = { error: 'Tool call limit reached for this turn.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
-    } else if (!offered) {
+    } else if (!grant || !offered) {
       payload = { error: 'This action was not offered for this reply.' };
       entryLog = { tool: fn, status: 'blocked', error: payload.error, at: Date.now() };
     } else {
+      task.piAccess.running = grant;
       try {
+        controller.signal.throwIfAborted();
         if (fn === 'pi_bash') {
           const res = await execHostBash({
             command: args.command,
@@ -44,6 +45,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           };
         } else if (fn === 'pi_read') {
           payload = await readHostFile({
+            signal: controller.signal,
             path: args.path,
             offset: args.offset,
             limit: args.limit,
@@ -52,6 +54,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           entryLog = { tool: fn, status: 'ok', at: Date.now() };
         } else if (fn === 'pi_write') {
           payload = await writeHostFile({
+            signal: controller.signal,
             path: args.path,
             content: args.content,
             defaultCwd: defaultHostCwd(),
@@ -59,6 +62,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           entryLog = { tool: fn, status: 'ok', at: Date.now() };
         } else if (fn === 'pi_edit') {
           payload = await editHostFile({
+            signal: controller.signal,
             path: args.path,
             oldText: args.oldText,
             newText: args.newText,
@@ -137,6 +141,8 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           };
         } else if (fn === 'pi_build_webapp') {
           const roomCard = getRoom(chat.room).card;
+          if (task.piAccess.codingModel !== (toolOptions(chat.room)?.pi_model ?? null))
+            throw Error('The coding model changed during this reply. Request the build again.');
           const delegated = await piAgent.runDelegated({
             room: chat.room,
             roomName: roomCard.name || 'Room',
@@ -147,6 +153,8 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
             appId: args.appId,
             title: args.title,
             goal: args.goal,
+            codingModel: task.piAccess.codingModel,
+            yieldChatSlot,
             conn,
             baseProfile: profile,
             signal: controller.signal,
@@ -169,11 +177,14 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
           payload = { error: 'Unknown Pi tool: ' + fn };
           entryLog = { tool: fn, status: 'error', error: payload.error, at: Date.now() };
         }
+        controller.signal.throwIfAborted();
       } catch (toolError) {
         if (controller.signal.aborted) controller.signal.throwIfAborted();
         const msg = toolError instanceof Error ? toolError.message : String(toolError);
         payload = { error: msg };
         entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };
+      } finally {
+        delete task.piAccess.running;
       }
     }
     return {payload, entryLog, stateChanged};

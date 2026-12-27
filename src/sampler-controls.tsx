@@ -26,7 +26,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const pathTurns = branch(thread);
   const hasBranchCanvas = pathTurns.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
   const grants = room.group
-    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, piWebApps: null, canvas: { present:false }, tools: null }
+    ? { memory: null, comfy: null, notes: null, character: null, view: null, files: null, desktop: null, values: null, pi: null, canvas: { present:false }, tools: null }
     : promptTools(
         room.memory,
         room.comfy?.active ? room.comfy : null,
@@ -38,7 +38,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         fileGrant(room.fileGrants, thread.chat.id),
         { enabled: true },
         thread.displayValues,
-        room.piWebApps ? { enabled: true } : null,
+        room,
         hasBranchCanvas ? { enabled: true } : null,
       );
   const report =
@@ -59,7 +59,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           null,
           grants.desktop,
           grants.values,
-          grants.piWebApps,
+          grants.pi,
           grants.canvas,
         )
       : null;

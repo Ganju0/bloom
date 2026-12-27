@@ -6,6 +6,14 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
+[Ten steps with screenshots](public/ten-steps.html) includes the local aquarium trial, phone and laptop layouts, and what still needs a physical test.
+
+1. **Refresh Bloom on both devices.** In **Settings → AI Access**, enable **Web Apps** for the character who should build or edit installed apps. **Coding model** chooses an existing model or preset for delegated builds. It defaults to **Same as chat**. Leave **Pi Agent & shell** off for app work alone. It gives broad host and cross-room access, including through general Pi tasks. Existing combined grants on numbered databases stay enabled as two switches.
+2. Open an installed app. **App menu → Save progress** shows how it saves. **Per room** keeps one save across chats. Choose **Save per branch** for a story or game. Play a turn, branch, make a change and return. Existing continuations keep their progress. A restored tree gets its own chat and branch saves. Code, room saves, shared worlds, host changes and other apps stay where they are.
+3. In **Chat menu → Activity → Live apps**, look for **App confirmed** after asking a character to operate an app. An unconfirmed operation may already have happened. Inspect the app before trying again.
+
+### Web App lab
+
 Open **Project Plan → Document → Web App lab**. Install one example at a time in the current room. **Open** uses an existing app with that name. The scripted demo already has all three.
 
 - In **Wayfarer**, open Dialogue over the satchel and ask “Add two Moon Pearls”. The count should change in the satchel.
@@ -35,7 +43,7 @@ For a longer conversation try the ferry.
 
 1. Send **map** and choose **Radio room** in the ferry log.
 2. On desktop use **Canvas menu → Fullscreen HTML**. On a phone use **Open in Canvas app → Fullscreen HTML**. The speech bubble raises the real composer. Try a reply, then close Dialogue. The radio room should still be selected.
-3. Return to Chat. Open **Studio → Compare models**, check both voices and send **Who is on the radio?**. Open **Compare 2 replies**, preview an answer and type a draft. Try returning to that answer after looking at the other one.
+3. Return to Chat. Open **Studio → Compare models**, check both voices and send **Who is on the radio?**. Find both answers below the prompt. Preview one and type a draft. Try returning to that answer after looking at the other one.
 
 ## Try the three layouts
 
@@ -45,7 +53,7 @@ Tap **Chat** at the top of the conversation. The layout changes in place, even w
 - **Studio → Compare models** sends the same prompt to the models you check. The send button shows how many will run. Chat and Dialogue use one model even if Studio remembers a comparison. Use **Samplers** or **Prompt** to see what you’re testing.
 - **Dialogue** puts the latest reply and the input over the room. In a full-screen Canvas or installed HTML app, tap the speech bubble to talk while the app keeps running. Closing Dialogue leaves the app in place. The app gets no new access to chat.
 
-Try **Regenerate**, then **Compare 2 replies**. You can read a different answer and draft a continuation without changing the selected path. **Use reply** or send from the preview to choose it. The short branch list shows continued paths. **Full tree** still shows the individual attempts.
+In Chat, try **Regenerate**, then use the arrows next to the reply count. In Studio, see paired answers on a wide pane or stacked answers on a phone. Tap the reply count for the full list. You can read a different answer and draft a continuation without changing the selected path. **Use reply** or send from the preview to choose it. The short branch list shows continued paths. **Full tree** still shows the individual attempts.
 
 Use **Ctrl+K** to find an app or **Alt+K** to open Ask.
 
@@ -132,7 +140,7 @@ Edit the preview and tap **Apply summary**, or **Discard**. The generated previe
 - **Characters → Edit → Profile** sets a portrait and separate phone and desktop wallpapers. Upload images or use Gallery on a saved card. History can restore a card and the artwork touched by that save.
 - **Characters → Edit → Memory** controls cross-chat memories for this character. Review entries and edit the memory prompt there. Assistant defaults to memory on. It grants no operator access.
 - **Characters → Personas** lets you copy a persona onto a branch. **Lorebooks** manages independent books for the installation, selected characters or chats. Review imports and assignments before enabling them.
-- **Settings → Apps → Permissions & activity** shows the current chat’s grants and which tools a normal reply can use. **Chat menu → Activity** groups the last 30 actions by reply. Filter by app or current branch. The shared history leaves out private contents and raw errors.
+- **Settings → AI Access** shows the current chat’s grants and which tools a normal reply can use. **Chat menu → Activity** groups the last 30 actions by reply. Filter by app or current branch. The shared history leaves out private contents and raw errors.
 - **Settings → Apps** separates app visibility from Notes access and AI character editing. Notes grants cover future edits to selected notes. Character access can expose saved fields to your provider. Changes to cards or artwork require review. See [permissions and limits](docs/APPLICATION-CONTROLS.md).
 
 ## OpenBloom characters

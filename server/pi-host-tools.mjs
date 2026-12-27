@@ -297,6 +297,7 @@ export async function execHostBash({
 }
 
 export async function readHostFile({
+  signal = undefined,
   path: rawPath,
   offset = 1,
   limit = 200,
@@ -312,6 +313,7 @@ export async function readHostFile({
     throw new Error(`Cannot access ${target}: ${err.code === 'ENOENT' ? 'File or directory does not exist' : err.message}`);
   }
 
+  signal?.throwIfAborted();
   if (info.isDirectory()) {
     const entries = await readdir(target, { withFileTypes: true });
     entries.sort((a, b) => {
@@ -336,7 +338,7 @@ export async function readHostFile({
     );
   }
 
-  const buf = await readFile(target);
+  const buf = await readFile(target, { signal });
   const probeLen = Math.min(buf.length, 4096);
   for (let i = 0; i < probeLen; i++) {
     if (buf[i] === 0) {
@@ -379,6 +381,7 @@ export async function readHostFile({
 }
 
 export async function writeHostFile({
+  signal = undefined,
   path: rawPath,
   content,
   cwd = undefined,
@@ -388,7 +391,9 @@ export async function writeHostFile({
   if (content === undefined || content === null) throw new Error('content is required.');
   const target = resolveHostPath(rawPath, cwd || defaultCwd);
   const body = String(content);
+  signal?.throwIfAborted();
   await mkdir(dirname(target), { recursive: true });
+  signal?.throwIfAborted();
   await writeFile(target, body, 'utf8');
   return {
     path: target,
@@ -520,6 +525,7 @@ export function paginateTextLines(rawText, { offset = 1, limit = 250, maxBytes =
 }
 
 export async function editHostFile({
+  signal = undefined,
   path: rawPath,
   oldText,
   newText,
@@ -532,12 +538,13 @@ export async function editHostFile({
 
   let originalRaw;
   try {
-    originalRaw = await readFile(target, 'utf8');
+    originalRaw = await readFile(target, { encoding: 'utf8', signal });
   } catch (err) {
     throw new Error(`Cannot read ${target}: ${err.code === 'ENOENT' ? 'File does not exist' : err.message}`);
   }
 
   const patched = applyTextPatch(originalRaw, { oldText, newText, edits, label: target });
+  signal?.throwIfAborted();
   await writeFile(target, patched.content, 'utf8');
 
   return {

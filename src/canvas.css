@@ -519,3 +519,15 @@ main.phone .game > .row button { min-width: 44px; min-height: 44px; }
 .vaultEditPanel :is(button,select) { min-height: 34px; }
 .vaultEditPanel label.stack { align-items: stretch; }
 .vaultEditPanel .stack:empty { display: none; }
+
+.vaultChat .saveMode {
+  display: grid;
+  gap: 8px;
+  line-height: 1.45;
+  font-size: 13px;
+}
+.vaultChat .saveMode p { margin: 0; }
+.vaultChat .saveMode p + p { color: var(--muted); }
+.vaultChat .sharedSaveOptions { border-top: 1px solid var(--line); }
+.vaultChat .sharedSaveOptions > summary { padding: 12px 0; cursor: pointer; }
+.vaultChat .sharedSaveOptions > .row { margin: 8px 0; }

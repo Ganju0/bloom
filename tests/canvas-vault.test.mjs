@@ -377,8 +377,9 @@ test('branch-linked vault app saves isolate story branches, inherit ancestors, a
     await core.action('vaultSaveState', { room, appId, version: 1, chat: chatId, leaf: northUser.id, state: { gold: 99, branch: 'north' } });
     await core.action('vaultSaveState', { room, appId, version: 1, chat: chatId, leaf: southReply.id, state: { gold: 5, branch: 'south' } });
 
-    // Child northReply inherits northUser's save; southReply has its own save
-    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northReply.id).state), { gold: 99, branch: 'north' });
+    // An existing reply keeps its original inherited state when its parent changes.
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northUser.id).state), { gold: 99, branch: 'north' });
+    assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northReply.id).state), { gold: 10, branch: 'root' });
     assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, southReply.id).state), { gold: 5, branch: 'south' });
 
     // Branch-linked app must reject saves without chat/leaf rather than overwriting global state
@@ -410,7 +411,7 @@ test('branch-linked vault app saves isolate story branches, inherit ancestors, a
     assert.equal(unlinked.app.branchLinked, false);
     assert.deepEqual(JSON.parse(core.vaultApp(appId).state), { gold: 99, branch: 'north' });
 
-    // Re-enabling after global edits purges stale branch saves instead of resurrecting them
+    // Re-enabling seeds only the chosen point from the edited room save
     await core.action('vaultSaveState', { room, appId, version: 1, state: { gold: 50, branch: 'global-v2' } });
     await core.action('vaultSetBranchLinked', { room, appId, branchLinked: true, chat: chatId, leaf: northUser.id });
     assert.deepEqual(JSON.parse(core.vaultApp(appId, chatId, northUser.id).state), { gold: 50, branch: 'global-v2' });

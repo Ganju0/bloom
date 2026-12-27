@@ -1405,7 +1405,8 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
 
       if (phase === 'char_host') {
         const sys = body.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
-        assert.match(sys, /Never claim you lack shell, terminal, filesystem, or HTML editing access/);
+        assert.match(sys, /host commands, files and general Pi tasks/);
+        assert.doesNotMatch(sys, /pi_build_webapp/);
         const offered = (body.tools || []).map((t) => t.function?.name);
         assert.ok(offered.includes('pi_bash'));
         assert.ok(offered.includes('pi_read'));
@@ -1517,7 +1518,7 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
     assert.equal(r1.job.status, 'done');
 
     // 2. Character (Sakura) with Pi Agent & shell enabled executes pi_read + foreground & background pi_bash
-    await core.action('roomToolOptions', { room: roomA, piWebApps: true });
+    await core.action('roomToolOptions', { room: roomA, piHost: true });
     phase = 'char_host';
     const tb = core.thread(chatId);
     await core.action('generate', {
@@ -1763,7 +1764,7 @@ test('Character can directly read and surgically patch both inline HTML Canvases
     assert.match(patchedTurn.content, /Fixed the mobile scrolling/);
     assert.match(patchedTurn.content, /overflow-y:auto;font-size:15px/);
 
-    // 3. Install a room Web App, enable Pi Agent & shell, and directly read + surgically edit the installed Web App
+    // 3. Install a room Web App, grant only Web Apps, and directly read + edit it
     const savedWebApp = await core.action('vaultSaveApp', {
       room: roomA,
       title: 'Storage Gauge',

@@ -218,6 +218,58 @@ test('a character saves and applies a visual desktop, Undo restores the right by
   assert.deepEqual(wallpaper(), bytes);
 });
 
+test('manual desktop layouts restore a room app and view across restarts, preserving progress and grants', async t => {
+  const { act, core, room, chat, other, restart, thread, profileRoom } = await fixture(t);
+  const name = 'Harbor';
+  const { app } = await act('vaultSaveApp', { room, title: 'Lantern', html: '<button>Beacon</button>' });
+  const presentation = { mode: 'dialogue', desktopApp: 'vault-' + app.id };
+  const plain = { mode: 'studio', desktopApp: null };
+  const base = { room, scope: 'room', name, windows: [{ id: presentation.desktopApp, hidden: true }, { id: 'settings' }] };
+  const save = extra => act('desktopConfigSave', { ...base, presentation, ...extra });
+  for (const invalid of [{ ...plain, mode: 'split' }, { ...plain, desktopApp: 'notes' }])
+    await assert.rejects(save({ presentation: invalid }), /Choose/);
+  await assert.rejects(save({ room: other }), /unavailable/);
+  const { config } = await save({ expectedUpdated: null });
+  assert.equal(config.windows.length, 1);
+  assert.equal(config.windows[0].hidden, true);
+  await assert.rejects(save({ expectedUpdated: null }), /changed/);
+  await act('vaultSaveState', { room, appId: app.id, version: 1, state: { beacon: 3 } });
+  const grants = profileRoom().noteGrants;
+  const initial = thread();
+  await restart();
+  assert.deepEqual(core().state().desktopConfigs[room][0].presentation, presentation);
+  const apply = extra => act('desktopConfigApply', { room, scope: 'room', id: config.id, currentPresentation: plain,
+    currentWindows: [], expectedUpdated: config.updatedAt, ...extra });
+  await assert.rejects(apply({ room: other }), /not found/);
+  await assert.rejects(apply({ expectedUpdated: config.updatedAt - 1 }), /changed/);
+  const applied = await apply();
+  assert.deepEqual(applied.presentation, presentation);
+  const history = mode => act('desktopUndo', { room, chat, entryId: applied.historyId, mode });
+  const previous = await history('undo');
+  assert.deepEqual(previous.windows, []);
+  assert.deepEqual(previous.presentation, plain);
+  assert.deepEqual((await history('restore')).presentation, presentation);
+  const old = await act('desktopConfigSave', { ...base, name: 'Window list' });
+  const legacy = await apply({ id: old.config.id, expectedUpdated: old.config.updatedAt });
+  assert.deepEqual(legacy.windows, old.config.windows);
+  assert.equal(legacy.presentation, undefined);
+  assert.deepEqual(JSON.parse(core().vaultApp(app.id, room).state), { beacon: 3 });
+  assert.deepEqual(profileRoom().noteGrants, grants);
+  assert.equal(thread().chat.leaf, initial.chat.leaf);
+  assert.equal(thread().turns.length, initial.turns.length);
+  await act('vaultShareApp', { appId: app.id, fromRoom: room, targetRoom: other });
+  const shared = await save({ room: other });
+  const useOther = () => apply({ id: shared.config.id, room: other, expectedUpdated: shared.config.updatedAt });
+  assert.deepEqual((await useOther()).presentation, presentation);
+  await act('vaultUnshareApp', { appId: app.id, room: other });
+  const missing = { ...presentation, desktopApp: null, missing: true };
+  assert.deepEqual((await useOther()).presentation, missing);
+  assert.deepEqual((await apply()).presentation, presentation);
+  await act('vaultDeleteApp', { room, appId: app.id });
+  assert.deepEqual((await apply()).presentation, missing);
+  assert.deepEqual((await history('restore')).presentation, missing);
+});
+
 test('AI configurations respect owner overwrites, room ownership, manual arrangements, global Pause and rechecks', async t => {
   const { act, invoke, core, room, chat, other, requests, send, done, script } = await modelTools(t);
   const named = args => invoke('desktop_config', args);
@@ -233,14 +285,16 @@ test('AI configurations respect owner overwrites, room ownership, manual arrange
   assert.equal(saved.scope, 'room');
   assert.ok((await named({ action: 'save', name })).error);
   await act('desktopAppearance', { scope: 'room', room, look: { accent: '#317785' } });
-  const manual = await act('desktopConfigSave', { room, name, scope: 'room', windows: [{id:'notes'}] });
+  const manual = await act('desktopConfigSave', { room, name, scope: 'room', windows: [{id:'notes'}],
+    presentation: { mode: 'dialogue', desktopApp: null } });
   await assert.rejects(act('desktopUndo', { room, entryId: saved.historyId }), /changed/);
   assert.match((await named({ action: 'apply', name, revision: saved.revision })).error, /changed/);
   const applied = await named({ action: 'apply', name });
   assert.equal(applied.ok, true);
-  assert.doesNotMatch(JSON.stringify(applied), /notes|windows/);
+  assert.doesNotMatch(JSON.stringify(applied), /notes|windows|presentation|dialogue/);
   const restored = await act('desktopUndo', { room, chat, entryId: applied.historyId, mode: 'restore' });
   assert.equal(restored.windows, undefined);
+  assert.equal(restored.presentation, undefined);
   const paused = { id:'builtin-desktop-styling', paused:true };
   script(async body => {
     if (results(body).length) return reply;

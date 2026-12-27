@@ -38,7 +38,18 @@ function selectionText(value:Exposed) {
     return value.selected.length ? value.selected.join('\n') : 'Nothing checked';
   return JSON.stringify(value,null,2);
 }
+// A fork or backup must wait for private saves as well as published choices.
 const selectionWrites = new Map<string,Set<Promise<void>>>();
+function pendingWrite(chat:string,write:Promise<void>){
+  const writes=selectionWrites.get(chat) || new Set<Promise<void>>();
+  selectionWrites.set(chat,writes);
+  writes.add(write);
+  const finish=()=>{
+    writes.delete(write);
+    if(!writes.size) selectionWrites.delete(chat);
+  };
+  void write.then(finish,finish);
+}
 export async function flushSelections(chat?:string) {
   if (chat && selectionWrites.has(chat)) await Promise.all(selectionWrites.get(chat)!);
 }
@@ -58,7 +69,8 @@ function useSharedSelection(frame:React.RefObject<HTMLIFrameElement | null>,scop
   const lastSave=useRef<Promise<boolean>>(Promise.resolve(true));
   const trackSave=useCallback((write:Promise<void>)=>{
     lastSave.current=write.then(()=>true,()=>false);
-  },[]);
+    pendingWrite(scope.chat,write);
+  },[scope.chat]);
   async function flush() {
     await flushSelections(scope.chat);
     if (!await lastSave.current) throw Error('The app could not save.');
@@ -73,12 +85,13 @@ function useSharedSelection(frame:React.RefObject<HTMLIFrameElement | null>,scop
   },[documentKey]);
   const publishSelection = useCallback((value:Exposed, previous:Exposed)=>{
     const element = frame.current;
-    const writes = selectionWrites.get(scope.chat) || new Set<Promise<void>>();
-    selectionWrites.set(scope.chat,writes);
+    const writes = selectionWrites.get(scope.chat) || [];
+    const saved = lastSave.current;
     pending.current++;
     showUpdating(true);
     const task:Promise<void> = Promise.allSettled(writes).then(async()=>{
       try {
+        if (scope.appId && !await saved) throw Error('The app could not save. Reload it before sharing changes.');
         await api(scope.appId ? 'vaultExpose' : 'canvasExpose',{...scope,previous,value});
         if (element === frame.current) {
           displaySelection(value);
@@ -88,13 +101,10 @@ function useSharedSelection(frame:React.RefObject<HTMLIFrameElement | null>,scop
         if (element === frame.current) failSelection((e as Error).message);
         throw e;
       } finally {
-        writes.delete(task);
-        if (!writes.size) selectionWrites.delete(scope.chat);
         if (element === frame.current && --pending.current === 0) showUpdating(false);
       }
     });
-    writes.add(task);
-    void task.catch(()=>{});
+    pendingWrite(scope.chat,task);
   },[scope]);
   useLayoutEffect(()=>{
     function receive(e:MessageEvent) {
@@ -556,6 +566,8 @@ export function VaultFrame({
   const [conflict, setConflict] = useState(false);
   const active = !conflict && (!app.chatId || app.chatId===chatId);
   const selection = useSharedSelection(frame,scope,documentKey,active,paused,'The assistant',onReload);
+  const saveTracker=useRef(selection.trackSave);
+  saveTracker.current=selection.trackSave;
   useLiveFrame(frame,{kind:'app',onIssue,flush:selection.flush,id:app.id,title:app.title,version:app.version,chat:chatId,leaf:leafId,
     room:roomId,enabled:active && !paused && !selection.error,branchLinked:app.branchLinked},documentKey);
   const worldRevRef = useRef<number | undefined>(app.worldSaveRevision);
@@ -595,19 +607,25 @@ export function VaultFrame({
     };
   }, [onPort, app.id, app.version, reloadKey, branchScope]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     let stopped = false;
     let queue = Promise.resolve();
+    let revision:string|undefined;
+    // Already queued writes belong to this exact document, even if the
+    // window closes while its previous write is in flight.
+    let worldRevision:number|undefined;
     const receive = (e: MessageEvent) => {
       if (!frame.current || e.source !== frame.current.contentWindow || e.origin !== 'null') return;
       if (e.data?.type === 'bloom:vault-loaded') {
         if (
           e.data.appId === app.id &&
-          e.data.worldSaveId === app.worldSaveId &&
+          (e.data.worldSaveId || '') === (app.worldSaveId || '') &&
           String(e.data.reloadKey ?? '0') === String(reloadKey) &&
-          typeof e.data.worldSaveRevision === 'number'
+          typeof e.data.saveRevision === 'string' && !revision
         ) {
-          worldRevRef.current = e.data.worldSaveRevision;
+          revision=e.data.saveRevision;
+          if (!app.worldSaveId) return;
+          worldRevRef.current = worldRevision = e.data.worldSaveRevision;
           if (!stopped) {
             if (
               typeof latestPropRevRef.current === 'number' &&
@@ -626,21 +644,24 @@ export function VaultFrame({
       if (e.data?.type !== 'bloom:save') return;
       const rawState = e.data.state;
       const save = queue.then(async () => {
-        if (stopped) throw Error('App changed.');
         try {
+          if (!revision) throw Error('App save changed elsewhere. Reload before saving.');
           const encoded = JSON.stringify(rawState);
           if (!encoded || encoded.length >= 100000) throw Error('App save too large.');
           const payload: Record<string, unknown> = {
             room: roomId,
             appId: app.id,
             version: app.version,
+            expectedSave: revision,
             ...(app.branchLinked && chatId && leafId ? { chat: chatId, leaf: leafId } : {}),
             state: JSON.parse(encoded),
           };
-          if (app.worldSaveId) payload.expectedWorldRevision = worldRevRef.current;
-          const res = await api<{ worldSaveRevision?: number }>('vaultSaveState', payload);
-          if (typeof res?.worldSaveRevision === 'number') worldRevRef.current = res.worldSaveRevision;
+          if (app.worldSaveId) payload.expectedWorldRevision = worldRevision;
+          const res = await api<{ worldSaveRevision?: number; saveRevision:string }>('vaultSaveState', payload);
+          revision=res.saveRevision;
+          worldRevision=res.worldSaveRevision;
           if (!stopped) {
+            if (typeof worldRevision === 'number') worldRevRef.current=worldRevision;
             setError('');
             setConflict(false);
             onSavedRef.current?.();
@@ -648,7 +669,7 @@ export function VaultFrame({
         } catch (err) {
           const msg = err instanceof Error ? err.message : 'App save failed.';
           const isConflict = /changed elsewhere|conflict/i.test(msg);
-          try {
+          if (!stopped) try {
             frame.current?.contentWindow?.postMessage(
               { type: 'bloom:save-error', conflict: isConflict, error: msg },
               '*',
@@ -661,7 +682,7 @@ export function VaultFrame({
           throw err;
         }
       });
-      selection.trackSave(save);
+      saveTracker.current(save);
       queue=save.catch(()=>{});
     };
     window.addEventListener('message', receive);
@@ -671,6 +692,9 @@ export function VaultFrame({
     };
   }, [roomId, app.id, app.version, app.branchLinked, branchScope, app.worldSaveId, reloadKey]);
 
+  if (app.branchLinked && !leafId) return (
+    <div className="libraryEmpty" role="status">Send the first message to start a branch save for {app.title}.</div>
+  );
   return (
     <>
       <iframe
@@ -680,7 +704,7 @@ export function VaultFrame({
         key={`vault:${app.id}:${app.version}:${documentKey}`}
         src={`/vault-app?id=${encodeURIComponent(app.id)}&room=${encodeURIComponent(roomId)}&v=${app.version}&r=${reloadKey}&viewer=${onPort ? 1 : 0}${app.branchLinked || app.chatId ? '&chat='+encodeURIComponent(chatId) : ''}${app.branchLinked && leafId ? '&leaf='+encodeURIComponent(leafId) : ''}`}
       />
-      {selection.disclosure}
+      {!error && selection.disclosure}
       {error && (
         <div className="row" role="alert" style={{ gap: 6, padding: '4px 8px', alignItems: 'center' }}>
           <small style={{ flex: '1 1 auto' }}>{error}</small>

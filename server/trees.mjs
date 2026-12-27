@@ -557,7 +557,18 @@ export function trees({ one, all, run, tests }) {
       ),
       revisions: all('SELECT * FROM message_revisions WHERE chat=?', chat.id),
       thinking: all('SELECT turn,model,data FROM branch_thinking WHERE chat=?',chat.id),
+      // A path can still inherit its room baseline without any explicit save.
+      // Capture that baseline once per app, even when the value is null.
+      branchBases: all(`SELECT a.id AS appId, CASE WHEN s.id IS NULL THEN a.state ELSE s.state END AS state
+        FROM vault_apps a LEFT JOIN vault_app_saves s ON s.app_id=a.id AND s.room=a.room
+        WHERE a.room=? AND a.deleted_at IS NULL AND a.branch_linked=1`,chat.room),
       branchSaves: all('SELECT app_id AS appId, turn, state, updated_at AS updatedAt FROM vault_app_branch_saves WHERE chat=?', chat.id),
+      branchSelections: all(`SELECT app_id AS appId,version,leaf,value FROM vault_app_selections
+        WHERE chat=? AND room=? AND world='' AND leaf IS NOT NULL`,chat.id,chat.room),
+      canvasSelections: all(`SELECT s.turn,s.revision,s.leaf,s.value FROM canvas_selections s
+        JOIN turns t ON t.id=s.turn WHERE t.chat=?`,chat.id),
+      canvasCopies: all(`SELECT c.turn,c.original FROM canvas_copies c JOIN turns t ON c.turn=t.id
+        WHERE t.chat=?`,chat.id),
       runs: runs(chat.id),
     };
     run(
@@ -629,7 +640,7 @@ export function trees({ one, all, run, tests }) {
       descendants: savedDescendants = [],
       lorebooks = [],
       revisions = [],
-      branchSaves = [],
+      branchBases = [], branchSaves = [], branchSelections = [], canvasSelections = [], canvasCopies = [],
       thinking: savedThinking = [],
     } = snapshot(source, backup);
     const chat = uid();
@@ -751,6 +762,29 @@ export function trees({ one, all, run, tests }) {
           bs.updatedAt || Date.now(),
         );
       }
+    }
+    for (const base of branchBases) {
+      run(`INSERT OR IGNORE INTO vault_app_branch_saves(app_id,chat,turn,state,updated_at)
+        SELECT a.id,t.chat,t.id,?,? FROM turns t JOIN vault_apps a ON a.id=?
+        WHERE t.chat=? AND t.parent IS NULL AND a.room=? AND a.deleted_at IS NULL`,
+        base.state,Date.now(),base.appId,chat,source.room);
+    }
+    // Only restore the branch's own published values. Neither room-wide
+    // selections nor pending requests to send a result follow a backup.
+    for (const s of branchSelections) {
+      run(`INSERT INTO vault_app_selections(app_id,room,version,world,chat,leaf,value)
+        SELECT id,room,version,'',?,?,? FROM vault_apps
+        WHERE id=? AND room=? AND version=? AND deleted_at IS NULL AND branch_linked=1 AND world_save_id IS NULL`,
+        chat,mapped(s.leaf),s.value,s.appId,source.room,s.version);
+    }
+    for (const s of canvasSelections) {
+      if (s.revision && !ids.has(s.revision)) continue;
+      run('INSERT INTO canvas_selections(turn,revision,leaf,value) VALUES(?,?,?,?)',
+        mapped(s.turn),s.revision ? mapped(s.revision) : '',mapped(s.leaf),s.value);
+    }
+    for (const c of canvasCopies) {
+      if (ids.has(c.original))
+        run('INSERT INTO canvas_copies(turn,original) VALUES(?,?)',mapped(c.turn),mapped(c.original));
     }
     run('UPDATE chats SET leaf=? WHERE id=?', mapped(baseline.leaf), chat);
     const jobs = new Map(runs.map((r) => [r.id, uid()]));

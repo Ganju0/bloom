@@ -6,6 +6,14 @@ export type Ending = { turn: Turn; prompt?: Turn; starred?: boolean };
 // never require rebuilding paths, or walking every ancestor of every tip.
 export function indexReplies(thread: Thread, origin: string) {
   const turns = new Map(thread.turns.map(t => [t.id, t]));
+  // Stepping back to a reply on the original path restores its exact ending.
+  // The currently previewed path may stop many messages earlier.
+  const originPath = new Set<string>();
+  let ancestor = turns.get(origin);
+  while (ancestor && !originPath.has(ancestor.id)) {
+    originPath.add(ancestor.id);
+    ancestor = ancestor.parent ? turns.get(ancestor.parent) : undefined;
+  }
   const runs = new Map(thread.runs?.map(r => [r.id, r]));
   const groups = new Map(thread.comparisons?.map(g => [g.parent, g]));
   const candidates = new Map<string, Candidate>();
@@ -66,7 +74,7 @@ export function indexReplies(thread: Thread, origin: string) {
     }
   }
   endings.sort((a,b) => Number(!!b.starred) - Number(!!a.starred));
-  return { turns, runs, replies, groups, candidates, pending, endings };
+  return { turns, runs, replies, groups, candidates, pending, endings, originPath };
 }
 
 export type ReplyIndex = ReturnType<typeof indexReplies>;

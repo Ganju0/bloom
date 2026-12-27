@@ -8,7 +8,7 @@ import { modelProvider, availableFields } from './providers.mjs';
 import { ensure, clean } from './validation.mjs';
 import { summaryPrompt, providerMessages, promptTools, suggestedTitle } from './prompt.mjs';
 import { complete, StreamInterrupted } from './inference.mjs';
-import { BUILTIN_APP_IDS } from './app-tools.mjs';
+import { BUILTIN_APP_IDS, piToolGrant } from './app-tools.mjs';
 import { extractCanvasHtml } from './canvas.mjs';
 
 // Keep each tool call paired with its result. Once a patch is saved, the
@@ -47,13 +47,32 @@ export function createGenerator({
     const { answer, job, messages, prior } = info;
     const controller = batch?.task.controller ?? new AbortController();
     const task = batch?.task ?? { controller };
-    const slot = batch ? null : modelQueue.acquire([{ resolved: { conn, profile } }],
+    const acquireChatSlot = () => modelQueue.acquire([{ resolved: { conn, profile } }],
       controller.signal, modelQueue.ticket(), conn.router !== 'llama-swap');
+    let slot = batch ? null : acquireChatSlot();
+    let resumeChat = false;
+    function yieldChatSlot(destination) {
+      // Reuse a held endpoint, including when Pi loads a different base there.
+      // Never hold A while waiting on B. Another character can delegate B → A.
+      const transfer = conn.url !== destination.url || conn.router !== destination.router;
+      if (transfer) {
+        slot.release();
+        slot = null;
+      }
+      resumeChat = true;
+      return transfer;
+    }
     if (vaultRequest) task.vaultWaiting = true;
     task.waitingForSlot = !!slot?.ready;
     task.job = job;
     task.model = profile.model || '';
     task.mode = mode;
+    if (info.report.piWebAppsEnabled || info.report.piHostEnabled) {
+      task.piAccess = {
+        room: chat.room, piWebApps: !!info.report.piWebAppsEnabled, piHost: !!info.report.piHostEnabled,
+        codingModel: toolOptions(chat.room)?.pi_model ?? null,
+      };
+    }
     if (!task.startedAt) task.startedAt = Date.now();
     live.set(chat.id, task);
     if (!auxiliary && !comparing) { try { prompts.remember(job, answer, info.report); } catch {} }
@@ -166,16 +185,28 @@ export function createGenerator({
       let releaseNotesGrant = false;
       const sumUsage = mergeUsage;
       let committedUsage;
-      try {
-        if (slot?.ready) {
+      async function prepareChat(resuming = false) {
+        const reacquire = resuming && !slot;
+        if (resuming) {
+          controller.signal.throwIfAborted();
+          checkConnection(conn, profile.model);
+        }
+        if (reacquire) {
+          slot = acquireChatSlot();
+          if (slot.ready) {
+            task.waitingForSlot = true;
+            changed(chat.id);
+          }
+        }
+        if ((!resuming || reacquire) && slot?.ready) {
           await slot.ready;
-          started = Date.now();
+          if (!resuming) started = Date.now();
           task.waitingForSlot = false;
           controller.signal.throwIfAborted();
           checkConnection(conn, profile.model);
           changed(chat.id);
         }
-        if ((batch || slot?.ready) && conn.router === 'llama-swap') {
+        if (conn.router === 'llama-swap') {
           try {
             await awaitBase(fetcher, conn, profile.model, controller.signal);
           } catch (err) {
@@ -204,6 +235,9 @@ export function createGenerator({
             (!limit || info.report.input + Math.max(1, profile.reserve) <= limit),
             'The loaded model has different limits or settings. Review them and run it again.');
         }
+      }
+      try {
+        if (slot?.ready || (batch && conn.router === 'llama-swap')) await prepareChat();
         if (summarizing && info.summaryChunks && info.summaryChunks.length > 1) {
           let running = '';
           const totalChunks = info.summaryChunks.length;
@@ -296,13 +330,16 @@ export function createGenerator({
               roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('values_'));
               if (!roundTools?.length) roundTools=null;
             }
-            if (info.report.piWebAppsEnabled && !toolOptions(chat.room)?.pi_webapps) {
-              roundTools = roundTools?.filter(tool=>!tool.function.name.startsWith('pi_'));
+            if (task.piAccess && roundTools) {
+              roundTools = roundTools.filter(({function:{name}}) => {
+                const grant = piToolGrant(name);
+                return !grant || task.piAccess[grant];
+              });
               if (!roundTools?.length) roundTools=null;
             }
             if (installedApps.isPaused(BUILTIN_APP_IDS.canvas)) {
               roundTools = roundTools?.filter(
-                (tool) => !['app_read','app_action','canvas_read', 'canvas_edit', 'canvas_install', 'pi_list_webapps', 'pi_read_webapp', 'pi_edit_webapp', 'pi_build_webapp'].includes(tool.function.name),
+                ({function:{name}}) => !/^(app|canvas)_/.test(name) && piToolGrant(name) !== 'piWebApps',
               );
               if (!roundTools?.length) roundTools=null;
             }
@@ -494,7 +531,7 @@ export function createGenerator({
               } else if (isDesktopTool || isCanvasTool || isPiTool) {
                 const result = isDesktopTool ? executeDesktop(request, { chat, answer, canvasDraft })
                   : isCanvasTool ? executeCanvas(request, { chat, before, info, canvasDraft })
-                  : await executePi(request, { chat, answer, controller, conn, profile });
+                  : await executePi(request, { chat, answer, controller, conn, profile, task, yieldChatSlot });
                 ({payload, entryLog} = result);
                 if (result.stateChanged) stateChanged = true;
                 if (entryLog) apps.log.push(entryLog);
@@ -540,6 +577,10 @@ export function createGenerator({
               // A submitted Studio job already has a receipt linked to its own lifecycle.
               if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
                 history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
+              if (resumeChat) {
+                await prepareChat(true);
+                resumeChat = false;
+              }
               if (isComfyTool) comfyCalls.push(entryLog);
               else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool && !isCanvasTool && !isAppTool) memoryCalls.push(entryLog);
               if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
@@ -654,7 +695,7 @@ export function createGenerator({
       }
     })();
     if (batch) return done;
-    task.done = done.finally(() => { if (slot.entry) slot.release(); });
+    task.done = done.finally(() => { if (slot?.entry) slot.release(); });
     if (naming) {
       await task.done;
       return { job, chat: chat.id, suggestion };

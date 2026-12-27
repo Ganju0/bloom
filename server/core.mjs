@@ -811,7 +811,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       publish,
     }),
     studioCommands({
-      media, getRoom, toolOptions, run, transaction, one, studioGrant, stage, validateWallpaperAsset,
+      media, getRoom, toolOptions, live, run, transaction, one, studioGrant, stage, validateWallpaperAsset,
       publish,
     }),
     diagnosticsCommands({ getRoom, diagnostics, all, connections, one, fetcher, changed, publish }),

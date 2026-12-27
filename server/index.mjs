@@ -1,7 +1,7 @@
 import { canvasIssueBridge } from './canvas-issues.mjs';
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
-import { bundleUrls, canvasBridge, extractCanvasHtml } from './canvas.mjs';
+import { bundleUrls, canvasBridge, extractCanvasHtml, vaultSaveRevision } from './canvas.mjs';
 import { deviceDiagnostics, devicePulse } from './device-diagnostics.mjs';
 import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
@@ -384,14 +384,12 @@ else ready();
         const revPayload = JSON.stringify({
           type: 'bloom:vault-loaded',
           appId: app.id,
+          saveRevision: vaultSaveRevision(app,url.searchParams.get('chat'),url.searchParams.get('leaf')),
           worldSaveId: app.world_save_id,
           worldSaveRevision: app.world_save_revision,
           reloadKey: reloadToken,
         }).replace(/</g, '\\u003c');
-        const revBridge =
-          app.world_save_id && typeof app.world_save_revision === 'number'
-            ? `<script>(function(){try{parent.postMessage(${revPayload},'*');}catch{}})();</script>`
-            : '';
+        const revBridge = `<script>parent.postMessage(${revPayload},'*')</script>`;
         return renderCanvas(app.room, app.html, canvasBridge(app.state, null, app.exposed) + canvasIssueBridge + revBridge + bridge, app.id);
       }
       if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {

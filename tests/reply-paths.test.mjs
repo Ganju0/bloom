@@ -34,6 +34,9 @@ test('samples keep the original cursor, preserve history and share one reply pic
   const before = indexed();
   assert.equal(before.replies.get(first.parent).length, 9);
   assert.equal(before.candidates.size, 2);
+  assert.ok(before.originPath.has(original));
+  assert.ok(before.originPath.has(bell));
+  assert.ok(!before.originPath.has(other));
   assert.deepEqual(before.endings.map(e => e.turn.id), [bell]);
   await f.act('select', {chat, turn:other});
   const river = await send('Wade across.');

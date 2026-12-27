@@ -3,7 +3,7 @@ import { exampleBundle } from './web-app-examples.mjs';
 import { ensure } from './validation.mjs';
 import { validateHtmlCandidate } from './vault-edit.mjs';
 import { BUILTIN_APP_IDS } from './app-tools.mjs';
-import { extractCanvasTitle, normalizeBundlePath } from './canvas.mjs';
+import { extractCanvasTitle, normalizeBundlePath, vaultSaveRevision } from './canvas.mjs';
 import { isUtf8 } from 'node:buffer';
 
 function uploadedBundle(files, file, titles) {
@@ -47,6 +47,13 @@ export function vaultCommands({
   files, getRoom, reviewedCanvas, one, transaction, canvas, tasks, appEdits, piAgent, changed, newChat,
   getChat, run, values, installedApps, cancel, live, publish,
 }) {
+  function checkCopySource(p,room) {
+    if (!p.copyState || p.branchLinked===undefined) return;
+    const app=canvas.getVaultApp(p.appId,room);
+    ensure(app && app.version===p.version && Boolean(app.branch_linked)===p.branchLinked &&
+      (app.world_save_id ?? null)===(p.worldSaveId ?? null),
+      'The app or save mode changed. Check the source before copying.');
+  }
   return {
     vaultSaveApp(p) {
       getRoom(p.room);
@@ -136,11 +143,24 @@ export function vaultCommands({
       getRoom(p.room);
       const res = transaction(() => {
         const appRow = canvas.getVaultApp(p.appId, p.room);
-        if (appRow && appRow.branch_linked) {
+        ensure(appRow,'Saved app not found in this room.');
+        const checked = p.expectedSave !== undefined;
+        if (appRow.branch_linked) {
           ensure(p.chat && p.leaf, 'Branch-linked app saves require an active chat branch.');
-          return canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version);
+          if (checked) {
+            const chat=getChat(p.chat);
+            ensure(chat.room===p.room && chat.leaf===p.leaf && (!appRow.chat_id || appRow.chat_id===p.chat),
+              'Branch changed elsewhere. Reload before saving.');
+            appRow.state=canvas.readBranchState(p.appId,p.chat,p.leaf,p.room);
+          }
         }
-        return canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision);
+        if (checked) ensure(p.expectedSave===vaultSaveRevision(appRow,p.chat,p.leaf),
+          'App save changed elsewhere. Reload before saving.');
+        const saved=appRow.branch_linked
+          ? canvas.saveVaultBranchState(p.room, p.appId, p.chat, p.leaf, p.state, p.version)
+          : canvas.saveVaultState(p.room, p.appId, p.state, p.version, p.expectedWorldRevision);
+        return checked ? {...saved,saveRevision:vaultSaveRevision(appRow,p.chat,p.leaf,
+          p.state==null ? null : JSON.stringify(p.state))} : saved;
       });
       if (res?.worldSaveId) changed();
       return res;
@@ -161,6 +181,13 @@ export function vaultCommands({
     },
     vaultSetBranchLinked(p) {
       getRoom(p.room);
+      if (p.chat && p.contextId !== undefined) {
+        const chat=getChat(p.chat);
+        const row=canvas.getVaultApp(p.appId,p.room);
+        ensure(row && row.version===p.version && (!row.chat_id || row.chat_id===p.chat)
+          && chat.leaf===p.leaf && chat.contextId===p.contextId && !live.has(chat.id),
+          'The app or branch changed. Check the current chat first.');
+      }
       const app = transaction(() =>
         canvas.setVaultBranchLinked(p.room, p.appId, p.branchLinked, p.chat || null, p.leaf || null),
       );
@@ -202,10 +229,12 @@ export function vaultCommands({
     },
     vaultForkApp(p) {
       getRoom(p.room);
+      checkCopySource(p,p.room);
       const targetRoomId = p.targetRoom ? getRoom(p.targetRoom).id : p.room;
       const app = transaction(() =>
         canvas.forkVaultApp(p.room, p.appId, {
           targetRoomId,
+          chat: p.chat, leaf: p.leaf,
           title: p.title,
           copyState: p.copyState === true,
         }),
@@ -244,8 +273,12 @@ export function vaultCommands({
     vaultShareApp(p) {
       getRoom(p.targetRoom);
       if (p.fromRoom) getRoom(p.fromRoom);
+      checkCopySource(p,p.fromRoom);
       const app = transaction(() =>
-        canvas.shareVaultApp(p.appId, p.targetRoom, { copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null, overwriteState: Boolean(p.overwriteState) }),
+        canvas.shareVaultApp(p.appId, p.targetRoom, {
+          copyState: Boolean(p.copyState), fromRoom: p.fromRoom || null, overwriteState: Boolean(p.overwriteState),
+          chat:p.chat, leaf:p.leaf,
+        }),
       );
       changed();
       return { app };

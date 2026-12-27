@@ -1,4 +1,6 @@
-import { api, type Action, type DesktopHistoryEntry, type DesktopScope, type Look, type MediaAsset, type WallFit } from './api';
+import { api, type Action, type DesktopConfig, type DesktopHistoryEntry, type DesktopPresentation,
+  type DesktopScope, type Look, type MediaAsset, type SavedWindowRect, type WallFit } from './api';
+import { modeLabels } from './presentation';
 import { Switch, trackFill } from './menus';
 import { useEffect, useState } from 'react';
 import { CHROME_DEFAULTS, surfaceStyle, readableSurface } from './desktop-appearance.mjs';
@@ -201,7 +203,11 @@ export const themePresets: ThemePreset[] = [
     popBlur: 22,
   },
 ];
-export type SavedWindowRect = { id: string; rect: { x: number; y: number; w: number; h: number }; hidden?: boolean };
+type LayoutHistory = {
+  currentWindows?: SavedWindowRect[];
+  currentPresentation?: DesktopPresentation;
+  onRestoreWindows?: (windows: SavedWindowRect[], presentation?: DesktopPresentation) => void;
+};
 export function DesktopHistory({
   room,
   chatId,
@@ -209,15 +215,14 @@ export function DesktopHistory({
   act,
   onCount,
   currentWindows,
+  currentPresentation,
   onRestoreWindows,
-}: {
+}: LayoutHistory & {
   room: string;
   chatId?: string;
   revision: string;
   act: Action;
   onCount?: (count: number) => void;
-  currentWindows?: SavedWindowRect[];
-  onRestoreWindows?: (windows: SavedWindowRect[]) => void;
 }) {
   const [items, setItems] = useState<DesktopHistoryEntry[]>();
   const [error, setError] = useState('');
@@ -259,11 +264,10 @@ export function DesktopHistory({
         entryId: item.id,
         mode,
         ...(currentWindows ? { currentWindows } : {}),
+        currentPresentation,
       });
-      const restoredWins = (res as { windows?: SavedWindowRect[] } | undefined)?.windows;
-      if (Array.isArray(restoredWins) && onRestoreWindows) {
-        onRestoreWindows(restoredWins);
-      }
+      const layout = res as { windows?: SavedWindowRect[]; presentation?: DesktopPresentation } | undefined;
+      if (Array.isArray(layout?.windows)) onRestoreWindows?.(layout.windows, layout.presentation);
     } finally {
       setBusy('');
     }
@@ -315,6 +319,7 @@ export function Theme({
   onSaveDefaultTheme,
   onResetDefaultTheme,
   configs,
+  desktopTitle,
   onSaveConfig,
   onApplyConfig,
   onDeleteConfig,
@@ -323,20 +328,19 @@ export function Theme({
   update: (v: Look) => void;
   applyBoth: (nextTheme: Chrome, nextLook: Look) => void;
   scopeInfo?: ScopeInfo;
-  historyProps?: {
+  historyProps?: LayoutHistory & {
     room: string;
     chatId?: string;
     revision: string;
     act: Action;
-    currentWindows?: SavedWindowRect[];
-    onRestoreWindows?: (windows: SavedWindowRect[]) => void;
   };
   hasDefaultTheme?: boolean;
   onSaveDefaultTheme?: () => Promise<void> | void;
   onResetDefaultTheme?: () => Promise<void> | void;
-  configs?: { id: string; name: string; scope?: 'room' | 'chat'; appearanceOnly?: boolean; windows: unknown[]; hasDecoration?: boolean }[];
+  configs?: DesktopConfig[];
+  desktopTitle?: (id: `vault-${string}`) => string;
   onSaveConfig?: (name: string) => Promise<boolean>;
-  onApplyConfig?: (id: string) => Promise<boolean>;
+  onApplyConfig?: (config: DesktopConfig) => Promise<boolean>;
   onDeleteConfig?: (id: string) => Promise<boolean>;
 }) {
   const [historyCount, setHistoryCount] = useState<number>();
@@ -404,6 +408,7 @@ export function Theme({
         <details className="desktopHistoryBox savedDesktops">
           <summary>Saved desktops{configs?.length ? ' · ' + configs.length : ''}</summary>
           <div className="stack compact" style={{ paddingTop: 6 }}>
+            <small>Save the look, windows, desktop app and chat layout for this room. App progress stays separate.</small>
             <form
               className="row savedDesktopForm"
               onSubmit={(e) => {
@@ -460,10 +465,11 @@ export function Theme({
                 <span className="savedDesktopName">
                   {cfg.name}
                   <small>
-                    {' · '}
                     {cfg.scope === 'room' ? 'Room' : 'Chat'}
                     {' · '}
-                    {cfg.appearanceOnly ? 'Appearance only' : cfg.windows.length + (cfg.windows.length === 1 ? ' window' : ' windows')}
+                    {cfg.presentation && modeLabels[cfg.presentation.mode] + ' · '}
+                    {cfg.presentation?.desktopApp ? desktopTitle?.(cfg.presentation.desktopApp) :
+                      cfg.appearanceOnly ? 'Appearance only' : cfg.windows.length + (cfg.windows.length === 1 ? ' window' : ' windows')}
                   </small>
                 </span>
                 <div className="savedDesktopActions">
@@ -501,7 +507,7 @@ export function Theme({
                           onClick={() => {
                             if (configBusy) return;
                             setConfigBusy(true);
-                            void onApplyConfig(cfg.id).finally(() => setConfigBusy(false));
+                            void onApplyConfig(cfg).finally(() => setConfigBusy(false));
                           }}
                         >
                           Restore
@@ -591,7 +597,7 @@ export function Wallpaper({
   chatId?: string;
   scope?: DesktopScope;
   scopeInfo?: ScopeInfo;
-  historyProps?: { room: string; chatId?: string; revision: string; act: Action };
+  historyProps?: LayoutHistory & { room: string; chatId?: string; revision: string; act: Action };
   activeSource?: string;
   decoration?: { source: 'chat' | 'room'; url: string; revision: string } | null;
   clearDecoration?: () => void;

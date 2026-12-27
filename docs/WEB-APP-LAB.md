@@ -12,7 +12,7 @@ Use **Project Plan → Document → Web App lab**. Install adds an app to this r
 
 A chat Canvas and an installed app can both publish values, declare named actions and report a failure category. A Canvas belongs to a conversation. An installed app has an identity and code history of its own. It can receive a reply, propose a separate model task and offer data to another app. A saved app starts with its ordinary room save. Branch linking, a shared world save and sharing the same code across rooms remain explicit choices. Switching branches never implies a rollback of app code, a host file or an external action.
 
-Use `bloom.save` for private app progress and `bloom.expose` for a small selection the character should be able to read. Use `bloom.action` for the operations a model may request. Validate the arguments in the app and return what actually changed. The [shared authoring hints](../server/app-authoring.mjs) and the three source folders show the calls. These examples need no shell access. The existing **Pi Agent & shell** permission for delegation also grants host operations to the character. Leave it off if you only want to use the installed editor.
+Use `bloom.save` for private app progress and `bloom.expose` for a small selection the character should be able to read. Use `bloom.action` for the operations a model may request. Validate the arguments in the app and return what actually changed. The [shared authoring hints](../server/app-authoring.mjs) and the three source folders show the calls. These examples need no shell access. Enable **Settings → AI Access → Web Apps** to let a character delegate builds or edit these apps. Leave **Pi Agent & shell** off for app-only work.
 
 ## Take an app with you
 

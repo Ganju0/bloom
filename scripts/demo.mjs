@@ -187,10 +187,10 @@ const script = `{
 const html=readFileSync(new URL('../public/index.html',import.meta.url),'utf8')
   .replace('<html lang="en">','<html lang="en" data-demo>')
   .replace('Bloom B</title>','Bloom B · Shared demo</title><script src="/demo.js"></script>');
-const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/project-plan.html',
+const reads = new Set(['/bloom.js','/bloom.css','/icons.svg','/canvas','/vault-app','/try-bloom.html','/ten-steps.html','/project-plan.html',
   '/sample-wayfarer.jpg','/sample-darkroom.jpg','/sample-starfall.jpg',
   ...'state thread events turn-bodies system portrait picture background artwork art wallpaper decoration canvas-library media versions card memories gallery plan-comments plan-documents'.split(' ').map(k=>'/api/'+k), '/api/vault-download']);
-const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
+const writes = new Set(('generate stop compare inspect new select renameChat edit messageHistory restoreMessage branch branchThinking greeting searchTurns turnPage note deleteNote restoreNote probe refreshAll game canvasExpose canvasReview canvasIssue canvasResult canvasHide canvasUnhide canvasSaveVersions canvasRestoreSave canvasClearSave vaultSaveApp vaultSaveState vaultSetBranchLinked vaultAppVersions vaultListWorldSaves vaultExpose vaultSelection vaultBindChat vaultSend vaultFollow vaultReply vaultRevoke vaultLinkRead vaultLinkShare vaultLinkUndo vaultLinkClear vaultTaskRun vaultTaskStop vaultTaskResult app-command').split(' ').map(k=>'/api/'+k));
 const {server,describe}=lanServer(directory,(req,res)=>{
   let pathname;
   try { pathname=new URL(req.url,'https://demo.invalid').pathname; }

@@ -33,6 +33,13 @@ export type CompareDraftEntry = {
   extension?: Candidate['extension'];
 };
 
+export function comparisonEntry(item: Candidate): CompareDraftEntry {
+  return {
+    choiceId: modelRef(item), tuning: item.tuning as Tuning | undefined,
+    label: item.name, variant: item.variant, extension: item.extension,
+  };
+}
+
 export type CompareTarget = {
   comparison?: Comparison;
   turn?: Turn;
@@ -373,6 +380,7 @@ export function Compare({
 
 type Entry = { item: Candidate; run?: Run; turn?: Turn };
 type ReaderProps = {
+  initialTurn?: string;
   owner: string;
   group: Comparison;
   thread: Thread;
@@ -391,6 +399,7 @@ type ReaderProps = {
 
 // Browsing a model or run never changes the destination of the composer.
 export function ComparisonReplies({
+  initialTurn,
   owner,
   group,
   thread,
@@ -510,8 +519,20 @@ export function ComparisonReplies({
 
   const isActive = turn && turn.id === selected;
 
-  // Selecting an answer on another device resets local preview.
+  // Open on the model and run the reader was comparing inline. Selecting
+  // an answer on another device resets that local choice.
+  const firstOpen = useRef(true);
   useLayoutEffect(() => {
+    if (firstOpen.current && initialTurn) {
+      firstOpen.current = false;
+      for (const [key, options] of lanes) {
+        const position = options.findIndex(x => x.turn?.id === initialTurn);
+        if (position < 0) continue;
+        pick(key);
+        version({[key]:position});
+        return;
+      }
+    }
     pick('');
     version({});
   }, [group.kept]);

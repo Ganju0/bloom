@@ -7,6 +7,8 @@ import {
   api,
   branch,
   type Chat,
+  type Connection,
+  type ModelChoice,
   type DiagnosticDisclosure,
   type DiagnosticState,
   type InstalledApp,
@@ -15,6 +17,7 @@ import {
   type Thread,
 } from './api';
 import { LinkRow, Switch } from './menus';
+import { PiModelSelect } from './pi-model';
 import { Icon } from './ui';
 
 export type AccessProps = {
@@ -24,6 +27,8 @@ export type AccessProps = {
   notes: Note[];
   thread: Thread;
   model: string;
+  choices: ModelChoice[];
+  connections: Connection[];
   supported?: string[];
   comparing?: boolean;
   diagnostics?: DiagnosticState;
@@ -46,7 +51,14 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   const memoryOn = Boolean(room.memory?.enabled) && !paused.memory;
   const comfy = room.comfy || { enabled: true, confirm: false, active: false };
   const comfyOn = Boolean(comfy.enabled) && !paused.comfy;
-  const piWebAppsOn = Boolean(room.piWebApps);
+  // A pre-upgrade server would interpret piWebApps as a host grant too.
+  const separateGrants = typeof room.piHost === 'boolean';
+  const piWebAppsOn = Boolean(room.piWebApps) && !paused.canvas;
+  const piHostOn = Boolean(room.piHost);
+  const coding = room.piCodingModel;
+  const codingChoice = coding && access.choices.find(c => c.connectionId === coding.connection &&
+    c.baseModel === coding.model && c.custom?.id === coding.preset && (!c.supported || c.supported.includes('tools')) &&
+    access.connections.some(conn => conn.id === c.connectionId && conn.url === coding.url));
   const liveViewsOn = !paused.view;
   const desktopOn = !paused.desktop;
   const cardMode = paused.character
@@ -73,7 +85,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           activeFiles,
           { enabled: true },
           access.thread.displayValues,
-          room.piWebApps ? { enabled: true } : null,
+          room,
           hasBranchCanvas ? { enabled: true } : null,
         ).tools
       : null;
@@ -85,6 +97,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   ].filter(Boolean);
   const allOptionalOn =
     piWebAppsOn &&
+    piHostOn &&
     filesOn &&
     notesOn &&
     memoryOn &&
@@ -135,9 +148,20 @@ export function AppPermissions({ access }: { access: AccessProps }) {
     });
   }
 
-  function togglePiWebApps(next: boolean) {
+  function togglePi(patch: { piWebApps: boolean } | { piHost: boolean }) {
     return runChange(async () => {
-      await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: next });
+      await api('roomToolOptions', { room: room.id, ...patch });
+    });
+  }
+
+  function changeCodingModel(id: string) {
+    return runChange(async () => {
+      const choice = access.choices.find(c => c.id === id);
+      if (id && !choice) throw Error('Choose an available coding model.');
+      await api('piCodingModel', { room: room.id, expected: coding ?? null, selection: choice ? {
+        connection: choice.connectionId, model: choice.baseModel, preset: choice.custom?.id,
+        url: access.connections.find(conn => conn.id === choice.connectionId)?.url,
+      } : null });
     });
   }
 
@@ -170,14 +194,14 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   function toggleAllTools(enable: boolean) {
     return runChange(async () => {
       if (enable) {
-        await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: true, unlimited: true });
+        await api('roomToolOptions', { room: room.id, piWebApps: true, piHost: true, unlimited: true });
         await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'room', mode: 'direct', allFiles: true });
         await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'room', allNotes: true });
         await api('memoryProfile', { room: room.id, enabled: true });
         await api('characterAccess', { room: room.id, mode: 'images', expected: room.characterGrant?.revision ?? null });
         await api('comfyGrant', { room: room.id, enabled: true });
       } else {
-        await api('roomToolOptions', { room: room.id, baseUrl: access.hordeBase, piWebApps: false, unlimited: false, horde: false });
+        await api('roomToolOptions', { room: room.id, piWebApps: false, piHost: false, unlimited: false, horde: false });
         await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
         await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
         await api('characterAccess', { room: room.id, mode: 'off', expected: room.characterGrant?.revision ?? null });
@@ -197,7 +221,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         <button
           type="button"
           className="quiet"
-          disabled={busy || pausedNames.length > 0}
+          disabled={busy || !separateGrants || pausedNames.length > 0}
           onClick={() => void toggleAllTools(!allOptionalOn)}
         >
           {allOptionalOn ? 'Restrict access' : 'Enable tools and shell'}
@@ -205,17 +229,37 @@ export function AppPermissions({ access }: { access: AccessProps }) {
       </div>
 
       {error && <small role="alert">{error}</small>}
+      {!separateGrants && <small role="alert">Update the server and reload to manage Web Apps and shell access separately.</small>}
 
       {!!pausedNames.length && (
         <small role="status">Paused in Apps &amp; Jobs · {pausedNames.join(', ')}</small>
       )}
       <div className="group toolGrants characterGrants">
         <Switch
+          label="Web Apps"
+          icon="AppWindow"
+          disabled={busy || !separateGrants || paused.canvas}
+          detail="Read, build and edit this room’s apps. Changes save directly with version history."
+          checked={piWebAppsOn}
+          change={(piWebApps) => void togglePi({ piWebApps })}
+        />
+        {separateGrants && piWebAppsOn && (
+          <label className="settingRow nested">
+            <span className="piModelField">
+              Coding model
+              <PiModelSelect choices={access.choices} value={coding ? codingChoice?.id || 'unavailable' : ''}
+                change={changeCodingModel} allowChat disabled={busy} />
+              <small>Pi sends this model the build request and any app code it reads.</small>
+            </span>
+          </label>
+        )}
+        <Switch
           label="Pi Agent & shell"
           icon="Terminal"
-          detail="Run bash commands, read and edit host files, and build web apps"
-          checked={piWebAppsOn}
-          change={(next) => void togglePiWebApps(next)}
+          disabled={busy || !separateGrants}
+          detail="Run commands and read or write host files. Pi can also edit apps, notes and files across rooms."
+          checked={piHostOn}
+          change={(piHost) => void togglePi({ piHost })}
         />
         <Switch
           label="Shared Files"

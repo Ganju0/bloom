@@ -159,11 +159,18 @@ main.bloomB .chat>.bChatHead .bPeekTitle{overflow:hidden;flex:1;justify-content:
 .bloomB .chat>.tabs .tab button:first-child{flex:1 1 auto;min-width:0}
 .bloomB .chat>.tabs button:hover{background:var(--b-wash)}
 .bloomB .chat>.tabs>button{margin-left:auto;flex:none}
-.bloomB .chat>.bStudio{padding:4px 10px;gap:4px;background:var(--b-wash)!important;flex-wrap:wrap}
-.bloomB .chat>.bStudio button{min-height:var(--b-hit);flex:1 0 auto;color:var(--b-accent);font-size:var(--b-small);gap:6px;padding:0 7px}
+.bloomB .chat>.bStudio{padding:4px 10px;gap:4px;background:var(--b-wash)!important}
+.bloomB .chat>.bStudio button{min-height:var(--b-hit);min-width:var(--b-hit);flex:1 0 auto;color:var(--b-accent);font-size:var(--b-small);gap:6px;padding:0 7px}
 .bloomB .chat>.bStudio button svg{width:15px;height:15px}
-.bloomB .chat[data-layout=studio] .prose{font-family:inherit;font-size:calc(14px * var(--ui))}
-.bloomB .chat[data-layout=studio] .stream article{padding:10px 12px}
+@container conversation (max-width:545px){
+  .bloomB .chat>.bStudio button:nth-last-child(-n+2) span{display:none}
+}
+@container conversation (max-width:430px){
+  .bloomB .chat>.bStudio button span{display:none}
+}
+@container conversation (max-width:335px){
+  .bloomB .chat>.bStudio button:last-child{display:none}
+}
 .bloomB .chat .stream{padding:16px;gap:16px;scroll-padding-block:16px;overscroll-behavior:contain}
 main.bloomB .chat .stream article.card,main.bloomB .chat .stream article.bubble .body{
   border-radius:16px;background:color-mix(in srgb,var(--b-solid) var(--b-message-strength),transparent);
