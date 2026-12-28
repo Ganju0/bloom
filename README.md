@@ -13,6 +13,8 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
+[Compare 18 interface proposals](public/bloom-study.html) with the current build. Use **All screens** for the assessment. The sample reply controls and views work inside the study. Changes to navigation and draft recovery are proposals.
+
 Sakura starts with **CRT Blossom** and a matching flower icon. On a phone, tap **Home → Wallpaper**. On either screen, open **Settings → Theme → Wallpaper**. Each browser remembers a quality choice. Medium runs at up to 24 fps. High adds petals and runs at up to 60 fps. Low keeps the glow still. Reduce motion pauses animation regardless of the saved choice.
 
 Open **Themes** from Recents or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
@@ -56,7 +58,7 @@ Run `npm run demo` in this folder with Node 22.13+ and OpenSSL. Use the printed 
 
 Send **lighthouse**, choose **App menu → Use as desktop** and switch Chat to **Dialogue**. Tap the code to change it. Ask **What’s the code?** and then **Light the beacon**. Try **Extinguish the beacon**. Send **driftwood bay** for the earlier example.
 
-Send **checklist** for a Canvas or **installed checklist** for a room app. Check Lark and Tern, then ask **What’s checked?** to see 14 GiB. The demo exercises real app tools with scripted responses. See [sample documents](docs/examples).
+Send **checklist** for a Canvas or **installed checklist** for a room app. Check Lark and Tern, then ask **What’s checked?** to see 14 GiB. The demo exercises real app tools with scripted responses. See the [sample checklist](docs/examples/checklist.html).
 
 For a longer conversation try the ferry.
 

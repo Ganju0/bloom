@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**28 December · [Interface study](../public/bloom-study.html) · Proposed** · Compare the Chat, Dialogue and Pi Agent examples before changing the live phone controls. Verify a draft can survive switching devices and conflicts before adding any saved status to Notes.
+
 **28 December · Sakura art** · Keep the default live scene legible behind Chat on both devices. Check starter upgrades, custom art, phone battery use and saved copies. The original wallpaper app remains editable.
 
 **27 December · Step 9 ready for device review** · [Compare eight workflows](../public/workspace-review.html) and check the [ten steps](../public/ten-steps.html#navigation). Pi, Agents, Settings, Chat and the common app controls now share readable phone layouts. The next check is a return trip between a phone and a laptop while busy. Try a draft, an approval, Stop and resuming a session. Cross-device draft transfer remains outside this pass.

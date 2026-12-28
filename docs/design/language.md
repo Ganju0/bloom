@@ -1,5 +1,7 @@
 # Bloom B design and current scope
 
+**28 December · Owner request · UI review mockups · Ready for review** · [Interface study](../../public/bloom-study.html) compares “UI Review - Removing AI Slop” to Bloom B after the workspace changes. The 18 examples include real test screens and two proposals or states per screen. Keep the desktop, custom materials and visible app boundaries. Start the review with the single reading surface, five fixed phone destinations and a task-specific Stop. These remain proposals. [Browser checks](../HANDOFF.md) passed. Compare on the physical phone and laptop before choosing a direction.
+
 **28 December · Owner request · Sakura · Implemented** · Sakura Phosphor — CRT Blossom is her starter wallpaper. The matching blossom portrait stays legible at chat size. The moon sits above the phone chat panel. Keep the deep plum sky, bright edges, scanlines, translucent whales and drifting petals. Wallpaper offers High, Medium and Low in this browser. Medium is the default. Low and Reduce motion keep a still scene. [Browser and upgrade checks](../HANDOFF.md) passed. Check battery use and motion on physical devices next.
 
 **27 December · Split regression** · In a one-chat room, Side by side creates the second chat. A background update can supersede the first read of the chat list. Wait for the latest list before opening the second pane so it does not close itself. Test with a delayed reply from the server and type a separate draft in the new pane.

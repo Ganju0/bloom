@@ -6,6 +6,8 @@ bash -n publish-github.sh
 
 list=$(./publish-github.sh --list)
 grep -Fxq 'server/starters.json' <<<"$list"
+grep -Fxq 'server/sakura.html' <<<"$list"
+grep -Fxq 'public/bloom-study.html' <<<"$list"
 for file in test-bloom.sh scripts/test-bloom.mjs server/device-diagnostics.mjs src/device-reports.ts tests/device-checks.mjs docs/HANDOFF.md build-manifest.json src/desktop-layout.mjs server/views.mjs src/live-view.tsx src/live-view.css tests/views.mjs tests/views.test.mjs; do
   grep -Fxq "$file" <<<"$list"
 done

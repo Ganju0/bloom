@@ -40,8 +40,15 @@ files=(
   start.sh start-herdr.sh test-bloom.sh publish-github.sh fetch-prs.sh
   .agents/skills/herdr/SKILL.md
   src/*.{ts,tsx,css,mjs} server/*.mjs server/starters.json server/sakura.html scripts/*.mjs
-  public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html}
+  public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html,bloom-study.html}
+  public/{app-access,desktop-styles,ten-steps,try-bloom,workspace-review}.html
+  public/sample-{darkroom,moonrise,starfall,wayfarer}.jpg
   public/fonts/*.woff2 public/fonts/LICENSE.txt
+  docs/design/desktop-styles.html docs/mockups/themes.html
+  docs/examples/{checklist,driftwood-bay,night-watch}.html
+  docs/examples/{darkroom,moonrise,starfall,wayfarer}/{index.html,styles.css,app.js}
+  docs/examples/freedoom/{index.html,style.css,app.js}
+  scripts/seed-bloom-b.py
   tests/*.mjs tests/herdr.sh tests/publish.sh
   docs/*.md docs/design/language.md
   docs/design/screens/{tuning-before,tuning-quick,tuning-order,tuning-template,tuning-extras,tuning-json}.png
