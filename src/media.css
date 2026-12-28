@@ -369,25 +369,23 @@
   gap: 6px;
 }
 
-.backendToggle {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 4px;
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--soft);
-  border: 1px solid var(--line);
+.mediaStudio .mediaControls .mediaProvider {
+  display: flex;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  color: var(--muted);
 }
-.backendToggle button {
-  min-height: 32px;
-  border-radius: 7px;
-  font-size: calc(12px * var(--ui, 1));
-  font-weight: 600;
+.mediaStudio .mediaProvider select { width: auto; }
+.mediaStudio .comfyConnect {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 8px;
 }
-.backendToggle button[aria-pressed='true'] {
-  background: var(--paper);
-  box-shadow: 0 1px 4px var(--shadow);
-}
+.mediaStudio .comfyConnect label { display: grid; gap: 6px; flex: 1 1 172px; min-width: 0; }
+.mediaStudio .comfyConnect button { flex: 0 0 auto; }
 .hordeStatusBar {
   padding: 5px 8px;
   border-radius: 8px;
@@ -479,9 +477,6 @@
   min-height: 36px;
   height: 36px;
   padding: 0;
-}
-.phone .mediaStudio .backendToggle button {
-  min-height: 44px;
 }
 .phone .mediaStudio .page .hordeModelRow {
   min-height: 44px;

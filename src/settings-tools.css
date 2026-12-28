@@ -1,0 +1,46 @@
+/* Rows with separate targets for changing a setting and reading its details. */
+main.bloomB .interior .settingsPages button.toolToggle {
+  width: 52px;
+  min-height: 44px;
+  justify-content: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+main.bloomB .interior button.toolToggle:not(:disabled):hover { background: var(--soft); }
+main.bloomB .accessScope button.toolToggle { margin-inline: -8px; }
+main.bloomB .interior .accessPanel .settingRow.nested {
+  padding-inline-start: calc(18px + 24px * var(--ui, 1));
+}
+main.bloomB .interior .installedAppsSection .toolFilters {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+main.bloomB .interior .toolFilters button {
+  font-size: var(--app-label);
+  min-width: 44px;
+  padding-inline: 8px;
+}
+main.bloomB .interior .toolFilters button[aria-pressed=false]:not(:hover) {
+  color: var(--muted);
+  border-color: transparent;
+  background: transparent;
+}
+main.bloomB .interior .toolFilters button[aria-pressed=true] { font-weight: 600; }
+main.bloomB .toolList .toolRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-inline-end: 4px;
+}
+main.bloomB .toolRow + .toolRow { border-block-start: var(--b-rule); }
+main.bloomB .toolRow [role=alert] { grid-column: 1 / -1; padding: 0 12px 12px; }
+main.bloomB :is(.accessPanel, .installedAppsSection, .installedAppDetail) [role=alert] {
+  color: var(--b-pink);
+  overflow-wrap: anywhere;
+}
+main.bloomB .toolList .settingRow small { white-space: normal; }
+main.bloomB .toolList > small { display: block; padding: 12px; }
+main.bloomB .installedAppDetail .row { flex-wrap: wrap; overflow-wrap: anywhere; }
+main.bloomB .installedAppDetail .group > :is(.row, .stack) { padding: 8px 12px; }
+main.bloomB.phone .interior .installedAppDetail button { min-height: var(--app-target); min-width: var(--app-target); }

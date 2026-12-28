@@ -13,7 +13,6 @@ export function Pages({
   navigate,
   onPage,
   searchSettings = false,
-  instant = false,
 }: {
   labels: string[];
   children: ReactNode[];
@@ -21,7 +20,6 @@ export function Pages({
   navigate?: React.Ref<(index: number) => void>;
   onPage?: (label: string) => void;
   searchSettings?: boolean;
-  instant?: boolean;
 }) {
   const track = useRef<HTMLDivElement>(null);
   const searchButton = useRef<HTMLButtonElement>(null);
@@ -29,18 +27,18 @@ export function Pages({
   const [active, select] = useState(initial);
   const index = useRef(initial);
   const width = useRef(0);
+  const activate = (i: number) => {
+    if (i === index.current || i < 0 || i >= labels.length) return;
+    index.current = i;
+    select(i);
+    onPage?.(labels[i]);
+  };
   const go = (i: number) => {
     const el = track.current!;
-    el.scrollTo({
-      left: el.clientWidth * i,
-      behavior:
-        // A direct Settings jump must settle before a control receives focus.
-        // Firefox can otherwise snap to the adjacent pane during a tap.
-        instant || searchSettings || el.closest('[data-reduced=true]') ||
-        matchMedia('(prefers-reduced-motion: reduce)').matches
-          ? 'instant'
-          : 'smooth',
-    });
+    // Remove inert in the same update as a tab press. Waiting for scroll can
+    // lose the first keystroke in the newly visible form.
+    activate(i);
+    el.scrollTo({left: el.clientWidth * i, behavior: 'instant'});
   };
   useImperativeHandle(navigate, () => go);
   useLayoutEffect(() => {
@@ -97,9 +95,7 @@ export function Pages({
           // A resize may fire scroll before ResizeObserver restores the page.
           // The old offset divided by the new width describes a different tab.
           if (!el.clientWidth || el.clientWidth !== width.current) return;
-          index.current = Math.round(el.scrollLeft / el.clientWidth);
-          select(index.current);
-          if (active !== index.current) onPage?.(labels[index.current]);
+          activate(Math.round(el.scrollLeft / el.clientWidth));
         }}
       >
         {children.filter((child) => child !== undefined).map((child, i) => (
@@ -116,9 +112,7 @@ export function Pages({
         requestAnimationFrame(() => searchButton.current?.focus());
       }} jump={(page, target) => {
         find(false);
-        index.current = page;
-        select(page);
-        track.current!.scrollLeft = page * track.current!.clientWidth;
+        go(page);
         requestAnimationFrame(() => {
           if (!target.isConnected) return;
           for (let el: HTMLElement | null = target; el; el = el.parentElement) {

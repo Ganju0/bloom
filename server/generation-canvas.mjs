@@ -95,7 +95,7 @@ export function createCanvasTool({ issues, presenter, transaction, installedApps
             source: useStaged ? 'staged reply preview' : 'chat preview',
             note: installedWebApp
               ? 'This is the chat source. The linked installation can differ. Use Edit app in its menu or an offered app editing tool.'
-              : 'No installed copy linked to this turn. Use canvas_install to install and open it. The user can also choose Save to Apps inside Canvas.',
+              : 'No installed copy linked to this turn. Use canvas_install to install and open it. The user can also choose Save to Room apps inside Canvas.',
             canvases: branchCanvases.map(({ html: _h, ...meta }) => meta),
             ...page,
           };

@@ -1,4 +1,4 @@
-import { useReadings } from './system-readings';
+import { useReadings, vramLabel } from './system-readings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
@@ -8,7 +8,6 @@ import {
   type LlamaSwapModel,
   type LlamaSwapState,
   type LlamaSwapStats,
-  type SystemInfo,
 } from './api';
 import { Pages } from './menus';
 import { Btn } from './ui';
@@ -33,15 +32,6 @@ function formatTime(iso?: string) {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
   return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-}
-
-function vramLabel(info?: SystemInfo) {
-  const gpu = info?.gpu?.[0];
-  if (!gpu || gpu.length < 3) return '';
-  const used = Number(gpu[1]);
-  const total = Number(gpu[2]);
-  if (!Number.isFinite(used) || !Number.isFinite(total) || total <= 0) return '';
-  return (used / 1024).toFixed(1) + ' / ' + Math.round(total / 1024) + ' GB';
 }
 
 export function LlamaSwapApp({
@@ -237,7 +227,7 @@ export function LlamaSwapApp({
     );
   }
 
-  const vram = vramLabel(info);
+  const vram = vramLabel(info?.gpu?.[0]);
   const gpu = info?.gpu?.[0];
   const gpuPct =
     gpu && Number(gpu[2]) > 0 ? Math.min(100, Math.round((100 * Number(gpu[1])) / Number(gpu[2]))) : null;

@@ -1208,22 +1208,14 @@ export function MediaStudio({
     return (
       <div className="stack mediaCreate">
         <div className="stack mediaControls">
-          <div className="backendToggle" role="group" aria-label="Image generation backend">
-            <button
-              type="button"
-              aria-pressed={backend === 'comfy'}
-              onClick={() => switchBackend('comfy')}
-            >
-              ComfyUI
-            </button>
-            <button
-              type="button"
-              aria-pressed={backend === 'horde'}
-              onClick={() => switchBackend('horde')}
-            >
-              AI Horde
-            </button>
-          </div>
+          <label className="row mediaProvider">
+            Provider
+            <select aria-label="Image generation backend" value={backend}
+              onChange={event => switchBackend(event.target.value === 'horde' ? 'horde' : 'comfy')}>
+              <option value="comfy">ComfyUI</option>
+              <option value="horde">AI Horde</option>
+            </select>
+          </label>
           {backend === 'horde' ? (
             <HordeCreatePanel
               room={room}
@@ -1256,9 +1248,7 @@ export function MediaStudio({
               act={act}
             />
           ) : !comfy.url ? (
-            <div className="stack memoryForm">
-              <strong>Connect ComfyUI</strong>
-              <small>Enter your local ComfyUI server URL to sync workflows and generate media.</small>
+            <div className="comfyConnect">
               <label>
                 ComfyUI URL
                 <input
@@ -1273,7 +1263,7 @@ export function MediaStudio({
                 disabled={busy || !urlInput.trim()}
                 onClick={connectAndSync}
               >
-                {busy ? 'Connecting…' : 'Connect & sync workflows'}
+                {busy ? 'Connecting…' : 'Connect'}
               </button>
             </div>
           ) : !workflow ? (

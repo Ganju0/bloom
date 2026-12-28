@@ -21,13 +21,12 @@ export function PiModelSelect({ choices, value, change, allowChat = false, disab
       })}
     </select>
   );
-  if (!allowChat) return picker;
   const selected = choices.find(c => c.id === value);
+  const label = !value ? 'Same as chat' : selected ? selected.name + ' · ' + selected.server : 'Unavailable · Choose again';
   return (
-    <span className="piTarget">
+    <span className="piTarget piModelPicker" title={label}>
       <span className="piTargetDisplay" aria-hidden="true">
-        <span className="piTargetText">{!value ? 'Same as chat' :
-          selected ? selected.name + ' · ' + selected.server : 'Unavailable · Choose again'}</span>
+        <span className="piTargetText">{label}</span>
         <Icon name="ChevronDown" size={14} />
       </span>
       {picker}

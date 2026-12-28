@@ -173,7 +173,7 @@ export async function checkCanvas(p,core,shot,requests) {
   await shot('two-canvases-1366');
   const menu=wind.getByRole('button',{name:'Canvas menu'});
   await menu.click();
-  await wind.getByRole('button',{name:'Save to Apps'}).waitFor();
+  await wind.getByRole('button',{name:'Save to Room apps'}).waitFor();
   await wind.getByRole('button',{name:'Fullscreen HTML'}).click();
   await wind.getByRole('button',{name:'Dialogue over app'}).click();
   await p.locator('main[data-scene-dialogue] .composer textarea').first().fill('Ask about the wind');

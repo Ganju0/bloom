@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api, usePref, type Connection, type ModelChoice, type PiProposal, type Room, type Tuning } from './api';
 import { Btn, Icon, pushEscapeLayer } from './ui';
 import { PiCanvas, type PiCanvasItem } from './pi-canvas';
 import { PiModelSelect } from './pi-model';
-import { RunLog, SessionSearch, SessionSettings, sessionSnapshot, type PiContext } from './pi-workspace';
+import { RunLog, SessionOptions, SessionSearch, SessionSettings, sessionSnapshot, type PiContext } from './pi-workspace';
 import './pi-agent.css';
 
-const workspaceLabel = 'Host shell + all rooms, apps, files & notes';
+const workspaceLabel = 'Host shell + all rooms';
 const newAppLabel = (room: Room) => 'New HTML app in ' + room.card.name;
 
 export type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
@@ -22,8 +22,8 @@ const TOOL_LABELS: Record<string, string> = {
   edit: 'Edited host file',
   rooms_list: 'Listed rooms & apps',
   vault_inspect_app: 'Inspected app',
-  vault_propose_edit: 'Saved app update',
-  webapp_propose_create: 'Created app',
+  vault_propose_edit: 'Prepared app update',
+  webapp_propose_create: 'Prepared app',
   webapp_map: 'Mapped files',
   webapp_read_file: 'Read app file',
   webapp_write_file: 'Wrote app file',
@@ -77,7 +77,6 @@ export type PiSession = {
 type PiState = {
   sdkAvailable: boolean;
   sdkVersion: string;
-  persona: string;
   sessions: PiSession[];
   proposals: PiProposal[];
   canvasPaused: boolean;
@@ -99,7 +98,7 @@ type Props = {
 export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, profiles, openModels, onOpenApp, refresh }: Props) {
   const [piState, setPiState] = useState<PiState | null>(null);
   const [sessionId, setSessionId] = usePref('piSession', '');
-  const [panel, setPanel] = useState<'' | 'Search' | 'Context & skills' | 'Run log'>('');
+  const [panel, setPanel] = useState<'' | 'Sessions' | 'Session options' | 'Context & skills' | 'Run log'>('');
   const [expanded, setExpanded] = useState('');
   const [mode, setMode] = useState<'steer' | 'followUp'>('steer');
   const logSessionId = panel === 'Run log' ? sessionId : '';
@@ -115,6 +114,10 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const [loadError, setLoadError] = useState('');
   const alive = useRef(true);
   const scrollAreaRef = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const sessionPicker = useRef<HTMLButtonElement>(null);
+  const options = useRef<HTMLButtonElement>(null);
+  const panelHead = useRef<HTMLDivElement>(null);
   const lastReveal = useRef('');
 
   const webAppChoices = useMemo(() => {
@@ -180,10 +183,18 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
     () => piState?.sessions.find((s) => s.id === sessionId) || piState?.sessions[0] || null,
     [piState, sessionId],
   );
+  function closePanel() {
+    setPanel('');
+    const opener = panel === 'Sessions' ? sessionPicker : options;
+    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+  }
   useEffect(() => {
-    if (panel) return pushEscapeLayer(() => setPanel(''));
+    if (panel) return pushEscapeLayer(closePanel);
     if (expanded) return pushEscapeLayer(() => setExpanded(''));
   }, [panel, expanded]);
+  useLayoutEffect(() => {
+    if (panel && panel !== 'Sessions') panelHead.current?.querySelector('button')?.focus({ preventScroll: true });
+  }, [panel]);
 
   const draftKey = activeSession?.id || sessionId || '__new__';
   const draft = drafts[draftKey] || '';
@@ -200,6 +211,26 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   };
   const latestJob = activeSession?.latestJob || null;
   const running = latestJob?.status === 'queued' || latestJob?.status === 'running';
+  const showComposer = !panel || running || panel === 'Run log';
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const size = () => {
+      field.style.height = '';
+      if (draft) field.style.height = field.scrollHeight + 'px';
+    };
+    size();
+    const observer = new ResizeObserver(size);
+    observer.observe(field.parentElement!);
+    return () => observer.disconnect();
+  }, [draft, showComposer, running]);
+
+  function startTask(prompt: string, key = '') {
+    if (draft || running || busyAction || !activeSession) return;
+    setAttachedKey(key);
+    setDraft(prompt);
+    input.current?.focus();
+  }
 
   useEffect(() => {
     if (!running) return;
@@ -246,7 +277,43 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
     return () => cancelAnimationFrame(raf);
   }, [revealKey, panel, expanded]);
 
+  // Keep following the active reply as the keyboard or steering controls
+  // resize the transcript. Leave readers browsing older messages in place.
+  useLayoutEffect(() => {
+    const el = scrollAreaRef.current;
+    const progress = el?.querySelector<HTMLElement>('.piProgress');
+    if (!running || !el || !progress || panel || expanded) return;
+    const bottom = () => progress.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
+    let width = el.clientWidth;
+    let height = el.clientHeight;
+    let extent = el.scrollHeight;
+    let following = true;
+    const track = () => {
+      // Some browsers clamp scrollTop before delivering a resize.
+      if (width !== el.clientWidth || height !== el.clientHeight || extent !== el.scrollHeight) return;
+      const end = bottom();
+      following = end > 0 && end <= height + 24;
+    };
+    const observer = new ResizeObserver(() => {
+      width = el.clientWidth;
+      height = el.clientHeight;
+      extent = el.scrollHeight;
+      if (following && height) el.scrollTop += bottom() - height + 8;
+    });
+    el.addEventListener('scroll', track);
+    observer.observe(el);
+    observer.observe(progress);
+    return () => {
+      el.removeEventListener('scroll', track);
+      observer.disconnect();
+    };
+  }, [running, latestJob?.id, panel, expanded]);
+
   function selectSession(id: string) {
+    if (panel === 'Sessions') {
+      closePanel();
+      if (id === activeSession?.id) return;
+    }
     setSessionId(id);
     setAttachedKey('');
     setPreviewId('');
@@ -385,121 +452,46 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const pending = latestJob?.events.filter(e => e.status === 'queued').length || 0;
   const lastEvent = latestJob?.events.at(-1);
   const canSteer = running && latestJob.canSteer;
+  const appOptions = webAppChoices.map(v => <option key={v.key} value={v.key}>{v.label}</option>);
+  const saveMode = directSave ? 'Direct save' : 'Review first';
+  const optionsLabel = 'Session options · HTML app edits · ' + saveMode;
+  const runTarget = running && latestJob.targetRoom
+    ? latestJob.targetAppId
+      ? webAppChoices.find(v => v.appId === latestJob.targetAppId)?.label || 'Pinned app'
+      : 'New HTML app in ' + roomNameOf(latestJob.targetRoom)
+    : workspaceLabel;
   return (
     <section className="stack piAgentRoot" aria-label="Pi Agent">
-      <div className="stack compact piControls">
-        <div className="piToolbarRow piSessionBar">
-          <div className="row piSessionPick">
-            <select
-              aria-label="Pi session"
-              value={activeSession?.id || ''}
-              onChange={e => selectSession(e.target.value)}
-            >
-              {(piState?.sessions || []).map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.title}
-                </option>
-              ))}
-            </select>
-            <Btn label="Find session" icon="Search" active={panel === 'Search'}
-              run={() => setPanel(panel === 'Search' ? '' : 'Search')} />
-            <button
-              type="button"
-              aria-label="New session"
-              title="New session"
-              disabled={busyAction}
-              onClick={() => void newSession()}
-            >
-              <Icon name="Plus" size={14} />
-              New
-            </button>
-          </div>
-          <button type="button" aria-pressed={panel === 'Context & skills'}
-            onClick={() => setPanel(panel === 'Context & skills' ? '' : 'Context & skills')}>Context &amp; skills</button>
-          <button type="button" aria-pressed={panel === 'Run log'}
-            onClick={() => setPanel(panel === 'Run log' ? '' : 'Run log')}>Run log</button>
-          {choices.length > 0 ? (
-            <PiModelSelect choices={choices} value={choice?.id || ''} change={setSelectedModelId} />
-          ) : (
-            <button type="button" className="primary piModel" onClick={openModels}>
-              Set up model
-            </button>
-          )}
-        </div>
-
-        {!panel && !hasExpanded && <div className="row piToolbarRow" style={{ flexWrap: 'nowrap', gap: 6 }}>
-          <div className="piTarget">
-            <div className="piTargetDisplay" aria-hidden="true">
-              <span className="piTargetText">{targetLabel}</span>
-              <Icon name="ChevronDown" size={14} />
-            </div>
-            <select
-              aria-label="Target HTML app or room"
-              title={targetLabel}
-              value={attachedKey}
-              onChange={(e) => setAttachedKey(e.target.value)}
-            >
-              <option value="">{workspaceLabel}</option>
-              <optgroup label="Focus: create new HTML app">
-                {orderedRooms.map((r) => (
-                  <option key={r.id} value={`create:${r.id}`}>{newAppLabel(r)}</option>
-                ))}
-              </optgroup>
-              {webAppChoices.length > 0 && (
-                <optgroup label="Focus: edit installed HTML app">
-                  {webAppChoices.map((v) => (
-                    <option key={v.key} value={v.key}>{v.label}</option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          </div>
-          {(attached || createRoom) && (
-            <button
-              type="button"
-              className="piUnpinBtn"
-              onClick={() => setAttachedKey('')}
-              aria-label="Unpin target"
-              title="Return to all rooms, apps, files & notes"
-            >
-              <Icon name="X" size={15} />
-            </button>
-          )}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={directSave}
-            aria-label="Direct save"
-            className="piModeSwitch"
-            onClick={() => setDirectSave(!directSave)}
-            title={
-              directSave
-                ? 'Direct save is on: HTML app updates install immediately (rollback in Versions)'
-                : 'Direct save is off: HTML app updates stage a preview for review first'
-            }
-          >
-            <span>Direct save</span>
-            <b className="switchRail" />
-          </button>
-        </div>}
+      <div className="row piSessionBar" hidden={!!panel}>
+        <button type="button" className="piSessionPick" ref={sessionPicker} value={activeSession?.id || ''}
+          disabled={!activeSession || changingSession} onClick={() => setPanel('Sessions')}
+          title="Switch or search sessions" aria-label={'Switch session · ' + (activeSession?.title || 'Pi')}>
+          <span>{activeSession?.title || (loadError ? 'Sessions unavailable' : 'Loading sessions…')}</span>
+          <Icon name="ChevronDown" size={14} />
+        </button>
+        <button type="button" aria-label="New session" title="New session" className="piNewSession"
+          disabled={busyAction || !piState} onClick={() => void newSession()}>
+          <Icon name="Plus" size={18} /><span>New</span>
+        </button>
+        <button type="button" className="piMore" ref={options} disabled={!activeSession || changingSession}
+          title={optionsLabel} aria-label={optionsLabel} onClick={() => setPanel('Session options')}>
+          <span>{saveMode}</span><Icon name="Ellipsis" size={18} />
+        </button>
       </div>
 
-      {(error || loadError) && (
-        <small role="alert" style={{ color: 'var(--danger, #ff8b8b)' }}>
-          {error || loadError}
-        </small>
-      )}
+      {(error || loadError) && <small role="alert">{error || loadError}</small>}
 
       {panel && activeSession && piState && <>
-        <div className="row">
+        <div className="row piPanelHead" ref={panelHead}>
           <strong>{panel}</strong><i />
-          <Btn icon="X" label="Back to Pi conversation" run={() => setPanel('')} />
+          <Btn icon="X" label="Back to Pi conversation" run={closePanel} />
         </div>
         <div className="stack piPanel" key={panel + activeSession.id}>
-          {panel === 'Search' && <SessionSearch sessions={piState.sessions} select={selectSession} />}
+          {panel === 'Sessions' && <SessionSearch sessions={piState.sessions} current={activeSession.id} select={selectSession} />}
+          {panel === 'Session options' && <SessionOptions open={setPanel} directSave={directSave} setDirectSave={setDirectSave} />}
           {panel === 'Context & skills' && (
             <SessionSettings session={activeSession} running={running}
-              fork={() => void newSession(true)} saved={async () => { await loadState(); setPanel(''); }} />
+              fork={() => void newSession(true)} saved={async () => { await loadState(); closePanel(); }} />
           )}
           {panel === 'Run log' && <RunLog jobs={piState.runLog.filter(j => j.sessionId === activeSession.id)} />}
         </div>
@@ -507,37 +499,41 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
 
       <div ref={scrollAreaRef} className={'stack compact piScrollArea' + (hasExpanded ? ' piZoom' : '')} hidden={!!panel}>
         <div className="stack compact piConversation" aria-label="Pi conversation">
-          {msgCount === 0 && (
-            <div
-              className="stack compact"
-              style={{ padding: 10, borderRadius: 10, background: 'rgba(255,255,255,0.05)' }}
-            >
-              <strong>Pi Agent</strong>
-              <span>{piState?.persona || "I'm Pi, your practical workspace assistant. Tell me what you want to do."}</span>
-              <small>Ask for an interactive Canvas, an HTML App or a file edit. Pi can run shell commands on this host.</small>
+          {activeSession && !msgCount && !latestJob && !attachedKey && !draft && (
+            <div className="piStart" role="group" aria-label="Start a task">
+              <strong>Start a task</strong>
+              <div className="piStarters">
+                {orderedRooms[0] && <button type="button"
+                  onClick={() => startTask('Build an HTML app that ', 'create:' + orderedRooms[0].id)}>
+                  <Icon name="Plus" /> New room app
+                </button>}
+                {!!appOptions.length && <span className="piEditPicker">
+                  <Icon name="Pencil" /> Edit room app
+                  <select aria-label="Edit room app" value="" onChange={e => startTask('Update this app to ', e.target.value)}>
+                    <option disabled value="">Choose an app</option>
+                    {appOptions}
+                  </select>
+                </span>}
+                {!piState?.canvasPaused && <button type="button" onClick={() => startTask('Make an interactive Canvas for ')}>
+                  <Icon name="PanelsTopLeft" /> Make a Canvas
+                </button>}
+                <button type="button" onClick={() => startTask('Check free disk space on the host and summarize the results.')}>
+                  <Icon name="Terminal" /> Check storage
+                </button>
+              </div>
+              <small>Pi can run commands and edit files on the computer running Bloom.</small>
             </div>
           )}
 
           {(activeSession?.messages || []).map((m) => (
-            <div
-              key={m.id}
-              className="stack compact"
-              style={{
-                padding: 10,
-                borderRadius: 10,
-                background: m.role === 'user' ? 'rgba(156, 230, 255, 0.12)' : 'rgba(255,255,255,0.06)',
-              }}
-            >
-              <small>
-                <strong>{m.role === 'user' ? 'You' : 'Pi'}</strong>
-              </small>
-              <div style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{showMessage(m)}</div>
+            <div key={m.id} className={'stack compact piTurn ' + m.role} aria-label={m.role === 'user' ? 'You' : 'Pi'}>
+              <div className="piLiveText">{showMessage(m)}</div>
               {m.toolEvents && m.toolEvents.length > 0 && (
                 <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
                   {m.toolEvents
                     .filter((ev) => ev.status !== 'running')
                     .map((ev, idx) => (
-                      <small key={idx} style={{ opacity: 0.85 }}>
+                      <small key={idx}>
                         {TOOL_LABELS[ev.tool] || ev.tool}
                         {ev.status === 'error' ? ' (failed)' : ev.tool.startsWith('canvas_') && ev.summary ? ' · ' + ev.summary : ''}
                       </small>
@@ -548,23 +544,19 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           ))}
 
           {latestJob && ['queued', 'running', 'interrupted', 'failed', 'cancelled'].includes(latestJob.status) && (
-            <div
-              className="stack compact"
-              role="status"
-              style={{ padding: 10, borderRadius: 10, border: '1px solid rgba(255,255,255,0.16)' }}
-            >
+            <div className="stack compact piProgress" role="status">
               <strong>
                 {latestJob.status === 'queued'
                   ? 'Waiting for model…'
                   : latestJob.status === 'running'
-                    ? `Pi is working… ${(latestJob.chars || 0).toLocaleString()} chars`
+                    ? latestJob.chars ? `Working… ${latestJob.chars.toLocaleString()} characters` : 'Working…'
                     : latestJob.status === 'interrupted'
                       ? 'Interrupted by restart'
                       : latestJob.status === 'cancelled'
                         ? 'Stopped'
                         : 'Run failed'}
               </strong>
-              {latestJob.label && <small>{latestJob.label}</small>}
+              {!running && latestJob.label && <small>{latestJob.label}</small>}
               {running && lastEvent?.status === 'running' && <small>Running {lastEvent.tool}…</small>}
               {running && pending > 0 && <small>{pending} queued</small>}
               {latestJob.liveText && <div className="piLiveText">{latestJob.liveText}</div>}
@@ -652,53 +644,70 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
         )}
       </div>
 
-      {(!panel || running || panel === 'Run log') && <div className={'row piComposer' + (canSteer && draft ? ' piSteering' : '')} style={{ gap: 6, alignItems: 'flex-end' }}>
-        <textarea
-          rows={2}
-          aria-label="Message Pi Agent"
-          placeholder={
-            canSteer ? 'Steer this run or queue a follow-up…' : choices.length
-              ? createRoom
-                ? `Describe the HTML app to create in ${createRoom.card.name}…`
-                : attached
-                  ? `Describe what to change in ${attached.title}…`
-                  : 'Message Pi…'
-              : 'Configure a model connection in Models to talk with Pi.'
-          }
-          value={draft}
-          disabled={changingSession || (running ? !canSteer : !choices.length)}
-          maxLength={12000}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
-              e.preventDefault();
-              void sendPrompt();
-            }
-          }}
-        />
-        {canSteer && draft && <>
-          <select aria-label="How to send" value={mode} onChange={e => setMode(e.target.value === 'steer' ? 'steer' : 'followUp')}>
-            <option value="steer">Next step</option>
-            <option value="followUp">After reply</option>
-          </select>
-          <button type="button" disabled={!draft.trim() || busyAction} onClick={() => void sendPrompt()}>
-            {mode === 'steer' ? 'Steer' : 'Queue'}
-          </button>
-        </>}
-        {running ? (
-          <button type="button" className="primary" disabled={busyAction} onClick={() => void stopRun()}>
-            Stop
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="primary"
-            disabled={busyAction || !draft.trim() || !choices.length}
-            onClick={() => void sendPrompt()}
-          >
-            Send
-          </button>
-        )}
+      {showComposer && <div className="piInput">
+        <div className={'row piComposer' + (canSteer && draft ? ' piSteering' : '')}>
+          <textarea ref={input} rows={1} aria-label="Message Pi Agent"
+            placeholder={canSteer ? 'Steer or follow up…' : createRoom ? 'Describe your app…' :
+              attached ? 'Describe a change…' : 'Message Pi…'}
+            value={draft} disabled={!activeSession || changingSession || (running && !canSteer)}
+            maxLength={12000} onChange={e => setDraft(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !matchMedia('(pointer: coarse)').matches) {
+                e.preventDefault();
+                void sendPrompt();
+              }
+            }}
+          />
+          {canSteer && draft && <>
+            <select aria-label="How to send" value={mode} onChange={e => setMode(e.target.value === 'steer' ? 'steer' : 'followUp')}>
+              <option value="steer">Next step</option>
+              <option value="followUp">After reply</option>
+            </select>
+            <button type="button" disabled={!draft.trim() || busyAction} onClick={() => void sendPrompt()}>
+              {mode === 'steer' ? 'Steer' : 'Queue'}
+            </button>
+          </>}
+          {running ? (
+            <button type="button" className="stop" disabled={busyAction} onClick={() => void stopRun()}>
+              <Icon name="Square" size={13} /> Stop
+            </button>
+          ) : (
+            <button type="button" className="primary bSend" aria-label="Send" title="Send"
+              disabled={busyAction || !draft.trim() || !choice || !connUrl} onClick={() => void sendPrompt()}>
+              <Icon name="Send" size={18} />
+            </button>
+          )}
+        </div>
+        <div className="row piInputMeta">
+          {running ? <>
+            <span>{latestJob.label}</span>
+            <span>{runTarget}</span>
+          </> : <>
+            {choices.length > 0
+              ? <PiModelSelect choices={choices} value={choice?.id || ''} change={setSelectedModelId} />
+              : <button type="button" className="piSetUpModel" onClick={openModels}>Set up model <Icon name="ChevronRight" size={14} /></button>}
+            <span className="piTarget">
+              <span className="piTargetDisplay" aria-hidden="true">
+                <span className="piTargetText">{targetLabel}</span>
+                <Icon name="ChevronDown" size={14} />
+              </span>
+              <select aria-label="Target HTML app or room" title={targetLabel}
+                value={attachedKey} onChange={e => setAttachedKey(e.target.value)}>
+                <option value="">{workspaceLabel}</option>
+                <optgroup label="Create a new HTML app">
+                  {orderedRooms.map(r => (
+                    <option key={r.id} value={'create:' + r.id}>{newAppLabel(r)}</option>
+                  ))}
+                </optgroup>
+                {!!appOptions.length && <optgroup label="Edit an installed HTML app">{appOptions}</optgroup>}
+              </select>
+            </span>
+            {(attached || createRoom) && (
+              <Btn cls="piUnpinBtn" label="Unpin target" icon="PinOff" hint="Return to the host shell and all rooms"
+                run={() => setAttachedKey('')} />
+            )}
+          </>}
+        </div>
       </div>}
     </section>
   );

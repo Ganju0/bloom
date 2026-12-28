@@ -21,7 +21,7 @@ main.bloomB .interior {
   caret-color: var(--accent);
 }
 main.bloomB.phone .interior { --app-target: max(44px, calc(40px * var(--ui, 1))); }
-main.bloomB .interior :where(button, .button, summary) { border-radius: 10px; }
+main.bloomB .interior :where(button, .button, summary) { border-radius: var(--b-radius-sm); }
 main.bloomB .interior :where(button.primary, .primary:hover):not(:disabled) {
   background: var(--accent);
   color: var(--ink-on-accent);
@@ -62,13 +62,13 @@ main.bloomB .interior :where(.group, .results) {
   background: color-mix(in srgb, var(--soft) 48%, transparent);
   border-radius: 12px;
 }
-main.bloomB .interior .settingRow > svg:first-child { color: var(--accent); }
+main.bloomB .interior .settingRow > svg:first-child { color: var(--muted); }
 main.bloomB .interior :where(.settingRow, .adjust, .fileApp) small { font-size: var(--app-detail); }
 main.bloomB .interior :where(.switchRail) { background: color-mix(in srgb, var(--muted) 34%, transparent); }
 main.bloomB .interior [aria-checked=true] > .switchRail { background: var(--accent); }
 main.bloomB .interior [aria-checked=true] > .switchRail::before { background: var(--ink-on-accent); }
 main.bloomB .interior .page h3 {
-  color: var(--accent);
+  color: var(--text);
   font-size: var(--app-body);
   letter-spacing: 0;
   margin-block: 4px;
@@ -125,7 +125,7 @@ main.bloomB .interior .pages > .pageNames button[aria-pressed] {
   background: transparent;
   padding: 4px 8px;
   font-size: var(--app-label);
-  font-weight: 550;
+  font-weight: 600;
   color: var(--muted);
   box-shadow: none;
 }
@@ -212,14 +212,31 @@ main.bloomB .characterLibrary .gallery .portrait button:is(.star, .edit-characte
   background: transparent;
 }
 main.bloomB .characterLibrary .gallery:not(.list) .portrait button:is(.star, .edit-character) {
-  top: 6px;
-  background: color-mix(in srgb, var(--b-solid) 80%, transparent);
-  color: var(--text);
+  position: static;
+  width: 50%;
+  border-radius: 0;
+  backdrop-filter: none;
 }
 main.bloomB .characterLibrary .gallery .portrait button.star[aria-pressed=true] svg { color: var(--accent); }
-@media (hover:hover) and (pointer:fine) {
-  main.bloomB.desktop .gallery:not(.list) .portrait:not(:hover,:focus-within)
-    :is(.star[aria-pressed=false],.edit-character) { opacity: 0; }
+main.bloomB .characterLibrary .gallery:not(.list) .portrait {
+  flex-flow: row wrap;
+  align-self: start;
+  min-width: 0;
+  background: var(--soft);
+  border-radius: var(--b-radius-lg);
+}
+main.bloomB .characterLibrary .gallery:not(.list) .portrait.chosen {
+  outline: 2px solid var(--accent);
+}
+main.bloomB .characterLibrary .gallery:not(.list) .portrait .cover {
+  border-radius: var(--b-radius-lg) var(--b-radius-lg) 0 0;
+  flex: 0 0 100%;
+  aspect-ratio: 1;
+  outline-offset: -3px;
+}
+main.bloomB .characterLibrary .gallery:not(.list) .portrait.chosen .cover:not(:focus-visible) { outline: none; }
+main.bloomB .characterLibrary .gallery:not(.list) .portrait button:is(.star,.edit-character):hover {
+  background: var(--soft);
 }
 @container (max-width: 460px) {
   main.bloomB .interior .characterLibrary .libraryActions button[aria-pressed] { padding-inline: 6px; }
@@ -316,22 +333,18 @@ main.bloomB .interior .notebook input.noteTitle {
   font: 600 calc(20px * var(--ui, 1))/1.35 var(--app-title);
   background: transparent;
   border-color: transparent;
-  color: var(--accent);
+  color: var(--text);
   padding: 4px;
   margin-top: 4px;
   border-radius: 4px;
 }
 main.bloomB .interior .notebook :is(.noteTitle, .fileText):focus { outline: 1px solid var(--edge); outline-offset: -1px; }
 main.bloomB .interior .notebook textarea.fileText {
-  --ruled-line: calc(28px * var(--ui, 1));
-  background: repeating-linear-gradient(to bottom, transparent 0 calc(var(--ruled-line) - 1px), var(--line) calc(var(--ruled-line) - 1px) var(--ruled-line));
-  background-attachment: local;
-  background-origin: content-box;
-  background-clip: content-box;
+  background: transparent;
   padding: 0 4px;
   border: none;
   border-radius: 4px;
-  line-height: var(--ruled-line);
+  line-height: 1.7;
 }
 main.bloomB .notebook > small { padding: 4px; }
 main.bloomB .notebook article.fileText { padding: 0 4px; }
@@ -367,7 +380,6 @@ main.bloomB .interior .bookLibrary { overflow: auto; }
 main.bloomB .interior .bookLibrary .results { min-height: 60px; }
 @container (max-width: 390px) {
   main.bloomB .interior .libraryBar button { padding-inline: 8px; }
-  main.bloomB .interior .libraryBar.fileTopRow button:not(:last-child) svg { display: none; }
 }
 @container (max-width: 318px) {
   main.bloomB .interior .libraryBar { gap: 4px; }
@@ -412,6 +424,15 @@ main.bloomB .interior .modelListWrap .modelEntry button.settingRow.modelPick {
 }
 main.bloomB .interior .modelListWrap .modelEntry button.settingRow.modelPick:hover { background: var(--soft); }
 main.bloomB .interior .modelListWrap .modelEntry button[aria-pressed=true] { color: var(--accent); }
+main.bloomB .interior .modelRowActions .quickUse {
+  padding: 0 8px;
+  min-width: var(--app-target);
+  min-height: var(--app-target);
+  color: var(--accent);
+  background: var(--tint);
+  border: 0;
+  font-size: var(--app-label);
+}
 main.bloomB .interior .modelRowActions { padding-right: 0; gap: 0; }
 main.bloomB .interior .modelListWrap .modelEntry button.modelActionIcon {
   width: var(--app-target);
@@ -533,6 +554,13 @@ main.bloomB .interior .settingsPages :where(.pageSizeSetting, .chatDefaults form
 /* Canvas and installed apps keep their own HTML and theme in an isolated frame. */
 main.bloomB .window[data-surface=canvas] .interior:has(> .canvasApp) { padding: 8px; }
 main.bloomB .interior .canvasApp { container: canvas / inline-size; gap: 8px; }
+main.bloomB .interior .canvasStart { overflow-y: auto; padding: 8px; gap: 16px; }
+main.bloomB .interior .canvasStart > * { flex: none; }
+main.bloomB .interior .canvasStart .libraryEmpty { margin-block: auto; }
+main.bloomB .interior .canvasStart:has(section,.canvasPanel) .libraryEmpty { margin-block: 0; padding-block: 12px; }
+main.bloomB .interior .canvasRoomApps { width: min(100%, 520px); margin-inline: auto; }
+main.bloomB .interior .canvasRoomApps > strong { display: block; margin-bottom: 8px; }
+main.bloomB .interior .canvasRoomApps .settingRow span { overflow-wrap: anywhere; min-width: 0; text-align: left; }
 main.bloomB .interior .canvasToolbar { gap: 8px; }
 main.bloomB .interior .canvasPanel {
   flex: none;
@@ -543,7 +571,7 @@ main.bloomB .interior .canvasPanel {
   overflow: auto;
   background: var(--soft);
 }
-main.bloomB .interior .canvasPanel > strong { font-size: var(--app-body); color: var(--accent); }
+main.bloomB .interior .canvasPanel > strong { font-size: var(--app-body); color: var(--text); }
 main.bloomB .interior .canvasActions { gap: 4px; }
 main.bloomB .interior .canvasActions :is(button, a.button) {
   font-size: var(--app-label);
@@ -594,7 +622,7 @@ main.bloomB .interior .ovisTurn.user .ovisBubble { border: none; background: var
 main.bloomB .interior .ovisTurn.assistant .ovisBubble { border: none; background: none; padding-inline: 0; }
 main.bloomB .interior :is(.piComposer, .ovisComposer, .hordeActionBar) textarea { border-radius: 14px; }
 main.bloomB .interior .hordeActionBar { background: var(--b-solid); }
-main.bloomB .interior :is(.deviceChecks, .swapApp, .modelDetail) :where(h3, .modelHeading) { color: var(--accent); }
+main.bloomB .interior :is(.deviceChecks, .swapApp, .modelDetail) :where(h3, .modelHeading) { color: var(--text); }
 main.bloomB .window[data-surface=system] .interior > .stack { width: min(100%, 740px); margin-inline: auto; }
 main.bloomB .window[data-surface=system] progress { height: 8px; border-radius: 8px; }
 main.bloomB .interior :is(.agentGroup, .modelHeading, .planChapter, .modelNote, .historyMeta) {
@@ -606,7 +634,7 @@ main.bloomB .pop .interior .menuRows button.settingRow {
 }
 main.bloomB .pop .interior .menuRows button.settingRow:hover { background: var(--soft); }
 main.bloomB .pop .interior .menuRows hr { border-color: var(--line); }
-main.bloomB .pop .interior :is(.menuRows, .modelSwitcherFoot) .settingRow > svg:first-child { color: var(--accent); }
+main.bloomB .pop .interior :is(.menuRows, .modelSwitcherFoot) .settingRow > svg:first-child { color: var(--muted); }
 main.bloomB .pop .interior :is(.requestPreview, .inspection, .summaryPanel, .memoryPanel) pre {
   background: var(--field);
   border-radius: 10px;
@@ -702,3 +730,25 @@ main.bloomB .interior :is(.personaList,.personaEditor) { width: min(100%, 680px)
   main.bloomB.phone .interior .personaEditor { gap: 8px; }
   main.bloomB.phone .interior .personaEditor textarea { height: 72px; }
 }
+
+
+/* Keep system readings local to the window's material, including light paper. */
+main.bloomB .interior .systemReadings {
+  gap: 16px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+main.bloomB .systemReadings section { gap: 8px; }
+main.bloomB .systemReadings .row { flex-wrap: wrap; color: var(--muted); }
+main.bloomB .systemReadings progress {
+  appearance: none;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--b-line);
+}
+main.bloomB .systemReadings progress::-webkit-progress-bar { background: transparent; }
+main.bloomB .systemReadings progress::-webkit-progress-value { background: var(--b-accent); border-radius: 8px; }
+main.bloomB .systemReadings progress::-moz-progress-bar { background: var(--b-accent); border-radius: 8px; }

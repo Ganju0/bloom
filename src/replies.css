@@ -24,7 +24,7 @@
   color: var(--b-muted);
   gap: 6px;
   font-size: calc(13px * var(--ui,1));
-  font-weight: 550;
+  font-weight: 600;
 }
 .bloomB .replyTools .replyCompare {
   color: var(--b-accent);
@@ -147,8 +147,8 @@ main.bloomB .replySheet .interior > :is(.findList,.branchBrowser) {
 }
 .bloomB .replyHeading > strong {
   font-size: calc(14px * var(--ui,1));
-  font-weight: 650;
-  color: var(--b-pink);
+  font-weight: 600;
+  color: var(--b-text);
   text-overflow: ellipsis;
   white-space: nowrap;
   overflow: hidden;
@@ -175,16 +175,16 @@ main.bloomB .replySheet .interior > :is(.findList,.branchBrowser) {
   display: inline-flex;
   gap: 8px;
   align-items: center;
-  color: #b4f3d8;
+  color: var(--b-accent);
   font-size: calc(13px * var(--ui,1));
-  font-weight: 620;
+  font-weight: 600;
   min-height: var(--b-hit);
 }
 main.bloomB .replySheet :is(.replyMoves, .replyFoot) button,
 main.bloomB .replySheet button.replyBack {
   min-height: var(--b-hit);
   max-width: 100%;
-  font-weight: 560;
+  font-weight: 600;
   font-size: calc(13px * var(--ui,1));
   padding-inline: 12px;
   color: var(--b-accent);
@@ -234,7 +234,7 @@ main.bloomB .replySheet .branchChoice[aria-current=true] {
   color: var(--b-muted);
   line-height: 1.5;
   font-size: calc(13px * var(--ui,1));
-  font-weight: 450;
+  font-weight: 500;
 }
 .bloomB .replyDraft { margin-top: 8px; color: var(--b-accent); -webkit-line-clamp: 1; }
 .bloomB .replyDraft b { padding-inline-end: 4px; }
@@ -253,7 +253,7 @@ main.bloomB .replySheet .branchChoice[aria-current=true] {
   gap: 6px;
   border: none;
   background: none;
-  color: var(--b-pink);
+  color: var(--b-text);
 }
 .bloomB .replySheet .identity small { display: none; }
 .bloomB .replySheet .identity :is(img,b) { width: 32px; height: 32px; }
@@ -336,13 +336,13 @@ main.bloomB .studioAnswer .studioTitle .studioInfo {
   max-width: 100%;
 }
 .bloomB .studioTitle strong {
-  color: var(--b-pink);
+  color: var(--b-text);
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: calc(14px * var(--ui,1));
-  font-weight: 650;
+  font-weight: 600;
 }
 .bloomB .studioTitle small {
   white-space: nowrap;
@@ -358,7 +358,7 @@ main.bloomB .studioAnswer .studioTitle .studioInfo {
   width: 100%;
   flex: 1;
   min-height: var(--b-hit);
-  color: var(--b-pink);
+  color: var(--b-text);
   font-size: calc(14px * var(--ui,1));
   padding: 0 4px;
   text-overflow: ellipsis;

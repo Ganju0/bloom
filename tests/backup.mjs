@@ -10,8 +10,8 @@ export async function checkBackup(p,core,shot,waitForPage) {
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
   await openMobileApp(p, 'Workspace', 'Chats');
-  await click('Stats');
-  await waitForPage('Stats');
+  await click('Manage & stats');
+  await waitForPage('Manage & stats');
   const panel = p.locator('.window:visible .treeBackups');
   await panel.locator('summary').click();
   const select = panel.getByLabel('Saved backup');

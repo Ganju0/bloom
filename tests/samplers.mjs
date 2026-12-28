@@ -209,8 +209,15 @@ export async function checkSamplers(p, core, requests, shot, waitForPage, catalo
   assert.equal(hidden.samplers[0], 'dry');
   assert.deepEqual(hidden.chat_template_kwargs, { enable_thinking: false, style: 'brief' });
   await shot('tuning-json');
+  const checked = p.waitForRequest(r => r.url().endsWith('/api/inspect') && r.postDataJSON().workspaceOnly);
   await field('JSON', 'Include messages').check();
+  const lookup = (await checked).postDataJSON();
+  assert.equal(lookup.text, undefined);
+  assert.equal(lookup.image, undefined);
+  assert.deepEqual(Object.keys(lookup.profile).sort(), ['connection','model']);
   const shown = await read();
+  assert.match(shown.messages[0].content, /Sending device at message time/);
+  assert.ok(!JSON.stringify(shown).includes(lookup.workspace.client));
   assert.ok(shown.messages[0].content.includes('Write in plain English.'));
   assert.equal(shown.messages.at(-1).content, 'Where did the train stop?');
   await tap('Copy JSON');

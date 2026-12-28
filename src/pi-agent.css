@@ -1,4 +1,122 @@
-.piAgentRoot { container: pi / inline-size; }
+main.bloomB .window .interior:has(> .piAgentRoot) { padding: 0; }
+main.bloomB .piAgentRoot {
+  container: pi / size;
+  padding: 0 16px;
+  gap: 0;
+  --pi-input-size: max(40px, var(--app-target));
+}
+main.bloomB.phone .piAgentRoot { padding-inline: 12px; }
+.piAgentRoot :is(.piScrollArea, .piSessionBar)[hidden] { display: none; }
+.piAgentRoot :is(.piSessionBar, .piPanelHead) {
+  flex: none;
+  border-bottom: var(--b-rule);
+  gap: 4px;
+}
+main.bloomB .piAgentRoot :is(.piSessionBar, .piPanelHead, .piInputMeta, .piOptions) button,
+main.bloomB .piAgentRoot button.piSearchResult {
+  min-height: max(44px, var(--app-target));
+  min-width: 44px;
+  padding-inline: 4px;
+  border: 0;
+  background: transparent;
+  gap: 4px;
+}
+main.bloomB .piAgentRoot :is(.piSessionBar, .piPanelHead, .piInputMeta, .piOptions) button:hover,
+main.bloomB .piAgentRoot button.piSearchResult:hover,
+.piInputMeta .piTarget:hover { background: var(--soft); }
+main.bloomB .piSessionBar button.piSessionPick {
+  justify-content: flex-start;
+  min-width: 0;
+  flex: 1;
+  font-weight: 600;
+  padding-left: 0;
+}
+.piSessionPick span {
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.piSessionBar .piMore { color: var(--muted); font-size: var(--app-detail); }
+.piSessionBar .piNewSession { font-size: var(--app-label); }
+@container pi (min-width: 361px) {
+  .piSessionBar .piMore::before {
+    content: '';
+    height: 16px;
+    border-left: var(--b-rule);
+    margin-right: 8px;
+  }
+}
+@container pi (max-width: 360px) {
+  .piNewSession span { display: none; }
+}
+.piAgentRoot .piScrollArea { padding: 8px 0; gap: 12px; }
+.piAgentRoot .piConversation { gap: 16px; }
+.piConversation:has(.piStart) { margin-block: auto; }
+.piStart {
+  display: grid;
+  gap: 12px;
+  width: min(100%, 384px);
+  margin-inline: auto;
+  text-align: center;
+}
+.piStart strong { font-size: calc(16px * var(--ui)); font-weight: 600; }
+.piStart small, .piProgress, .piTurn small, .piOptions small { color: var(--muted); font-size: var(--app-detail); }
+.piStarters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+main.bloomB .piStarters > * {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  font-size: var(--app-label);
+  text-align: left;
+  padding: 8px;
+  border-radius: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.piStarters svg { color: var(--muted); }
+.piStarters > :last-child:nth-child(odd) { grid-column: 1/-1; }
+.piEditPicker { position: relative; border: var(--b-rule); background: var(--soft); }
+.piEditPicker select { position: absolute; inset: 0; height: 100%; opacity: 0; cursor: pointer; }
+.piEditPicker:hover { border-color: var(--edge); }
+.piTurn { line-height: 1.55; }
+.piTurn.user {
+  align-self: flex-end;
+  max-width: 92%;
+  background: var(--tint);
+  border-radius: 12px 12px 4px 12px;
+  padding: 8px 12px;
+}
+.piAgentRoot .piProposalCard, .piAgentRoot .piProposalActions {
+  background: var(--soft);
+  border-color: var(--line);
+  overflow-wrap: anywhere;
+}
+.piAgentRoot .piProposalActions { background: transparent; }
+.piAgentRoot .piProposalCard { padding: 8px; border-radius: 12px; }
+.piAgentRoot > [role=alert] {
+  flex: none;
+  color: var(--b-pink);
+  max-height: 20%;
+  overflow-y: auto;
+}
+.piAgentRoot [role=alert], .piConversation small { overflow-wrap: anywhere; }
+.piAgentRoot .piPanel { padding: 8px 0; gap: 4px; }
+.piPanel input { min-height: 44px; }
+.piPanel .piOptions { gap: 0; }
+main.bloomB .piAgentRoot .piOptions button, main.bloomB .piAgentRoot button.piSearchResult {
+  gap: 12px;
+  justify-content: space-between;
+  border-radius: 0;
+  border-bottom: var(--b-rule);
+}
+.piOptions small { padding: 8px 4px; }
+
 .piTarget {
   flex: 1 1 90px;
   min-width: 0;
@@ -45,25 +163,91 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-  .piAgentRoot .piModeSwitch {
-    flex-direction: column;
-    gap: 2px;
-    padding: 4px 6px;
-  }
+}
+.piInput {
+  flex: none;
+  min-width: 0;
+}
+main.bloomB .piAgentRoot .piComposer {
+  padding: 4px;
+  align-items: flex-end;
+  gap: 4px;
+  border: var(--b-rule);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--b-deep) 48%, transparent);
+}
+main.bloomB .piAgentRoot .piComposer:focus-within { border-color: var(--accent); }
+main.bloomB .piAgentRoot .piComposer textarea {
+  flex: 1;
+  resize: none;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  outline: 0;
+  border-radius: 8px;
+  min-height: var(--pi-input-size);
+  max-height: min(30cqh, 180px);
+  padding: 8px;
+  line-height: 1.5;
+  font-size: calc(15px * var(--ui));
+}
+main.bloomB.phone .piAgentRoot .piComposer textarea { font-size: max(16px, calc(15px * var(--ui))); }
+main.bloomB .piAgentRoot .piComposer textarea::placeholder { color: var(--muted); }
+main.bloomB .piAgentRoot .piComposer :is(button,select) {
+  min-width: var(--pi-input-size);
+  min-height: var(--pi-input-size);
+  border-radius: 11px;
+}
+main.bloomB .piAgentRoot .piComposer button.bSend { padding: 4px; border: 0; outline-color: var(--ink-on-accent); }
+main.bloomB .piAgentRoot .piComposer button.bSend:disabled { background: var(--soft); color: var(--muted); opacity: 1; }
+main.bloomB .piAgentRoot .piComposer button.stop {
+  color: var(--b-pink);
+  border-color: color-mix(in srgb, var(--b-pink) 48%, transparent);
+  background: color-mix(in srgb, var(--b-pink) 12%, transparent);
+  font-weight: 600;
+}
+.piSteering select { width: auto; }
+@container pi (max-width: 500px) {
+  .piSteering { flex-wrap: wrap; }
+  main.bloomB .piAgentRoot .piSteering textarea { flex-basis: 100%; }
+  .piSteering select { flex: 1; }
 }
 
-@media (max-height: 520px) {
-  .piTarget { max-height: max(44px, calc(2lh + 10px)); }
+.piInputMeta {
+  color: var(--muted);
+  font-size: var(--app-detail);
+  min-height: 44px;
+  gap: 4px;
+  justify-content: space-between;
 }
-
-.piSessionBar {
+.piInputMeta > span { min-width: 0; overflow-wrap: anywhere; max-height: 4lh; overflow-y: auto; }
+.piInputMeta > span:first-child { max-width: 44%; }
+.piInputMeta > span:nth-child(2) { text-align: right; }
+.piInputMeta .piSetUpModel { color: var(--accent); font-weight: 600; }
+.piInputMeta .piTarget {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) auto auto minmax(0, 1fr);
-  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 8px;
+  flex: 1 1 auto;
+  min-width: 44px;
 }
-.piSessionPick select { flex: 1; }
-.piComposer textarea { flex: 1 1 auto; resize: none; }
-.piAgentRoot .piScrollArea[hidden] { display: none; }
+.piInputMeta .piTargetDisplay, .piInputMeta select { grid-area: 1 / 1; min-height: 44px; }
+.piInputMeta .piTargetDisplay {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+}
+.piInputMeta .piModelPicker .piTargetDisplay { justify-content: flex-start; }
+.piInputMeta select { opacity: 0; cursor: pointer; align-self: stretch; }
+.piInputMeta .piTarget:focus-within, .piEditPicker:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .piPanel {
   min-height: 0;
   overflow: auto;
@@ -74,8 +258,6 @@
 .piPanel > * { flex-shrink: 0; }
 .piAgentRoot .piSearchResult {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
   white-space: normal;
   text-align: start;
   padding: 8px;
@@ -137,47 +319,28 @@
     overflow-y: auto;
   }
 }
-@container pi (max-width: 580px) {
-  .piSessionBar {
-    grid-template-columns: minmax(0, 1fr) auto auto;
-  }
-  .piSessionPick { grid-column: 1 / -1; }
-  .piSessionBar .piModel { grid-column: 1; grid-row: 2; }
-  .piSteering { flex-wrap: wrap; }
-  .piAgentRoot .piSteering textarea { flex-basis: 100%; }
-  .piSteering select { flex: 1; }
-}
 
-.piControls { flex: 0 0 auto; max-height: 52%; overflow-y: auto; }
-.piControls > * { flex-shrink: 0; }
-.piAgentRoot .piControls { gap: 8px; }
-.piPanel input { min-height: 44px; }
-.piAgentRoot [role="alert"],
-.piConversation small { overflow-wrap: anywhere; }
-@media (max-height: 520px) {
-  .piAgentRoot:has(.piSteering) .piControls { max-height: 96px; }
-}
-
-/* Give the transcript the full height of a short landscape window.
-   The controls alongside it reuse the narrow Pi window layout. */
+/* At landscape phone heights keep the full transcript beside the controls. */
 @media (min-width: 560px) and (max-height: 440px) {
-  .phone .piAgentRoot:has(> .piScrollArea:not([hidden], .piZoom)) {
+  .phone .piAgentRoot:has(> .piInput) {
     display: grid;
     grid-template-columns: clamp(264px, 46%, 408px) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) auto;
-    & .piControls {
-      container: pi / inline-size;
-      max-height: none;
-      gap: 4px;
-    }
-    & .piScrollArea { grid-area: 1 / 2 / -1; }
-    & .piComposer textarea { height: 44px; padding-block: 2px; }
-    & .piSteering { flex-wrap: wrap; }
-    & .piSteering textarea { flex-basis: 100%; }
-    & .piSteering select { flex: 1; }
-    &:has(> [role=alert]) { grid-template-rows: minmax(0, 1fr) auto auto; }
-    & > [role=alert] { max-height: 3lh; overflow-y: auto; }
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    column-gap: 8px;
   }
+  .piAgentRoot :is(.piSessionBar, .piPanelHead) { grid-area: 1 / 1; }
+  .piAgentRoot .piInput { grid-area: 3 / 1; }
+  .piAgentRoot :is(.piScrollArea, .piPanel) { grid-area: 1 / 2 / -1; }
+  .piNewSession span, .piSessionBar .piMore::before { display: none; }
+  .piAgentRoot .piSteering { flex-wrap: wrap; }
+  main.bloomB .piAgentRoot .piSteering textarea { flex-basis: 100%; }
+  .piSteering select { flex: 1; }
+  .piAgentRoot .piInputMeta > span { max-height: 44px; }
+  main.bloomB .piAgentRoot .piComposer textarea { max-height: 44px; }
+  .phone .piAgentRoot .piInput:has(.piSteering) { display: contents; }
+  .phone .piAgentRoot .piSteering { grid-area: 2 / 1 / -1; align-self: end; }
+  .phone .piAgentRoot:has(.piSteering) :is(.piScrollArea, .piPanel) { grid-row-end: 3; }
+  .phone .piAgentRoot:has(.piSteering) .piInputMeta { grid-area: 3 / 2; }
 }
 .piModelField { container: pi / inline-size; width: 100%; }
 .piModelField .piTarget { display: grid; margin-top: 6px; max-height: none; }

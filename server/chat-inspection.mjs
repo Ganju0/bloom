@@ -87,6 +87,15 @@ export function createInspector({
       one,chat,path,canvas,desktop:preview.desktop,notes:preview.notes,files:preview.files,
       paused:installedApps.pausedBuiltins(),commands:!!sendAppCommand,
     }):null;
+    // The sampler builds its example locally. Never return routing keys, frame
+    // instances, descriptions, selections or saved state in this projection.
+    if (p.workspaceOnly === true) return {
+      workspace: workspace && {
+        data: workspace.data,
+        proactive: workspace.proactive,
+        frames: workspace.frames.map(f => ({ actions: f.actions.map(a => a.name) })),
+      },
+    };
     const draftReport = draftPrompt(
       getRoom(chat.room).card,
       withBooks(chat),

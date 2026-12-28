@@ -51,10 +51,3 @@ export function ModelLineup({choices, selected, done, manage}:{
     <button className="primary" disabled={!ids.length} onClick={()=>done(ids)}>{ids.length>1?'Use '+ids.length+' models':'Use one model'}</button></div>
   </div>
 }
-
-export function BloomMark(){
-  return <svg className="bMark" width="26" height="26" viewBox="0 0 36 36" aria-hidden="true">
-    {Array.from({length:8},(_,n)=><ellipse key={n} transform={'rotate('+n*45+' 18 18)'} fill="currentColor" cx="18" cy="9" rx="5.4" ry="9"/>)}
-    <circle fill="var(--b-solid)" cx="18" cy="18" r="4"/>
-  </svg>
-}

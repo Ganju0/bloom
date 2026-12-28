@@ -14,8 +14,8 @@ export async function checkChatTrash(p, core, shot, waitForPage) {
   };
   const archive=async()=>{
     await manager();
-    await button('Stats').click();
-    await waitForPage('Stats');
+    await button('Manage & stats').click();
+    await waitForPage('Manage & stats');
     await button('Delete chat').click();
     await button('Move to Trash').click();
     await p.locator('.window .memoryForm').waitFor({state:'detached'});
@@ -84,7 +84,7 @@ export async function checkChatTrash(p, core, shot, waitForPage) {
   await p.reload();
   await manager();
   await p.getByText('Restart the Bloom server to enable Chat Trash.').waitFor();
-  await button('Stats').click();
-  await waitForPage('Stats');
+  await button('Manage & stats').click();
+  await waitForPage('Manage & stats');
   assert.ok(await button('Delete chat').isDisabled());
 }

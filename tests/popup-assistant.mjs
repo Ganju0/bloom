@@ -125,11 +125,15 @@ export async function checkPopupAssistant(page, core, requests, shot) {
     await page.setViewportSize({width,height});
     const nav=page.locator('nav.mobile');
     const ask=nav.getByRole('button',{name:'Ask assistant (Alt+K)',exact:true});
-    const box=await ask.boundingBox();
-    const bar=await nav.boundingBox();
-    assert.ok(box && bar && box.y>=bar.y && box.y+box.height<=bar.y+bar.height);
-    assert.ok(box.width>=44 && box.height>=44);
     await ask.click({trial:true});
+    // The visual viewport can move the entire bar between two protocol reads.
+    // Measure both in the same frame once the button is stable after rotation.
+    const {box,bar}=await ask.evaluate(button=>({
+      box:button.getBoundingClientRect().toJSON(),
+      bar:button.closest('nav.mobile').getBoundingClientRect().toJSON(),
+    }));
+    assert.ok(box.top>=bar.top && box.bottom<=bar.bottom);
+    assert.ok(box.width>=44 && box.height>=44);
   }
   await page.getByRole('button', { name: 'Chat menu', exact: true }).click();
   await page.waitForSelector('.pop');

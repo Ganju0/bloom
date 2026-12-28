@@ -31,7 +31,7 @@ export async function checkPages(p, core, shot, waitForPage) {
   assert.equal(await articles.count(), 122);
   assert.equal(core.thread(chat).chat.leaf,leaf);
   await click('Chat menu'); await click('Chats & branches'); await click('Open chat manager');
-  await click('Stats'); await waitForPage('Stats');
+  await click('Manage & stats'); await waitForPage('Manage & stats');
   const [download] = await Promise.all([p.waitForEvent('download'),click('Export chat')]);
   const exported = JSON.parse(readFileSync(await download.path(), 'utf8'));
   assert.equal(exported.turns.length, 122);

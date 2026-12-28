@@ -57,16 +57,19 @@ export async function checkFiles(p,core,shot) {
   await tap('Back');
   await app.getByText(html,{exact:true}).waitFor();
   const upload=async (name,buffer)=>{
-    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),tap('Import')]);
+    await tap('New file');
+    const [chooser]=await Promise.all([p.waitForEvent('filechooser'),tap('Import text')]);
     await chooser.setFiles({name,mimeType:'text/plain',buffer});
   };
   await upload('bad.txt',Buffer.from([0xff]));
   await app.getByRole('alert').waitFor();
   await capture('invalid');
+  await tap('Back');
   await tap('New file');
   const body='# Moon gate\n\nBring the **silver key**.\n\n- Open the gate\n- Find the lantern\n\n> The guard is asleep.\n\n<img src="https://invalid.example/x">';
   await text('Filename').fill('Moon gate');
   await text('File contents').fill(body);
+  assert.equal(await app.getByRole('button',{name:'Import text'}).count(),0);
   await capture('writing');
   await p.setViewportSize({width:360,height:390});
   await text('File contents').focus();

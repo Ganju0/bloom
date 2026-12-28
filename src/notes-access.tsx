@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { AppActivity } from './activity';
 import { promptTools } from '../server/prompt.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
-import { BUILTIN_APP_IDS, fileGrant, notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { fileGrant, notesGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import {
   api,
   branch,
@@ -19,6 +19,7 @@ import {
 import { LinkRow, Switch } from './menus';
 import { PiModelSelect } from './pi-model';
 import { Icon } from './ui';
+import './settings-tools.css';
 
 export type AccessProps = {
   character: Room;
@@ -38,9 +39,10 @@ export type AccessProps = {
 };
 
 export function AppPermissions({ access }: { access: AccessProps }) {
+  const hostDetail = useId();
   const [inspecting, setInspecting] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<{ message: string; host: boolean }>();
 
   const room = access.character;
   const paused = pausedBuiltins(access.installedApps);
@@ -60,15 +62,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   const codingChoice = coding && access.choices.find(c => c.connectionId === coding.connection &&
     c.baseModel === coding.model && c.custom?.id === coding.preset && (!c.supported || c.supported.includes('tools')) &&
     access.connections.some(conn => conn.id === c.connectionId && conn.url === coding.url));
-  const liveViewsOn = !paused.view;
-  const desktopOn = !paused.desktop;
-  const cardMode = paused.character
-    ? 'off'
-    : room.characterGrant?.images
-      ? 'images'
-      : room.characterGrant
-        ? 'card'
-        : 'off';
+  const cardOn = Boolean(room.characterGrant) && !paused.character;
 
   const hasBranchCanvas = branch(access.thread).some(
     (t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)),
@@ -94,27 +88,18 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   // Pausing an installed app is global. Per-character switches must never resume it.
   const pausedNames = [
     paused.canvas && 'HTML Apps', paused.files && 'Shared Files', paused.notes && 'Room notes',
-    paused.memory && 'Memory', paused.character && 'Character editing', paused.comfy && 'Media Studio',
+    paused.memory && 'Memory', paused.character && 'Character card editing', paused.comfy && 'Media Studio',
   ].filter(Boolean);
-  const allOptionalOn =
-    piWebAppsOn &&
-    piHostOn &&
-    filesOn &&
-    notesOn &&
-    memoryOn &&
-    cardMode === 'images' &&
-    comfyOn &&
-    Boolean(room.unlimitedTools);
 
-  async function runChange(fn: () => Promise<void>) {
+  async function runChange(fn: () => Promise<void>, host = false) {
     if (busy) return;
     setBusy(true);
-    setError('');
+    setError(undefined);
     try {
       await fn();
       await access.refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update permission.');
+      setError({ host, message: e instanceof Error ? e.message : 'Could not update permission.' });
     } finally {
       setBusy(false);
     }
@@ -152,7 +137,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
   function togglePi(patch: { piWebApps: boolean } | { piHost: boolean }) {
     return runChange(async () => {
       await api('roomToolOptions', { room: room.id, ...patch });
-    });
+    }, 'piHost' in patch);
   }
 
   function changeCodingModel(id: string) {
@@ -176,7 +161,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
     });
   }
 
-  function changeCardMode(next: string) {
+  function changeCardMode(next: 'off' | 'card' | 'images') {
     return runChange(async () => {
       await api('characterAccess', {
         room: room.id,
@@ -186,50 +171,15 @@ export function AppPermissions({ access }: { access: AccessProps }) {
     });
   }
 
-  function toggleBuiltin(builtinId: string, enabled: boolean) {
-    return runChange(async () => {
-      await api('appPause', { id: builtinId, paused: !enabled });
-    });
-  }
-
-  function toggleAllTools(enable: boolean) {
-    return runChange(async () => {
-      if (enable) {
-        await api('roomToolOptions', { room: room.id, piWebApps: true, piHost: true, unlimited: true });
-        await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'room', mode: 'direct', allFiles: true });
-        await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'room', allNotes: true });
-        await api('memoryProfile', { room: room.id, enabled: true });
-        await api('characterAccess', { room: room.id, mode: 'images', expected: room.characterGrant?.revision ?? null });
-        await api('comfyGrant', { room: room.id, enabled: true });
-      } else {
-        await api('roomToolOptions', { room: room.id, piWebApps: false, piHost: false, unlimited: false, horde: false });
-        await api('fileAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
-        await api('notesAccess', { room: room.id, chat: access.chat.id, scope: 'off' });
-        await api('characterAccess', { room: room.id, mode: 'off', expected: room.characterGrant?.revision ?? null });
-      }
-    });
-  }
-
   if (inspecting) {
     return <AppActivity room={room} thread={access.thread} back={() => setInspecting(false)} />;
   }
 
   return (
     <div className="stack accessPanel">
-      <div className="row" style={{ flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-        <h3 style={{ margin: 0 }}>{room.card.name}</h3>
-        <i />
-        <button
-          type="button"
-          className="quiet"
-          disabled={busy || !separateGrants || pausedNames.length > 0}
-          onClick={() => void toggleAllTools(!allOptionalOn)}
-        >
-          {allOptionalOn ? 'Restrict access' : 'Enable tools and shell'}
-        </button>
-      </div>
+      <div className="row"><h3>{room.card.name}</h3></div>
 
-      {error && <small role="alert">{error}</small>}
+      {error && !error.host && <small role="alert">{error.message}</small>}
       {!separateGrants && <small role="alert">Update the server and reload to manage HTML Apps and shell access separately.</small>}
 
       {!!pausedNames.length && (
@@ -240,7 +190,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           label="HTML Apps"
           icon="AppWindow"
           disabled={busy || !separateGrants || paused.canvas}
-          detail="Build and edit HTML apps in this room. Changes save directly with version history."
+          detail="Read, build and edit apps in this room. Bloom saves each version."
           checked={piWebAppsOn}
           change={(piWebApps) => void togglePi({ piWebApps })}
         />
@@ -255,20 +205,12 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           </label>
         )}
         <Switch
-          label="Pi Agent & shell"
-          icon="Terminal"
-          disabled={busy || !separateGrants}
-          detail="Run commands and read or write host files. Pi can also edit apps, notes and files across rooms."
-          checked={piHostOn}
-          change={(piHost) => void togglePi({ piHost })}
-        />
-        <Switch
           label="Shared Files"
           disabled={busy || paused.files}
           icon="Folder"
           detail={activeFiles?.htmlRevision ? (filesOn ? 'Text access resumes after the next reply.' :
             'Text access is off. One HTML upload is shared separately in Files.') :
-            'Read, edit and create .md and .txt files. Share HTML separately in Files.'}
+            'Read, edit and create .md and .txt files across rooms.'}
           checked={filesOn}
           change={(next) => void toggleFiles(next)}
         />
@@ -276,7 +218,7 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           label="Room notes"
           disabled={busy || paused.notes}
           icon="FileText"
-          detail="Read, edit and create notes in this room"
+          detail="Read, edit and create notes in this room."
           checked={notesOn}
           change={(next) => void toggleNotes(next)}
         />
@@ -284,41 +226,43 @@ export function AppPermissions({ access }: { access: AccessProps }) {
           label="Memory"
           disabled={busy || paused.memory}
           icon="Brain"
-          detail="Search and save memories across chats with this character"
+          detail="Search and save memories across this character’s chats."
           checked={memoryOn}
           change={(next) => void toggleMemory(next)}
         />
-        <div className="settingRow" style={{ gap: 10 }}>
-          <Icon name="CircleUserRound" size={18} />
-          <span style={{ flex: '1 1 auto' }}>
-            Character card editing
-            <small>Read card fields and propose reviewed edits in chat</small>
-          </span>
-          <select
-            aria-label="Character card editing"
-            value={cardMode}
-            disabled={busy || paused.character}
-            onChange={(e) => void changeCardMode(e.target.value)}
-            style={{ width: 'auto', minWidth: 120 }}
-          >
-            <option value="off">Off</option>
-            <option value="card">Card text</option>
-            <option value="images">Card + artwork</option>
-          </select>
-        </div>
+        <Switch
+          label="Character card editing"
+          icon="CircleUserRound"
+          disabled={busy || paused.character}
+          detail={cardOn
+            ? 'You review edits in chat. Changing card or artwork access clears pending edits.'
+            : 'Read the card and suggest changes for your review.'}
+          checked={cardOn}
+          change={(on) => void changeCardMode(on ? 'card' : 'off')}
+        />
+        {cardOn && (
+          <Switch
+            nested
+            label="Include artwork"
+            disabled={busy}
+            detail="Browse Gallery details and suggest portraits or wallpapers."
+            checked={!!room.characterGrant?.images}
+            change={(on) => void changeCardMode(on ? 'images' : 'card')}
+          />
+        )}
         <Switch
           label="ComfyUI tools"
           disabled={busy || paused.comfy}
           icon="Images"
-          detail="Manage workflows and generate media"
+          detail="Manage workflows and generate media."
           checked={comfyOn}
           change={(enabled) => void toggleComfy({ enabled })}
         />
         {comfyOn && (
           <Switch
             nested
-            label="Ask before running"
-            detail="Approve each ComfyUI job before it starts"
+            label="Ask before running ComfyUI"
+            disabled={busy}
             checked={comfy.confirm}
             change={(confirm) => void toggleComfy({ confirm })}
           />
@@ -328,37 +272,39 @@ export function AppPermissions({ access }: { access: AccessProps }) {
             label="AI Horde tools"
             disabled={busy || paused.comfy}
             icon="Sparkles"
-            detail="Send image prompts to external community workers (asks each time)"
-            checked={!!comfy.horde}
+            detail="Send image prompts to external workers after you approve each request."
+            checked={!!comfy.horde && !paused.comfy}
             change={(horde) => void toggleComfy({ horde })}
           />
         )}
         <Switch
           label="Unlimited tool calls"
           icon="RefreshCw"
-          detail={room.unlimitedTools ? 'Uncapped tool rounds per reply (Stop interrupts)' : 'Limit of 4 rounds and 8 calls per reply'}
+          disabled={busy}
+          detail="Lift the limit of 4 rounds and 8 calls per reply."
           checked={!!room.unlimitedTools}
           change={(unlimited) => void toggleComfy({ unlimited })}
         />
       </div>
 
       <div className="stack accessScope">
-        <h3>All characters</h3>
+        <h3>Host access</h3>
+        {error?.host && <small role="alert">{error.message}</small>}
         <div className="group toolGrants">
-          <Switch
-            label="Live views"
-            icon="PanelsTopLeft"
-            detail="Allow branch stats, meters, maps and choice panels"
-            checked={liveViewsOn}
-            change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.view, next)}
-          />
-          <Switch
-            label="Desktop styling"
-            icon="Palette"
-            detail="Allow AI themes, wallpapers and ambient overlays (with Undo)"
-            checked={desktopOn}
-            change={(next) => void toggleBuiltin(BUILTIN_APP_IDS.desktop, next)}
-          />
+          <div className="settingRow">
+            <Icon name="Terminal" size={18} />
+            <span>
+              Pi Agent &amp; shell
+              <small id={hostDetail}>Let <bdi>{room.card.name}</bdi> run Bash commands and read or change files on the computer running Bloom. Pi can edit apps, notes and files across rooms.</small>
+            </span>
+            <i />
+            {/* Only the switch can change host access, including after a Settings search. */}
+            <button type="button" className="settingRow toolToggle" role="switch" aria-label="Pi Agent & shell"
+              aria-describedby={hostDetail} aria-checked={piHostOn} disabled={busy || !separateGrants}
+              onClick={() => void togglePi({ piHost: !piHostOn })}>
+              <b className="switchRail" />
+            </button>
+          </div>
         </div>
         <h3>This chat</h3>
         <div className="group">

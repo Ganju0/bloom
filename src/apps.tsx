@@ -1,4 +1,4 @@
-import { useReadings } from './system-readings';
+import { useReadings, vramLabel } from './system-readings';
 import { CardComparison } from './character-edit';
 import { GroupCreator } from './group';
 import { TranscriptImport } from './transcript-import';
@@ -535,7 +535,7 @@ export function Models({
         <div className="stack modelCatalogue">
           <ModelList
             position={position}
-            manage
+            useModel={pick}
             addConnection={() => {
               setEditing(null);
               setNewProvider('auto');
@@ -648,7 +648,7 @@ export function Models({
 }
 export function ModelList({
   position,
-  manage = false,
+  useModel,
   addConnection,
   connections,
   customModels = [],
@@ -660,7 +660,7 @@ export function ModelList({
   onSwapUnload,
 }: {
   position?: React.RefObject<ModelPosition>;
-  manage?: boolean;
+  useModel?: (ref: string) => void;
   addConnection?: () => void;
   connections: Connection[];
   customModels?: CustomModel[];
@@ -797,9 +797,14 @@ export function ModelList({
                   )}
                 </span>
                 {model === m.id && <Icon name="Check" size={13} />}
-                {manage && <Icon name="ChevronRight" size={13} />}
+                {useModel && <Icon name="ChevronRight" size={13} />}
               </button>
               <div className="modelRowActions">
+                {useModel && model !== m.id && (
+                  <button type="button" className="quickUse" aria-label={'Use ' + name} onClick={() => useModel(m.id)}>
+                    Use
+                  </button>
+                )}
                 <button
                   type="button"
                   className="modelActionIcon modelStar"
@@ -1061,25 +1066,35 @@ export function Appearance({
 export function Monitor({ jobs }: { jobs: Data['jobs'] }) {
   const { info, failed } = useReadings();
   if (!info) return <p role="status">{failed ? 'System readings unavailable. Retrying…' : 'Reading system information…'}</p>;
+  const usedMemory = info.total - info.free;
+  const memory = (usedMemory / 2 ** 30).toFixed(1) + ' / ' + (info.total / 2 ** 30).toFixed(1) + ' GB';
   return (
-    <div className="stack">
+    <div className="stack systemReadings">
       {failed && <small role="status">Showing the last available readings. Retrying…</small>}
-      <strong>{info.cpu}</strong>
-      <span>
-        Memory · {((info.total - info.free) / 2 ** 30).toFixed(1)} / {(info.total / 2 ** 30).toFixed(1)}{' '}
-        GB
-      </span>
-      <progress max={info.total} value={info.total - info.free} />
+      <section className="stack compact">
+        <strong>{info.cpu}</strong>
+        <div className="row">Memory<i/>{memory}</div>
+        <progress aria-label="Memory" aria-valuetext={memory} max={info.total} value={usedMemory} />
+      </section>
       {info.gpu.length ? (
-        info.gpu.map(([name, used, total, temp, busy], i) => (
-          <div key={i} className="stack">
-            <strong>{name}</strong>
-            <span>
-              {used} / {total} MiB · {busy}% · {temp}°C
-            </span>
-            <progress max={total} value={used} />
-          </div>
-        ))
+        info.gpu.map((gpu, i) => {
+          const [name, used, total, temp, busy] = gpu;
+          const label = vramLabel(gpu);
+          const details = [
+            busy?.trim() && Number.isFinite(Number(busy)) && busy + '% utilization',
+            temp?.trim() && Number.isFinite(Number(temp)) && temp + '°C',
+          ].filter(Boolean).join(' · ');
+          return (
+            <section key={i} className="stack compact">
+              <strong>{name}</strong>
+              {label ? <>
+                <div className="row">VRAM<i/>{label}</div>
+                <progress aria-label={name + ' VRAM'} aria-valuetext={label} max={total} value={used} />
+              </> : <small>VRAM unavailable</small>}
+              {details && <small>{details}</small>}
+            </section>
+          );
+        })
       ) : (
         <small>GPU readings unavailable</small>
       )}
@@ -1399,7 +1414,7 @@ export function History({
       complete={() => { startImport(false); close(); }} act={act} />
   );
   return (
-    <Pages labels={['Chats', 'Branches', 'Stats']} onPage={page => setStatsOpen(page === 'Stats')}>
+    <Pages labels={['Chats', 'Branches', 'Manage & stats']} onPage={page => setStatsOpen(page === 'Manage & stats')}>
       <div className="stack chatLibrary">
         <div className="row libraryBar" role="group" aria-label="Chat actions">
           <Btn icon="Plus" label="New chat" cls="primary" run={async () => {

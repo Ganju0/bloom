@@ -2285,6 +2285,8 @@ function Bloom() {
           libraryRevision={room.vaultApps?.map(a=>a.id+':'+a.version).join(',')} thread={canvasThread} character={room.card.name} act={act} profile={profileFor(canvasThread)} model={modelName}
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
+          roomApps={room.vaultApps?.filter(app => !hidden.includes(`vault-${app.id}` as const))}
+          onOpenPi={hidden.includes('pi') || document.documentElement.hasAttribute('data-demo') ? undefined : () => open('pi')}
           onPopOut={!mobile ? (turnId) => open('canvas:' + turnId, appOwners.canvas || '') : undefined}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
       case 'lorebooks':
@@ -2582,7 +2584,9 @@ function Bloom() {
       splitCreatingRef.current = token;
       try {
         const r = await api('new', { room: originRoom });
-        await refresh();
+        // The new-chat event can supersede our read. Opening against the
+        // previous list would make the missing-chat effect close this pane.
+        await refreshLatest();
         if (
           secondaryNavigation.current === token &&
           latestArrangementStateRef.current.roomId === originRoom &&
@@ -2936,7 +2940,7 @@ function Bloom() {
     if (mobile && !query) {
       return (
         <div className="phoneCategories">
-          <Pages labels={categories} instant>
+          <Pages labels={categories}>
             {groups.map((group, index) => (
               <div className="appgrid" key={categories[index]}>
                 {group.map(tile)}

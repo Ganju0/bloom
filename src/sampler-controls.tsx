@@ -1,10 +1,11 @@
 import { useChatDraft, type DraftSource } from './drafts';
-import { useState } from 'react';
-import { branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
+import { useEffect, useState } from 'react';
+import { snapshotWorkspace } from './live-frame';
+import { api, branch, type InstalledApp, type Thread, type Room, type Tuning, type profile } from './api';
 import { parseLogitBias, samplerOrder, templateValues } from '../server/providers.mjs';
 import { completionBody } from '../server/inference.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
-import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
+import { notesGrant, fileGrant, pausedBuiltins, workspaceTools } from '../server/app-tools.mjs';
 import { draftPrompt, providerMessages, promptTools } from '../server/prompt.mjs';
 import { Btn } from './ui';
 
@@ -16,6 +17,8 @@ export type Preview = {
   drafts: DraftSource;
   requestProfile: ReturnType<typeof profile> & { pre: string; post: string };
 };
+type PreviewWorkspace = {data: object; proactive: boolean; frames: {actions: string[]}[]};
+
 export function RequestPreview({ preview, params }: { preview: Preview; params: object }) {
   const { thread, room, requestProfile } = preview;
   const draft = useChatDraft(preview.drafts, thread.chat.id, thread.chat.leaf);
@@ -23,6 +26,35 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
   const ready = Boolean(draft?.text.trim() || draft?.image);
+  const [checked, setChecked] = useState<{workspace: PreviewWorkspace | null} | {error:string}>();
+  const {id, room:roomId, leaf} = thread.chat;
+  const {connection, model} = requestProfile;
+  useEffect(() => {
+    if (!include || !ready) {
+      setChecked(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    const {signal} = controller;
+    const workspace = snapshotWorkspace({id, room:roomId, leaf});
+    if (!workspace) {
+      setChecked({workspace:null});
+      return;
+    }
+    // Ask only for the filtered workspace. Typing, image contents and the
+    // current sampler settings stay in the browser until Send.
+    api<{workspace: PreviewWorkspace | null}>('inspect', {
+      chat:id, leaf, workspace, workspaceOnly:true, profile:{connection, model},
+    }, signal).then(result => {
+      if (!signal.aborted) setChecked('workspace' in result ? result : {error:'Update Bloom to preview the workspace.'});
+    }, () => {
+      if (!signal.aborted) setChecked({error:'Could not check the workspace. Turn Include messages off and on to retry.'});
+    });
+    return () => controller.abort();
+  }, [include, ready, id, roomId, leaf, connection, model]);
+  const showingMessages = include && ready;
+  const verified = checked && 'workspace' in checked;
+  const workspace = showingMessages && verified ? checked.workspace : null;
   const pathTurns = branch(thread);
   const hasBranchCanvas = pathTurns.some((t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)));
   const grants = room.group
@@ -42,7 +74,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         hasBranchCanvas ? { enabled: true } : null,
       );
   const report =
-    include && ready
+    showingMessages && verified
       ? draftPrompt(
           room.card,
           thread.chat,
@@ -60,11 +92,12 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           grants.desktop,
           grants.values,
           grants.pi,
-          grants.canvas,
+          { ...grants.canvas, workspace },
         )
       : null;
   const messages = report ? providerMessages(report, undefined) : undefined;
-  const body = JSON.stringify(completionBody(requestProfile.model, params, messages, false, grants.tools), null, 2);
+  const tools = workspace ? [...(grants.tools || []), ...workspaceTools(workspace)] : grants.tools;
+  const body = showingMessages && !verified ? '' : JSON.stringify(completionBody(requestProfile.model, params, messages, false, tools), null, 2);
   return (
     <div className="stack requestPreview">
       <div className="row">
@@ -72,6 +105,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         <i />
         <button
           className="primary"
+          disabled={!body}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(body);
@@ -82,7 +116,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
             }
           }}
         >
-          {copied === body ? 'Copied' : 'Copy JSON'}
+          {copied && copied === body ? 'Copied' : 'Copy JSON'}
         </button>
       </div>
       <small>POST · /chat/completions</small>
@@ -92,12 +126,16 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           disabled={!ready}
           checked={include && ready}
           onChange={(e) => {
+            setChecked(undefined);
             show(e.target.checked);
             mark('');
           }}
         />
         Include messages
       </label>
+      {showingMessages && !checked && <small role="status">Checking the workspace…</small>}
+      {showingMessages && checked && 'error' in checked && <small role="alert">{checked.error}</small>}
+      {workspace && <small>Includes the workspace at preview time. Open apps can change before you send.</small>}
       {!ready && <small>Write a draft in chat to include messages.</small>}
       {report &&
         (report.reserve ? report.input + report.reserve > report.context : report.input >= report.context) && (
@@ -109,9 +147,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
         <small>Image bytes are omitted.</small>
       )}
       {failed && <small role="status">Select the JSON below to copy it manually.</small>}
-      <pre tabIndex={0} aria-label="Chat request JSON">
-        {body}
-      </pre>
+      {body && <pre tabIndex={0} aria-label="Chat request JSON">{body}</pre>}
     </div>
   );
 }

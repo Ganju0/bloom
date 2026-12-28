@@ -525,14 +525,14 @@ export function CardEditor({
       )}
       <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
-          <Artwork room={room} images={images} update={setImages}/>
-          {room && <CharacterAccess room={room} act={act}/>}
           {text('name', 'Name')}
           {format === 3 && text('nickname', 'Nickname')}
+          <Artwork room={room} images={images} update={setImages}/>
           {text('description', 'Description', 5)}
           {text('personality', 'Personality', 4)}
           {text('scenario', 'Scenario', 4)}
           {json('tags', 'Tags', '["fantasy", "adventure"]', 2)}
+          {room && <CharacterAccess room={room} act={act}/>}
         </div>
         <div className="stack">
           {text('first_mes', 'Opening message', 4)}

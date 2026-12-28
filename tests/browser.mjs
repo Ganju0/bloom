@@ -1026,8 +1026,8 @@ async function checkSummary() {
   await click('Chat menu');
   await click('Chats & branches');
   await click('Open chat manager');
-  await click('Stats');
-  await waitForPage('Stats');
+  await click('Manage & stats');
+  await waitForPage('Manage & stats');
   const title = p.getByLabel('Chat title', { exact: true });
   await click('Suggest title');
   await p.waitForFunction(
@@ -1442,7 +1442,8 @@ async function checkPrompt() {
   const hamburger = p.getByRole('button', { name: 'Chat menu', exact: true });
   const inspect = p.getByRole('button', { name: 'Prompt inspector', exact: true });
   assert.equal(await inspect.count(), 0);
-  assert.match(await p.locator('.chatTokens').innerText(), /^~[0-9,]+ tok · <?[0-9]+%$/);
+  assert.equal(await p.locator('.chatTokens').innerText(), 'Inspect prompt');
+  assert.match(await p.locator('.bBudget').getAttribute('title'), /^~[0-9,]+ tok · <?[0-9]+% · Estimated input/);
   const dialog = p.getByRole('dialog');
   const draft = 'A coffee, please.';
   await chat.fill(draft);
@@ -2475,7 +2476,7 @@ async function checkFeatures() {
   await click('Collapse #2');
   assert.equal(await p.locator('.treeRow').count(), 2);
   await click('Expand #2');
-  await go('Stats');
+  await go('Manage & stats');
   await shot('stats');
   await p.getByText('2 generations', { exact: false }).waitFor();
   const settings = p.locator('.window:visible .runSettings').first();
@@ -2826,6 +2827,25 @@ async function checkPlan() {
 
 async function checkProviders() {
   const { core } = service;
+  // A provider edit refreshes the local view and schedules a batched server
+  // event. Reloading between them can cancel a read in WebKit. Wait for both
+  // reads to settle without suppressing request failures or browser errors.
+  const snapshots = new Set();
+  let lastRead = 0;
+  p.on('request', request => {
+    if (/^\/api\/(state|thread)$/.test(new URL(request.url()).pathname)) snapshots.add(request);
+  });
+  p.on('requestfinished', request => {
+    if (snapshots.delete(request)) lastRead = Date.now();
+  });
+  const reloadAfterSync = async () => {
+    const start = Date.now();
+    while (snapshots.size || Date.now() - Math.max(start, lastRead) < 80) {
+      assert.ok(Date.now() - start < 4000, 'Provider snapshots did not finish');
+      await p.waitForTimeout(25);
+    }
+    await p.reload();
+  };
   const tap = (name) => p.getByRole('button', { name, exact: true }).first().tap();
   const dialog = p.getByRole('dialog');
   const menu = async (name) => {
@@ -2967,7 +2987,10 @@ async function checkProviders() {
   assert.equal(destinations[0], 'https://remote.invalid/v1/chat/completions');
   assert.equal(model, 'studio/chat:latest');
   assert.deepEqual({ ...sent, model, stream, stream_options }, preview);
-  await p.reload();
+  // The first streamed text can precede the final state and thread refresh.
+  // Let the reply finish before reloading to verify the saved provider.
+  await p.getByLabel('Stop reply').waitFor({ state: 'hidden' });
+  await reloadAfterSync();
   await menu('Switch model');
   assert.equal(await star('Remote').getAttribute('aria-pressed'), 'true');
   assert.match(await top.textContent(), /^Remote/);
@@ -3010,7 +3033,7 @@ async function checkProviders() {
   await tap('Dismiss');
   await apiPage();
   await changeProvider('llamacpp');
-  await p.reload();
+  await reloadAfterSync();
   await tap('Chat');
   await menu('Samplers');
   assert.equal(await p.getByLabel('N sigma value').inputValue(), '');
@@ -3025,7 +3048,18 @@ async function checkProviders() {
   await shot('provider-desktop');
   await p.keyboard.press('Escape');
   await p.setViewportSize({ width: 1920, height: 1080 });
+  // With only one chat the split creates a second chat. Let the tap's
+  // refresh finish while the server event's newer snapshot is pending.
+  const reads = [];
+  await p.route('**/api/state', route => reads.push(route));
   await click('Side by side');
+  for (let i=0; i<100 && reads.length<2; i++) await p.waitForTimeout(20);
+  assert.ok(reads.length >= 2, 'Expected overlapping chat list reads');
+  const latest = reads.pop();
+  for (const read of reads) await read.fulfill({json:core.state()});
+  await p.evaluate(() => new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+  await latest.fulfill({json:core.state()});
+  await p.unroute('**/api/state');
   const second = p.locator('[data-pane="second"]');
   await second.locator('textarea').fill('Separate draft');
   await second.locator('.model').click();
@@ -3040,7 +3074,7 @@ async function checkProviders() {
   for (const { id } of core.state().connections) await core.action('disconnect', { id });
   await disconnected;
   await p.setViewportSize({ width: 390, height: 844 });
-  await p.reload();
+  await reloadAfterSync();
   await chat.fill('Review the new destination');
   await tap('Send');
   await tap('Connect an API');

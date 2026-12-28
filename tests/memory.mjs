@@ -146,8 +146,8 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.getByRole('button', { name: 'Chat menu', exact: true }).tap();
   await p.getByRole('button', { name: 'Chats & branches' }).tap();
   await p.getByRole('button', { name: 'Open chat manager' }).tap();
-  await p.getByRole('button', { name: 'Stats', exact: true }).tap();
-  await waitForPage('Stats');
+  await p.getByRole('button', { name: 'Manage & stats', exact: true }).tap();
+  await waitForPage('Manage & stats');
   await p.getByRole('button', { name: 'Delete chat', exact: true }).tap();
   await p.getByText(/Saved memories will stay intact/).waitFor();
   await p.getByRole('button', { name: 'Move to Trash', exact: true }).last().tap();

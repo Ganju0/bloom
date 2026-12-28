@@ -21,7 +21,7 @@ export async function checkTextExport(p,core,shot,waitForPage) {
   p.on('download',()=>downloads++);
   await p.setViewportSize({width:320,height:568});
   await p.goto('/');
-  await openMobileApp(p, 'Workspace', 'Chats'); await click('Stats'); await waitForPage('Stats');
+  await openMobileApp(p, 'Workspace', 'Chats'); await click('Manage & stats'); await waitForPage('Manage & stats');
   const row = p.locator('.window:visible .chatExports');
   const dialog = p.getByRole('dialog',{name:'Export path as text'});
   const preview = dialog.getByLabel('Text to download');

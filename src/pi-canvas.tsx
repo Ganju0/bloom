@@ -85,7 +85,7 @@ export function PiCanvas({ item, rooms, expanded, expand, reload, onPromote, sen
       await api(type, { ...scope, ...extra });
       if (type === 'piCanvasPromote') {
         await onPromote();
-        setNotice('Saved to Apps in ' + rooms.find(r => r.id === room)?.card.name + '.');
+        setNotice('Saved to Room apps in ' + rooms.find(r => r.id === room)?.card.name + '.');
         setShowOptions(false);
       }
       if (type === 'piCanvasResult') setReport('');
@@ -119,7 +119,7 @@ export function PiCanvas({ item, rooms, expanded, expand, reload, onPromote, sen
             {rooms.map(r => <option value={r.id} key={r.id}>{r.card.name}</option>)}
           </select>
           <button type="button" disabled={saving || !room} onClick={() => void action('piCanvasPromote', { room })}>
-            Save to Apps
+            Save to Room apps
           </button>
         </div>
       </div>}

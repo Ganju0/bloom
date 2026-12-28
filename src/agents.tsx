@@ -5,7 +5,7 @@ import { createDraft, OvisComposer } from './ovis-composer';
 import { Transcript, type ConversationTurn } from './ovis-transcript';
 import { labels, useAgentSessions, type Provider, type Session, type Detail, type Message, type Question } from './agent-sessions';
 import { providers, useAgentLibrary, type SavedThread } from './agent-library';
-import { AgentUsage } from './agent-usage';
+import { AgentUsage, LibraryAccounts } from './agent-usage';
 import './agents.css';
 
 const call=<T,>(method:string,data:object)=>api<T>('agents/'+method,data);
@@ -49,7 +49,7 @@ function Start({host,select,draftKey}:{host:Catalog;select:Select;draftKey:strin
 }
 
 type SessionNav={
-  sessions:Session[];allHistory:boolean;selected:string;select:Select;
+  sessions:Session[];allHistory:boolean;selected:string;select:Select;offline:boolean;
   library:ReturnType<typeof useAgentLibrary>;
   root:string;openSaved:(item:SavedThread)=>void;
   installed:Provider[];usageRevision?:Record<Provider,number>;
@@ -104,7 +104,7 @@ function SavedConversation({item,nav}:{item:SavedThread;nav:SessionNav}) {
     </SessionHeading>
     <div className="agentStatus">
       <span>Read only</span>
-      {nav.usageRevision && <AgentUsage compact provider={item.provider} revision={nav.usageRevision[item.provider]}/>}
+      {nav.usageRevision && <AgentUsage provider={item.provider} revision={nav.usageRevision[item.provider]}/>}
     </div>
     {item.provider==='agy'?<small>To reopen this conversation, include its original folder in the Bloom project root.</small>:<>
       {page?.cursor && <button onClick={()=>setIndex(index+1)}>Earlier messages</button>}
@@ -125,7 +125,7 @@ function SavedConversation({item,nav}:{item:SavedThread;nav:SessionNav}) {
   </>;
 }
 
-function SessionList({sessions,allHistory,selected,select,library,root,openSaved,installed,usageRevision,showStart=true}:SessionNav & {showStart?:boolean}) {
+function SessionList({sessions,allHistory,selected,select,library,root,openSaved,installed,usageRevision,offline,showStart=true}:SessionNav & {showStart?:boolean}) {
   const [filter,search]=useState('');
   const [scope,setScope]=useState('all');
   const [opening,setOpening]=useState('');
@@ -198,32 +198,30 @@ function SessionList({sessions,allHistory,selected,select,library,root,openSaved
   const total=recent.length+saved.length;
   const visibleSaved=saved.slice(0,Math.max(0,limit-recent.length));
   return <>
-    <div className="agentActions">
-      {showStart?<button className="primary" onClick={()=>select('new')}><Icon name="Plus"/> New session</button>:
-        <strong>Sessions</strong>}
+    <div className="agentActions" role="group" aria-label="Sessions">
+      <input type="search" aria-label="Find a conversation" placeholder="Search sessions" value={filter}
+        onChange={e=>{search(e.target.value);show(40);}}/>
       {library.supported && <Btn icon="RefreshCw" label={!selected && usageRevision?'Refresh conversations and usage':'Refresh conversations'}
-        disabled={loading} run={()=>{warn('');refresh();refreshUsage(n=>n+1);}}/>}
+        disabled={loading||offline} run={()=>{warn('');refresh();refreshUsage(n=>n+1);}}/>}
+      {showStart && <Btn cls="primary" icon="Plus" label="New session" run={()=>select('new')}>New</Btn>}
     </div>
-    {!selected && usageRevision && installed.map(p=>
-      <AgentUsage key={p} provider={p} revision={usageRevision[p]} refresh={usageRefresh}/>)}
-    {(chooseScope||total+active.length>6||filter||(includeSaved && more.length>0)) &&
-      <div className="agentFind">
-        <input type="search" aria-label="Find a conversation" placeholder={chooseScope?'Search':'Find a conversation'} value={filter}
-          onChange={e=>{search(e.target.value);show(40);}}/>
-        {!!chooseScope && <select aria-label="Show conversations" value={scope} onChange={e=>{setScope(e.target.value);show(40);}}>
-          <option value="all">All</option><option value="bloom">In Bloom</option><option value="saved">Saved</option>
-        </select>}
-      </div>}
+    {chooseScope && <select className="agentScope" aria-label="Show conversations" value={scope} onChange={e=>{setScope(e.target.value);show(40);}}>
+      <option value="all">All conversations</option><option value="bloom">In Bloom</option><option value="saved">Saved</option>
+    </select>}
+    {!offline && <LibraryAccounts installed={installed} revision={selected?undefined:usageRevision} refresh={usageRefresh}
+      failures={includeSaved?{codex:sources.codex.error,agy:sources.agy.error}:{}} retry={p=>void load(p)}/>}
     {error && <small role="alert">{error}</small>}
     <div className="agentList" key={scope+term}>
       {!!active.length && <><small className="agentGroup">Active</small>{active.map(row)}</>}
       {!!recent.length && <><small className="agentGroup">Recent</small>{recent.slice(0,limit).map(row)}</>}
       {!!visibleSaved.length && <><small className="agentGroup">Saved conversations</small>
-        {visibleSaved.some(s=>!s.external && s.ticket) &&
-          <small className="agentHint">Exit the terminal before resuming work. {visibleSaved.some(s=>s.external && s.ticket) && 'Read-only history stays available.'}</small>}
+        {visibleSaved.some(s=>!s.external && (s.ticket || s.active)) &&
+          <small className="agentHint">{visibleSaved.some(s=>!s.external && s.active)
+            ? 'To resume a busy session, close it in the original app or terminal, then refresh this list.'
+            : 'Close the original session in its app or terminal before resuming here.'}</small>}
         {visibleSaved.map(row)}</>}
       {includeSaved && loading && <small className="agentHint" role="status">Loading saved conversations…</small>}
-      {library.supported && !active.length && !total && (!includeSaved||(!loading && !unavailable && !more.length)) && <small className="agentHint">
+      {!offline && library.supported && !active.length && !total && (!includeSaved||(!loading && !unavailable && !more.length)) && <small className="agentHint">
         {term?'No matches in this list.':scope==='bloom'?'No sessions in Bloom.':
           allHistory?'No saved conversations yet.':'No saved conversations in '+root+' or its subfolders.'}
       </small>}
@@ -231,11 +229,6 @@ function SessionList({sessions,allHistory,selected,select,library,root,openSaved
         onClick={()=>{if (includeSaved && total<limit+40) for (const p of more) void load(p,sources[p].cursor);show(n=>n+40);}}>Show more conversations</button>}
       {includeSaved && !term && providers.map(p=>sources[p].outside && !sources[p].items.length &&
         <small key={p} className="agentHint">{labels[p]} conversations outside {root} are hidden by the host.</small>)}
-      {includeSaved && providers.map(p=>sources[p].error && <div className="agentSourceError" key={p}>
-        <small>{labels[p]} history unavailable</small>
-        <button disabled={sources[p].loading} onClick={()=>load(p)}>Retry</button>
-        <details><summary>Details</summary><small>{sources[p].error}</small></details>
-      </div>)}
     </div>
   </>;
 }
@@ -382,7 +375,7 @@ function Conversation({session:s,mobile,root,draft,nav,turns,older,earlier,offli
       <span role="status" className="ovisAgentState" data-waiting={!!q}>
         {active && <i/>}{s.state}
       </span>
-      {nav.usageRevision && <AgentUsage compact provider={s.provider} revision={nav.usageRevision[s.provider]}
+      {nav.usageRevision && <AgentUsage provider={s.provider} revision={nav.usageRevision[s.provider]}
         model={s.model} context={s.tokens?.size?Math.round(s.tokens.used*100/s.tokens.size):undefined}/>}
     </div>
     {settings && <div className="agentSettings">
@@ -446,6 +439,14 @@ export const Agents=memo(function Agents({mobile}:{mobile:boolean}) {
   const drafts=useRef(new Map<string,Draft>());
   const {snapshot,offline,refresh,earlier}=useAgentSessions(selected);
   const library=useAgentLibrary(!!snapshot?.codex,!!snapshot?.agy,snapshot?.libraryEpoch);
+  // Recover failed lookups without resetting the other provider's pages.
+  const disconnected=useRef(false);
+  useEffect(()=>{
+    if (disconnected.current && !offline) {
+      for (const p of providers) if (library.sources[p].error) void library.load(p);
+    }
+    disconnected.current=!!offline;
+  },[offline]);
   const layout=useRef<HTMLDivElement>(null);
   const [wide,resize]=useState(false);
   const [pinned,pin]=usePref('agentsSidebar',false);
@@ -471,7 +472,7 @@ export const Agents=memo(function Agents({mobile}:{mobile:boolean}) {
   },[chosen,selected,snapshot?.requested,snapshot?.detail?.id,snapshot?.detail?.draft]);
   if (!snapshot) return <div role="status">{offline || 'Loading sessions…'}</div>;
   const {sessions,allHistory=false,detail,turns,older,root}=snapshot;
-  const nav={sessions,allHistory,selected:saved?.link||selected,select,openSaved,library,root,wide,pinned,pin,
+  const nav={sessions,allHistory,selected:saved?.link||selected,select,openSaved,library,root,wide,pinned,pin,offline:!!offline,
     installed:providers.filter(p=>snapshot[p]),usageRevision:snapshot.usageRevision};
   if (chosen && selected && !drafts.current.has(selected)) drafts.current.set(selected,createDraft());
   return <div className="agentApp" ref={layout}>

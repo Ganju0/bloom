@@ -4,24 +4,25 @@ main.bloomB{
   --b-deep:color-mix(in srgb,var(--b-solid) 64%,black);
   --b-accent:color-mix(in srgb,var(--control-accent) 71%,white);
   --b-text:#fafafa;
-  --b-muted:color-mix(in srgb,var(--b-accent) 26%,#e7e7e7);
+  --b-muted:color-mix(in srgb,var(--b-accent) 8%,#c9cdd2);
   --b-on-accent:var(--b-deep);--b-pink:#ffb4b9;
   --b-line:#ffffff2b;--b-wash:#ffffff0e;
   --b-panel:color-mix(in srgb,var(--b-solid) 94%,transparent);
   --wallpaper:radial-gradient(ellipse at 33% 25%,color-mix(in srgb,var(--b-accent) 24%,var(--b-solid)),var(--b-solid) 68%,var(--b-deep));
   --b-shadow:0 16px 48px color-mix(in srgb,var(--b-deep) 27%,transparent),0 2px 6px #0002,inset 0 1px 0 #ffffff0b;
-  --taskbar-h:54px;--b-gutter:12px;--b-hit:34px;--b-small:calc(12px * var(--ui,1));
+  --b-radius-sm:8px;--b-radius-md:12px;--b-radius-lg:16px;
+  --b-rail:16px;--taskbar-h:54px;--b-gutter:12px;--b-hit:34px;--b-small:calc(12px * var(--ui,1));
   --b-reading:clamp(15px,calc(var(--size) * 1.17),42px);
   --b-rule:1px solid var(--b-line);
   --paper:var(--b-solid);--line:var(--b-line);--muted:var(--b-muted);--soft:var(--b-wash);
   color:var(--b-text);font-size:calc(14px * var(--ui,1));letter-spacing:-.006em;
 }
 main.bloomB[data-glass=room]{--ink:var(--b-solid)}
-main.bloomB.phone{--taskbar-h:58px;--b-hit:44px;--b-gutter:8px}
+main.bloomB.phone{--b-rail:12px;--taskbar-h:58px;--b-hit:44px;--b-gutter:8px}
 .bloomB button{touch-action:manipulation}
 .bloomB :is(button,textarea,input,select,summary):focus-visible{outline-offset:-2px;outline-color:var(--b-accent)}
 main.bloomB[data-glass] :is(.glass.window,.shade .glass.pop,.chat){
-  border:var(--b-rule);border-radius:18px;box-shadow:var(--b-shadow);overflow:clip;
+  border:var(--b-rule);border-radius:var(--b-radius-lg);box-shadow:var(--b-shadow);overflow:clip;
 }
 main.bloomB .windows{bottom:var(--taskbar-h)}
 main.bloomB.desktop .panes{pointer-events:none;inset:0 0 var(--taskbar-h);max-width:none}
@@ -32,8 +33,8 @@ main.bloomB.desktop .panes .chat:not(.compact){min-width:0;max-height:calc(100dv
   height:auto;min-height:48px;display:flex;align-items:center;padding:4px 8px 4px 14px;gap:6px;
   background:linear-gradient(106deg,#ffffff08,transparent);border-bottom:var(--b-rule);
 }
-.bloomB .window>header strong,.bloomB .pop>header strong{font-weight:630;font-size:calc(15px * var(--ui));line-height:1.36;letter-spacing:-.022em;min-width:0;text-overflow:ellipsis}
-.bloomB :is(.window,.pop)>header>button{min-height:var(--b-hit);min-width:var(--b-hit);width:auto;height:auto;flex:none;border-radius:10px}
+.bloomB .window>header strong,.bloomB .pop>header strong{font-weight:600;font-size:calc(15px * var(--ui));line-height:1.36;letter-spacing:-.022em;min-width:0;text-overflow:ellipsis}
+.bloomB :is(.window,.pop)>header>button{min-height:var(--b-hit);min-width:var(--b-hit);width:auto;height:auto;flex:none;border-radius:var(--b-radius-sm)}
 .bloomB .pop>header>button,.bloomB .window>header>button:not(.danger){color:var(--b-muted)}
 .bloomB .window>header>.glyph{margin:0 4px 0 0;flex:none}
 .bloomB .window>header>.glyph svg{width:19px;height:19px}
@@ -51,7 +52,7 @@ main.bloomB.phone .window{border-radius:0;border-width:0}
 main.bloomB.phone :is(.window,.pop)>header{padding:2px 6px 2px 12px;min-height:48px;gap:4px}
 main.bloomB.phone :is(.window,.pop)>header>button{min-width:44px;min-height:44px}
 main.bloomB.phone .window>.interior{min-height:0}
-.bloomB .bLauncher .bFind{display:flex;align-items:center;min-height:44px;flex:none;gap:8px;background:#0003;border:var(--b-rule);border-radius:12px;padding:0 12px}
+.bloomB .bLauncher .bFind{display:flex;align-items:center;min-height:44px;flex:none;gap:8px;background:#0003;border:var(--b-rule);border-radius:var(--b-radius-md);padding:0 12px}
 .bloomB .bLauncher .bFind input{flex:1;min-width:0;font-size:16px;padding:0;background:none;border:0}
 .bloomB .bLauncher .bFind kbd{white-space:nowrap;font:inherit;font-size:12px;color:var(--b-muted)}
 .bloomB .bLauncher .appQuick{flex:none;gap:8px;flex-wrap:wrap}
@@ -64,7 +65,7 @@ main.bloomB[data-glass]>nav{
   background:color-mix(in srgb,var(--base) var(--alpha),transparent);
   -webkit-backdrop-filter:blur(var(--soften));backdrop-filter:blur(var(--soften));
 }
-.bloomB>nav button{min-width:36px;height:38px;border:1px solid transparent;border-radius:11px;background:transparent;gap:8px;font-size:var(--b-small);padding:0 10px}
+.bloomB>nav button{min-width:36px;height:38px;border:1px solid transparent;border-radius:var(--b-radius-md);background:transparent;gap:8px;font-size:var(--b-small);padding:0 10px}
 .bloomB>nav button:hover{background:#ffffff10}
 .bloomB>nav button[aria-pressed=true]{background:#ffffff14;color:var(--b-accent)}
 .bloomB>nav .pins{gap:4px}
@@ -74,14 +75,14 @@ main.bloomB[data-glass]>nav{
 .bloomB>nav .pins button.running:after{bottom:0;background:var(--b-accent);border-radius:2px}
 .bloomB>nav .pins button:not(.running) .bAppTitle{display:none}
 .bloomB>nav .pins button.running[aria-pressed=false]{opacity:.86}
-.bloomB>nav>button:first-child{color:var(--b-accent);font-weight:660}
+.bloomB>nav>button:first-child{color:var(--b-accent);font-weight:600}
 .bloomB>nav .stop[aria-pressed=true]{color:#ffb3b3;background:#c0374c44}
 .bloomB>nav hr{border:0;background:var(--b-line);height:20px;margin:0 4px;width:1px}
 .bloomB>nav svg{width:18px;height:18px}
 @media(max-width:1140px){.bloomB>nav .pins button.running .bAppTitle{display:none}.bloomB>nav .pins button{padding:0 6px}.bloomB>nav button{padding:0 6px}}
 @media(max-width:930px){.bloomB.desktop>nav>:is(time,hr,[aria-label="Tile windows"],[aria-label="System monitor"],[aria-label="llama-swap"]){display:none}}
 main.bloomB.phone>nav.mobile{padding:0 max(4px,var(--safe-right)) 0 max(4px,var(--safe-left));gap:2px;grid-template-columns:repeat(5,minmax(0,1fr))}
-main.bloomB.phone>nav.mobile>button{min-height:48px;flex-direction:column;gap:4px;padding:0 2px;border-radius:12px;min-width:0;font-size:11px;line-height:1.15;background:none;overflow:hidden}
+main.bloomB.phone>nav.mobile>button{min-height:48px;flex-direction:column;gap:4px;padding:0 2px;border-radius:var(--b-radius-md);min-width:0;font-size:11px;line-height:1.15;background:none;overflow:hidden}
 main.bloomB.phone>nav.mobile>button[aria-pressed=true]{color:var(--b-accent);background:#ffffff10}
 main.bloomB.phone>nav.mobile>button.stop{color:#ffb9bf}
 main.bloomB.phone>nav.mobile>button svg{width:19px;height:19px;flex:none}
@@ -98,28 +99,31 @@ main.bloomB[data-glass] .chat{
 main.bloomB[data-glass] .chat:is(.card,.bubble){isolation:isolate}
 main.bloomB[data-glass] .chat:before,main.bloomB[data-glass] .chat:after{content:none}
 main.bloomB .chat>.bChatHead{
-  display:flex;flex:none;align-items:center;height:auto;min-height:52px;padding:6px 8px 4px 14px;gap:6px;
+  display:flex;flex:none;align-items:center;height:auto;min-height:52px;padding:6px var(--b-rail) 4px;gap:6px;
   background:none;border:0;position:relative;line-height:1.35;
 }
 main.bloomB .chat>.bChatHead>button{
   display:inline-flex;align-items:center;gap:6px;min-height:var(--b-hit);flex:none;font-size:var(--b-small);color:var(--b-muted);
-  background:none;border:1px solid transparent;min-width:var(--b-hit);width:auto;height:auto;border-radius:10px;padding:0 7px;
+  background:none;border:1px solid transparent;min-width:var(--b-hit);width:auto;height:auto;border-radius:var(--b-radius-sm);padding:0 7px;
 }
 .bloomB .bChatHead button svg,.bloomB .bMark{flex:none}
-.bloomB .bMark{color:var(--b-accent)}
+.bloomB .bMark{
+  width:28px;height:28px;border-radius:50%;object-fit:cover;display:grid;place-items:center;
+  background:var(--b-wash);color:var(--b-text);font-weight:600;border:var(--b-rule);
+}
 main.bloomB .chat>.bChatHead>button:hover,.bloomB .chat .bInputMeta button:hover{background:var(--b-wash)}
 main.bloomB .chat>.bChatHead .bWho{padding:0;flex:0 1 auto;min-width:24px;justify-content:flex-start;text-align:left;gap:10px}
-main.bloomB .bChatHead .bWho strong{max-width:none;min-width:0;color:var(--b-text);font-size:calc(18px * var(--ui));letter-spacing:-.035em;font-weight:640;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
-main.bloomB .chat>.bChatHead .bMode{color:var(--b-accent);background:#ffffff0c;border:var(--b-rule);font-weight:600}
-main.bloomB .chat>.bChatHead .bBranches,main.bloomB .chat>.bChatHead .restoreB{color:var(--b-accent)}
+main.bloomB .bChatHead .bWho strong{max-width:none;min-width:0;color:var(--b-text);font-size:calc(18px * var(--ui));letter-spacing:-.035em;font-weight:600;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+main.bloomB .chat>.bChatHead .bMode{color:var(--b-text);background:none;border:0;font-weight:600}
+main.bloomB .chat>.bChatHead .bBranches,main.bloomB .chat>.bChatHead .restoreB{color:var(--b-text)}
 main.bloomB .chat>.bChatHead .bPeekTitle{overflow:hidden;flex:1;justify-content:flex-end}
 .bloomB .bPeekTitle span{overflow:hidden;text-overflow:ellipsis}
 .bloomB .bPeekTitle svg{transform:rotate(180deg)}
-.bloomB .bChatHead .bGrip{top:2px;height:3px;border-radius:12px}
+.bloomB .bChatHead .bGrip{top:2px;height:3px;border-radius:var(--b-radius-md)}
 .bloomB .bPresentation,.bloomB .bLineup{display:flex;flex-direction:column;gap:6px;min-height:0}
 .bloomB .bPresentation>button,.bloomB .bLineup .bChoices>label{
   display:flex;flex:none;align-items:center;justify-content:flex-start;text-align:left;
-  gap:12px;padding:12px;white-space:normal;border:1px solid transparent;border-radius:12px;min-height:44px;
+  gap:12px;padding:12px;white-space:normal;border:1px solid transparent;border-radius:var(--b-radius-md);min-height:44px;
 }
 .bloomB .bPresentation>button span,.bloomB .bLineup label span{flex:1;min-width:0;overflow-wrap:anywhere}
 .bloomB :is(.bPresentation,.bLineup) small{display:block;color:var(--b-muted);margin-top:4px;font-size:var(--b-small);line-height:1.45}
@@ -136,19 +140,19 @@ main.bloomB .chat>.bChatHead .bPeekTitle{overflow:hidden;flex:1;justify-content:
 .bloomB .bLineup input[type=checkbox]{width:18px;height:18px;flex:none;accent-color:var(--b-accent)}
 .bloomB .bLineup .row button{min-height:var(--b-hit)}
 .bloomB .chat>.tabs,.bloomB .chat>.bStudio{
-  padding:0 14px;gap:14px;background:none!important;display:flex;flex:none;
+  padding:0 var(--b-rail);gap:12px;background:none!important;display:flex;flex:none;
   align-items:center;overflow-x:auto;scrollbar-width:none;min-height:var(--b-hit);
-  border-bottom:var(--b-rule);scroll-padding-inline:14px
+  border-bottom:var(--b-rule);scroll-padding-inline:var(--b-rail)
 }
 .bloomB .chat>.tabs .tab{border-radius:0;border:0;border-bottom:2px solid transparent;max-width:min(212px,72%);gap:0;background:none}
 .bloomB .chat>.tabs .tab[data-active=true]{border-bottom-color:var(--b-accent)}
 .bloomB .chat>.tabs button,.bloomB .chat>.tabs button:has(svg){
   font-size:calc(13px * var(--ui));min-height:var(--b-hit);min-width:var(--b-hit);
-  padding:0 4px;color:var(--b-muted);background:none;border:0;font-weight:550;white-space:nowrap;line-height:1.38
+  padding:0 4px;color:var(--b-muted);background:none;border:0;font-weight:600;white-space:nowrap;line-height:1.38
 }
-.bloomB .chat>.tabs .tab[data-active=true] button:first-child{color:var(--b-text);font-weight:650}
+.bloomB .chat>.tabs .tab[data-active=true] button:first-child{color:var(--b-text);font-weight:600}
 .bloomB .chat>.tabs .tab button:has(svg){opacity:.8}
-.bloomB .chat>.tabs .tab button:first-child{flex:1 1 auto;min-width:0}
+.bloomB .chat>.tabs .tab button:first-child{padding-left:0;flex:1 1 auto;min-width:0}
 .bloomB .chat>.tabs button:hover{background:var(--b-wash)}
 .bloomB .chat>.tabs>button{margin-left:auto;flex:none}
 .bloomB .chat>.bStudio{padding:4px 10px;gap:4px;background:var(--b-wash)!important}
@@ -163,9 +167,9 @@ main.bloomB .chat>.bChatHead .bPeekTitle{overflow:hidden;flex:1;justify-content:
 @container conversation (max-width:335px){
   .bloomB .chat>.bStudio button:last-child{display:none}
 }
-.bloomB .chat .stream{padding:16px;gap:16px;scroll-padding-block:16px;overscroll-behavior:contain}
+.bloomB .chat .stream{padding:16px var(--b-rail);gap:16px;scroll-padding-block:16px;overscroll-behavior:contain}
 main.bloomB .chat .stream article.card,main.bloomB .chat .stream article.bubble .body{
-  border-radius:16px;background:color-mix(in srgb,var(--b-solid) var(--b-message-strength),transparent);
+  border-radius:var(--b-radius-lg);background:color-mix(in srgb,var(--b-solid) var(--b-message-strength),transparent);
   border:1px solid color-mix(in srgb,white calc(16% * var(--bubble)),transparent);box-shadow:none;
   padding:12px 14px;backdrop-filter:blur(var(--frost));-webkit-backdrop-filter:blur(var(--frost))
 }
@@ -175,14 +179,13 @@ main.bloomB .chat .stream article.user.card,main.bloomB .chat .stream article.us
 main.bloomB .chat .stream article.user.card{align-self:flex-end;min-width:min(148px,100%);max-width:93%;width:fit-content}
 main.bloomB .chat .stream article .body{gap:6px;min-width:0}
 main.bloomB .chat .stream article .body>.row:first-child{min-height:24px;color:var(--b-text);gap:8px;flex-wrap:nowrap}
-main.bloomB .chat .stream article.user .body>.row:first-child{color:var(--b-accent)}
-main.bloomB .chat .stream article .body>.row:first-child>strong{font-size:calc(14px * var(--ui));font-weight:660}
-main.bloomB .chat .stream article .identity{color:var(--b-muted);min-width:34px;gap:4px;border-radius:12px}
+main.bloomB .chat .stream article .body>.row:first-child>strong{font-size:calc(14px * var(--ui));font-weight:600}
+main.bloomB .chat .stream article .identity{color:var(--b-muted);min-width:34px;gap:4px;border-radius:var(--b-radius-md)}
 main.bloomB .chat .stream article .identity :is(img,b){width:32px;height:32px}
 main.bloomB .chat:not([data-layout=studio]) article .identity :is(small,.idMeta){display:none}
-main.bloomB .chat article .replyModel{font-size:var(--b-small);color:var(--b-muted);font-weight:450;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:54%}
+main.bloomB .chat article .replyModel{font-size:var(--b-small);color:var(--b-muted);font-weight:500;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:54%}
 main.bloomB .chat .stream article:not(.user) .body>.prose,.bloomB .compactReplyBody{
-  font:460 var(--b-reading)/1.56 var(--b-reading-font);letter-spacing:0;text-shadow:none;color:var(--b-text);overflow-wrap:anywhere
+  font:400 var(--b-reading)/1.56 var(--b-reading-font);letter-spacing:0;text-shadow:none;color:var(--b-text);overflow-wrap:anywhere
 }
 main.bloomB .chat .stream article.user .body>.prose{font:inherit;font-size:clamp(14px,var(--size),42px);line-height:1.52;text-shadow:none}
 main.bloomB .chat[data-layout=studio] .stream article:not(.user) .body>.prose{font:inherit;font-size:clamp(14px,var(--size),42px);line-height:1.52}
@@ -192,29 +195,29 @@ main.bloomB .chat .stream .prose p:last-child,.bloomB .compactReplyBody p:last-c
 .bloomB .chat>.bPreview button{min-height:var(--b-hit);font-size:var(--b-small);padding:0 4px}
 .bloomB .chat[data-preview]{border-color:var(--b-accent)!important}
 main.bloomB .chat .composer{
-  flex:none;padding:4px;margin:8px 12px 0;gap:2px;align-items:flex-end;border:1px solid #fff3;border-radius:16px;
+  flex:none;padding:4px;margin:8px var(--b-rail) 0;gap:2px;align-items:flex-end;border:1px solid #fff3;border-radius:var(--b-radius-lg);
 }
 main.bloomB:not([data-composer]) .chat .composer{background:color-mix(in srgb,var(--b-deep) 48%,transparent)}
 main.bloomB .chat .composer:focus-within{border-color:color-mix(in srgb,var(--b-accent) 70%,transparent)}
 main.bloomB .chat .composer button{
-  min-height:40px;min-width:36px;height:auto;width:auto;flex:none;padding:0 6px;display:flex;align-items:center;justify-content:center;border-radius:11px;
+  min-height:40px;min-width:36px;height:auto;width:auto;flex:none;padding:0 6px;display:flex;align-items:center;justify-content:center;border-radius:var(--b-radius-md);
 }
 main.bloomB .chat .composer button:not(.primary,.stop){background:transparent;border:0;color:var(--b-muted)}
 main.bloomB .chat .composer button:hover{background:var(--b-wash)}
 main.bloomB .chat .composer button.bSend{min-width:40px;gap:6px;padding:0 10px;outline-color:var(--b-on-accent);background:var(--b-accent);color:var(--b-on-accent)}
 main.bloomB .chat .composer button.bSend:disabled{background:#ffffff1c;color:var(--b-muted);opacity:.85}
-main.bloomB .chat .composer textarea{border:0;min-height:40px;flex:1;padding:9px 6px;line-height:22px;font-size:calc(15px * var(--ui));border-radius:8px;background:transparent;color:var(--b-text);backdrop-filter:none;box-shadow:none;outline:0}
+main.bloomB .chat .composer textarea{border:0;min-height:40px;flex:1;padding:9px 6px;line-height:22px;font-size:calc(15px * var(--ui));border-radius:var(--b-radius-sm);background:transparent;color:var(--b-text);backdrop-filter:none;box-shadow:none;outline:0}
 main.bloomB .chat .composer textarea::placeholder{color:var(--b-muted);font-size:inherit}
 .bloomB .chat>.bInputMeta{
- display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 14px 4px;min-width:0;flex:none;
+ display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 var(--b-rail) 4px;min-width:0;flex:none;
 }
 .bloomB .bInputMeta button{min-height:var(--b-hit);display:flex;gap:6px;color:var(--b-muted);min-width:0;padding:0 4px;font-weight:500;font-size:var(--b-small);align-items:center}
 .bloomB .bInputMeta button span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .bloomB .bInputMeta :is(button.model,button.bTarget){flex:0 1 auto;max-width:64%;color:var(--b-accent)}
-.bloomB .bInputMeta button.model{max-width:none}
+.bloomB .bInputMeta button.model{max-width:none;padding-inline-start:0}
 .bloomB .bInputMeta :is(button.model,button.bTarget) svg{flex:none}
 .bloomB .bInputMeta .bTarget{max-width:45%}
-.bloomB .bInputMeta .bBudget{flex-shrink:0}
+.bloomB .bInputMeta .bBudget{flex-shrink:0;padding-inline-end:0}
 .bloomB .bInputMeta .chatTokens{font-size:var(--b-small);color:inherit;padding:0}
 .bloomB .bInputMeta:has(.bTarget) .bBudget{display:none}
 .bloomB .chat>.bInputMeta .dot{flex:none}
@@ -243,8 +246,7 @@ main.bloomB.phone .chat.peek .bChatHead .bMode,main.bloomB.phone .chat.peek .bCh
 main.bloomB.phone .chat.peek .bChatHead .bWho{max-width:52%;flex:0 0 auto}
 main.bloomB.phone .chat.peek .bChatHead .bWho strong{font-size:calc(15px * var(--ui))}
 main.bloomB.phone .chat .bChatHead .bWho{gap:6px}
-main.bloomB.phone .chat .bChatHead .bMark{width:22px;height:22px}
-main.bloomB.phone .chat:not(.peek)>.bChatHead{padding:4px 8px 1px 12px;gap:4px}
+main.bloomB.phone .chat:not(.peek)>.bChatHead{padding:4px var(--b-rail) 1px;gap:4px}
 main.bloomB.phone .chat>.bChatHead .bMode{height:40px}
 main.bloomB.phone .chat.full:not([data-app-active])[data-layout=chat]:not(.moving){
  height:calc(100% - clamp(0px, (var(--usable-height) - 540px)*.46, 180px));
@@ -257,12 +259,12 @@ main.bloomB.phone .chat .compactReply{padding:4px 14px;max-height:min(26dvh,215p
 main.bloomB.phone .chat.compact .composer{margin-bottom:10px}
 main.bloomB.phone .chat .composer textarea{font-size:max(16px,calc(15px * var(--ui)));min-height:44px;padding:11px 6px}
 main.bloomB.phone .chat .composer button{min-height:44px;min-width:44px}
-main.bloomB.phone .chat .composer{margin:6px 8px 0}
-main.bloomB.phone .chat .bInputMeta{padding:0 10px}
+main.bloomB.phone .chat .composer{margin:8px var(--b-rail) 0}
+main.bloomB.phone .chat .bInputMeta{padding:0 var(--b-rail)}
 main.bloomB.phone .chat .bStudio{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
 main.bloomB.phone .toast{top:auto;bottom:calc(var(--taskbar-h) + 56px);max-height:27dvh;overflow:auto}
 main.bloomB.phone:has(.shade) button.toast{z-index:18}
-main.bloomB.phone .chat .stream{padding:12px 10px;gap:12px}
+main.bloomB.phone .chat .stream{padding:12px var(--b-rail);gap:12px}
 .bloomB .chat>.bChatHead>i{flex:1;min-width:4px}
 @container conversation (max-width:480px){
   main.bloomB .chat .bChatHead .bBranches span{display:none}
@@ -341,7 +343,7 @@ main.bloomB[data-scene-dialogue] .panes [data-pane=second]{display:none}
 main.bloomB[data-scene-dialogue] .shade{z-index:90}
 main.bloomB[data-scene-dialogue] .chat.compact{pointer-events:auto}
 main.bloomB[data-scene-dialogue] .chat.compact .bChatHead .bWho{flex:1}
-main.bloomB[data-scene-dialogue] .chat.compact .bChatHead .bWho strong{font-weight:650}
+main.bloomB[data-scene-dialogue] .chat.compact .bChatHead .bWho strong{font-weight:600}
 main.bloomB.phone[data-scene-dialogue] .chat.compact{max-height:min(70%,calc(100% - 54px))}
 
 .bloomB .bChatHead .sceneChatName{max-width:38%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--b-muted);font-size:var(--b-small)}

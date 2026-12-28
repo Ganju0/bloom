@@ -191,8 +191,8 @@ export async function checkHorde(p, core, shot, waitForPage) {
   await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const createPage = p.getByRole('region', { name: 'Create' });
 
-  // Switch backend toggle to AI Horde
-  await p.getByRole('button', { name: 'AI Horde', exact: true }).click();
+  // Switch provider to AI Horde
+  await p.getByLabel('Image generation backend').selectOption('horde');
   await p.getByRole('button', { name: 'Connect AI Horde' }).waitFor();
 
   // Configure mock Horde URL via Advanced endpoint and connect with API key
@@ -464,7 +464,7 @@ export async function checkHorde(p, core, shot, waitForPage) {
   await connDetails2.getByRole('button', { name: 'Disable', exact: true }).click();
   await p.getByLabel('Sections').getByRole('button', { name: 'Create', exact: true }).click();
   await waitForPage('Create');
-  await p.getByRole('button', { name: 'AI Horde', exact: true }).click();
+  await p.getByLabel('Image generation backend').selectOption('horde');
   await createPage.getByText('A key is saved. Leave this blank to keep using it.', { exact: true }).waitFor();
   const reconnectBtn = createPage.getByRole('button', { name: 'Reconnect with saved key' });
   await reconnectBtn.waitFor();
@@ -612,12 +612,12 @@ export async function checkHorde(p, core, shot, waitForPage) {
   // 9. Verify switching back to ComfyUI backend preserves ComfyUI UI
   await p.getByLabel('Sections').getByRole('button', { name: 'Create', exact: true }).click();
   await waitForPage('Create');
-  await p.getByRole('button', { name: 'ComfyUI', exact: true }).click();
+  await p.getByLabel('Image generation backend').selectOption('comfy');
   await p.getByRole('region', { name: 'Create' }).getByLabel('ComfyUI URL').waitFor();
 
   // 10. Verify desktop viewport (1280x720) in AI Horde mode
   await p.setViewportSize({ width: 1280, height: 720 });
-  await p.getByRole('button', { name: 'AI Horde', exact: true }).click();
+  await p.getByLabel('Image generation backend').selectOption('horde');
   await p.getByLabel('AI Horde Model', { exact: true }).waitFor();
   await assertNoOverflow(p, 'desktop-1280');
   await shot('horde-desktop');

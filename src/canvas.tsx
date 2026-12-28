@@ -765,11 +765,13 @@ export function Canvas({
   pinned = false,
   menuOpen = false,
   onOpenApp,
+  roomApps,
+  onOpenPi,
   onPopOut,
   onCloseWindow,
   onFullscreen,
   ...props
-}: Props & { onFullscreen: () => void; roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
+}: Props & { onFullscreen: () => void; roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; roomApps?: VaultLauncher[]; onOpenPi?: () => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -1036,12 +1038,23 @@ export function Canvas({
       );
     }
     return (
-      <div className="stack fill canvasApp">
-        {!trashCount && <div className="libraryEmpty">
+      <div className="stack fill canvasApp canvasStart">
+        <div className="libraryEmpty">
           <Icon name="PanelsTopLeft" size={28}/>
           <strong>No canvases yet</strong>
-          <p>Ask for an interactive game or widget in chat. You can reopen it here.</p>
-        </div>}
+          <p>Ask {props.character} for an interactive preview in chat. Save it to Room apps to open it on its own.</p>
+          {onOpenPi && <Btn icon="Brain" label="Open Pi Agent" run={onOpenPi}>Open Pi Agent</Btn>}
+        </div>
+        {!!roomApps?.length && onOpenApp && (
+          <section className="canvasRoomApps" aria-label="Room apps">
+            <strong>Room apps</strong>
+            {roomApps.map(app => (
+              <button className="settingRow" key={app.id} onClick={() => onOpenApp(app.id)}>
+                <Icon name="PanelsTopLeft" size={16}/><span>{app.title}</span><i/><Icon name="ChevronRight" size={16}/>
+              </button>
+            ))}
+          </section>
+        )}
         {trashCount > 0 && (
           <div className="stack compact canvasPanel">
             <strong>Trash ({trashCount})</strong>
@@ -1139,7 +1152,7 @@ export function Canvas({
             onClick={openSaveToApps}
           >
             <Icon name="AppWindow" />
-            Save to Apps
+            Save to Room apps
           </button>
           {trashCount > 0 && (
             <button
@@ -1273,16 +1286,16 @@ export function Canvas({
       )}
 
       {panel === 'saveApp' && (
-        <section className="stack compact canvasPanel" aria-label="Save to Apps">
-          <strong>Save to Apps (HTML Vault)</strong>
+        <section className="stack compact canvasPanel" aria-label="Save to Room apps">
+          <strong>Save to Room apps</strong>
           <small>
-            Saves a standalone versioned copy in this room’s HTML Vault. Runs sandboxed with no host credentials or automatic model access.
+            Open this copy from Room apps. Your chat keeps the original. The app runs in a sandbox without host credentials or automatic model access.
           </small>
           {vaultApps.some((a) => !a.shared) && (
             <label className="stack compact">
               <small>Destination</small>
               <select
-                aria-label="Vault app destination"
+                aria-label="Room app destination"
                 value={targetAppId}
                 onChange={(e) => {
                   const val = e.target.value;
@@ -1294,7 +1307,7 @@ export function Canvas({
                   }
                 }}
               >
-                <option value="">Create new Vault app</option>
+                <option value="">Create new room app</option>
                 {vaultApps.filter((a) => !a.shared).map((a) => (
                   <option key={a.id} value={a.id}>
                     Update “{a.title}” (v{a.version} → v{a.version + 1})
@@ -1334,7 +1347,7 @@ export function Canvas({
               disabled={savingApp || !appTitle.trim()}
               onClick={submitSaveToApps}
             >
-              {savingApp ? 'Saving…' : targetAppId ? 'Save new version' : 'Save to Vault'}
+              {savingApp ? 'Saving…' : targetAppId ? 'Save new version' : 'Save app'}
             </button>
           </div>
         </section>
@@ -1342,7 +1355,7 @@ export function Canvas({
 
       {panel === 'trash' && (
         <section className="stack compact canvasPanel" aria-label="Canvas Trash">
-          <strong>Hidden canvases &amp; Vault Trash</strong>
+          <strong>Hidden canvases &amp; room app Trash</strong>
           {hiddenCanvases.map((h) => (
             <div className="row canvasVersionRow" key={h.turnId}>
               <span>{h.title} (hidden chat canvas)</span>
@@ -1363,7 +1376,7 @@ export function Canvas({
           {trashedApps.map((a) => (
             <div className="row canvasVersionRow" key={a.id}>
               <span>
-                {a.title} (v{a.version} · Vault)
+                {a.title} (v{a.version} · room app)
               </span>
               <i />
               <button
@@ -1408,7 +1421,7 @@ export function Canvas({
       {resolved.kind === 'room' && (
         <>
           <small>
-            Viewing room history from “{resolved.entry.chatTitle}”. Save to Apps or download HTML to reuse it.
+            Viewing room history from “{resolved.entry.chatTitle}”. Save to Room apps or download HTML to reuse it.
           </small>
           <iframe
             title={resolved.entry.title}

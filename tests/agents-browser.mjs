@@ -9,11 +9,39 @@ export async function checkAgents(p,shot,fixture) {
   const state=(text,page=p)=>page.locator('.agentStatus').getByText(text,{exact:true}).waitFor();
   const editor=p.locator('.agentApp .ovisComposer textarea');
   const app=p.locator('.agentApp');
+  const field=app.getByRole('searchbox',{name:'Find a conversation'}).first();
   async function check(name) {
     await shot(name);
-    const broken=await app.evaluate(el=>[el,...el.querySelectorAll('.agentMain,.agentHead,.agentStatus,.agentRail,.agentDropdown,.agentStart,.agentSession,.agentList,.agentActions,.agentSettings,.agentAsk,.agentUsage,.agentUsagePanel,.ovisComposer')].filter(x=>
+    const broken=await app.evaluate(el=>[el,...el.querySelectorAll('.agentMain,.agentHead,.agentStatus,.agentRail,.agentDropdown,.agentStart,.agentSession,.agentList,.agentActions,.agentSettings,.agentAsk,.agentUsage,.agentUsagePanel,.agentAccounts,.agentSourceError,.ovisComposer')].filter(x=>
       x.clientWidth && x.scrollWidth>x.clientWidth+2).map(x=>x.className));
     assert.deepEqual(broken,[]);
+    if (await field.isVisible()) {
+      const search=await field.boundingBox();
+      const refresh=app.locator('.agentActions button:not(.primary)');
+      if (await refresh.isVisible()) {
+        const action=await refresh.boundingBox();
+        assert.ok(search.x+search.width<=action.x && Math.abs(search.y-action.y)<2, name+' search and refresh');
+        if (await button('New session').isVisible()) {
+          const create=await button('New session').boundingBox();
+          assert.ok(action.x+action.width<=create.x && Math.abs(search.y-create.y)<2, name+' New belongs beside search');
+          assert.ok(create.width<search.width && search.width>=110, name+' New crowds out search');
+        }
+      }
+    }
+    if (await editor.isVisible()) {
+      const composer=app.locator('.ovisComposer');
+      const frame=await composer.boundingBox();
+      const send=await composer.locator('button.primary').boundingBox();
+      const expand=await composer.locator('.ovisDraftExpand').boundingBox();
+      const text=await editor.boundingBox();
+      assert.ok(send.x+send.width<frame.x+frame.width && text.x+text.width<=expand.x+1 && expand.x+expand.width<=send.x,name+' prompt controls');
+      assert.ok(await composer.evaluate(node=>getComputedStyle(node).borderWidth==='1px' &&
+        getComputedStyle(node.querySelector('textarea')).borderWidth==='0px'),name+' unified prompt');
+      if (p.viewportSize().width<=480) {
+        assert.ok(send.height>=44 && send.width>=44 && expand.width>=44 && expand.height>=44,name+' phone prompt targets');
+        assert.ok(frame.height<=62,name+' prompt leaves room for replies');
+      }
+    }
   }
   const legacy=[];
   p.on('request',r=>{if (r.url().includes('/api/ovis')) legacy.push(r.url());});
@@ -51,13 +79,63 @@ export async function checkAgents(p,shot,fixture) {
   fixture.library.empty=true;
   resumeSync();
   await app.getByText(/No saved conversations/).waitFor();
+  assert.ok(await field.isVisible(),'Search stays available on a short list');
   await check('empty-360');
   Object.assign(fixture.library,{empty:false,agyFailure:true,codexFailure:true});
   await button('Refresh conversations and usage').click();
   await app.getByText('Antigravity history unavailable').waitFor();
   await app.getByText('Codex history unavailable').waitFor();
   assert.equal(await app.getByText(/No saved conversations/).count(),0);
+  assert.match(await button('Antigravity usage').innerText(),/5h 0%/);
   await check('offline-360');
+  // Same host outage, same recovery. Read both sources again without starting a thread.
+  fixture.library.usageFailure=true;
+  await p.route('**/api/agents/list',route=>route.fulfill({status:503,json:{error:'Host unavailable.'}}),{times:2});
+  await button('Refresh conversations and usage').click();
+  await app.getByText('Codex & Antigravity history and usage unavailable').waitFor();
+  const notices=app.locator('.agentSourceError');
+  assert.equal(await notices.count(),1);
+  assert.equal(await notices.getByRole('button',{name:'Retry'}).count(),1);
+  assert.doesNotMatch(await app.innerText(),/5h|Weekly|No saved conversations|Private CLI/);
+  await check('shared-outage-360');
+  await button('Retry').click();
+  // A login issue and a disconnected provider require different next steps.
+  const codexIssue=notices.filter({hasText:'Codex history and usage unavailable'});
+  const agyIssue=notices.filter({hasText:'Antigravity history and usage unavailable'});
+  await codexIssue.waitFor();
+  await agyIssue.waitFor();
+  assert.equal(await notices.count(),2);
+  await codexIssue.locator('summary').click();
+  await agyIssue.locator('summary').click();
+  assert.match(await codexIssue.innerText(),/Codex is offline/);
+  assert.match(await agyIssue.innerText(),/Sign in to Antigravity/);
+  await check('separate-outages-360');
+  Object.assign(fixture.library,{usageFailure:false,codexFailure:false});
+  await codexIssue.getByRole('button',{name:'Retry'}).click();
+  await app.getByText(/5h 80%/).waitFor();
+  await button('Review the keyboard layout').waitFor();
+  assert.ok(await agyIssue.isVisible());
+  assert.equal(await notices.count(),1);
+  await field.fill('keyboard');
+  assert.ok(await button('Review the keyboard layout').isVisible());
+  assert.equal(await button('Release notes').count(),0);
+  await check('partial-recovery-360');
+  // A failed Bloom connection takes precedence over any provider lookups.
+  // Keep the search usable with the known sessions and retry failed reads
+  // once the host is back.
+  const disconnected=route=>route.fulfill({status:503,json:{}});
+  await p.route(oldSync,disconnected);
+  await app.getByText(/Reconnecting to Bloom/).waitFor();
+  assert.equal(await app.getByRole('button',{name:'Retry'}).count(),1);
+  assert.ok(await button('Review the keyboard layout').isVisible());
+  await check('host-offline-360');
+  fixture.library.agyFailure=false;
+  await p.unroute(oldSync,disconnected);
+  await button('Retry').click();
+  await app.getByText(/Reconnecting to Bloom/).waitFor({state:'hidden'});
+  assert.equal(await field.inputValue(),'keyboard');
+  await field.clear();
+  await button('Canvas fixes').waitFor();
   Object.assign(fixture.library,{agyFailure:false,codexFailure:false,
     codexRows:[{id:'parent',cwd:join(fixture.options.root,'..'),name:'Review another workspace'}]});
   await button('Refresh conversations and usage').click();
@@ -80,6 +158,7 @@ export async function checkAgents(p,shot,fixture) {
   await button('Review the keyboard layout').waitFor();
   await button('Canvas fixes').waitFor();
   assert.equal(await button('Release notes').isDisabled(),true);
+  await app.getByText(/To resume a busy session.*refresh this list/).waitFor();
   assert.equal(await app.getByText(/1234567|thread ID/).count(),0);
   assert.equal(fixture.calls.filter(c=>['thread/start','thread/resume','session/load','session/new','turn/start','session/prompt'].includes(c.method)).length,0);
   await check('library-360');
@@ -93,8 +172,10 @@ export async function checkAgents(p,shot,fixture) {
   await check('limits-360');
   fixture.library.usageFailure=true;
   await button('Refresh Codex usage').click();
-  await app.getByText('Limits unavailable').waitFor();
+  await app.getByText('Codex usage unavailable').click();
+  await app.getByText('Check the login on the host.').waitFor();
   assert.doesNotMatch(await app.innerText(),/Private CLI|5h 80%/);
+  assert.ok(await button('Review the keyboard layout').isVisible());
   await check('limits-offline-360');
   fixture.library.usageFailure=false;
   await button('Refresh conversations and usage').click();
@@ -134,6 +215,9 @@ export async function checkAgents(p,shot,fixture) {
   assert.equal(await button('Codex draft').count(),0);
   await p.keyboard.press('Escape');
   assert.equal(await editor.inputValue(),'Unsent text');
+  await editor.press('Enter');
+  assert.match(await editor.inputValue(),/\n/);
+  assert.equal(fixture.calls.filter(c=>c.method==='turn/start').length,0);
   await editor.clear();
   await check('unsent-360');
   peer.receive('account/rateLimits/updated',{rateLimits:{primary:{windowDurationMins:300,usedPercent:12},
@@ -289,8 +373,11 @@ export async function checkAgents(p,shot,fixture) {
     if (await button('Maximize Agents').isVisible()) await button('Maximize Agents').click();
     await check('history-'+width);
   }
-  await app.locator('.ovisComposer textarea').fill('Use the desktop keyboard.');
-  await app.locator('.ovisComposer textarea').press('Enter');
+  await editor.fill('Use the desktop keyboard.');
+  await editor.press('Shift+Enter');
+  assert.match(await editor.inputValue(),/\n/);
+  assert.equal(fixture.calls.filter(c=>c.method==='turn/start').length,1);
+  await editor.press('Enter');
   await state('Working');
   await check('working-1920');
   await button('Sessions').click();
@@ -339,7 +426,6 @@ export async function checkAgents(p,shot,fixture) {
   await group.selectOption('saved');
   assert.equal(await button('Canvas fixes').count(),0);
   await check('saved-320');
-  const field=app.getByRole('searchbox',{name:'Find a conversation'}).first();
   await field.fill('lighthouse');
   await button('Finish the lighthouse story').waitFor();
   await check('filter-320');

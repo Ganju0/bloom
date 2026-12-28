@@ -46,10 +46,17 @@ export function SystemReadings({enabled, children}: {enabled:boolean; children:R
   return <Readings.Provider value={status}>{children}</Readings.Provider>;
 }
 
+// NVIDIA reports memory in MiB. Keep the taskbar, System and llama-swap in sync.
+export function vramLabel(gpu?: string[]) {
+  if (!gpu?.[1]?.trim() || !gpu[2]?.trim()) return '';
+  const used = Number(gpu[1]), total = Number(gpu[2]);
+  if (!Number.isFinite(used) || used < 0 || !Number.isFinite(total) || total <= 0) return '';
+  return (used / 1024).toFixed(1) + ' / ' + (total / 1024).toFixed(1).replace(/\.0$/, '') + ' GB';
+}
+
 export function GpuLabel({fallback}: {fallback?:string}) {
   const {info,failed} = useReadings();
-  const gpu = !failed && info?.gpu?.[0];
-  if (!gpu || !(Number(gpu[2]) > 0)) return fallback ?? null;
-  const label = (Number(gpu[1]) / 1024).toFixed(1) + ' / ' + Math.round(Number(gpu[2]) / 1024) + ' GB';
+  const label = !failed && vramLabel(info?.gpu?.[0]);
+  if (!label) return fallback ?? null;
   return fallback === undefined ? <small className="swapStripVram">{label}</small> : label;
 }

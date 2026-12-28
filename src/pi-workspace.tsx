@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from './api';
 import type { PiJob, PiSession, ToolEvent } from './pi-agent';
+import { Icon } from './ui';
 
 export type PiContext = {
   revision: number;
@@ -14,7 +15,11 @@ export function sessionSnapshot(session: PiSession) {
   return { sessionId: session.id, revision: session.context.revision, lastMessageId: session.messages.at(-1)?.id || '' };
 }
 
-export function SessionSearch({ sessions, select }: { sessions: PiSession[]; select: (id: string) => void }) {
+export function SessionSearch({ sessions, current, select }: {
+  sessions: PiSession[];
+  current: string;
+  select: (id: string) => void;
+}) {
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase();
   const results = sessions.flatMap(s => {
@@ -28,13 +33,38 @@ export function SessionSearch({ sessions, select }: { sessions: PiSession[]; sel
     <input autoFocus type="search" placeholder="Search names and messages" aria-label="Search Pi sessions"
       value={query} onChange={e => setQuery(e.target.value)} />
     {results.map(({ s, snippet }) => (
-      <button key={s.id} type="button" className="piSearchResult" onClick={() => select(s.id)}>
-        <strong>{s.title}</strong>
-        {snippet && <small>{snippet}</small>}
+      <button key={s.id} type="button" className="piSearchResult" aria-current={s.id === current} onClick={() => select(s.id)}>
+        <span className="stack compact">
+          <strong>{s.title}</strong>
+          {snippet && snippet !== s.title && <small>{snippet}</small>}
+        </span>
+        {s.id === current && <Icon name="Check" />}
       </button>
     ))}
     {!results.length && <p>No sessions match your search.</p>}
   </>;
+}
+
+export function SessionOptions({ open, directSave, setDirectSave }: {
+  open: (panel: 'Context & skills' | 'Run log') => void;
+  directSave: boolean;
+  setDirectSave: (enabled: boolean) => void;
+}) {
+  return <div className="stack piOptions">
+    <button type="button" onClick={() => open('Context & skills')}>
+      <Icon name="SlidersHorizontal" /> Context &amp; skills <i /><Icon name="ChevronRight" />
+    </button>
+    <button type="button" onClick={() => open('Run log')}>
+      <Icon name="Activity" /> Run log <i /><Icon name="ChevronRight" />
+    </button>
+    <button type="button" role="switch" aria-checked={directSave}
+      aria-describedby="piSaveHint" onClick={() => setDirectSave(!directSave)}>
+      <Icon name="Save" /> Direct save for HTML apps <i /><b className="switchRail" />
+    </button>
+    <small id="piSaveHint">{directSave
+      ? 'Pi installs changes immediately. You can roll back in Versions.'
+      : 'You review changes before installing them.'}</small>
+  </div>;
 }
 
 export function SessionSettings({ session, running, saved, fork }: {
@@ -159,7 +189,7 @@ export function RunLog({ jobs }: { jobs: PiJob[] }) {
       <details key={job.id} open={i === 0} className="piRun">
         <summary>{jobLabels[job.status]} · {new Date(job.createdAt).toLocaleString()}</summary>
         <div className="stack compact">
-          <strong>{job.label}</strong>
+          {!live && <strong>{job.label}</strong>}
           <small>{job.chars.toLocaleString()} characters
             {job.inputTokens != null && ` · ${job.inputTokens.toLocaleString()} tokens in`}
             {job.outputTokens != null && ` · ${job.outputTokens.toLocaleString()} out`}</small>

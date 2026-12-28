@@ -159,13 +159,13 @@ export async function checkCanvasVault(p, core, shot) {
   await p.getByRole('button',{name:'Close fullscreen HTML'}).tap();
   await frame.getByText('Count: 1').waitFor();
 
-  // Promote to HTML Apps via Save to Apps -> notice offers Open app directly
-  await canvasApp.getByRole('button', { name: 'Save to Apps' }).tap();
-  const savePanel = canvasApp.getByRole('region', { name: 'Save to Apps' });
+  // Promote to HTML Apps via Save to Room apps -> notice offers Open app directly
+  await canvasApp.getByRole('button', { name: 'Save to Room apps' }).tap();
+  const savePanel = canvasApp.getByRole('region', { name: 'Save to Room apps' });
   await savePanel.waitFor();
   await savePanel.getByPlaceholder('Dice Roller').fill('Saved Lantern');
   await savePanel.getByPlaceholder('Initial save or what changed').fill('First vault build');
-  await savePanel.getByRole('button', { name: 'Save to Vault' }).tap();
+  await savePanel.getByRole('button', { name: 'Save app' }).tap();
 
   await canvasApp.getByText(/Saved "Saved Lantern" \(v1\) to Apps/i).waitFor();
   await canvasApp.getByRole('button', { name: 'Open app', exact: true }).tap();

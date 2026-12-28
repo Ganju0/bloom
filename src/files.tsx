@@ -240,6 +240,12 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
     <div className="row fileTools">
       <button onClick={()=>show(!preview)}>{preview?'Edit':'Preview'}</button>
       <i/>
+      {/* Import is only available in a blank editor. */}
+      {!base.revision && !dirty && <>
+        <Btn label="Import text" hint="Open a .md or .txt as a draft" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import text</Btn>
+        <input ref={upload} type="file" hidden aria-label="Import text file" accept=".md,.txt"
+          onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importText(f);}}/>
+      </>}
       {conflict && <button disabled={!!busy} onClick={()=>{
         if(!dirty || confirm('Discard this draft and load the saved file?'))
           void run('Opening…',async()=>open(await api<Document>('readFile',{name:base.name})));
@@ -339,12 +345,9 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
     </div> : <>
       <div className="row libraryBar fileTopRow" role="group" aria-label="File actions">
         <button className="primary" disabled={!!busy} onClick={()=>open(empty)}><Icon name="Plus"/>New file</button>
-        <Btn label="Import" hint="Import .md or .txt for editing" icon="FileText" disabled={!!busy} run={()=>upload.current?.click()}>Import text</Btn>
         <Btn label="Upload" hint="Upload files up to 50 MB each" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
         <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
           onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>
-        <input ref={upload} type="file" hidden aria-label="Import text file" accept=".md,.txt"
-          onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)importText(f);}}/>
         <i/><Btn label="Trash" icon="Trash2" disabled={!!busy} run={()=>navigate('trash')}/>
       </div>
       <input type="search" aria-label="Search files" placeholder="Search names and text" maxLength={256}
@@ -357,14 +360,14 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
     {list && !list.total && <div className="libraryEmpty">
       <Icon name={query?'Search':trash?'Trash2':history?'RotateCcw':'Folder'} size={28}/>
       <strong>{history?'No earlier versions':trash?'Trash is empty':query?'No matching files':'No files yet'}</strong>
-      {!history && !trash && !query && <p>Your library is shared across all rooms. Use Upload for HTML or other files up to 50 MB. Import text opens a .md or .txt draft.</p>}
+      {!history && !trash && !query && <p>Your library is shared across all rooms. Upload saves files up to 50 MB each. To edit text before saving, use New file → Import text.</p>}
     </div>}
     {!!list?.total && <>
       {trash || history ? <small>{trash?'Open a deleted file to restore it.':'Select a version to review before saving.'}</small> :
         <details className="fileLocation">
           <summary>{list.total} {list.total===1?'file':'files'} · Your library across rooms</summary>
           {list.folder && <code>{list.folder}</code>}
-          <p>Upload saves a file here. Import text opens a .md or .txt draft. To let a character read HTML, open the upload and choose Share for next reply.</p>
+          <p>Upload saves files here. New file → Import text opens a .md or .txt draft. To let a character read HTML, open the upload and choose Share for next reply.</p>
         </details>}
       <div className="results" key={offset}>
         {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
@@ -569,8 +572,8 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
       <textarea ref={editor} onBlur={rememberPosition} onScroll={rememberPosition}
         className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={!!busy}
         value={draft.body} onChange={e=>update({body:e.target.value})}/>}
-    {issue ? <small role="alert">{issue}</small> : (target===undefined||busy) &&
-      <small role="status">{busy||status|| (unsaved?'Unsaved note':'Room note')+(roomName?' · '+roomName:' · This room only')}</small>}
+    {issue ? <small role="alert">{issue}</small> : (busy || (target===undefined && (status || (!dirty && !kept)))) &&
+      <small role="status">{busy || status || ('Room note' + (roomName?' · '+roomName:' · This room only'))}</small>}
     {target===undefined ? <div className="row fileTools">
       <button onClick={()=>{rememberPosition();show(!preview);}}>{preview?'Edit':'Preview'}</button>
       <i/><Btn label="Copy to Files" icon="Folder" disabled={!!busy||!draft.body} run={()=>{
@@ -601,7 +604,7 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
         rememberPosition();
         drafts.store(base.id,{base,draft});tell('');error('');
       }}>{kept?'Update draft':'Keep draft'}</button>}
-      <small>{matches?'Kept in this tab':kept?'Earlier draft kept':'This tab only'} · Lost on reload</small>
+      <small role="status">{matches?'Kept in this tab':kept?'Earlier draft kept':'Unsaved'} · Lost on reload</small>
       {kept && <button disabled={!!busy} onClick={()=>open(current || blank,true)}>Discard</button>}
     </div>}
   </div>;

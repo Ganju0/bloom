@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { BUILTIN_APP_IDS } from '../server/app-tools.mjs';
 import { api, type ActiveJob, type EventRule, type EventRuleRun, type InstalledApp } from './api';
 import { LinkRow } from './menus';
 import { Btn } from './ui';
@@ -14,6 +15,23 @@ const KIND_ICONS: Record<InstalledApp['kind'], 'Layers' | 'Cpu' | 'Sparkles'> = 
   background: 'Cpu',
   hybrid: 'Sparkles',
 };
+
+// Keep the names used by AI Access and the launcher. Custom tools keep their own metadata.
+const builtins: Record<string, { name: string; icon: string; hint?: string }> = {
+  [BUILTIN_APP_IDS.notes]: { name: 'Room notes', icon: 'FileText' },
+  [BUILTIN_APP_IDS.files]: { name: 'Shared Files', icon: 'Folder' },
+  [BUILTIN_APP_IDS.memory]: { name: 'Character memory', icon: 'Brain' },
+  [BUILTIN_APP_IDS.character]: { name: 'Character card editing', icon: 'CircleUserRound' },
+  [BUILTIN_APP_IDS.comfy]: { name: 'Media Studio', icon: 'Images' },
+  [BUILTIN_APP_IDS.extensions]: { name: 'Chat extensions', icon: 'Layers' },
+  [BUILTIN_APP_IDS.view]: { name: 'Live views', icon: 'PanelsTopLeft', hint: 'Pausing cancels updates in progress.' },
+  [BUILTIN_APP_IDS.desktop]: { name: 'Desktop styling', icon: 'Palette' },
+  [BUILTIN_APP_IDS.canvas]: { name: 'Canvas & HTML Apps', icon: 'AppWindow', hint: 'Pausing stops app tasks and sharing.' },
+};
+
+function toolName(app: InstalledApp) {
+  return app.builtin ? builtins[app.id]?.name ?? app.name : app.name;
+}
 
 const JOB_KIND_LABELS: Record<ActiveJob['kind'], string> = {
   chat: 'Chat',
@@ -44,7 +62,8 @@ export function InstalledAppsManager({
   const [filter, setFilter] = useState<'all' | 'background' | 'paused'>('all');
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const [error, setError] = useState('');
+  const [error, showError] = useState({ message: '', tool: '' });
+  const setError = (message: string, tool = '') => showError({ message, tool });
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
   const [kind, setKind] = useState<InstalledApp['kind']>('background');
@@ -67,6 +86,25 @@ export function InstalledAppsManager({
   const [callBudget, setCallBudget] = useState('10');
 
   const selected = selectedId ? apps.find((a) => a.id === selectedId) : undefined;
+  const panel = useRef<HTMLDivElement>(null);
+  const previousTool = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
+    // Details replace a potentially long, scrolled list on the same Settings page.
+    const root = panel.current;
+    const page = root?.closest('.page');
+    if (!root || !page || page.hasAttribute('inert')) return;
+    if (selected) {
+      previousTool.current = selected.id;
+      page.scrollTop = 0;
+      root.querySelector('button')?.focus({ preventScroll: true });
+    } else if (previousTool.current) {
+      const row = root.querySelector<HTMLButtonElement>(`[data-tool="${CSS.escape(previousTool.current)}"] button`);
+      const target = row ?? root.querySelector<HTMLButtonElement>('.toolFilters [aria-pressed=true]');
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      previousTool.current = undefined;
+    }
+  }, [selected?.id]);
   const pausedCount = apps.filter((a) => a.paused).length;
   const bgCount = apps.filter((a) => a.kind === 'background' || a.kind === 'hybrid').length;
   const visible = apps.filter((a) => {
@@ -117,9 +155,8 @@ export function InstalledAppsManager({
     try {
       await api('appPause', { id: app.id, paused: !app.paused });
       await refresh();
-      setStatus(app.paused ? `Resumed ${app.name}` : `Paused ${app.name}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not update tool state.');
+      setError(e instanceof Error ? e.message : 'Could not update tool state.', app.id);
     } finally {
       setBusy(false);
     }
@@ -263,30 +300,34 @@ export function InstalledAppsManager({
 
   if (selected) {
     return (
-      <div className="stack installedAppDetail">
+      <div className="stack installedAppDetail" ref={panel}>
         <div className="row">
           <Btn icon="ArrowLeft" label="Back to installed tools" run={() => { setSelectedId(null); setError(''); }} />
-          <strong>{selected.name}</strong>
+          <strong>{toolName(selected)}</strong>
           <i />
           <small>{selected.paused ? 'Paused' : 'Active'}</small>
         </div>
         {selected.description && <small>{selected.description}</small>}
         <div className="group">
-          <div className="row">
-            <span>Kind</span>
-            <i />
-            <small>{KIND_LABELS[selected.kind]}</small>
-          </div>
-          <div className="row">
-            <span>Version</span>
-            <i />
-            <small>{selected.version}</small>
-          </div>
-          <div className="row">
-            <span>Author</span>
-            <i />
-            <small>{selected.author}</small>
-          </div>
+          {!selected.builtin && (
+            <>
+              <div className="row">
+                <span>Kind</span>
+                <i />
+                <small>{KIND_LABELS[selected.kind]}</small>
+              </div>
+              <div className="row">
+                <span>Version</span>
+                <i />
+                <small>{selected.version}</small>
+              </div>
+              <div className="row">
+                <span>Author</span>
+                <i />
+                <small>{selected.author}</small>
+              </div>
+            </>
+          )}
           <div className="row">
             <span>Last run</span>
             <i />
@@ -308,8 +349,8 @@ export function InstalledAppsManager({
           )}
         </div>
         <div className="stack compact">
-          <strong>Described behavior</strong>
-          <small>Catalog summary only. Active local rules are managed under Automated rules.</small>
+          <strong>How it works</strong>
+          {!selected.builtin && <small>This description doesn’t run any actions. Set those up in Automated rules.</small>}
           {selected.rules.length ? (
             <div className="group">
               {selected.rules.map((r, i) => (
@@ -345,25 +386,24 @@ export function InstalledAppsManager({
           )}
         </div>
         {status && <small role="status">{status}</small>}
-        {error && <small role="alert">{error}</small>}
+        {error.message && <small role="alert">{error.message}</small>}
       </div>
     );
   }
 
   return (
-    <div className="stack installedAppsSection">
+    <div className="stack installedAppsSection" ref={panel}>
       <div className="row activeJobsHead">
         <h3>Active jobs{activeJobs.length ? ` (${activeJobs.length})` : ''}</h3>
         <i />
+        {!activeJobs.length && <small>None in any room</small>}
         {activeJobs.length > 1 && (
           <button type="button" className="quiet" disabled={busy} onClick={cancelAllJobs}>
             Stop all
           </button>
         )}
       </div>
-      {activeJobs.length === 0 ? (
-        <small>No running or queued jobs across rooms.</small>
-      ) : (
+      {activeJobs.length > 0 && (
         <div className="group activeJobsList">
           {activeJobs.map((j) => (
             <div className="row" key={j.kind + ':' + j.id} style={{ justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap', padding: '8px 10px' }}>
@@ -378,25 +418,28 @@ export function InstalledAppsManager({
           ))}
         </div>
       )}
-      <div className="row">
-        <h3>Installed tools</h3>
-        <i />
-        <button type="button" className="quiet" onClick={() => setAdding((v) => !v)}>
-          {adding ? 'Cancel' : '+ Register'}
-        </button>
+      <div className="stack compact">
+        <div className="row">
+          <h3>Tools for all rooms</h3>
+          <i />
+          <button type="button" className="quiet" onClick={() => setAdding((v) => !v)}>
+            {adding ? 'Cancel' : '+ Register'}
+          </button>
+        </div>
+        <small>These switches leave each character’s permissions in AI Access unchanged.</small>
       </div>
-      <div className="row" role="tablist" aria-label="Filter installed tools">
-        <button type="button" className={filter === 'all' ? 'primary' : 'quiet'} onClick={() => setFilter('all')}>
+      <div className="row toolFilters" role="group" aria-label="Filter installed tools">
+        <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
           All ({apps.length})
         </button>
         <button
           type="button"
-          className={filter === 'background' ? 'primary' : 'quiet'}
+          aria-pressed={filter === 'background'}
           onClick={() => setFilter('background')}
         >
           Background ({bgCount})
         </button>
-        <button type="button" className={filter === 'paused' ? 'primary' : 'quiet'} onClick={() => setFilter('paused')}>
+        <button type="button" aria-pressed={filter === 'paused'} onClick={() => setFilter('paused')}>
           Paused ({pausedCount})
         </button>
       </div>
@@ -445,23 +488,37 @@ export function InstalledAppsManager({
           </button>
         </form>
       )}
-      <div className="group">
+      <div className="group toolList">
         {visible.length ? (
-          visible.map((app) => (
-            <LinkRow
-              key={app.id}
-              icon={KIND_ICONS[app.kind]}
-              label={app.name}
-              detail={`${KIND_LABELS[app.kind]} · ${app.paused ? 'Paused' : 'Active'} · v${app.version}`}
-              run={() => {
-                setSelectedId(app.id);
-                setStatus('');
-                setError('');
-              }}
-            />
-          ))
+          visible.map((app) => {
+            const builtin = app.builtin ? builtins[app.id] : undefined;
+            const label = toolName(app);
+            return (
+              <div className="toolRow" key={app.id} data-tool={app.id}>
+                <LinkRow
+                  icon={builtin?.icon ?? KIND_ICONS[app.kind]}
+                  label={label}
+                  detail={app.builtin ? (app.paused ? 'Paused' : builtin?.hint) :
+                    `${app.author} · v${app.version}${app.paused ? ' · Paused' : ''}`}
+                  run={() => {
+                    setSelectedId(app.id);
+                    setStatus('');
+                    setError('');
+                  }}
+                />
+                {app.builtin && (
+                  <button type="button" className="toolToggle" role="switch" aria-label={label + ' in all rooms'}
+                    aria-description={app.paused ? 'Resume' : builtin?.hint ?? 'Pause'}
+                    aria-checked={!app.paused} disabled={busy} onClick={() => void togglePause(app)}>
+                    <b className="switchRail" />
+                  </button>
+                )}
+                {error.tool === app.id && <small role="alert">{error.message}</small>}
+              </div>
+            );
+          })
         ) : (
-          <small>No tools match this filter.</small>
+          <small role="status">{filter === 'paused' ? 'No tools are paused.' : 'No tools match this filter.'}</small>
         )}
       </div>
 
@@ -472,7 +529,7 @@ export function InstalledAppsManager({
           {addingRule ? 'Cancel' : '+ Add rule'}
         </button>
       </div>
-      <small>Local rules run inside Bloom with zero model calls when a sent message matches or a timer is due.</small>
+      <small>Bloom runs these rules on a timer or when you send a matching phrase, without calling a model.</small>
       {addingRule && (
         <form className="stack compact" onSubmit={submitRule}>
           <label>
@@ -589,7 +646,7 @@ export function InstalledAppsManager({
       )}
 
       {status && <small role="status">{status}</small>}
-      {error && <small role="alert">{error}</small>}
+      {error.message && !error.tool && <small role="alert">{error.message}</small>}
     </div>
   );
 }

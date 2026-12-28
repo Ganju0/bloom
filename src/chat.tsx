@@ -1,6 +1,6 @@
 import type { Initiative } from './initiative';
 import { useChatDraft, type DraftSource } from './drafts';
-import { BloomMark, PresentationPicker, modeLabels, modeIcons, type PresentationMode, type Placement } from './presentation';
+import { PresentationPicker, modeLabels, modeIcons, type PresentationMode, type Placement } from './presentation';
 import { GpuLabel } from './system-readings';
 import { useStreamingThread, type ChatStreams } from './chat-stream';
 import { AppActivity } from './activity';
@@ -834,6 +834,17 @@ function RegenCount({ regens, setRegens }: Pick<ChatProps, 'regens' | 'setRegens
   );
 }
 
+// File-style labels can crowd out the action beside them. Never shorten two
+// models to the same name, or rewrite a name the user chose for a preset.
+function chatModelName(label: string, choices: ModelChoice[]) {
+  const short = (name: string) => name.replace(/\.gguf$/i, '')
+    .replace(/[-_](?:Instruct[-_])?(?:I?Q[0-9][A-Z0-9_]*|EXL[0-9]+)$/i, '');
+  const brief = short(label);
+  if (!brief || brief === label) return label;
+  const matches = choices.filter(m => short(m.name) === brief);
+  return matches.length === 1 && !matches[0].custom && matches[0].name === label ? brief : label;
+}
+
 export function ChatPane(props: ChatProps) {
   const base = props.thread;
   const streamed = useStreamingThread(props.streams, base);
@@ -847,6 +858,8 @@ export function ChatPane(props: ChatProps) {
   const modelAction = p.canSwitch ? 'switch' : 'models';
   const effort = p.thinking !== 'off' ? p.reasoningEffort : '';
   const modelLabel = p.models ? p.models.length + ' models' : model || (p.canSwitch ? 'Choose model' : 'Connect model');
+  const modelCaption = useMemo(() => p.layout === 'chat' && !p.models
+    ? chatModelName(modelLabel, p.choices) : modelLabel, [modelLabel, p.choices, p.layout, p.models]);
   // Streaming only replaces the leaf. Leave the branch and sibling indexes
   // intact while text arrives, including on a large, paged transcript.
   const basePath = useMemo(() => branch(base), [base]);
@@ -952,8 +965,10 @@ export function ChatPane(props: ChatProps) {
       if (canvas) return { text:canvas.title || 'Canvas', turn };
     }
   }, [compact, path, job?.target, job?.status]);
-  const dialogueName = dialogue?.turn.speakerName ||
-    room.group?.members.find(m=>m.id===dialogue?.turn.speakerId)?.name || room.card.name;
+  const speaker = room.group?.members.find(m => m.id === dialogue?.turn.speakerId);
+  const dialogueName = dialogue?.turn.speakerName || speaker?.name || room.card.name;
+  const headerName = compact ? dialogueName : room.card.name;
+  const headerArt = speaker ? (speaker.art ? groupMemberArt(speaker.id) : '') : art(room);
   const compactReplyText = dialogue?.text.replace(/{{char}}/gi, () => dialogueName)
     .replace(/{{user}}/gi, () => thread.chat.persona);
   const guideable = recent?.role === 'assistant' && recent.parent;
@@ -1429,32 +1444,15 @@ export function ChatPane(props: ChatProps) {
     }
     return byTurn;
   }, [thread.runs]);
-  const tokenEstimate = (
-    <span
-      className="chatTokens"
-      title={
-        budget
-          ? reserve
-            ? 'Estimated input ' +
-              budget.input.toLocaleString() +
-              ' + ' +
-              reserve.toLocaleString() +
-              ' reserved / ' +
-              context.toLocaleString() +
-              ' tokens'
-            : 'Estimated input ' +
-              budget.input.toLocaleString() +
-              ' / ' +
-              context.toLocaleString() +
-              ' tokens · Auto reply limit'
-          : 'Estimated chat tokens'
-      }
-    >
-      {budget
-        ? '~' + (budget.input + reserve).toLocaleString() + ' tok · ' + (budget.percent || '<1') + '%'
-        : '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok'}
-    </span>
-  );
+  const estimate = budget
+    ? '~' + (budget.input + reserve).toLocaleString() + ' tok · ' + (budget.percent || '<1') + '%'
+    : '~' + Math.ceil(path.reduce((a, t) => a + t.content.length, 0) / 3) + ' tok';
+  const estimateDetail = budget
+    ? 'Estimated input ' + budget.input.toLocaleString() +
+      (reserve ? ' + ' + reserve.toLocaleString() + ' reserved' : '') +
+      ' / ' + context.toLocaleString() + ' tokens' + (reserve ? '' : ' · Auto reply limit')
+    : 'Estimated chat tokens';
+  const showEstimate = p.layout === 'studio' || !!budget?.warning || (budget?.percent ?? 0) >= 75;
   const gripPointer = useRef(false);
   const drag = (e: React.PointerEvent) => {
     if (!e.isPrimary || e.button !== 0 || (p.sheet !== 'peek' && (e.target as Element).closest('button'))) return;
@@ -1559,7 +1557,9 @@ export function ChatPane(props: ChatProps) {
             if(mobile&&p.sheet==='peek'){if(!gripPointer.current)p.setSheet('full');return}
             p.closePopup();setMenu('Recent chats')
           }}>
-          <BloomMark/><strong>{compact ? dialogueName : room.card.name}</strong>
+          {headerArt ? <img className="bMark" alt="" draggable={false} src={headerArt}/> :
+            <span className="bMark" aria-hidden="true">{Array.from(headerName.trim())[0]}</span>}
+          <strong>{headerName}</strong>
         </button>
         <i/>
         {mobile && p.sheet==='peek' ?
@@ -1999,12 +1999,16 @@ export function ChatPane(props: ChatProps) {
           aria-label={'Switch model · '+modelLabel}
           onClick={()=>go(p.models?'lineup':modelAction)} title={modelLabel}>
           {swapReady && <span className="dot live" aria-hidden="true"/>}
-          <span>{modelLabel}</span><Icon name="ChevronDown" size={14}/>
+          <span>{modelCaption}</span><Icon name="ChevronDown" size={14}/>
         </button>
         <i/>
         {branchTitle && <button className="bTarget" title={'Branch · '+branchTitle} onClick={openBranches}>
           <Icon name="GitBranch" size={14}/><span>{branchTitle}</span></button>}
-        <button type="button" className="bBudget" aria-label="Inspect prompt" onClick={()=>setMenu('Prompt inspector')}>{tokenEstimate}</button>
+        <button type="button" className="bBudget" aria-label="Inspect prompt"
+          aria-description={estimateDetail} title={estimate + ' · ' + estimateDetail}
+          onClick={()=>setMenu('Prompt inspector')}>
+          <span className="chatTokens">{showEstimate ? estimate : 'Inspect prompt'}</span>
+        </button>
       </div>
       {replyPanel && <ReplySheet key={'branches' in replyPanel ? 'branches' : replyPanel.parent}
         panel={replyPanel} index={replies} path={path} p={p} records={records}

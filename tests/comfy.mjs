@@ -150,7 +150,7 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const createPage = p.getByRole('region', { name: 'Create' });
   await createPage.getByLabel('ComfyUI URL').fill('http://comfy-browser.invalid:8189');
-  await createPage.getByRole('button', { name: 'Connect & sync workflows' }).tap();
+  await createPage.getByRole('button', { name: 'Connect', exact: true }).tap();
   await createPage.getByLabel('Workflow', { exact: true }).waitFor();
   await shot('comfy-create');
   const [width, height] = await Promise.all(['Width', 'Height'].map(name => createPage.getByLabel(name, { exact: true }).boundingBox()));

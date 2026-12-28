@@ -405,7 +405,7 @@ export function Theme({
     <div className="themesApp">
       {scopeInfo && <ScopeBar {...scopeInfo} caption={roomName+' · '+activeName}/>}
       {chatOverride && <small className="chatOverride">This chat has its own theme. Choose This chat to edit what you see.</small>}
-      <Pages labels={['Library','Customize','Saved']} instant>
+      <Pages labels={['Library','Customize','Saved']}>
         <div className="stack themeLibrary">
           <div className="stack compact">
             <div className="row">

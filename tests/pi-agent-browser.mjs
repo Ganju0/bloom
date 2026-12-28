@@ -1,5 +1,35 @@
 import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+
+async function checkPiLayout(root, width) {
+  const layout = await root.evaluate(el => {
+    const box = selector => el.querySelector(selector)?.getBoundingClientRect();
+    const header = box('.piSessionBar');
+    const composer = box('.piComposer');
+    const send = box('.piComposer [aria-label="Send"]');
+    const model = box('[aria-label="Pi model"]');
+    const target = box('[aria-label="Target HTML app or room"]');
+    const stream = box('.piScrollArea');
+    const frame = el.getBoundingClientRect();
+    const small = [...el.querySelectorAll('button, select, textarea')].filter(control => {
+      const r = control.getBoundingClientRect();
+      return r.width && r.height && (r.height < 44 || r.width < 44);
+    }).map(control => control.getAttribute('aria-label') || control.textContent);
+    return {
+      headerHeight: header.height,
+      inside: send && send.left > composer.left && send.right < composer.right && send.bottom < composer.bottom,
+      footer: model.top >= composer.bottom - 0.5 && target.top >= composer.bottom - 0.5 && target.bottom <= frame.bottom + 0.5,
+      footerEdges: [composer.bottom, model.top, target.top, target.bottom, frame.bottom],
+      aligned: [header, composer, stream].every(box => box.left === composer.left && box.right === composer.right),
+      overflow: el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1,
+      small,
+    };
+  });
+  assert.ok(layout.headerHeight <= 48, 'One session row at ' + width + 'px ' + JSON.stringify(layout));
+  assert.ok(layout.footer && layout.inside && layout.aligned && !layout.overflow, 'Aligned composer and footer at ' + width + 'px ' + JSON.stringify(layout));
+  if (width <= 480) assert.deepEqual(layout.small, [], 'Pi touch targets at ' + width);
+}
 
 async function checkNoProposalOverlap(page, label) {
   await page
@@ -77,7 +107,38 @@ async function checkNoProposalOverlap(page, label) {
   }
 }
 
-export async function checkPiAgent(p, core, shot) {
+export async function checkPiAgent(p, core, screenshot) {
+  const shot = async (name, page = p) => {
+    if (page === p) await screenshot(name);
+    if (!process.env.SHOTS) return;
+    if (page !== p) await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' });
+    const boxes = await page.locator('.piAgentRoot').evaluate(el => [...el.querySelectorAll(
+      'button, input, select, textarea, summary, strong, small, .piTargetText, [role=status], [role=alert]',
+    )].flatMap(item => {
+      const { x, y, width, height } = item.getBoundingClientRect();
+      if (!width || !height || y + height <= 0 || y >= innerHeight) return [];
+      return [[item.getAttribute('aria-label') || item.innerText || item.tagName, ...[x, y, width, height].map(Math.round)]];
+    }));
+    writeFileSync(process.env.SHOTS + '/' + name + '.json', JSON.stringify(boxes));
+  };
+  // A fresh phone can prepare a task before connecting a model.
+  await p.setViewportSize({ width: 320, height: 660 });
+  await p.goto('/');
+  await openMobileApp(p, 'System tools', 'Pi Agent', 'tap');
+  const piRoot = p.locator('.piAgentRoot');
+  const piInput = piRoot.getByLabel('Message Pi Agent');
+  const setup = piRoot.getByRole('button', { name: 'Set up model' });
+  await setup.waitFor();
+  await shot('pi-fresh-320');
+  await piRoot.getByRole('button', { name: 'Check storage' }).tap();
+  assert.match(await piInput.inputValue(), /free disk space/);
+  assert.ok(await piRoot.getByRole('button', { name: 'Send' }).isDisabled());
+  await shot('pi-unconnected-320');
+  await piInput.fill('');
+  await setup.tap();
+  await p.locator('.window[data-surface="models"]').waitFor();
+  await p.goto('about:blank');
+
   await core.action('connect', { name: 'Local', url: 'http://127.0.0.1:8080/v1', models: ['pi-model'] });
   const roomA = core.state().chats[0].room;
   const saved = await core.action('vaultSaveApp', {
@@ -99,28 +160,58 @@ export async function checkPiAgent(p, core, shot) {
   // Open Apps -> Pi Agent
   await p.getByRole('button', { name: /^Apps$/i }).first().click();
   await p.getByRole('button', { name: /Pi Agent/i }).first().click();
-  const piRoot = p.locator('.piAgentRoot');
   await piRoot.waitFor();
 
   // Confirm no duplicate Pi windows if triggered again
   assert.equal(await p.locator('.piAgentRoot').count(), 1);
 
-  // Confirm default persona is visible & keyboard focus works on Pi textarea
-  await p.getByText(/practical workspace assistant/i).waitFor();
-  const piInput = piRoot.getByLabel('Message Pi Agent');
+  await piInput.waitFor();
+  for (const width of [1280, 1920, 768, 390, 360, 320]) {
+    await p.setViewportSize({ width, height: width === 320 ? 660 : width <= 390 ? 844 : 820 });
+    if (width <= 768) await ensurePiForegroundOnMobile();
+    await shot('pi-start-' + width);
+    await checkPiLayout(piRoot, width);
+  }
+  assert.equal(await piRoot.getByText(/practical workspace assistant/i).count(), 0);
   await piInput.focus();
   assert.equal(await piInput.evaluate((el) => document.activeElement === el), true);
 
   // Per-session draft preservation
-  const sessionSelect = piRoot.getByLabel('Pi session');
-  const firstSessionVal = await sessionSelect.inputValue();
+  const sessionSelect = piRoot.getByRole('button', { name: /^Switch session/ });
+  const firstSessionVal = await sessionSelect.getAttribute('value');
+  const attachSelect = piRoot.getByLabel('Target HTML app or room');
+  const more = piRoot.getByRole('button', { name: /^Session options/ });
+  const back = piRoot.getByRole('button', { name: 'Back to Pi conversation' });
+  const starters = piRoot.getByRole('group', { name: 'Start a task' });
+  for (const [title, prompt, target] of [
+    ['New room app', /Build an HTML app/, 'create:' + roomA],
+    ['Edit room app', /Update this app/, roomA + ':' + appId],
+    ['Make a Canvas', /interactive Canvas/, ''],
+    ['Check storage', /Check free disk space/, ''],
+  ]) {
+    if (title === 'Edit room app') await starters.getByLabel(title).selectOption(target);
+    else await starters.getByRole('button', { name: title }).click();
+    assert.match(await piInput.inputValue(), prompt);
+    assert.equal(await attachSelect.inputValue(), target);
+    assert.ok(await piInput.evaluate(el => el === document.activeElement), 'Focus draft after ' + title);
+    assert.equal(await starters.count(), 0, 'Do not replace a draft with a starter');
+    if (target) await piRoot.getByRole('button', { name: 'Unpin target' }).click();
+    await piInput.fill('');
+  }
+  const first = (await core.action('piState', {})).sessions.find(s => s.id === firstSessionVal);
+  assert.deepEqual(first.messages, []);
+  assert.equal(first.latestJob, null, 'Starter actions must never run a task');
   await piInput.fill('Session 1 unsent draft');
   await piRoot.getByRole('button', { name: /New session/i }).click();
   await p.waitForFunction(() => {
     const el = document.querySelector('.piAgentRoot textarea');
     return el && el.value === '';
   });
-  await sessionSelect.selectOption(firstSessionVal);
+  await sessionSelect.click();
+  await shot('pi-sessions-320');
+  await piRoot.locator('.piSearchResult').getByText('Workspace Session', { exact: true }).click();
+  assert.equal(await sessionSelect.getAttribute('value'), firstSessionVal);
+  assert.equal(await starters.count(), 0);
   assert.equal(await piInput.inputValue(), 'Session 1 unsent draft');
 
   // General question answer
@@ -140,10 +231,16 @@ export async function checkPiAgent(p, core, shot) {
   // Select installed HTML app, switch to "Review first" mode, and run inspect + propose (no internal Vault/SDK jargon on screen)
   assert.equal(await piRoot.getByText(/SDK v/i).count(), 0, 'internal SDK version jargon should not appear');
   const directSwitch = piRoot.getByRole('switch', { name: 'Direct save' });
+  assert.match(await more.innerText(), /Direct save/);
+  await more.click();
+  await shot('pi-options-320');
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'true');
   await directSwitch.click();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
-  const attachSelect = piRoot.getByLabel('Target HTML app or room');
+  await p.keyboard.press('Escape');
+  await p.waitForFunction(() => document.activeElement.matches('.piMore'));
+  assert.match(await more.innerText(), /Review first/);
+  await p.setViewportSize({ width: 1280, height: 820 });
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await piInput.fill('Fix Dice Broken');
   await piRoot.getByRole('button', { name: /^Send$/i }).click();
@@ -233,7 +330,10 @@ export async function checkPiAgent(p, core, shot) {
   await checkTarget();
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await checkTarget();
+  assert.match(await more.innerText(), /Review first/);
+  await more.click();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
+  await back.click();
 
   // The composer and the proposal need to stay usable even on short landscape phones.
   for (const [width, height] of [[568, 320], [667, 375], [844, 390]]) {
@@ -313,6 +413,27 @@ export async function checkPiAgent(p, core, shot) {
     await phone.waitForFunction(selected, '');
     await picker.selectOption(destination);
     await p.waitForFunction(selected, destination);
+    await phone.setViewportSize({ width: 320, height: 660 });
+    await openMobileApp(phone, 'System tools', 'Pi Agent', 'tap');
+    const standalone = phone.locator('.piAgentRoot');
+    const model = standalone.getByLabel('Pi model');
+    await model.selectOption(destination);
+    await standalone.getByLabel('Target HTML app or room').selectOption(roomA + ':' + appId);
+    const message = standalone.getByLabel('Message Pi Agent');
+    const task = 'Review the controls.\nKeep the app usable on phones.\n'.repeat(4);
+    await message.fill(task);
+    await phone.setViewportSize({ width: 320, height: 420 });
+    await shot('pi-long-320', phone);
+    await checkPiLayout(standalone, 320);
+    assert.equal(await message.inputValue(), task);
+    assert.ok(await standalone.locator('.piComposer [aria-label="Send"]').isEnabled());
+    assert.ok(await model.evaluate(el => {
+      const label = el.parentElement.querySelector('.piTargetText');
+      const model = el.parentElement.getBoundingClientRect();
+      const text = label.getBoundingClientRect();
+      return label.innerText === el.selectedOptions[0].textContent && text.bottom <= model.bottom + 1 &&
+        text.left >= model.left && text.right <= model.right && text.top >= model.top;
+    }), 'The selected model and server should both fit on a short phone');
   } finally {
     await phone.close();
   }
@@ -367,13 +488,14 @@ export function piWorkspaceReply(body) {
 async function checkPiWorkspace(page, core, root, shot) {
   const button = name => root.getByRole('button', { name, exact: true });
   const input = root.getByLabel('Message Pi Agent');
-  const session = root.getByLabel('Pi session', { exact: true });
+  const session = root.getByRole('button', { name: /^Switch session/ });
+  const more = root.getByRole('button', { name: /^Session options/ });
   const navigation = button('Back to Pi conversation');
-  const before = await session.inputValue();
+  const before = await session.getAttribute('value');
   await button('New session').click();
   await page.setViewportSize({ width: 390, height: 844 });
   await input.fill('Make a route and a menu');
-  assert.notEqual(await session.inputValue(), before, 'First draft belongs to the new Pi session');
+  assert.notEqual(await session.getAttribute('value'), before, 'First draft belongs to the new Pi session');
   await button('Send').click();
   await root.getByText('Canvas ready', { exact: true }).waitFor();
   const route = root.locator('.piCanvas[aria-label="Route Canvas"]');
@@ -389,7 +511,7 @@ async function checkPiWorkspace(page, core, root, shot) {
   await frame.getByRole('button', { name: 'North trail' }).click();
   await route.getByText('{"choice":"North"}', { exact: true }).waitFor();
   assert.equal(await root.getByLabel('Review Canvas result').count(), 1);
-  const source = await session.inputValue();
+  const source = await session.getAttribute('value');
   const sourceState = async () => (await core.action('piState', {})).sessions.find(s => s.id === source);
   assert.equal((await sourceState()).messages.length, 2);
   await page.setViewportSize({ width: 320, height: 660 });
@@ -406,8 +528,8 @@ async function checkPiWorkspace(page, core, root, shot) {
   await route.getByText('Route · v3').waitFor();
   await frame.getByRole('button', { name: 'North trail' }).waitFor();
   await route.getByRole('button', { name: 'Options' }).click();
-  await route.getByRole('button', { name: 'Save to Apps' }).click();
-  await route.getByText(/Saved to Apps in/).waitFor();
+  await route.getByRole('button', { name: 'Save to Room apps' }).click();
+  await route.getByText(/Saved to Room apps in/).waitFor();
   const promoted = core.state().rooms.flatMap(r => r.vaultApps || []).find(app => app.title === 'Route');
   assert.ok(promoted && core.vaultApp(promoted.id).html.includes('North trail'));
   await other.getByRole('button', { name: 'Soup selected' }).evaluate(button => {
@@ -421,14 +543,16 @@ async function checkPiWorkspace(page, core, root, shot) {
   await menu.locator('.piReview').waitFor({ state: 'hidden' });
   assert.equal((await sourceState()).messages.length, 4);
 
-  await button('Find session').click();
+  await session.click();
   await root.getByLabel('Search Pi sessions').fill('Canvas ready');
   await root.locator('.piSearchResult').getByText('Make a route and a menu').click();
+  await more.click();
   await button('Context & skills').click();
   await button('Fork session').click();
-  await page.waitForFunction(old => document.querySelector('[aria-label="Pi session"]').value !== old, source);
+  await page.waitForFunction(old => document.querySelector('.piSessionPick').value !== old, source);
   assert.equal(await input.inputValue(), '');
   assert.equal(await root.locator('.piCanvas').count(), 0);
+  await more.click();
   await button('Context & skills').click();
   await root.getByLabel('Session name').fill('Trail planning');
   await button('Compact context').click();
@@ -448,15 +572,21 @@ async function checkPiWorkspace(page, core, root, shot) {
   await button('Queue').click();
   await input.fill('Avoid steep trails');
   await root.getByLabel('How to send').selectOption('steer');
-  await page.setViewportSize({ width: 320, height: 420 });
-  await button('Steer').scrollIntoViewIfNeeded();
-  assert.ok(await button('Stop').evaluate(el => {
-    const b = el.getBoundingClientRect();
-    return b.bottom <= innerHeight && el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
-  }), 'Stop remains reachable on a short screen');
-  await shot('pi-short-320');
+  for (const [width, height] of [[320, 420], [568, 320]]) {
+    await page.setViewportSize({ width, height });
+    await shot('pi-short-' + width);
+    for (const item of [button('Steer'), button('Stop'), root.locator('.piProgress strong')]) {
+      assert.ok(await item.evaluate(el => {
+        const b = el.getBoundingClientRect();
+        const root = el.closest('.piAgentRoot').getBoundingClientRect();
+        return b.bottom <= root.bottom && b.top >= root.top &&
+          el.contains(document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2));
+      }), 'Short screen at ' + width + 'px should keep ' + await item.innerText() + ' visible');
+    }
+  }
   await page.setViewportSize({ width: 320, height: 660 });
   await button('Steer').click();
+  await more.click();
   await button('Run log').click();
   await root.locator('.piLogEvent').getByText('Avoid steep trails').waitFor();
   await shot('pi-steering-320');
@@ -467,7 +597,9 @@ async function checkPiWorkspace(page, core, root, shot) {
   await navigation.click();
   await root.getByText('Gentle trail ready').waitFor();
   await root.getByText('Cafe noted').waitFor();
-  await session.selectOption(source);
+  await session.click();
+  await root.locator('.piSearchResult').getByText('Make a route and a menu').click();
+  assert.equal(await session.getAttribute('value'), source);
   assert.equal(await input.inputValue(), 'Saved draft');
   assert.equal((await sourceState()).context.summary, '');
   for (const width of [320, 360, 390, 768, 1280, 1920]) {

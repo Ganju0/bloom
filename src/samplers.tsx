@@ -784,7 +784,7 @@ export function Samplers({
       </div>
       {active === 'JSON' && preview ? (
         <RequestPreview
-          key={preview.thread.chat.id}
+          key={JSON.stringify([preview.thread.chat.id, preview.thread.chat.leaf, model])}
           preview={{ ...preview, supported, requestProfile: { ...preview.requestProfile, ...current } }}
           params={parameters(engine, current.params, false, supported)}
         />

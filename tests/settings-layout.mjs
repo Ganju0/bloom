@@ -27,7 +27,7 @@ export async function checkSettings(p, shot) {
   await button(tabs, 'Theme').click();
   await button(win,'Wallpaper').click({trial:true});
   await button(tabs, 'AI Access').click();
-  await win.getByRole('switch',{name:'Desktop styling'}).waitFor();
+  await win.getByRole('switch',{name:'HTML Apps',exact:true}).waitFor();
   await p.waitForTimeout(350);
   await shot('settings-access-320');
   await p.setViewportSize({width:1280,height:850});

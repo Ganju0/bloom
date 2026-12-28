@@ -60,6 +60,12 @@ test('installed apps expose only published data on demand, with no access to pri
     title:'Spoofed',actions:[{name:'setLight',description:'switch'}]};
   const workspace=snapshot(f,{frames:[item]});
   const inspect=await f.act('inspect',{...f.prompt(),workspace});
+  const projected=await f.act('inspect',{...f.prompt(),workspace,workspaceOnly:true});
+  assert.equal(projected.workspace.data.interactive[0].name,'Watch {{user}}');
+  assert.deepEqual(projected.workspace.frames,[{actions:[]}]);
+  for (const hidden of [workspace.client,workspace.request,item.instance,item.id,'SIGNAL_2114','HIDDEN_SAVE','PRIVATE_HTML','switch']) {
+    assert.equal(JSON.stringify(projected).includes(hidden),false);
+  }
   assert.match(JSON.stringify(inspect),/Current workspace/);
   assert.doesNotMatch(JSON.stringify(inspect),/PRIVATE_HTML|SIGNAL_2114|HIDDEN_SAVE|Spoofed/);
   f.script(b=>results(b).length?reply:tools(call('app_read',{app:'#1'},'r')));

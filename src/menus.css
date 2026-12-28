@@ -91,6 +91,14 @@ main .glass:is(.pop, .window):has(.pages, .menuRows, .library, .findList) {
   color: var(--accent);
   box-shadow: inset 0 -2px var(--accent);
 }
+/* Desktop uses the section buttons. Leave programmatic scrolling available
+   for keyboard shortcuts and search, without a sideways trackpad gesture
+   changing an open form. Phones and the separate legacy Ovis pager keep
+   their swipe gestures. */
+main.desktop .pages:not(.ovisPages) > .pageTrack {
+  overflow-x: hidden;
+  scroll-snap-type: none;
+}
 .pageTrack {
   display: flex;
   min-height: 0;

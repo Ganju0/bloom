@@ -35,12 +35,14 @@
 .agentPath input { flex:1; }
 .agentList { overflow:auto; display:flex; flex-direction:column; gap:3px; overscroll-behavior:contain; }
 .agentSession { display:flex; align-items:center; gap:2px; border:1px solid transparent; border-radius:9px; flex:none; }
+.agentSession[data-current=false] + .agentSession[data-current=false] { border-top:var(--b-rule); border-radius:0; }
 .agentSession[data-current=true] { border-color:var(--edge); background:var(--tint); }
 .agentApp .agentList .agentOpen {
   display:grid; flex:1; text-align:left; justify-content:stretch; grid-template-columns:minmax(0,1fr);
   padding:7px; gap:3px; height:auto; border-color:transparent; background:transparent;
 }
 .agentApp .agentList .agentOpen:is(:hover,:focus-visible) { background:var(--soft); }
+.agentApp .agentList .agentOpen:disabled { opacity:1; color:var(--muted); }
 .agentApp .agentList .agentOpen:has(>svg) { position:relative; padding-right:36px; }
 .agentOpen > svg { color:var(--muted); position:absolute; right:8px; top:calc(50% - 8px); pointer-events:none; }
 .agentOpen > span, .agentStatus { display:flex; justify-content:space-between; gap:6px; }
@@ -63,7 +65,31 @@
 .agentApp .ovisChat { margin-inline:auto; width:min(100%,960px); }
 .agentApp .ovisTurn { flex:none; }
 .agentApp .ovisTurn.assistant .ovisBubble { max-width:100%; }
-.agentApp .ovisComposer { width:min(100%,960px); margin-inline:auto; }
+/* Keep the draft store and resize handle. The whole field shares Chat’s frame. */
+main.bloomB .agentApp .ovisComposer {
+  width:min(100%,960px); margin-inline:auto; padding:0 4px; gap:2px;
+  border:var(--b-rule); border-radius:16px;
+  background:color-mix(in srgb,var(--b-deep) 48%,transparent);
+}
+main.bloomB .agentApp .ovisComposer:focus-within { border-color:var(--accent); }
+main.bloomB .agentApp .ovisDraftWrap { align-items:flex-end; }
+main.bloomB .agentApp .ovisDraftWrap textarea {
+  padding:4px 6px; border:0; background:transparent; color:var(--text);
+  font-size:calc(15px * var(--ui)); line-height:22px; outline:0; box-shadow:none;
+}
+main.bloomB .agentApp .ovisDraftWrap textarea::placeholder { color:var(--muted); }
+main.bloomB .agentApp .ovisComposer button {
+  min-width:40px; min-height:40px; margin-block:4px; height:auto; width:auto; border-radius:11px;
+}
+main.bloomB .agentApp .ovisComposer .ovisDraftExpand {
+  position:static; background:transparent; color:var(--muted); border:0;
+}
+main.bloomB .agentApp .ovisComposer .ovisDraftExpand:hover { background:var(--soft); }
+main.bloomB .interior .agentApp .ovisComposer button.primary:disabled {
+  color:var(--muted); background:#ffffff1c; opacity:.85;
+}
+main.bloomB.phone .agentApp .ovisDraftWrap textarea { min-height:44px; font-size:max(16px,calc(15px * var(--ui))); }
+main.bloomB.phone .agentApp .ovisComposer button { min-width:44px; min-height:44px; }
 .agentApp .agentStop { flex:none; gap:6px; }
 .agentApp .agentStop svg { fill:currentColor; }
 .agentMain:has(.agentSettings) .ovisComposer { display:none; }
@@ -76,8 +102,6 @@
 .phone .agentApp :is(button,select,input) { min-height:44px; }
 .phone .agentApp :is(input,textarea,select) { font-size:16px; }
 .phone .agentApp button:has(> svg:only-child) { min-width:44px; }
-.phone .agentApp .ovisDraftExpand { top:0; right:0; }
-.phone .agentApp .ovisDraftWrap textarea { padding-right:44px; }
 .phone .agentApp .ovisPart > summary { padding-block:12px; min-height:44px; }
 @container agents (max-width:680px) {
   .agentLayout[data-list=true] .agentMain, .agentLayout[data-list=false] .agentRail { display:none; }
@@ -130,19 +154,35 @@
   overflow:auto;
   overscroll-behavior:contain;
 }
-.agentFind { display:flex; gap:6px; flex:none; }
-.agentApp .agentFind select { width:auto; flex:none; }
-.agentApp .agentActions { display:flex;align-items:center; gap:6px; flex:none; }
-.agentApp .agentActions button { padding-inline:5px; gap:4px; }
+.agentApp .agentActions { display:flex; align-items:center; gap:8px; flex:none; }
+.agentApp .agentActions input { flex:1; }
+.agentApp .agentActions button { flex:none; padding-inline:8px; gap:4px; }
+main.bloomB .agentApp .agentScope {
+  width:auto; align-self:flex-start; flex:none; background:transparent;
+  border-color:transparent; padding-inline:8px; color:var(--muted);
+}
 .agentApp .agentGroup { display:block; font-weight:600; margin:4px; padding:4px; }
 .agentApp .agentList { min-height:56px; }
 .agentApp .agentList > * { flex:none; }
 .agentApp .agentProject { display:grid; gap:10px; min-width:0; flex:none; }
-.agentActions .primary, .agentActions strong { flex:1; }
-.agentSourceError { display:flex; gap:6px; align-items:center; justify-content:space-between; }
-.agentSourceError { flex-wrap:wrap; background:var(--soft); border-radius:8px; padding:6px; }
-.agentSourceError details { flex-basis:100%; overflow-wrap:anywhere; }
-.agentSourceError summary { cursor:pointer; }
+.agentAccounts { display:flex; flex-direction:column; flex:none; border-bottom:var(--b-rule); }
+.agentAccounts:empty { display:none; }
+.agentSourceError { display:flex; gap:8px; align-items:flex-start; padding-block:4px; }
+.agentSourceError details { flex:1; overflow-wrap:anywhere; min-width:0; margin:0; }
+.agentSourceError summary {
+  display:flex; align-items:center; justify-content:space-between; gap:4px;
+  margin:0; width:100%; padding:4px 8px; min-height:38px;
+  font-size:var(--app-label); border:none; background:transparent;
+}
+.agentSourceError summary::-webkit-details-marker { display:none; }
+.agentSourceError summary strong { color:var(--text); }
+.agentSourceError summary span span { display:inline-block; }
+.agentSourceError summary:hover { background:var(--soft); }
+.agentSourceError summary svg { flex:none; color:var(--accent); }
+.agentSourceError details[open] svg { transform:rotate(180deg); }
+.agentSourceError small { display:block; padding:4px 8px 8px; }
+.agentSourceError button { flex:none; }
+.phone .agentSourceError summary { min-height:44px; }
 .agentHint { padding:0 8px 6px; }
 .agentMoreRows { flex:none; }
 .agentApp .agentRail, .agentApp .agentDropdown { overflow:auto; overscroll-behavior:contain; }
@@ -153,7 +193,7 @@
   .agentHead .agentIdentity { padding-inline:2px; }
   .agentStart .agentPath > span { max-width:35%; }
 }
-.agentApp .agentActions strong, .agentApp .agentHint { overflow-wrap:anywhere; }
+.agentApp .agentHint { overflow-wrap:anywhere; }
 
 .agentApp .agentReturn { flex:none; gap:3px; padding-inline:8px; }
 .agentApp .agentPreview { flex:1; min-height:80px; overflow:auto; }
@@ -168,20 +208,20 @@
   .agentContinue { flex-direction:column; align-items:stretch; }
 }
 
-.agentApp .agentUsage {
+main.bloomB .agentApp .agentUsage {
   display:flex; flex:none; align-items:center; justify-content:space-between;
-  padding:4px 6px; gap:5px; font-size:calc(12px * var(--ui,1));
-  font-variant-numeric:tabular-nums; border-color:var(--line); background:var(--soft);
+  padding:4px 8px; gap:4px; font-size:var(--app-detail);
+  font-variant-numeric:tabular-nums; border-color:transparent; background:transparent;
 }
 .agentUsage strong { margin-right:auto; }
 .agentUsage svg { flex:none; color:var(--accent); }
 .agentUsage[aria-expanded=true] svg { transform:rotate(180deg); }
-.agentApp .agentStatus .agentUsage {
+main.bloomB .agentApp .agentStatus .agentUsage {
   background:transparent; border-color:transparent; padding:0 2px; min-height:30px;
   margin-left:auto; font-size:inherit;
 }
-.phone .agentApp .agentStatus .agentUsage { min-height:40px; }
-.agentApp .agentUsage:is(:hover,[aria-expanded=true]) { background:var(--soft); border-color:var(--line); }
+main.bloomB.phone .agentApp .agentStatus .agentUsage { min-height:44px; }
+main.bloomB .agentApp .agentUsage:is(:hover,[aria-expanded=true]) { background:var(--soft); border-color:var(--line); }
 .agentStatus { padding-bottom:4px; }
 .agentUsagePanel { flex:none; max-height:min(320px,40cqh); overflow:auto; overscroll-behavior:contain; }
 .agentUsagePanel > * { flex:none; }
