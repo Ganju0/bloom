@@ -13,6 +13,8 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
+Sakura starts with **CRT Blossom** and a matching flower icon. On a phone, tap **Home → Wallpaper**. On either screen, open **Settings → Theme → Wallpaper**. Each browser remembers a quality choice. Medium runs at up to 24 fps. High adds petals and runs at up to 60 fps. Low keeps the glow still. Reduce motion pauses animation regardless of the saved choice.
+
 Open **Themes** from Recents or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
 
 [Ten steps with screenshots](public/ten-steps.html) includes the local aquarium trial, phone and laptop layouts, and what still needs a physical test.

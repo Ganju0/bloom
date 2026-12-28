@@ -1,5 +1,15 @@
 # Continuing Bloom
 
+## 28 December · Sakura and CRT Blossom
+
+Use **Home → Wallpaper** on a phone or **Settings → Theme → Wallpaper** while this scene is showing. Medium limits animation to 24 fps. High adds petals and allows 60 fps. Low, system Reduce motion and Bloom Reduce motion show a still scene. The browser remembers the choice, so the phone and laptop can differ. Compare the old and new defaults on the original installation in **Project Plan → Document → Sakura - CRT Blossom.html**.
+
+The scene in `server/sakura.html` draws the sky once per size. It precomputes the glow, limits the animated canvas size and pauses in hidden tabs. `server/starters.mjs` supplies the defaults to both launchers. An upgrade recognizes the original starter by source and artwork hashes. Serving an exact copy of the original CRT Blossom as wallpaper uses the optimized renderer. The editable app, custom scenes, other characters and saved wallpaper history stay intact.
+
+Build, both type checks, 112 Node test files and six scenarios per browser passed in Chromium, Firefox and WebKit (THEME, PLAN, DESKTOP_APPEARANCE, CHARACTER, BLOOM_B, BUBBLES). Run `BLOOM_TEST_BROWSER=chromium,firefox,webkit node tests/sakura-browser.mjs` for 320–1920 px viewports, keyboard and touch, simulated visibility changes, motion preferences, per-browser persistence and switching to an image and back. Upgrade tests included renaming Sakura, changing the portrait or scene and restarting twice. Both LAN installations were backed up under `~/.bloom-b/backups/before-blossom-20261228-0014` and checked against those backups after restart.
+
+In a 2.1 second Chromium sample at 390 × 844, the original CRT Blossom cleared 165.9 million canvas pixels, Medium cleared 16.5 million and Low cleared none after setup. Check sustained frame pacing, battery use, rotation, lock and resume on the physical phone and laptop. Canvas counts alone cannot establish those results.
+
 ## 27 December · Pi, Agents and the native app review
 
 Open [Workspace review](../public/workspace-review.html) or **Project Plan → Document → Workspace review - Bloom B.html** on 3004. The eight comparisons use test data. Pick Before or Now on a phone. On a laptop the images sit side by side. The sample on 3005 includes the report and has no host tools.

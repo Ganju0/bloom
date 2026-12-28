@@ -1,5 +1,7 @@
 # Bloom B development sequence
 
+**28 December · Sakura art** · Keep the default live scene legible behind Chat on both devices. Check starter upgrades, custom art, phone battery use and saved copies. The original wallpaper app remains editable.
+
 **27 December · Step 9 ready for device review** · [Compare eight workflows](../public/workspace-review.html) and check the [ten steps](../public/ten-steps.html#navigation). Pi, Agents, Settings, Chat and the common app controls now share readable phone layouts. The next check is a return trip between a phone and a laptop while busy. Try a draft, an approval, Stop and resuming a session. Cross-device draft transfer remains outside this pass.
 
 **27 December · Navigation and Files · Ready for device review** · Recents has three swipeable sections and one vertical scroll area. Home clears the view. Chats, Characters, Files and Lorebooks align actions and search. In [the app audit](APP-CAPABILITIES.md), 13 of 15 standard apps accept open requests. The character sees the difference between an editable HTML App and a folder build. In a test chat Qwen4 read the intended HTML upload through Files without host tools. Physical devices, Pi and Agents controls and the remaining readability pass are next.

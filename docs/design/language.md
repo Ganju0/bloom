@@ -1,5 +1,7 @@
 # Bloom B design and current scope
 
+**28 December · Owner request · Sakura · Implemented** · Sakura Phosphor — CRT Blossom is her starter wallpaper. The matching blossom portrait stays legible at chat size. The moon sits above the phone chat panel. Keep the deep plum sky, bright edges, scanlines, translucent whales and drifting petals. Wallpaper offers High, Medium and Low in this browser. Medium is the default. Low and Reduce motion keep a still scene. [Browser and upgrade checks](../HANDOFF.md) passed. Check battery use and motion on physical devices next.
+
 **27 December · Split regression** · In a one-chat room, Side by side creates the second chat. A background update can supersede the first read of the chat list. Wait for the latest list before opening the second pane so it does not close itself. Test with a delayed reply from the server and type a separate draft in the new pane.
 
 **27 December · Workspace review evidence** · Chromium, Firefox and WebKit covered 320–1920 px widths, short landscape windows, switching sessions with a draft, paused tools, keyboard access and reconnecting an unavailable provider. Desktop app sections use direct tab presses. Ovis retains its own pager. A scripted provider received the messages shown in the sampler preview for the test workspace. The [illustrated comparisons](../../public/workspace-review.html) and [device checklist](../HANDOFF.md) cover the next review with real keyboards, rotation and a live run.

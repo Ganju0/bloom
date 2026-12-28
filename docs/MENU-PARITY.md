@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**28 December · Wallpaper** · With CRT Blossom showing, Wallpaper offers a device choice of High, Medium or Low. Low is still. Reduce motion takes priority. Keep the choice out of the character permissions and shared desktop settings.
+
 **27 December · Workspace review** · In Pi, open the session title to switch or search. The save mode opens Session options for Context & skills, Run log and Direct save. In Agents, refresh history and usage next to search. In Characters, Favorite and Edit sit beneath portraits. In Models choose Use or open a name for settings. Pick the provider in Media Studio → Create. Canvas can open installed Room apps or Pi. System uses the same GB reading as the taskbar.
 
 **27 December · Library actions** · New and Import above search in Characters, Chats and Lorebooks. Files has New file and Upload. Import text is in a blank New file. Chats keeps Trash and Branches one tap away.

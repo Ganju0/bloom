@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sakura Phosphor — CRT Blossom</title>
+<style>
+  html,body { margin:0; height:100%; overflow:hidden; background:#100615 }
+  canvas,.glass { position:fixed; inset:0; width:100%; height:100%; pointer-events:none }
+  .glass {
+    background:
+      radial-gradient(ellipse at 50% 45%, transparent 38%, #0a041054 76%, #050209eb 100%),
+      repeating-linear-gradient(180deg, #ffbce003 0 1px, #05010818 2px 3px)
+  }
+</style>
+<canvas id="sky"></canvas>
+<canvas id="drift"></canvas>
+<div class="glass"></div>
+<script>
+'use strict';
+// The sky is painted once per size. Only the transparent layer moves.
+const sky = document.querySelector('#sky');
+const drift = document.querySelector('#drift');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const tau = 2 * Math.PI;
+const tiers = {
+  high:   { fps:60, pixels:2100000, density:1 },
+  medium: { fps:24, pixels:620000, density:0.68 },
+  low:    { fps:0, pixels:0, density:0.68 }
+};
+let choice = parent === window ? 'medium' : 'low';
+let w, h, timer, resizeTimer, last, elapsed = 0;
+let seed;
+function random(min=0, max=1) {
+  seed = (Math.imul(seed,1664525) + 1013904223) >>> 0;
+  return min + seed / 4294967296 * (max-min);
+}
+function surface(canvas, budget, dpr) {
+  const scale = Math.min(devicePixelRatio || 1, dpr, Math.sqrt(budget / (w*h)));
+  canvas.width = Math.max(1, Math.floor(w*scale));
+  canvas.height = Math.max(1, Math.floor(h*scale));
+  const g = canvas.getContext('2d');
+  g.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);
+  return g;
+}
+// Rasterize the light around each shape once, including the edges outside its silhouette.
+function sprite(width, height, paint) {
+  const canvas = document.createElement('canvas');
+  canvas.width = width*2;
+  canvas.height = height*2;
+  const g = canvas.getContext('2d');
+  g.scale(2,2);
+  g.translate(width/2, height/2);
+  paint(g);
+  return canvas;
+}
+function stamp(g, image, x, y, size, angle, opacity=1) {
+  g.save();
+  g.translate(x,y);
+  if (angle) g.rotate(angle);
+  g.globalAlpha = opacity;
+  const height = size*image.height/image.width;
+  g.drawImage(image,-size/2,-height/2,size,height);
+  g.restore();
+}
+const flower = sprite(44,44,g=>{
+  const glow = g.createRadialGradient(0,0,1,0,0,22);
+  glow.addColorStop(0,'#ff8fca5a');
+  glow.addColorStop(1,'#ff78be00');
+  g.fillStyle=glow;
+  g.fillRect(-22,-22,44,44);
+  g.fillStyle='#ffc5e1bd';
+  for(let i=0; i<5; i++) {
+    g.rotate(tau/5);
+    g.beginPath();
+    g.ellipse(3.6,0,3.3,2.3,0,0,tau);
+    g.fill();
+  }
+  g.fillStyle='#fff4fa';
+  g.beginPath(); g.arc(0,0,1.7,0,tau); g.fill();
+});
+function branch(g,x,y,a,len,width,depth) {
+  if (!depth || len < 4) return;
+  const dx = Math.cos(a)*len, dy = Math.sin(a)*len;
+  g.beginPath();
+  g.moveTo(x,y);
+  g.quadraticCurveTo(x+dx/2-dy*.16,y+dy/2+dx*.16,x+dx,y+dy);
+  g.lineWidth = Math.max(.65,width);
+  g.strokeStyle = 'rgba(255,150,200,'+(.22+depth*.06)+')';
+  g.stroke();
+  x+=dx; y+=dy;
+  if (depth<=2) {
+    stamp(g,flower,x,y,random(23,44),random(0,tau));
+    if(random()>.55) stamp(g,flower,x+random(-6,6),y+random(-6,6),random(13,26),random(0,tau));
+  }
+  for(let i=0; i<(depth>3?3:2); i++)
+    branch(g,x,y,a+random(-.62,.62),len*random(.60,.80),width*.66,depth-1);
+}
+function backdrop(g) {
+  seed=10;
+  const bg=g.createLinearGradient(0,0,0,h);
+  bg.addColorStop(0,'#150718');
+  bg.addColorStop(.42,'#1c0a1f');
+  bg.addColorStop(1,'#0a030f');
+  g.fillStyle=bg;
+  g.fillRect(0,0,w,h);
+  g.fillStyle='#ff78b40b';
+  for(let i=0;i<w;i+=52) g.fillRect(i,0,1,h);
+  for(let i=0;i<h;i+=52) g.fillRect(0,i,w,1);
+  // Keep the moon above the phone's chat grip.
+  const short=Math.min(w,h), portrait=w<h;
+  const mx=w*.73, r=short*.085, my=portrait ? Math.max(r+18,Math.min(h*.105,88)) : h*.23;
+  const halo=g.createRadialGradient(mx,my,r*.8,mx,my,r*4);
+  halo.addColorStop(0,'#ffcde687');
+  halo.addColorStop(.17,'#ff96c83c');
+  halo.addColorStop(1,'#ff78b400');
+  g.fillStyle=halo;
+  g.fillRect(mx-4*r,my-4*r,r*8,r*8);
+  g.fillStyle='#ffe4f0';
+  g.beginPath(); g.arc(mx,my,r,0,tau); g.fill();
+  const span=portrait?Math.min(h*.48,w*1.04):short;
+  branch(g,-18,h+12,-Math.PI/3.1,span*.26,8,5);
+  branch(g,w+18,h+18,-Math.PI+Math.PI/3.1,span*.22,7,5);
+  branch(g,w*.18,-20,Math.PI/2.4,short*.16,5,4);
+}
+const petals = ['#ffb7d5','#ff9ecb','#ffd6e6','#ff8fc0','#ffc9de'].map(color=>sprite(44,44,g=>{
+  g.shadowColor='#ff82be'; g.shadowBlur=18;
+  g.fillStyle=color;
+  g.beginPath(); g.ellipse(0,0,6,3.3,0,0,tau); g.fill();
+}));
+const mote = sprite(22,22,g=>{
+  g.shadowColor='#ff96cd'; g.shadowBlur=12; g.fillStyle='#ffd7e9';
+  g.beginPath(); g.arc(0,0,1.8,0,tau); g.fill();
+});
+const whales = ['#8ce6e1','#bec8ff'].map(color=>sprite(190,96,g=>{
+  g.strokeStyle=g.fillStyle=g.shadowColor=color;
+  g.lineWidth=1.5; g.shadowBlur=24;
+  g.translate(15,0);
+  g.stroke(new Path2D('M-58 0 C-42 -24 18 -28 50 -6 C58 -2 62 4 54 8 C28 22 -18 24 -44 10 Q-62 2 -58 0 Z M-58 0 Q-76 -10 -92 -17 Q-80 -2 -88 11 Q-70 6 -58 0 M-6 12 Q-2 26 -20 30'));
+  g.beginPath();g.arc(34,-2,1.8,0,tau);g.fill();
+}));
+let particles, layer, fps;
+const wrap=(x,width)=>((x%width)+width)%width;
+function draw(g,t) {
+  if (g.canvas===drift) g.clearRect(0,0,w,h);
+  const offset=wrap(t/8,1)*1.4-.3;
+  if (offset<1 && offset>-.26) {
+    const band=g.createLinearGradient(0,h*offset,0,h*(offset+.26));
+    band.addColorStop(0,'#ffb4d700');
+    band.addColorStop(.5,'#ffe1f014');
+    band.addColorStop(1,'#ffb4d700');
+    g.fillStyle=band;
+    g.fillRect(0,h*offset,w,h*.26);
+  }
+  stamp(g,whales[0],wrap(w*.39+t*9,w+240)-120,h*.62+Math.sin(t*.35)*14,142,Math.sin(t*.7)*.055,.17);
+  g.save();g.translate(w,0);g.scale(-1,1);
+  stamp(g,whales[1],wrap(w*.42+t*6.5,w+200)-100,h*.36+Math.cos(t*.28)*12,105,Math.cos(t*.8)*.05,.13);
+  g.restore();
+  for (const p of particles) {
+    const x=wrap(p.x+p.vx*t+Math.sin(t*.9+p.phase)*p.sway,w+50)-25;
+    const y=wrap(p.y+p.vy*t,h+50)-25;
+    stamp(g,p.sprite,x,y,p.size,p.phase+p.spin*t,p.alpha);
+  }
+}
+function tick() {
+  const now=performance.now();
+  elapsed+=Math.min(now-last,100)/1000;
+  last=now;
+  draw(layer,elapsed);
+  timer=setTimeout(tick,Math.max(0,Math.ceil(1000/fps-(performance.now()-now))));
+}
+function start() {
+  clearTimeout(timer);
+  if (!document.hidden && fps) {
+    last=performance.now();
+    timer=setTimeout(tick,1000/fps);
+  }
+}
+function paint() {
+  w=Math.max(innerWidth,1);h=Math.max(innerHeight,1);
+  const quality = reduced.matches ? 'low' : choice;
+  const tier=tiers[quality];
+  fps=tier.fps;
+  document.documentElement.dataset.quality=quality;
+  const base=surface(sky,quality==='high'?3800000:2200000,2);
+  backdrop(base);
+  seed=395;
+  particles=[];
+  const count = Math.round(Math.min(120,Math.max(40,w*h/14000))*tier.density);
+  for(let i=0;i<count+Math.round(count*.5);i++) {
+    const dot=i>=count;
+    particles.push({
+      sprite:dot?mote:petals[Math.floor(random(0,petals.length))],
+      x:random(0,w+50), y:random(0,h+50), phase:random(0,tau),
+      vx:random(-13,13), vy:dot?random(-30,-7):random(21,75),
+      sway:dot?8:random(15,60), spin:dot?0:random(-1.7,1.7),
+      size:dot?random(8,25):random(18,52),alpha:dot?random(.2,.6):random(.4,.95)
+    });
+  }
+  if(fps) {
+    layer=surface(drift,tier.pixels,quality==='high'?2:1);
+    draw(layer,elapsed);
+  } else {
+    drift.width=drift.height=1;
+    draw(base,elapsed);
+  }
+  start();
+}
+addEventListener('resize',()=>{
+  clearTimeout(resizeTimer);
+  resizeTimer=setTimeout(paint,110);
+});
+document.addEventListener('visibilitychange',start);
+reduced.addEventListener('change',paint);
+addEventListener('message',event=>{
+  if(event.source!==parent || event.data?.type!=='bloom:blossom-quality') return;
+  const next=event.data.quality;
+  if (next!==choice && ['low','medium','high'].includes(next)) {
+    choice=next;
+    paint();
+  }
+});
+paint();
+if (parent!==window) parent.postMessage('bloom:blossom-ready','*');
+</script>
+</html>

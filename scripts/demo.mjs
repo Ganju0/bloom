@@ -4,6 +4,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installExamples } from '../server/web-app-examples.mjs';
+import { starterProfiles } from '../server/starters.mjs';
 import { app } from '../server/index.mjs';
 import { lanServer } from '../server/lan.mjs';
 
@@ -197,11 +198,11 @@ const fetcher = async (url, options) => {
     },
   }),{headers:{'Content-Type':'text/event-stream'}});
 };
-const starter = JSON.parse(readFileSync(new URL('../server/starters.json', import.meta.url)))[0];
+const starter = starterProfiles().find(p => p.source === 'sakura');
 const service = app({
   directory, reports:join(directory,'reports'), fetcher,
   readSystem:()=>({cpu:'Demo',load:0,free:0,total:0,uptime:0,gpu:[]}),
-  starters:[{...starter,live:null,style:{configured:false},card:{
+  starters:[{...starter,style:{configured:false},card:{
     name:'Sakura', first_mes:'*The last ferry leaves the dock.* I brought the lantern. Where do we go first?\n\n**Shared demo** · Send “map” for the ferry log, “lighthouse” for an app desktop, or “checklist” to try a selection. Studio compares two scripted voices. Use sample text only. Nothing here connects to your real models or files.'
   }}],
 });

@@ -1,8 +1,8 @@
-import { api, type Action, type DesktopConfig, type DesktopHistoryEntry, type DesktopPresentation,
+import { api, usePref, type Action, type DesktopConfig, type DesktopHistoryEntry, type DesktopPresentation,
   type DesktopScope, type Look, type MediaAsset, type SavedWindowRect, type WallFit } from './api';
 import { modeLabels } from './presentation';
 import { Pages, LinkRow, Switch, trackFill } from './menus';
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { themeLibrary } from '../server/theme-library.mjs';
 import { ThemeGallery, ThemeEditor } from './theme-gallery';
 import { CHROME_DEFAULTS, paperColor, surfaceStyle, surfaceMaterial, readableSurface } from './desktop-appearance.mjs';
@@ -658,6 +658,42 @@ export function Theme({
   );
 }
 type GalleryPage = { items: MediaAsset[]; next: string | null };
+const levels = ['low','medium','high'] as const;
+type Level = typeof levels[number];
+
+// Only the mounted, sandboxed wallpaper can request this preference. It
+// receives a rendering level, never a room identifier, chat or app access.
+export function useBlossom(url: string, reduced: boolean) {
+  const frame = useRef<HTMLIFrameElement>(null);
+  const [level, setLevel] = usePref<Level>('blossomQuality','medium');
+  const [ready, setReady] = useState<HTMLIFrameElement>();
+  const [system, setSystem] = useState(false);
+  useLayoutEffect(() => {
+    if (!url) return;
+    const media = matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = () => setSystem(media.matches);
+    const receive = (event: MessageEvent) => {
+      if (event.data === 'bloom:blossom-ready' && frame.current && event.source === frame.current.contentWindow)
+        setReady(frame.current);
+    };
+    sync();
+    media.addEventListener('change',sync);
+    window.addEventListener('message',receive);
+    return () => {
+      media.removeEventListener('change',sync);
+      window.removeEventListener('message',receive);
+      setReady(undefined);
+    };
+  }, [url]);
+  const still = reduced || system;
+  const quality = still ? 'low' : levels.includes(level) ? level : 'medium';
+  useEffect(() => {
+    if (ready && ready === frame.current)
+      ready.contentWindow?.postMessage({type:'bloom:blossom-quality',quality},'*');
+  }, [ready,quality]);
+  return {frame, controls: ready ? {quality,still,setLevel} : undefined};
+}
+
 export function Wallpaper({
   room,
   chatId,
@@ -665,6 +701,7 @@ export function Wallpaper({
   scopeInfo,
   historyProps,
   activeSource,
+  blossom,
   decoration,
   clearDecoration,
   live,
@@ -682,6 +719,7 @@ export function Wallpaper({
   scopeInfo?: ScopeInfo;
   historyProps?: LayoutHistory & { room: string; chatId?: string; revision: string; act: Action };
   activeSource?: string;
+  blossom?: ReturnType<typeof useBlossom>['controls'];
   decoration?: { source: 'chat' | 'room'; url: string; revision: string } | null;
   clearDecoration?: () => void;
   view: 'desktop' | 'mobile';
@@ -784,9 +822,22 @@ export function Wallpaper({
           </button>
         </div>
       )}
-      <small>
+      {blossom && <div className="stack compact">
+        <strong>CRT Blossom quality · This device</strong>
+        <div className="wallFit" role="group" aria-label="CRT Blossom quality">
+          {levels.map(level => (
+            <button key={level} type="button" aria-pressed={level===blossom.quality} disabled={blossom.still}
+              onClick={()=>blossom.setLevel(level)}>
+              {{low:'Low',medium:'Medium',high:'High'}[level]}
+            </button>
+          ))}
+        </div>
+        <small aria-live="polite">{blossom.still ? 'Reduce motion keeps the wallpaper still.' :
+          { low:'Still image · No animation', medium:'Up to 24 fps · Low stops animation', high:'More petals · Up to 60 fps' }[blossom.quality]}</small>
+      </div>}
+      {(!blossom || custom || scope === 'chat') && <small>
         {view === 'mobile' ? 'Phone' : 'Desktop'} · {sourceLabel}
-      </small>
+      </small>}
       <div className="wallActions">
         <label className="button">
           Choose image
@@ -857,7 +908,7 @@ export function Wallpaper({
           )}
         </div>
       )}
-      {!live && <div className="stack compact wallGallery">
+      {!live && (!blossom || custom) && <div className="stack compact wallGallery">
         <small>Fit & framing ({view === 'mobile' ? 'Phone' : 'Desktop'})</small>
         <div className="wallFit" role="group" aria-label="Wallpaper fit">
           {(['cover', 'contain'] as const).map((mode) => (

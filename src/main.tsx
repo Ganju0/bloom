@@ -26,7 +26,7 @@ import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint, type Presentation } from './events';
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
-import { Theme, Wallpaper, type Chrome, type ScopeInfo } from './theme';
+import { Theme, Wallpaper, useBlossom, type Chrome, type ScopeInfo } from './theme';
 import { themeLibrary } from '../server/theme-library.mjs';
 import { materialReset } from '../server/desktop-surfaces.mjs';
 import { compileThemeCSS } from '../server/theme-css.mjs';
@@ -676,6 +676,7 @@ function Bloom() {
     catch { return ''; } // Ignore a malformed older local style so recovery stays reachable.
   },[theme.css]);
   const live = !!resolved.wallpaper.live;
+  const blossom = useBlossom(live ? resolved.wallpaper.url : '',prefs.reduced);
   const wallpaper = !room || live ? '' : resolved.wallpaper.url;
   const custom = resolved.wallpaper.custom;
   const scopeKeyOf = (scope: DesktopScope, r = rid, c = id) =>
@@ -3113,6 +3114,7 @@ function Bloom() {
       {live ? (
         <iframe
           className="wall"
+          ref={blossom.frame}
           key={resolved.wallpaper.url}
           title="Room wallpaper"
           tabIndex={-1}
@@ -3501,6 +3503,7 @@ function Bloom() {
             scopeInfo={makeScopeInfo(wallScope, setWallScope)}
             historyProps={layoutHistory}
             activeSource={resolved.wallpaper.source}
+            blossom={blossom.controls}
             decoration={resolved.decoration as { source: 'chat' | 'room'; url: string; revision: string } | null}
             clearDecoration={
               resolved.decoration

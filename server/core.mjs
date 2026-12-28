@@ -67,7 +67,7 @@ import { createGroupStore } from './groups.mjs';
 import { planStorage } from './plan.mjs';
 import { openDatabase, storedJson } from './database.mjs';
 import { randomUUID as uid } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { refreshSakura, starterProfiles } from './starters.mjs';
 import { writeCharx } from './charx.mjs';
 import { character, editedCard } from './cards.mjs';
 import { probeLlamaSwapModel, restrictParameters } from './inference.mjs';
@@ -669,10 +669,9 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       );
     return { room, chat: id, messages: messages.length };
   }
-  if (!one('SELECT id FROM rooms LIMIT 1'))
-    importProfiles(
-      starters ?? JSON.parse(readFileSync(new URL('./starters.json', import.meta.url), 'utf8')),
-    );
+  const profiles = starters ?? starterProfiles();
+  if (!one('SELECT id FROM rooms LIMIT 1')) importProfiles(profiles);
+  else refreshSakura({ one, run, transaction }, profiles.find(p => p.source === 'sakura'));
   // The source ID is stable across imports and local renames. Preserve local cards and chats.
   function importProfiles(entries) {
     const bytes = (value) => (value ? Buffer.from(value, 'base64') : null);

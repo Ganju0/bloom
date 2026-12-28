@@ -1,3 +1,4 @@
+import { wallpaperSource } from './starters.mjs';
 import { canvasIssueBridge } from './canvas-issues.mjs';
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
@@ -556,7 +557,7 @@ else ready();
         if (!scene) return json({ error: 'No live wallpaper.' }, 404);
         const wallHead =
           '<meta name="color-scheme" content="dark"><style>:root,html,body{color-scheme:dark;margin:0;width:100%;height:100%;overflow:hidden;}</style>';
-        return renderCanvas(id, injectHead(scene, wallHead));
+        return renderCanvas(id, injectHead(wallpaperSource(scene), wallHead));
       }
       if (['/api/picture', '/api/background', '/api/portrait'].includes(path)) {
         const scope = url.searchParams.get('scope') || 'room';
