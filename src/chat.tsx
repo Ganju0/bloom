@@ -52,6 +52,7 @@ export { Canvas, htmlOf } from './canvas';
 export type Sheet = 'peek' | 'compact' | 'half' | 'full';
 export type ChatProps = {
   layout: PresentationMode;
+  nativeGlass: boolean;
   overApp?:boolean;
   setLayout:(value:PresentationMode)=>void;
   placement: Placement;
@@ -527,7 +528,7 @@ function Message({
       }}>Delete message</Btn>}
     </div>
   );
-  const mobileCards = p.mobile && p.look.cards;
+  const inlineIdentity = p.look.cards && (p.mobile || (p.nativeGlass && p.layout === 'chat'));
   const tokenText =
     counts.output != null
       ? (counts.estimatedOutput ? '~' : '') + counts.output
@@ -542,7 +543,7 @@ function Message({
       title={runs.length ? 'Message details and sent prompt' : 'Message details'}
       onClick={() => show('Message details')}
     >
-      {mobileCards ? (
+      {inlineIdentity ? (
         <>
           {avatar}
           <span className="idText">
@@ -583,7 +584,7 @@ function Message({
       data-turn={turn.id}
       data-reply={studioAnswer ? turn.id : undefined}
     >
-      {!mobileCards && !studio && identityButton}
+      {!inlineIdentity && !studio && identityButton}
       <div className="body">
         {studio ? <div className="studioTitle">
           <button className="studioInfo" aria-label={'Message details #' + (index+1)}
@@ -600,8 +601,8 @@ function Message({
           </button>
           {studioAnswer && !pending && actions}
           {!actions && moreButton}
-        </div> : <div className={mobileCards ? 'row cardHead' : 'row'}>
-          {mobileCards ? (
+        </div> : <div className={inlineIdentity ? 'row cardHead' : 'row'}>
+          {inlineIdentity ? (
             identityButton
           ) : (
             <>
@@ -967,6 +968,9 @@ export function ChatPane(props: ChatProps) {
   }, [compact, path, job?.target, job?.status]);
   const speaker = room.group?.members.find(m => m.id === dialogue?.turn.speakerId);
   const dialogueName = dialogue?.turn.speakerName || speaker?.name || room.card.name;
+  const reading = p.nativeGlass && p.layout === 'chat' && !compact;
+  const singleTab = reading && p.tabs.length === 1 && branchCount <= 1 &&
+    (!mobile || p.sheet === 'full') && !secondary && (!p.chatTheme || p.chatTheme.active);
   const headerName = compact ? dialogueName : room.card.name;
   const headerArt = speaker ? (speaker.art ? groupMemberArt(speaker.id) : '') : art(room);
   const compactReplyText = dialogue?.text.replace(/{{char}}/gi, () => dialogueName)
@@ -1517,10 +1521,35 @@ export function ChatPane(props: ChatProps) {
     };
     trackDrag(e, move, done);
   };
+  const jump = !stuck && (
+    <button
+      type="button"
+      className={reading ? 'jumpLatest' : 'jumpBottom'}
+      aria-label="Scroll to bottom"
+      title="Scroll to bottom"
+      onClick={() => {
+        const el = stream.current;
+        if (!el) return;
+        stick.current = true;
+        setStuck(true);
+        el.scrollTo({
+          top: el.scrollHeight,
+          behavior:
+            el.closest('[data-reduced=true]') ||
+            matchMedia('(prefers-reduced-motion: reduce)').matches
+              ? 'instant'
+              : 'smooth',
+        });
+      }}
+    >
+      <span aria-hidden="true">↓</span>
+    </button>
+  );
   return (
     <section
       data-pane={p.owner}
       data-layout={p.layout}
+      data-reading={reading ? p.look.cards ? 'cards' : 'bubbles' : undefined}
       data-preview={p.previewing || undefined}
       data-app-active={p.overApp || undefined}
       data-compact={compact ? 'true' : undefined}
@@ -1559,7 +1588,8 @@ export function ChatPane(props: ChatProps) {
           }}>
           {headerArt ? <img className="bMark" alt="" draggable={false} src={headerArt}/> :
             <span className="bMark" aria-hidden="true">{Array.from(headerName.trim())[0]}</span>}
-          <strong>{headerName}</strong>
+          {singleTab ? <span className="chatTitle"><strong>{headerName}</strong>
+            <small>{thread.chat.title}</small></span> : <strong>{headerName}</strong>}
         </button>
         <i/>
         {mobile && p.sheet==='peek' ?
@@ -1570,6 +1600,8 @@ export function ChatPane(props: ChatProps) {
           </button>}
         {p.chatTheme && !p.chatTheme.active && !compact && (!mobile || p.sheet!=='peek') &&
           <Btn label="Resume saved appearance" hint="Restore chat theme" icon="Palette" cls="restoreB" run={()=>p.chatTheme?.toggle()}/>}
+        {reading && (!mobile || p.sheet !== 'peek') && jump}
+        {singleTab && <Btn label="New chat" icon="Plus" size={17} run={() => act('new', { room: room.id })} />}
         {p.onHideDialogue && <span className="sceneChatName">{thread.chat.title}</span>}
         {p.onHideDialogue ? <Btn label="Hide dialogue" icon="X" run={p.onHideDialogue}/> :
         <button className="bMode" aria-label="Chat layout" title="Chat layout" aria-expanded={menu==='Chat layout'}
@@ -1591,7 +1623,7 @@ export function ChatPane(props: ChatProps) {
           }}
           onPointerDown={e => p.frame.drag(e, p.frame.dockSize?.side==='left' ? 'r' : 'l')} />
       ) : <WindowEdges chat drag={p.frame.drag}/>)}
-      {!compact && (
+      {!compact && !singleTab && (
         <div className="tabs">
           {p.tabs.map((id) => (
             <div className="tab" key={id} data-active={id === thread.chat.id}>
@@ -1707,30 +1739,7 @@ export function ChatPane(props: ChatProps) {
             );
           })}
         </div>
-        {!stuck && (
-          <button
-            type="button"
-            className="jumpBottom"
-            aria-label="Scroll to bottom"
-            title="Scroll to bottom"
-            onClick={() => {
-              const el = stream.current;
-              if (!el) return;
-              stick.current = true;
-              setStuck(true);
-              el.scrollTo({
-                top: el.scrollHeight,
-                behavior:
-                  el.closest('[data-reduced=true]') ||
-                  matchMedia('(prefers-reduced-motion: reduce)').matches
-                    ? 'instant'
-                    : 'smooth',
-              });
-            }}
-          >
-            <span aria-hidden="true">↓</span>
-          </button>
-        )}
+        {!reading && jump}
       </div>
       {scene && <LiveView key={thread.chat.id+scene.id}
         scene={scene} wallpaper={p.wallpaper} path={path} layout={viewLayout} room={room} mobile={mobile} split={p.split}

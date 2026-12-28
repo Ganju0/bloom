@@ -214,6 +214,9 @@ export function useGlass(
       '--control-accent': ctrlAccent,
       '--accent': ctrlAccent,
       '--ink-on-accent': inkOnAccent(ctrlAccent),
+      // A single pane has no second layer underneath the text. Add
+      // contrast on bright stills without changing either slider endpoint.
+      '--reading-opacity': look.adaptive ? 1 - (1 - panel) ** (1 + 4 * Math.max(0, (light - .48) / .52)) : panel,
       '--panel': look.adaptive ? panel ** 1.45 : panel,
       '--bubble': glare ? 1 - (1 - baseBubble) ** (1 + 3.2 * glare) : baseBubble,
       '--message-accent': 48 - 33 * glare + '%',

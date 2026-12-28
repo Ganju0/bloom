@@ -48,7 +48,8 @@ function BranchRow({ p, end, choose }: { p: ChatProps; end: Ending; choose: () =
         <strong>{end.starred && '★ '}{titleOf(p, end)}</strong>
         {active ? <span>Current</span> : <Icon name="ChevronRight" />}
       </span>
-      <span className="branchExcerpt">{excerpt(end.turn).slice(0, 180)}</span>
+      {(end.turn.id !== end.prompt?.id || p.thread.labels?.[end.turn.id]?.name) &&
+        <span className="branchExcerpt">{excerpt(end.turn).slice(0, 180)}</span>}
       {draft && <span className="replyDraft"><b>Draft</b> {draft}</span>}
     </button>
   );
@@ -223,6 +224,9 @@ type RowProps = {
 
 function ReplyRow({ p, turn, number, runs, candidate, selected, endings, choose, preview }: RowProps) {
   const { chat, labels } = p.thread;
+  const [expanded, expand] = useState(false);
+  const sample = excerpt(turn);
+  const long = sample.length > 180 || sample.split('\n', 4).length > 3;
   const draft = useDraftSnippet(p.drafts, chat.id, turn.id);
   const run = runs[0];
   const busy = p.job?.status === 'running';
@@ -240,7 +244,12 @@ function ReplyRow({ p, turn, number, runs, candidate, selected, endings, choose,
         <small>{turn.parent ? 'Reply' : 'Opening'} {number}{regenerated && ' · Regenerated'}</small>
       </div>
       {label && <small>{label.starred && '★ '}{label.name}</small>}
-      <ReplyBody p={p} turn={turn} run={run} />
+      {long && run?.status !== 'running' ? <>
+        {expanded ? <ReplyBody p={p} turn={turn} run={run}/> : <div className="sampleSnippet">{sample.slice(0, 300)}</div>}
+        <button className="readSample" aria-expanded={expanded} onClick={() => expand(!expanded)}>
+          {expanded ? 'Show less' : 'Read full reply'} <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={14}/>
+        </button>
+      </> : <ReplyBody p={p} turn={turn} run={run} />}
       {stats.rate !== '—' && <small className="replyRate">{stats.rate}</small>}
       {draft && <span className="replyDraft"><b>Draft</b> {draft}</span>}
       <div className="replyMoves">
@@ -357,6 +366,8 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
     void p.testModels(candidates.map(comparisonEntry), group, count);
   const title = branches ? tools ? 'Full tree' : 'Branches'
     : tools ? 'Model tools' : parent ? 'Compare replies' : 'Openings';
+  const recent = useMemo(() => branches ? [...index.endings].sort((a,b) =>
+    b.turn.at - a.turn.at) : [], [branches, index.endings]);
   const row = (end: Ending) => <BranchRow key={end.turn.id} p={p} end={end} choose={() => choose(end.turn.id)} />;
   return (
     <Pop owner={tools ? undefined : p.owner} className="replySheet" title={title} close={close} focusOnOpen>
@@ -364,7 +375,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
         <>
           <Btn label={branches ? 'Back to branches' : 'Back to replies'} icon="ArrowLeft"
             cls="replyBack" run={() => setTools(false)}>{branches ? 'Branches' : 'All replies'}</Btn>
-          {branches ? <BranchTree act={p.act} thread={thread} select={choose} /> : group && (
+          {branches ? <BranchTree busy={busy} act={p.act} thread={thread} select={choose} /> : group && (
             <div className="replyList">
               <ComparisonReplies owner={p.owner} group={group} thread={thread} runs={index.runs}
                 initialTurn={'focus' in panel ? panel.focus : undefined}
@@ -379,11 +390,11 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
       ) : branches ? (
         <>
           <div className="replyLead">{chat.title}</div>
-          {index.endings.length > 10 ?
-            <FindList items={index.endings} search="Search branches" row={row}
+          {recent.length > 10 ?
+            <FindList items={recent} continuous search="Search branches" row={row}
               extract={end => titleOf(p, end) + ' ' + excerpt(end.turn)} /> :
             <div className="replyList">
-              {index.endings.map(row)}
+              {recent.map(row)}
               {!index.endings.length && <p>This chat has no messages yet.</p>}
             </div>}
         </>

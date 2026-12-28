@@ -61,7 +61,7 @@ function surfaceUpdates(multiple, single, availableApps) {
     if (patch === null) continue;
     ensure(typeof patch === 'object' && !Array.isArray(patch) && Object.keys(patch).length &&
       Object.keys(patch).every(k => (k === 'material' && patch[k] === null) || patch[k] === styles[id]?.[k]),
-      'Choose material (' + desktopMaterials.join(', ') + '), color (#rrggbb), opacity (82–100), blur (0–42) or null to reset.');
+      'Choose material (' + desktopMaterials.join(', ') + '), color (#rrggbb), opacity (0–100), blur (0–42) or null to reset.');
   }
   return multiple;
 }

@@ -218,7 +218,7 @@ export const desktopTools = [
           },
         },
       },
-      surfaceStyle: { type: 'object', description: 'Single target alias: target, material, color, opacity (82-100), blur (0-42) or reset:true.' },
+      surfaceStyle: { type: 'object', description: 'Single target alias: target, material, color, opacity (0-100), blur (0-42) or reset:true.' },
       wallpaper: {
         type: 'object',
         properties: {

@@ -87,7 +87,7 @@ export function surfaceStyle(theme, id, editing = false, tone = '#1d1d1d') {
   return {
     // Moving just the blur or opacity slider keeps following the room.
     color: (popup ? theme.popup : theme.surface) || materialTone(tone,material),
-    opacity: Math.max(82, popup ? theme.popOpacity : theme.menuOpacity),
+    opacity: popup ? theme.popOpacity : theme.menuOpacity,
     blur: popup ? theme.popBlur : theme.menuBlur,
     ...base, ...overrides,
   };
@@ -97,7 +97,9 @@ export function surfaceStyle(theme, id, editing = false, tone = '#1d1d1d') {
 // labels as well as main text stay readable at the chosen opacity.
 export function readableSurface(color, opacity) {
   const rgb = [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
-  const alpha = opacity / 100;
+  // Below 82%, white wallpaper can overpower even black glass. Keep
+  // the chosen hue stable as the owner makes the wallpaper more visible.
+  const alpha = Math.max(82, opacity) / 100;
   const luminance = scale => rgb.reduce((sum, c, i) => {
     const channel = 1 - alpha + alpha * c / 255 * scale;
     const linear = channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
@@ -186,6 +188,12 @@ export function resolveDesktopAppearance({
           ? [openBloomBase, globalData.look, legacyRoomLook, roomData.look]
           : [openBloomBase, globalData.look, legacyRoomLook, roomData.look, chatData.look];
     const merged = mergeLook(LOOK_DEFAULTS, ...layers);
+    // Native Cards no longer have a second tinted surface. Retain authored
+    // and explicitly saved opacity, including a deliberately clear pane.
+    if (merged.cards && !layers.some(layer => layer?.mobile != null)) {
+      const theme = effectiveThemeFor(scope);
+      if (theme.material === 'glass' && !theme.css) merged.mobile = 74;
+    }
     const hasExplicitAutoTint = layers.some((l) => l && typeof l.autoTint === 'boolean');
     const hasExplicitAccent = layers.some(
       (l) => l && typeof l.accent === 'string' && l.accent !== LOOK_DEFAULTS.accent && l.accent !== '#ff9a64',

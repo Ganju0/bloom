@@ -42,6 +42,7 @@ files=(
   src/*.{ts,tsx,css,mjs} server/*.mjs server/starters.json server/sakura.html scripts/*.mjs
   public/{index.html,bloom.js,bloom.css,icons.svg,icons-license.txt,project-plan.html,bloom-study.html}
   public/{app-access,desktop-styles,ten-steps,try-bloom,workspace-review}.html
+  public/long-replies.{html,css,js} public/reading-{phone,wide,sakura}.jpg
   public/sample-{darkroom,moonrise,starfall,wayfarer}.jpg
   public/fonts/*.woff2 public/fonts/LICENSE.txt
   docs/design/desktop-styles.html docs/mockups/themes.html

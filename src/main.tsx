@@ -1323,13 +1323,14 @@ function Bloom() {
         if (navIntentTokenRef.current === token && forceOpenChatRef.current === cid) {
           forceOpenChatRef.current = null;
         }
-        return;
+        return false;
       }
       const cur = latestArrangementStateRef.current;
       if (!resolvedRoom || resolvedRoom === cur.roomId) {
         if (cur.mobile) showSheet();
         else setChatOpen(true);
       }
+      return true;
     } finally {
       if (
         navIntentTokenRef.current === token &&
@@ -2227,9 +2228,12 @@ function Bloom() {
             }}
             chats={chats}
             thread={managed}
-            profile={{ ...profileFor(managed), provider: engine }}
-            activeJob={data.jobs.find((j) => j.chat === managed.chat.id)}
-            choose={(key) => (second ? choose(key, rid, true) : openChatIntent(key, rid))}
+            snapshots={threads}
+            read={key => load(key)}
+            jobs={data.jobs}
+            profileFor={profileFor}
+            choose={(key) => second ? choose(key, rid, true) : openChatIntent(key, rid)}
+            inspectAct={act}
             openSplit={!mobile ? (chatId, turnId) => void openSplitBranch(chatId, turnId) : undefined}
             act={second ? secondAct : act}
           />
@@ -2488,6 +2492,7 @@ function Bloom() {
         return (
           <Appearance
             glass={resolved.scopeTheme(appearanceScope).material==='glass'}
+            nativeChat={primaryView === 'chat' && !resolved.scopeTheme(appearanceScope).css}
             mobile={mobile}
             frameView={view as 'desktop' | 'mobile'}
             look={appLook}
@@ -2670,6 +2675,7 @@ function Bloom() {
       <ChatPane
         initiative={!secondary && !room?.group ? initiative : undefined}
         streams={streams}
+        nativeGlass={theme.material === 'glass' && !customStyle}
         overApp={mobile && !!active}
         onHideDialogue={sceneOwner && !secondary ? ()=>setSceneOwner('') : undefined}
         layout={layout}

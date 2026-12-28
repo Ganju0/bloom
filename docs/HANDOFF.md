@@ -1,5 +1,15 @@
 # Continuing Bloom
 
+## 28 December · Native Chat, glass and the Chats tree
+
+**Owner decision · Implemented** · Open Chats in Bloom B. Choose a conversation to inspect its messages without switching. Follow a chevron or a regen count. Jump opens the exact turn, leaving subsequent messages available. Names, stars and desktop split are under the message options. In Chat the branch button lists recent endings by last message time. See [Chat presentation](CHAT-PRESENTATION.md).
+
+**Owner review** · [Long replies](../public/long-replies.html) uses local sample data. Project Plan → Document → Bloom - Long replies.html shows the results without scripts on the full installation. Screen 06 of [Interface study](../public/bloom-study.html) now illustrates the actual manager. The independent comparison columns and dedicated Read mode are proposals. The running Compare replies sheet uses short, expandable excerpts. Twenty long test answers previously took 45,243 px of scrolling content in a 271 px list. The revised list used 4,867 px. On a 360 × 644 phone the one-tab native transcript grew from 332 to 428 px at 16.38 px type. Bloom A provided 541 px at 14 px type. Local Open WebUI v0.13.5 source was inspected for model grouping and horizontal paging.
+
+**Verification** · Build, TypeScript and 630 Node tests passed. Local release checks passed. Chromium, Firefox and WebKit passed the branch, paging, comparison, regeneration, Trash, desktop appearance, atmosphere, bubble, theme, safe area, composer, Bloom B, default and Project Plan scenarios across runs. The Firefox default Ovis check and intermittent WebKit request errors needed reruns. Branch checks include two chats, 221 answers, returning to an unsent draft, expanding a deferred message and switching between two continuations. The interactive study passed 320, 360, 390 and 1366 px viewport checks in all three engines.
+
+**Device checks still due** · Chromium visibly blurred a patterned test background at 16 px and left it sharp at zero. Firefox and WebKit reported the correct computed filters but the local rendering environments skipped even a standalone blur control. Check visible blur, contrast over the moon, real keyboard and safe areas, touch, suspend and resume, and laptop handoff on the owner’s devices. No live model or private transcript was used in these tests.
+
 ## 28 December · Interface study for owner review
 
 [Open the study](../public/bloom-study.html) or select **Project Plan → Document → Bloom - Interface study.html** on the full installation. The original UI review remains in place. **All screens** opens the index and assessment. The study uses static HTML and CSS radio controls to work in the script-free viewer. Its sample screenshots come from isolated test workspaces at `0a33cec`. No study control runs a command or edits live settings. Keep the host report in sync with `public/bloom-study.html` when updating it.

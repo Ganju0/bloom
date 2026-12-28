@@ -59,7 +59,7 @@ function SurfaceControls({ theme, accent, windows, overrides, setSurface }: Surf
       </label>
       {adjusted !== style.color && <small>Bloom {material==='paper' ? 'lightens' : 'darkens'} this color to keep text readable.</small>}
       {glass && (['opacity', 'blur'] as const).map(field => {
-        const [min, max] = field === 'opacity' ? [82, 100] : [0, 42];
+        const [min, max] = field === 'opacity' ? [0, 100] : [0, 42];
         const label = field === 'opacity' ? 'Opacity' : 'Blur';
         return (
           <label className="range simple" key={field}>
@@ -70,6 +70,7 @@ function SurfaceControls({ theme, accent, windows, overrides, setSurface }: Surf
           </label>
         );
       })}
+      {glass && style.opacity < 82 && <small>Light wallpaper can make text harder to read.</small>}
       {!!theme.css && !!theme.surfaces?.[target] && <small>These settings replace the design on this part.</small>}
       <button className="quiet" disabled={!overrides?.[target]} onClick={() => setSurface(target, null)}>
         Reset this style

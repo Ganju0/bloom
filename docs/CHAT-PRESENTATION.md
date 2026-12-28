@@ -1,5 +1,13 @@
 # Chat, Studio and Dialogue
 
+## Reading and browsing · 28 December
+
+**Owner decision · Implemented** · Expanded native Glass Chat uses the whole usable phone height. With a single conversation the character and title share a header when space allows. Assistant answers use the available text width in Cards. In Bubbles only the individual messages receive blur. The header arrow returns to the bottom without covering text.
+
+**Chats** lists conversations once. Select a conversation to inspect its tree without moving either chat pane. The chevron opens later messages, the regen count opens unused replies and **Read full message** expands text. Search reaches folded paths. **Jump** opens the chosen turn, including earlier turns. Later paths remain saved. On desktop the options menu can open a split. Use the branch count in Chat to switch quickly between recent endings.
+
+**Study** · [Long replies](../public/long-replies.html) uses synthetic conversations and separate sample controls. Try reading version 17 of 20, then return to the paragraph and unsent draft. The measured transcript height on a 390 × 844 Chromium viewport with one tab grew from 440 px to 628 px at the same text size.
+
 ## Reply navigation · 27 December
 
 **Owner direction · Implemented in Bloom B** · Chat shows one reply at a time. Previous and next arrows move through regenerated answers in place. Studio groups answers by prompt so a reader can compare models directly. Dialogue keeps the latest line and the same composer over the room.
@@ -14,7 +22,7 @@ Each preview has its own draft on this device. **Return to branch** restores the
 
 Choose **Chat layout → Studio → Compare models** to prepare the next prompt. To test a saved answer use **Add model** beneath the answer or **Message actions → Compare with another model** from Chat. Staging a model leaves it ready until **Start**. The lineup for new prompts applies only in Studio.
 
-Each prompt has a pair of answers with the model name, output count and speed when available. Studio stacks the pair in narrow panes and aligns them side by side from 440 px. When there are more replies, **Compare against** changes the second answer while the current one stays in place. **Preview** switches the local composer to that answer. The reply count opens searchable history. **Model tools** opens the displayed comparison run for prompt inspection, tweaking, rerunning or saving a setup. A comparison rerun uses its own saved choices with tools off. The full tree and continued paths remain available separately.
+Each prompt has a pair of answers with the model name, output count and speed when available. Studio stacks the pair in narrow panes and aligns them side by side from 440 px. When there are more replies, **Compare against** changes the second answer while the current one stays in place. **Preview** switches the local composer to that answer. The reply count opens searchable history with three-line previews of long answers. **Read full reply** expands an answer. **Model tools** opens the displayed comparison run for prompt inspection, tweaking, rerunning or saving a setup. A comparison rerun uses its own saved choices with tools off. The full tree and continued paths remain available separately.
 
 ### Verification
 

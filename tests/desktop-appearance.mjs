@@ -55,7 +55,8 @@ async function checkRoomColors(page, shot) {
     if (await page.locator('.chat.peek').isVisible()) await click('Chat');
     await page.locator('.chat.full .composer textarea').waitFor();
     await shot('glass-' + name + '-390');
-    const article = await surface('.chat article.card');
+    assert.equal((await surface('.chat article.card'))[3], 0, 'No second surface behind the answer');
+    const article = await surface('.chat[data-reading=cards]');
     const nav = await surface('nav.mobile');
     assert.ok(glassContrast(article, await surface('.chat article.card .prose', 'color')) >= 4.5,
       name + ' message contrast on white artwork');

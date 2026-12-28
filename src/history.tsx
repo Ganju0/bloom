@@ -1,5 +1,5 @@
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { visibleReply } from '../server/transcript.mjs';
 export { visibleReply };
 import {
@@ -13,7 +13,8 @@ import {
   branch,
 } from './api';
 import { FindList, Switch, usePage } from './menus';
-import { Btn, Pop, Star } from './ui';
+import { Btn, Icon, Pop, Star } from './ui';
+import { prose } from './prose';
 import { providerName } from '../server/providers.mjs';
 
 const number = (n: number | null, estimated?: number) =>
@@ -274,12 +275,60 @@ function ExcerptPage({ request, ids, apply }: {
   return failed && ids !== '[]' ? <small role="status">Excerpts unavailable</small> : null;
 }
 
+// Only fetch a deferred body when the reader asks to see it. Never execute
+// an old canvas or include model reasoning while browsing saved messages.
+function MessageText({ turn, leaf, snippet, number }: {
+  turn: Turn; leaf: string; snippet?: string; number: number;
+}) {
+  const [expanded, expand] = useState(false);
+  const snippetRef = useRef<HTMLDivElement>(null);
+  const [clipped, clip] = useState(false);
+  const [full, setFull] = useState<Turn>();
+  const [failed, fail] = useState(false);
+  const body = !turn.bodyDeferred ? turn : full?.revision === turn.revision ? full : undefined;
+  const visible = body ? body.role === 'user' ? body.content : preview(body.content) : turn.preview;
+  const text = visible || (turn.picture ? 'Image' : 'Empty message');
+  useEffect(() => {
+    if (!expanded || body) return;
+    const controller = new AbortController();
+    fail(false);
+    void api<Turn[]>('turnPage', { chat: turn.chat, leaf, ids: [turn.id] }, controller.signal)
+      .then(([next]) => {
+        if (controller.signal.aborted) return;
+        if (next?.id === turn.id && next.revision === turn.revision) setFull(next);
+        else fail(true);
+      }).catch(() => { if (!controller.signal.aborted) fail(true); });
+    return () => controller.abort();
+  }, [expanded, body, turn.chat, turn.id, turn.revision, leaf]);
+  useEffect(() => {
+    const el = snippetRef.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => clip(el.scrollHeight > el.clientHeight + 1));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [expanded, snippet, text]);
+  return <>
+    {!expanded && <div ref={snippetRef} className="treeSnippet">{(snippet || text).slice(0, 460)}</div>}
+    {expanded && (body ? <div className="prose">{prose(text)}</div>
+      : <small role="status">{failed ? 'Message unavailable. Close and reopen to retry.' : 'Loading…'}</small>)}
+    {(expanded || clipped || (!body && (turn.bodyChars ?? Infinity) > text.length) || text.length > 460 || (snippet && snippet !== text)) && <button className="readTurn" aria-expanded={expanded}
+      aria-label={(expanded ? 'Collapse message #' : 'Read full message #') + number}
+      onClick={() => expand(!expanded)}>
+      {expanded ? 'Show less' : 'Read full message'} <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={13}/>
+    </button>}
+  </>;
+}
+
 export function BranchTree({
   thread,
   select,
   openSplit,
   act,
+  back, active: live = true, busy,
 }: {
+  back?: () => void;
+  active?: boolean;
+  busy?: boolean;
   thread: Thread;
   act: Action;
   select: (id: string) => void;
@@ -315,8 +364,19 @@ export function BranchTree({
     }, 150);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [key]);
-  const [folded, fold] = useState(new Set<string>()),
-    [leaves, only] = useState(false);
+  const hold = useRef<() => void>(null);
+  const [folded, fold] = useState(() => {
+    // Show the first message of side paths. Keep the saved path open.
+    const path = new Set(branch(thread).map(t => t.id));
+    const parents = new Map<string | null, number>();
+    for (const t of thread.turns) parents.set(t.parent, (parents.get(t.parent) || 0) + 1);
+    return new Set(thread.turns.filter(t => parents.has(t.id) && !path.has(t.id)
+      && (parents.get(t.parent) || 0) > 1).map(t => t.id));
+  });
+  const [versions, revealVersions] = useState(new Set<string>());
+  const [leaves, only] = useState(false);
+  const [tools, setTools] = useState('');
+  const [jumping, setJumping] = useState(false);
   const active = useMemo(() => new Set(branch(thread).map(t => t.id)), [thread.turns,thread.chat.leaf]);
   const text = (t: Turn) =>
     t.bodyDeferred ? (t.preview || '') : t.role === 'user' ? t.content : preview(t.content);
@@ -329,26 +389,55 @@ export function BranchTree({
       map.get(t.parent)!.push(t);
     });
     const rows = [];
-    const stack = (map.get(null) || []).map((t) => ({ t, depth: 0 })).reverse();
+    const stack = (map.get(null) || []).map(t => ({ t, depth: 0, fork: false })).reverse();
+    const remembered = new Set(thread.replyTips);
     while (stack.length) {
       const node = stack.pop()!;
-      const { t, depth } = node,
-        children = map.get(t.id) || [];
+      const { t, depth } = node;
+      const children = map.get(t.id) || [];
+      // Separate unused answers to one prompt from paths someone continued.
+      // Keep every continued fork, the selected answer and any named/starred turn.
+      const primary = children.find(c => active.has(c.id)) || children.find(c => remembered.has(c.id))
+        || children.find(c => map.has(c.id)) || children[0];
+      const extras = children.filter(c => c !== primary && c.role === 'assistant' &&
+        !map.has(c.id) && !labels[c.id]?.name && !labels[c.id]?.starred);
+      const count = children.length - extras.length;
       if (stars ? labels[t.id]?.starred : !leaves || !children.length || t.id === thread.chat.leaf)
-        rows.push({ ...node, count: children.length });
-      if (searching || leaves || stars || !folded.has(t.id)) {
-        for (let i = children.length - 1; i >= 0; i--)
-          stack.push({ t: children[i], depth: depth + Number(children.length > 1) });
+        rows.push({ ...node, count, other: extras.length });
+      const all = searching || leaves || stars;
+      if (all || !folded.has(t.id)) {
+        const hidden = new Set(all || versions.has(t.id) ? [] : extras);
+        // Place the saved path last so its descendants never separate
+        // the first lines of two alternative continuations.
+        const ordered = !all && count > 1 && !versions.has(t.id) && active.has(primary.id)
+          ? [...children.filter(c => c !== primary), primary] : children;
+        for (let i = ordered.length - 1; i >= 0; i--) {
+          const child = ordered[i];
+          if (hidden.has(child)) continue;
+          const fork = count > 1 || (extras.length > 0 && versions.has(t.id));
+          stack.push({ t: child, depth: depth + Number(fork), fork });
+        }
       }
     }
     if (leaves)
-      rows.sort((a, b) => Number(!!labels[b.t.id]?.starred) - Number(!!labels[a.t.id]?.starred));
+      rows.sort((a, b) => Number(!!labels[b.t.id]?.starred) - Number(!!labels[a.t.id]?.starred) || b.t.at - a.t.at);
     return {rows,ids};
-  }, [thread.turns,thread.chat.leaf,thread.labels,folded,leaves,stars,searching]);
+  }, [thread.turns,thread.chat.leaf,thread.labels,thread.replyTips,active,folded,versions,leaves,stars,searching]);
+  const toggle = (set: Set<string>, id: string) => {
+    hold.current?.();
+    const next = new Set(set);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  };
   const flat = leaves || stars;
   const currentIndex = rows.findIndex((n) => n.t.id === thread.chat.leaf);
   return (
     <div className="stack branchBrowser">
+      {back && <div className="treeHeader">
+        <Btn label="Back to chats" icon="ArrowLeft" run={back}/>
+        <strong title={thread.chat.title}>{thread.chat.title}</strong>
+        <small>{live ? 'Active chat' : 'Preview'}</small>
+      </div>}
       {editing && (
         <Pop title={'Name branch #' + ids.get(editing.turn)} close={() => rename(undefined)}>
           <form
@@ -397,6 +486,7 @@ export function BranchTree({
         )}
       </div>
       <FindList
+        outline={hold}
         onQuery={(q) => setQuery(q)}
         key={String(leaves) + stars}
         items={rows}
@@ -423,76 +513,67 @@ export function BranchTree({
           ' ' +
           (t.model || '')
         }
-        row={({ t, depth, count }) => (
-          <div
-            className="treeRow"
-            data-path={active.has(t.id)}
-            key={t.id}
-            style={{ marginLeft: flat ? 0 : Math.min(depth, 6) * 6 }}
-          >
-            {!flat &&
-              (count ? (
-                <Btn
-                  icon={folded.has(t.id) ? 'ChevronRight' : 'ChevronDown'}
-                  label={(folded.has(t.id) ? 'Expand' : 'Collapse') + ' #' + ids.get(t.id)}
-                  run={() => {
-                    const next = new Set(folded);
-                    if (!next.delete(t.id)) next.add(t.id);
-                    fold(next);
-                  }}
-                />
-              ) : (
-                <span className="twig">└</span>
-              ))}
-            <button
-              className="settingRow"
-              aria-pressed={thread.chat.leaf === t.id}
-              onClick={() => select(t.id)}
-            >
-              <span>
-                <small>
-                  #{ids.get(t.id)}
-                  {thread.chat.leaf === t.id ? ' · Current' : ''}
-                  {t.parent
-                    ? ' · ' + (t.role === 'user' ? 'You · after #' : 'Reply to #') + ids.get(t.parent)
-                    : ' · Opening'}
-                  {count > 1 ? ' · ' + count + ' paths' : ''}
-                </small>
-                {labels[t.id]?.name ? (
-                  <>
-                    <strong>{labels[t.id].name}</strong>
-                    <small>{text(t).slice(0, 64)}</small>
-                  </>
-                ) : (
-                  (serverMatches?.get(t.id) || text(t)).slice(0, 92)
-                )}
-              </span>
-            </button>
-            {openSplit && (
-              <Btn
-                icon="Columns2"
-                size={14}
-                label={'Open branch #' + ids.get(t.id) + ' in split'}
-                run={() => openSplit(t.id)}
-              />
-            )}
-            <Btn
-              icon="Pencil"
-              size={14}
-              label={'Name branch #' + ids.get(t.id)}
-              run={() => rename({ turn: t.id, name: labels[t.id]?.name || '' })}
-            />
-            <button
-              className="branchStar"
-              role="switch"
-              aria-label={'Star branch #' + ids.get(t.id)}
-              aria-checked={!!labels[t.id]?.starred}
-              onClick={() => update(t.id, { starred: !labels[t.id]?.starred })}
-            >
-              <Star favorite={!!labels[t.id]?.starred} />
-            </button>
-          </div>
-        )}
+        row={({ t, depth, count, other, fork }) => {
+          const n = ids.get(t.id)!;
+          const name = labels[t.id]?.name;
+          const here = thread.chat.leaf === t.id;
+          const open = !folded.has(t.id);
+          const options = tools === t.id;
+          const canFold = !flat && !searching && count > 0;
+          return (
+            <div className="treeRow" key={t.id} data-path={active.has(t.id)} data-fork={!flat && fork || undefined}
+              style={{ marginLeft: flat ? 0 : Math.min(depth, 5) * 10 }}>
+              <div className="treeLine">
+                {canFold ? <button className="foldTurn" aria-expanded={open}
+                  aria-label={(open ? 'Collapse' : 'Expand') + ' #' + n}
+                  onClick={() => fold(toggle(folded, t.id))}>
+                  <Icon name={open ? 'ChevronDown' : 'ChevronRight'} size={16}/>
+                </button> : <span className="twig" aria-hidden="true"/>}
+                <strong>{t.role === 'user' ? 'You' : t.speakerName || 'Assistant'}</strong>
+                <small>#{n}{here ? live ? ' · Current' : ' · Saved' : ''}</small>
+                <i/>
+                <button className="jumpTurn" aria-pressed={here}
+                  aria-label={'Jump to message #' + n} title="Open Chat at this message"
+                  disabled={jumping || (busy && !here)}
+                  onClick={async () => {
+                    setJumping(true);
+                    try { await select(t.id); } finally { setJumping(false); }
+                  }}>Jump <Icon name="ArrowUpRight" size={15}/></button>
+                <button className="treeOptions" aria-expanded={options} aria-label={'Options for #' + n}
+                  onClick={() => setTools(options ? '' : t.id)}>
+                  <Icon name="Ellipsis" size={17}/>
+                </button>
+              </div>
+              <div className="treeText">
+                {(name || labels[t.id]?.starred) && <strong>{labels[t.id]?.starred && '★ '}{name && <span>{name}</span>}</strong>}
+                {options && <div className="treeActions">
+                  <Btn icon="Pencil" size={14} label={'Name branch #' + n}
+                    run={() => rename({ turn: t.id, name: name || '' })}>Name</Btn>
+                  <button className="branchStar" role="switch" aria-label={'Star branch #' + n}
+                    aria-checked={!!labels[t.id]?.starred}
+                    onClick={() => update(t.id, { starred: !labels[t.id]?.starred })}>
+                    <Star favorite={!!labels[t.id]?.starred} /> Star
+                  </button>
+                  {openSplit && <Btn icon="Columns2" size={14} label={'Open branch #' + n + ' in split'}
+                    run={() => openSplit(t.id)}>Split</Btn>}
+                </div>}
+                {!t.parent && thread.turns[0]?.id !== t.id && <small>Alternate opening</small>}
+                {(fork || flat || searching) && t.parent && <small>From #{ids.get(t.parent)}{t.model && ' · ' + t.model}</small>}
+                <MessageText turn={t} number={n} snippet={serverMatches?.get(t.id)} leaf={thread.chat.leaf} />
+                {canFold && (count > 1 || !open) && <button className="forkCount" onClick={() => fold(toggle(folded, t.id))}>
+                  <Icon name="GitBranch" size={14}/>{count === 1 ? 'Show next' : count + ' branches'}
+                </button>}
+                {canFold && other > 0 && <button className="otherReplies" aria-expanded={open && versions.has(t.id)}
+                  onClick={() => {
+                    if (!open) fold(toggle(folded, t.id));
+                    if (open || !versions.has(t.id)) revealVersions(toggle(versions, t.id));
+                  }}>
+                  <Icon name="RotateCcw" size={13}/>{open && versions.has(t.id) ? 'Hide' : other} {other === 1 ? 'regen' : 'regens'}
+                </button>}
+              </div>
+            </div>
+          );
+        }}
       />
     </div>
   );

@@ -70,6 +70,11 @@ export async function checkChatTrash(p, core, shot, waitForPage) {
   await manager();
   await waitForPage('Chats');
   await p.locator('.window .page[aria-label="Chats"] .results button').filter({hasText:'Afternoon broadcast'}).first().click();
+  await waitForPage('Branches');
+  const tree=p.locator('.window .branchBrowser');
+  await tree.getByText('Afternoon broadcast',{exact:true}).waitFor();
+  await active(next.chat);
+  await tree.getByRole('button',{name:/Jump to message/}).first().click();
   await active(sole.id);
   assert.equal(await settings.evaluate(e=>e.isConnected),true);
   await input.fill('Ready after remote restore');

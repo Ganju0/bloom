@@ -42,7 +42,7 @@ export function mergeSurfaces(...layers) {
       if (style.material === null) delete entry.material;
       else if (desktopMaterials.includes(style.material)) entry.material = style.material;
       if (typeof style.color === 'string' && /^#[a-f0-9]{6}$/i.test(style.color)) entry.color = style.color;
-      for (const [key, [min, max]] of Object.entries({ opacity: [82, 100], blur: [0, 42] })) {
+      for (const [key, [min, max]] of Object.entries({ opacity: [0, 100], blur: [0, 42] })) {
         if (Number.isFinite(style[key])) entry[key] = Math.max(min, Math.min(max, Math.round(style[key])));
       }
       if (Object.keys(entry).length) merged[id] = entry;

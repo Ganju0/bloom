@@ -426,3 +426,55 @@ main.bloomB .studioAnswer .studioTitle .studioInfo {
   .bloomB .replySheet .replyList { min-height: 128px; }
   .bloomB .replySheet .replyLead { padding-block: 6px; }
 }
+
+/* Chats is an outline, with one vertical rail per fork. */
+.bloomB .treeHeader,.bloomB .treeLine,.bloomB .treeActions{
+  display:flex;align-items:center;gap:6px;min-width:0;flex:none
+}
+.bloomB .treeHeader strong,.bloomB .treeLine strong{
+  min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap
+}
+.bloomB .treeHeader strong{flex:1;font-size:calc(16px * var(--ui))}
+.bloomB .treeHeader small,.bloomB .treeLine small{flex:none;color:var(--b-muted)}
+.bloomB .branchBrowser .results{border-radius:0;background:none;padding-left:5px}
+.bloomB .branchBrowser .treeRow{
+  position:relative;display:block;flex:none;min-width:0;
+  padding:0 0 10px;border-left:2px solid var(--b-line);border-bottom:var(--b-rule)
+}
+.bloomB .treeRow[data-path=true]{border-left-color:var(--b-accent)}
+.bloomB .treeRow[data-fork]:before{
+  content:"";position:absolute;top:0;left:-12px;pointer-events:none;
+  width:10px;height:19px;border:solid var(--b-muted);border-width:0 0 1px 1px;border-radius:0 0 0 6px
+}
+.bloomB .treeLine i{flex:1}
+.bloomB .treeLine .twig,.bloomB .treeLine .foldTurn{flex:none;width:32px}
+.bloomB .branchBrowser :is(.treeLine,.treeText) button,.bloomB .replySheet .readSample{
+  display:inline-flex;flex:none;align-items:center;justify-content:center;gap:4px;
+  min-height:var(--b-hit);font-size:var(--b-small);padding:0 6px;
+  color:var(--b-accent);background:none;border:0;box-shadow:none
+}
+.bloomB .branchBrowser .treeLine button:hover,.bloomB .branchBrowser .treeText button:hover,
+.bloomB .replySheet .readSample:hover{background:var(--b-wash)}
+.bloomB .treeLine .treeOptions{min-width:var(--b-hit)}
+.bloomB .treeRow .treeText{padding-left:12px;line-height:1.5;overflow-wrap:anywhere}
+.bloomB .treeText>strong,.bloomB .treeText>small{display:block;line-height:1.5;margin:0 0 3px}
+.bloomB .treeText>strong{color:var(--b-accent)}
+.bloomB .treeRow .prose{font-size:1em;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+.bloomB .treeSnippet,.bloomB .sampleSnippet{
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;
+  line-height:1.48;white-space:pre-line;overflow-wrap:anywhere
+}
+.bloomB .treeActions{flex-wrap:wrap}
+.bloomB .treeRow .treeActions button,.bloomB .branchBrowser .treeText .readTurn{color:var(--b-muted)}
+.bloomB .branchBrowser .treeText .readTurn{padding-left:0}
+.bloomB .branchBrowser .treeLine .treeOptions{color:var(--b-muted)}
+.bloomB .replySheet .readSample{padding-left:0}
+.bloomB .treeHeader>button{min-width:var(--b-hit);min-height:var(--b-hit);background:none;border:0}
+.bloomB .treeText>.treeSnippet{padding-right:4px}
+.bloomB .treeLine>strong{font-size:calc(14px * var(--ui))}
+.bloomB .treeLine>.twig{position:relative}
+.bloomB .treeLine>.twig:before{content:"";position:absolute;left:-4px;top:-3px;width:6px;height:6px;background:var(--b-muted);border-radius:50%}
+.bloomB .treeText pre{max-width:100%;overflow-x:auto}
+.bloomB .treeText .proseTable{max-width:100%;overflow-x:auto}
+.bloomB .treeRow[data-fork] .treeLine .twig{width:32px}
+.bloomB .treeRow .treeLine button{min-height:var(--b-hit)}

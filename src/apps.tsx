@@ -839,6 +839,7 @@ export function ModelList({
 
 export function Appearance({
   glass,
+  nativeChat,
   look,
   accent,
   mobile,
@@ -852,6 +853,7 @@ export function Appearance({
   clearDecoration,
 }: {
   glass: boolean;
+  nativeChat: boolean;
   look: Look;
   accent: string;
   mobile: boolean;
@@ -873,7 +875,7 @@ export function Appearance({
       ? look.font
       : '';
   const fields = {
-    opacity: 'Desktop glass',
+    opacity: nativeChat ? 'Chat opacity' : 'Desktop glass',
     mobile: 'Sheet opacity',
     blur: 'Background blur',
     bubble: 'Bubble opacity',
@@ -977,7 +979,8 @@ export function Appearance({
             onChange={(e) => set({ ...look, accent: e.target.value, autoTint: false })}
           />
         </div>
-        {glass && sliders([mobile ? 'mobile' : 'opacity', 'blur', 'bubble', 'frost'])}
+        {glass && (!nativeChat || look.cards) && sliders([mobile ? 'mobile' : 'opacity', 'blur'])}
+        {glass && (!nativeChat || !look.cards) && sliders(['bubble', 'frost'])}
       </div>
       <div className="stack compact">
         <div className="fontRow">
@@ -1343,29 +1346,66 @@ function ChatTrash({ items, back, act, close }: {
   </div>;
 }
 
-export function History({
-  character,
-  profile: selection,
-  activeJob,
-  chats,
-  trash,
-  thread,
-  choose,
-  openSplit,
-  act,
-  close,
-}: {
+type HistoryProps = {
   character: string;
   chats: Chat[];
   trash?: TrashedChat[];
-  activeJob?: Job;
-  profile: ReturnType<typeof profile> & { provider: string };
+  jobs: Job[];
+  profileFor: (t: Thread) => ReturnType<typeof profile> & { provider: string };
   thread: Thread;
-  choose: (id: string) => void;
+  snapshots: Record<string, Thread>;
+  read: (id: string) => Promise<Thread>;
+  choose: (id: string) => Promise<boolean>;
   openSplit?: (chat: string, turn: string) => void;
   act: Action;
+  inspectAct: Action;
   close: () => void;
+};
+
+// Browsing the library must not change the desktop or either pane's cursor.
+// Reuse the compact thread cache. Only an explicit jump calls choose().
+export function History(props: HistoryProps) {
+  const [inspection, inspect] = useState<Thread>();
+  const [loading, setLoading] = useState('');
+  const [failure, fail] = useState('');
+  const position = useRef({ query: '', scroll: 0 });
+  const request = useRef(0);
+  const viewing = inspection && inspection.chat.id !== props.thread.chat.id && props.chats.some(c => c.id === inspection.chat.id)
+    ? props.snapshots[inspection.chat.id] || inspection : props.thread;
+  const current = viewing.chat.id === props.thread.chat.id;
+  const visit = async (id: string) => {
+    const token = ++request.current;
+    fail('');
+    setLoading(id);
+    try {
+      const next = id === props.thread.chat.id ? props.thread : await props.read(id);
+      if (request.current === token) inspect(next);
+    } catch {
+      if (request.current === token) fail('Could not load this conversation. Try again.');
+    } finally {
+      if (request.current === token) setLoading('');
+    }
+  };
+  return <HistoryPages key={viewing.chat.id} {...props}
+    thread={viewing} act={current ? props.act : props.inspectAct}
+    current={current} initial={inspection ? 1 : 0} position={position}
+    loading={loading} failure={failure} visit={visit} />;
+}
+
+function HistoryPages({
+  character, chats, trash, thread, choose, openSplit, act, close, jobs, profileFor,
+  initial, current, position, visit, loading, failure,
+}: HistoryProps & {
+  initial: number;
+  current: boolean;
+  position: React.RefObject<{ query: string; scroll: number }>;
+  visit: (id: string) => Promise<void>;
+  loading: string;
+  failure: string;
 }) {
+  const navigate = useRef<(page: number) => void>(null);
+  const activeJob = jobs.find(job => job.chat === thread.chat.id);
+  const selection = profileFor(thread);
   const c = thread.chat;
   const path = branch(thread);
   const [draftTitle, setTitle] = useState<{ value: string; previous: string }>();
@@ -1414,7 +1454,7 @@ export function History({
       complete={() => { startImport(false); close(); }} act={act} />
   );
   return (
-    <Pages labels={['Chats', 'Branches', 'Manage & stats']} onPage={page => setStatsOpen(page === 'Manage & stats')}>
+    <Pages labels={['Chats', 'Branches', 'Manage & stats']} initial={initial} navigate={navigate} onPage={page => setStatsOpen(page === 'Manage & stats')}>
       <div className="stack chatLibrary">
         <div className="row libraryBar" role="group" aria-label="Chat actions">
           <Btn icon="Plus" label="New chat" cls="primary" run={async () => {
@@ -1425,8 +1465,10 @@ export function History({
           {trash && <Btn icon="Trash2" label={'Trash · ' + trash.length} run={()=>setShowTrash(true)}>Trash</Btn>}
         </div>
         {!trash && <small>Restart the Bloom server to enable Chat Trash.</small>}
+        {failure && <small role="alert">{failure}</small>}
         <FindList
           items={chats}
+          position={position}
           search="Search chats"
           placeholder={'Search ' + chats.length + (chats.length === 1 ? ' chat' : ' chats')}
           extract={(chat) => chat.title}
@@ -1435,9 +1477,10 @@ export function History({
               className="settingRow"
               key={chat.id}
               aria-pressed={chat.id === c.id}
+              disabled={!!loading}
               onClick={() => {
-                choose(chat.id);
-                close();
+                if (chat.id === c.id) navigate.current?.(1);
+                else void visit(chat.id);
               }}
             >
               <Icon name="MessageCircle" />
@@ -1446,7 +1489,7 @@ export function History({
                 <small>{new Date(chat.updated).toLocaleString()}</small>
               </span>
               <i />
-              {chat.id === c.id && <Icon name="Check" />}
+              {loading === chat.id ? 'Loading…' : <Icon name="ChevronRight" />}
             </button>
           )}
         />
@@ -1454,8 +1497,14 @@ export function History({
       <BranchTree
         act={act}
         thread={thread}
-        select={async (turn) => {
-          if (await act('select', { chat: c.id, turn })) close();
+        active={current}
+        back={() => navigate.current?.(0)}
+        busy={activeJob?.status === 'running'}
+        select={async turn => {
+          if (turn !== c.leaf && !await act('select', {
+            chat: c.id, turn, leaf: c.leaf, contextId: c.contextId,
+          })) return;
+          if (current || await choose(c.id)) close();
         }}
         openSplit={
           openSplit

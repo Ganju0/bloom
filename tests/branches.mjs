@@ -164,7 +164,23 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await tap('Back to #176');
   await visibleChoice(branches);
   await shot('tree-390');
+  const regens = branches.locator('button.otherReplies').last();
+  await regens.scrollIntoViewIfNeeded();
+  assert.match(await regens.innerText(), /220 regens/);
+  const before = thread().chat.leaf;
+  await regens.tap();
+  await branches.locator('button.otherReplies[aria-expanded=true]').waitFor();
+  await shot('tree-regens');
+  assert.equal(thread().chat.leaf, before);
+  await regens.tap();
+  await filter.fill('Variation 94');
+  await branches.getByRole('button', {name:/Read full message/}).first().tap();
+  await branches.locator('.treeText .prose').getByText(/A long reply with several lines/).waitFor();
+  assert.equal(thread().chat.leaf, before);
+  await filter.fill('');
+  await visibleChoice(branches);
   const named = thread().chat.leaf;
+  await tap('Options for #176');
   const star = tree.getByRole('switch', { name: 'Star branch #176', exact: true });
   await star.tap();
   await tree.locator('[aria-label="Star branch #176"][aria-checked="true"]').waitFor();
@@ -205,7 +221,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await filter.fill('draft reasoning');
   assert.equal(await branches.locator('button').count(), 0);
   await filter.fill('At sunrise');
-  await branches.getByRole('button', { name: /At sunrise/ }).tap();
+  await branches.locator('.treeRow', {hasText: 'At sunrise'}).getByRole('button', {name:/Jump to message/}).tap();
   await p.locator('.stream').getByText(/At sunrise/).waitFor();
   // Choosing a branch dismisses the manager. A return to this chat keeps its search.
   await tap('Chat menu');
@@ -214,7 +230,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await waitForPage('Branches');
   assert.equal(await filter.inputValue(), 'At sunrise');
   assert.equal(await tree.getByRole('switch', { name: 'Endings only' }).getAttribute('aria-checked'), 'true');
-  await branches.getByRole('button', { name: /At sunrise/ }).tap();
+  await branches.locator('.treeRow', {hasText: 'At sunrise'}).getByRole('button', {name:/Jump to message/}).tap();
   await tree.waitFor({state:'hidden'});
   assert.equal(await draft.inputValue(), '');
   await counter.tap();
@@ -268,4 +284,68 @@ export async function checkBranches(p, core, shot, waitForPage) {
   }
   assert.deepEqual(thread().runs, runs);
   assert.deepEqual(core.state().modelStats, usage);
+  await inspectOtherChat(p, core, shot, waitForPage, id);
+}
+
+// The library lists conversations. Looking inside another conversation
+// is read-only until a message's Jump button is pressed.
+async function inspectOtherChat(p, core, shot, waitForPage, original) {
+  const {room} = core.thread(original).chat;
+  const {chat} = await core.action('importChat', {
+    room, title:'The missing passenger', messages:[
+      {role:'user',content:'Where did the passenger go?'},
+      {role:'assistant',content:'A torn ticket lies on the pier. The lighthouse is still lit.'},
+      {role:'user',content:'Follow the footprints to the lighthouse.'},
+      {role:'assistant',content:'The keeper opens the door. '+ 'Someone has pencilled a route through the islands on the chart. '.repeat(8)},
+    ],
+  });
+  const get = () => core.thread(chat);
+  const [,, prompt, ending] = get().turns;
+  await core.action('branch',{chat,turn:prompt.id});
+  const other = get().chat.leaf;
+  await core.action('edit',{chat,turn:other,text:'Ask the captain to check the ferry log.'});
+  await core.action('select',{chat,turn:ending.id});
+  await p.setViewportSize({width:390,height:844});
+  await p.reload();
+  const button = name => p.getByRole('button',{name,exact:true}).first();
+  const draft = p.locator('.composer textarea').first();
+  await draft.fill('Keep the map on my desk');
+  await button('Chat menu').tap();
+  await button('Chats & branches').tap();
+  await button('Open chat manager').tap();
+  await waitForPage('Chats');
+  const entry = p.locator('.chatLibrary .results button',{hasText:'The missing passenger'});
+  assert.equal(await entry.count(),1);
+  await shot('conversation-list');
+  await entry.tap();
+  await waitForPage('Branches');
+  const tree = p.locator('.window .branchBrowser');
+  await tree.getByText('The missing passenger',{exact:true}).waitFor();
+  const rows = tree.locator('.results .treeRow');
+  assert.equal(await rows.count(),5);
+  assert.equal(await tree.getByText(/A torn ticket/).count(),1);
+  await tree.getByText('2 branches').tap();
+  assert.equal(await rows.count(),2);
+  await tree.getByText('2 branches').tap();
+  assert.equal(await rows.count(),5);
+  await shot('conversation-fork');
+  const read = tree.getByRole('button',{name:'Read full message #4'});
+  await read.tap();
+  await tree.locator('.treeText .prose').getByText(/keeper opens the door/).waitFor();
+  await tree.getByRole('button',{name:'Collapse message #4'}).tap();
+  assert.equal(get().chat.leaf, ending.id);
+  assert.equal(await p.evaluate(room=>JSON.parse(localStorage.getItem('bloom-a.active'))[room],room),original);
+  assert.equal(await draft.inputValue(),'Keep the map on my desk');
+  await tree.getByRole('button',{name:'Jump to message #5'}).tap();
+  await p.locator('.stream').getByText(/Ask the captain/).waitFor();
+  assert.equal(get().chat.leaf,other);
+  await button('Branches · 2').tap();
+  const choices = p.locator('.branchChoice');
+  assert.equal(await choices.count(),2);
+  await shot('conversation-switch');
+  await choices.filter({hasText:'keeper opens'}).tap();
+  await p.locator('.stream').getByText(/keeper opens/).waitFor();
+  assert.equal(get().chat.leaf,ending.id);
+  await p.locator('.chat .tabs .tab').first().getByRole('button').first().tap();
+  await p.waitForFunction(()=>document.querySelector('.composer textarea')?.value==='Keep the map on my desk');
 }

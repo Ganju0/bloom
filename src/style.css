@@ -2074,8 +2074,8 @@ main[data-no-blur='true'] .chat:before {
 main[data-no-blur='true'] .chat:after {
   filter: none !important;
 }
-main:is([data-no-frost='true'], [data-panel-blurred='true'])
-  :is(article.card, .bubble .body, .comparison) {
+main[data-no-frost='true'] :is(article.card, .bubble .body, .comparison),
+main[data-panel-blurred='true'] .chat:not([data-reading]) :is(article.card, .bubble .body, .comparison) {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
 }

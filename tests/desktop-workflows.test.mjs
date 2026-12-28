@@ -105,7 +105,7 @@ test('individual window, taskbar, popup and composer settings inherit, snapshot 
   const theme = resolved();
   assert.deepEqual(surfaceStyle(theme, 'notes'), { color: '#221155', opacity: 87, blur: 9 });
   assert.deepEqual(surfaceStyle(theme, 'files'), { color: '#141416', opacity: 87, blur: 4 });
-  assert.deepEqual(surfaceStyle(theme, 'composer'), { color: '#123456', opacity: 82, blur: 42 });
+  assert.deepEqual(surfaceStyle(theme, 'composer'), { color: '#123456', opacity: 0, blur: 42 });
   assert.equal(surfaceStyle(theme, 'taskbar').color, '#101221');
   assert.equal(surfaceStyle(theme, 'popup').color, '#151524');
   assert.equal(theme.surfaces.html, undefined);
@@ -236,7 +236,7 @@ test('characters inspect, customize and reset individual desktop surfaces withou
   const surfaces = {
     windows: { material: 'matte' }, notes: { material: 'terminal', color: '#562a84' },
     dialogue: { material: 'paper', opacity: 93 }, composer: { color: '#0e1324' },
-    popup: { blur: 20 }, taskbar: { material: 'terminal' }, [key]: { color: '#113355' },
+    popup: { blur: 20, opacity: 10 }, taskbar: { material: 'terminal' }, [key]: { color: '#113355' },
   };
   const available = await read();
   const schema = requests[0].tools.find(t => t.function.name === 'desktop_update').function.parameters;
@@ -255,7 +255,7 @@ test('characters inspect, customize and reset individual desktop surfaces withou
   const before = saved();
   for (const invalid of [
     { material: 'unknown' }, { surfaces: [] }, { surfaces: { foo: null } },
-    { surfaces: { dialogue: { material: 'unknown' } } }, { surfaces: { notes: { opacity: 10 } } },
+    { surfaces: { dialogue: { material: 'unknown' } } }, { surfaces: { notes: { opacity: -1 } } },
     { surfaces: { popup: { color: '#123456', css: 'x' } } },
     { surfaces: { ['vault-' + foreign.id]: { color: '#eeeeee' } } },
   ]) {

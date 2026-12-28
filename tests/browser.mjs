@@ -2211,7 +2211,7 @@ async function checkDefault() {
     await stream.evaluate((el,top)=>{ el.scrollTop=top; },bottom.top);
     // Contrast sampling can scroll the chat away from its pinned position.
     // Let the scroll handler observe our restoration before the next resize.
-    await p.locator('.streamWrap .jumpBottom').waitFor({ state: 'hidden' });
+    await p.locator('.chat [aria-label="Scroll to bottom"]').waitFor({ state: 'hidden' });
     const bar = await p.locator('nav').boundingBox();
     assert.equal(bar.height, await p.locator('main').evaluate(el=>el.classList.contains('phone') ? 58 : 54));
     assert.equal(bar.width, width);
@@ -2338,7 +2338,7 @@ async function checkDefault() {
   await p.mouse.up();
   await p.waitForTimeout(300);
   await p.locator('.chat.full').waitFor();
-  assert.ok(Math.abs((await p.locator('.chat').boundingBox()).height - (844-58-(844-540)*.46))<1);
+  assert.ok(Math.abs((await p.locator('.chat').boundingBox()).height - (844-58))<1);
   // Tapping the grip toggles cleanly between full and peek.
   await p.locator('.grip').click();
   await p.locator('.chat.peek').waitFor();
@@ -3199,6 +3199,26 @@ try {
       await shot('bubble-contrast-'+width);
       await proseContrast('.bubble.user .body > .prose');
     }
+    await click('Chat menu');
+    await click('Appearance');
+    const slider = name => p.getByRole('slider',{name});
+    await click('Cards');
+    await slider(/Background blur/).fill('16');
+    const pane = p.locator('.chat[data-reading=cards]');
+    await pane.waitFor();
+    assert.equal(await pane.locator('article.card:not(.user)').first().evaluate(el=>getComputedStyle(el).backdropFilter),'none');
+    assert.match(await pane.evaluate(el=>getComputedStyle(el).backdropFilter),/blur\(16px\)/);
+    assert.equal(await slider(/Bubble blur/).count(),0);
+    await click('Bubbles');
+    await slider(/Bubble blur/).fill('15');
+    const bubbles = p.locator('.chat[data-reading=bubbles]');
+    await bubbles.waitFor();
+    assert.equal(await bubbles.evaluate(el=>getComputedStyle(el).backdropFilter),'none');
+    const frost = () => bubbles.locator('article.bubble .body').first().evaluate(el=>getComputedStyle(el).backdropFilter);
+    assert.equal(await frost(),'blur(15px)');
+    await slider(/Bubble blur/).fill('0');
+    assert.equal(await frost(),'none');
+    assert.equal(await slider(/Background blur/).count(),0);
   }
   else if (process.env.CHECK_CHAT_TRASH) await (await import('./chat-trash.mjs')).checkChatTrash(p,service.core,shot,waitForPage);
   else if (process.env.CHECK_MEMORY) await checkMemory(p, service.core, shot, waitForPage);

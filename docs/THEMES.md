@@ -8,7 +8,7 @@ Open **Recents → Themes** on a phone or **Apps → Themes** on a laptop. You c
 
 1. Check **This chat** or **Room default**. A fresh window selects the chat if its own theme is showing. Returning to an open window keeps your place.
 2. **Library** changes the desktop as soon as you choose a design. Search for a name like Spellbook or a family like Paper. Tap one of the four base styles for a simpler starting point. This clears design CSS and keeps individual surface overrides.
-3. **Customize** starts with the taskbar. Choose a part to adjust its material and color. Glass adds blur and opacity. Try Paper for Notes and Terminal for the taskbar. The design stays active on the rest of the desktop.
+3. **Customize** starts with the taskbar. Choose a part to adjust its material and color. Glass adds blur (0–42 px) and opacity (0–100%). At low opacity, bright artwork can reduce contrast. In native Chat, Appearance edits the pane in Cards and individual messages in Bubbles. Try Paper for Notes and Terminal for the taskbar. The design stays active on the rest of the desktop.
 4. **Saved** holds named desktops, history and the default for Bloom. A room or chat can override the default.
 
 | Action | Effect |

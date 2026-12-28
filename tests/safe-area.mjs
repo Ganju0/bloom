@@ -59,8 +59,7 @@ export async function checkSafeArea(p, shot) {
     assert.ok(Math.abs(grip.y-chat.y)<=1,'Header follows the top border');
     assert.ok(grip.height>=44,'Phone controls have full touch targets');
     if (sheet === 'full') {
-      const exposed = Math.min(180, Math.max(0, (edge-540)*.46));
-      assert.ok(Math.abs(chat.y-top-exposed)<1,'Wallpaper strip contracts when keyboard opens');
+      assert.ok(Math.abs(chat.y-top)<1,'Expanded Chat fills the usable height, including with the keyboard open');
       const input = await composer.boundingBox();
       assert.ok(input.y >= grip.y + grip.height && input.y + input.height <= bar.y);
     } else {

@@ -260,7 +260,7 @@ export function usePage<T>(items: T[], perPage = 24, first = 0) {
       />
     </div>
   );
-  return { rows: items.slice(start, start + perPage), controls, reset: () => go(null), page };
+  return { rows: items.slice(start, start + perPage), controls, reset: () => go(null), page, hold: () => go(page) };
 }
 
 export function FindList<T>({
@@ -270,6 +270,7 @@ export function FindList<T>({
   extract,
   row,
   continuous = false,
+  outline,
   position,
   onQuery,
   pageStatus,
@@ -281,6 +282,7 @@ export function FindList<T>({
   extract: (t: T, i: number) => string;
   row: (t: T, i: number) => ReactNode;
   continuous?: boolean;
+  outline?: React.Ref<() => void>;
   position?: React.RefObject<{query: string; scroll: number}>;
   onQuery?: (query: string) => void;
   pageStatus?: (visible: T[]) => ReactNode;
@@ -291,11 +293,20 @@ export function FindList<T>({
   const matches = items
     .map((item, i) => ({ item, i }))
     .filter(({ item, i }) => !query || extract(item, i).toLowerCase().includes(query.toLowerCase()));
-  const { rows, controls, reset, page } = usePage(
+  // Keep a couple of final messages with their preceding context. Freeze
+  // the page size while the reader opens and closes branches above them.
+  const [size] = useState(() => outline && items.length > 20
+    ? Math.ceil(items.length / Math.ceil(items.length / 20)) : 20);
+  const { rows, controls, reset, page, hold } = usePage(
     matches,
-    continuous ? Math.max(1, matches.length) : 20,
+    continuous ? Math.max(1, matches.length) : query ? 20 : size,
     query ? 0 : first,
   );
+  const expanding = useRef(false);
+  useImperativeHandle(outline, () => () => {
+    expanding.current = true;
+    hold();
+  });
   const results = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!position) return;
@@ -305,6 +316,10 @@ export function FindList<T>({
   }, [position]);
   const focusCurrent = useRef(false);
   useLayoutEffect(() => {
+    if (expanding.current) {
+      expanding.current = false;
+      return;
+    }
     if (first == null) return;
     const list = results.current!;
     if (query) return;
@@ -325,7 +340,7 @@ export function FindList<T>({
     const observer = new ResizeObserver(reveal);
     observer.observe(list);
     return () => observer.disconnect();
-  }, [first, page, query]);
+  }, [first, page, query, outline && items]);
   const back = current && !query && !rows.some(({ i }) => i === first);
   const showCurrent = () => {
     focusCurrent.current = true;

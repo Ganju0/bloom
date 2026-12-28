@@ -94,6 +94,23 @@ export async function checkAtmosphere(p, shot, core) {
   assert.notEqual(await style('.window[data-surface=notes]', '--base'), '#172735');
   await shot('surfaces-1280');
   await p.locator('nav.taskbar .pins button[aria-label="Themes"]').click();
+  await select('windows');
+  await panel.getByLabel('Opacity', {exact:true}).fill('31');
+  await panel.getByLabel('Blur', {exact:true}).fill('8');
+  await stored('windows', 'opacity', 31);
+  await stored('windows', 'blur', 8);
+  const notes = '.window[data-surface=notes]';
+  await p.waitForFunction(selector => {
+    const css = getComputedStyle(document.querySelector(selector));
+    return css.backdropFilter === 'blur(8px)' && css.backgroundColor.includes('0.31');
+  }, notes);
+  assert.match(await style(notes, 'background-color'), /0\.31/);
+  assert.equal(await style(notes, 'backdrop-filter'), 'blur(8px)');
+  await select('taskbar');
+  await panel.getByLabel('Opacity', {exact:true}).fill('0');
+  await stored('taskbar', 'opacity', 0);
+  await p.waitForFunction(() => getComputedStyle(document.querySelector('nav.taskbar')).getPropertyValue('--alpha').trim()==='0%');
+  assert.equal(await style('nav.taskbar','--alpha'), '0%');
   await scope.getByRole('button', { name: 'Reset desktop' }).click();
   await p.waitForFunction(() => !document.querySelector('.atmosphere'));
   assert.notEqual(await style(win, '--base'), '#172735');

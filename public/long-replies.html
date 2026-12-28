@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<meta name="theme-color" content="#1a0c19">
+<title>Bloom · Reading long replies</title>
+<link rel="stylesheet" href="/long-replies.css">
+<script defer src="/long-replies.js"></script>
+</head>
+<body data-mode="chat">
+<main>
+<section id="chat" aria-label="Sample chat">
+  <header>
+    <button class="back" data-do="return" aria-label="Back to chat" title="Back to chat"><i data-icon="ArrowLeft"></i></button>
+    <button class="profile" data-do="options" title="Reading options" aria-label="Sakura, reading options">
+      <span class="portrait"></span><span><b>Sakura <i data-icon="ChevronDown"></i></b><small id="context">Harbor archive</small></span>
+    </button>
+    <div class="paging">
+      <button data-do="previous" aria-label="Previous reply"><i data-icon="ChevronLeft"></i></button>
+      <button data-do="pick" id="counter" aria-label="Browse all replies">20 / 20</button>
+      <button data-do="next" aria-label="Next reply"><i data-icon="ChevronRight"></i></button>
+    </div>
+    <button id="latest" data-do="latest" hidden>Latest reply <i data-icon="ChevronDown"></i></button>
+  </header>
+  <div id="stream" class="scroller" tabindex="0" aria-label="Conversation">
+    <div class="column"><div id="past"></div><div id="latestPrompt"></div><div id="answer"></div></div>
+  </div>
+  <div id="preview" hidden><button data-do="revert"><i data-icon="RotateCcw"></i>Back to #20</button><button class="strong" data-do="use">Use this reply</button></div>
+  <div id="compose"><div>
+    <button data-do="prompt" aria-label="View original question" title="View original question"><i data-icon="MessageCircle"></i></button>
+    <textarea rows="1" placeholder="Write a sample draft…" aria-label="Sample draft"></textarea>
+    <button data-do="copy" aria-label="Copy draft" title="Copy draft"><i data-icon="Copy"></i></button>
+  </div></div>
+</section>
+<section id="compare" hidden aria-label="Compare replies">
+  <header>
+    <button data-do="return" aria-label="Back to chat"><i data-icon="ArrowLeft"></i></button>
+    <b>Compare replies</b><button data-do="prompt">Prompt <i data-icon="MessageCircle"></i></button>
+  </header>
+  <div id="pair">
+    <button data-do="a" aria-pressed="true">A · #20</button>
+    <button data-do="b" aria-pressed="false">B · #7</button>
+  </div>
+  <div id="readers">
+    <section id="pane-a"><div class="legend"></div><div class="scroller" aria-label="A, original answer" tabindex="0"></div></section>
+    <section id="pane-b"><div class="legend"></div><div class="scroller" aria-label="B, alternate answer" tabindex="0"></div></section>
+  </div>
+  <footer>
+    <button data-do="previous" aria-label="Previous candidate"><i data-icon="ChevronLeft"></i></button>
+    <button data-do="pick" id="against">Change B</button>
+    <button data-do="next" aria-label="Next candidate"><i data-icon="ChevronRight"></i></button>
+    <button class="strong" data-do="use" id="choose">Use B</button>
+  </footer>
+</section>
+<nav aria-label="Prototype views">
+  <button data-do="chat" aria-pressed="true"><i data-icon="MessageCircle"></i>Chat</button>
+  <button data-do="read"><i data-icon="BookOpen"></i>Read</button>
+  <button data-do="compare"><i data-icon="Columns2"></i>Compare</button>
+  <button data-do="scene"><i data-icon="Moon"></i>Scene</button>
+  <button data-do="study"><i data-icon="ChartNoAxesColumn"></i>Study</button>
+  <span>Reading prototype · Local sample</span>
+  <button data-do="options"><i data-icon="SlidersHorizontal"></i>Appearance</button>
+</nav>
+</main>
+<dialog id="popup" aria-labelledby="popupTitle">
+  <header><h2 id="popupTitle"></h2><button data-do="close" aria-label="Close"><i data-icon="X"></i></button></header>
+  <div id="popupBody"></div>
+</dialog>
+<div id="notice" role="status"></div>
+<template id="findings">
+  <p>This sample has twenty turns and twenty versions of one long answer. Your choices stay in this tab. The study controls take the place of Bloom’s taskbar.</p>
+  <h3>Try the same passage twice</h3>
+  <p>Leave a draft, scroll to a paragraph and tap the reply number. Find 17. Preview it and go back. In Compare, A is the answer in Chat. B is a candidate. On a phone, swipe sideways or tap A and B. A laptop shows both columns. Only “Use” changes the sample conversation.</p>
+  <p>Read gives the answer the full screen. Scene leaves space for the room. Tap Sakura for clear glass, text size and the beginning of the chat.</p>
+  <h3>What fit on a 360 × 644 phone</h3>
+  <p>Bloom A gave the transcript 541 px of height at 14 px type. Bloom B initially gave it 332 px at 16.38 px. The revised native Cards view gets 428 px at the same type size. With one tab on a 390 × 844 phone, it grew from 440 to 628 px. Extra tabs still need a row.</p>
+  <p>At 1366 × 800 the same 452 px desktop window gained 73 px of reading width by moving the avatar above the text and removing the second surface.</p>
+  <h3>Why use an index</h3>
+  <p>The old Compare list was 45,243 px long in a 271 px viewport. That’s 167 screens for this set of answers. A compact list lets you choose where to start. A short excerpt alone can’t explain how two long replies differ.</p>
+  <h3>Reference designs</h3>
+  <p>Bloom A put reply controls at the top and used horizontal pages. Open WebUI groups retries by model and offers tabs or horizontal paging. This prototype keeps one vertical reading area per visible answer and remembers your place for each.</p>
+  <p>Measurements use synthetic messages in Chromium. Open WebUI was reviewed in source. Read, Scene and this version of Compare are experiments.</p>
+</template>
+<noscript>Open the Long replies document in Project Plan for the comparison without scripts.</noscript>
+</body></html>

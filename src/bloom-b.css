@@ -96,7 +96,6 @@ main.bloomB[data-glass] .chat{
   backdrop-filter:blur(var(--blur)) saturate(1.14);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.14);
   container:conversation / inline-size;gap:0;
 }
-main.bloomB[data-glass] .chat:is(.card,.bubble){isolation:isolate}
 main.bloomB[data-glass] .chat:before,main.bloomB[data-glass] .chat:after{content:none}
 main.bloomB .chat>.bChatHead{
   display:flex;flex:none;align-items:center;height:auto;min-height:52px;padding:6px var(--b-rail) 4px;gap:6px;
@@ -248,7 +247,7 @@ main.bloomB.phone .chat.peek .bChatHead .bWho strong{font-size:calc(15px * var(-
 main.bloomB.phone .chat .bChatHead .bWho{gap:6px}
 main.bloomB.phone .chat:not(.peek)>.bChatHead{padding:4px var(--b-rail) 1px;gap:4px}
 main.bloomB.phone .chat>.bChatHead .bMode{height:40px}
-main.bloomB.phone .chat.full:not([data-app-active])[data-layout=chat]:not(.moving){
+main.bloomB.phone .chat.full:not([data-app-active])[data-layout=chat]:not([data-reading]):not(.moving){
  height:calc(100% - clamp(0px, (var(--usable-height) - 540px)*.46, 180px));
 }
 main.bloomB.phone .chat.full[data-app-active],main.bloomB.phone .chat.full[data-layout=studio]{border:0;border-radius:0}
@@ -361,3 +360,54 @@ main.bloomB.desktop .chat:not(.compact)>.bChatHead>i{align-self:stretch;cursor:g
 main.bloomB.desktop .chat:not(.compact)>.bChatHead>i:active{cursor:grabbing}
 main.bloomB.desktop[data-dock=left] .roomStage:has(~ .panes){left:var(--b-offset);right:0}
 main.bloomB.desktop:is([data-compact-chat],[data-dock=float]) .roomStage:has(~ .panes){left:0;right:0}
+
+/* Plain Glass, normal Chat only. A backdrop filter (even blur(0)) on the
+   whole pane prevents the message filters from sampling the wallpaper. */
+main.bloomB.phone .chat.full[data-reading]:not(.moving){
+  height:100%;border:0;border-radius:0
+}
+main.bloomB .chat[data-reading] .bWho .chatTitle{
+  display:flex;flex-direction:column;min-width:0;text-align:left;gap:1px
+}
+main.bloomB .chat[data-reading] .chatTitle small{
+  color:var(--b-muted);font-size:var(--b-small);line-height:1.26;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+main.bloomB .chat[data-reading]:not(.peek){
+  --b-head-end:52px;
+  --b-skin:color-mix(in srgb,var(--b-solid) calc(var(--reading-opacity) * 100%),transparent);
+}
+main.bloomB .chat[data-reading]:has(>.tabs){--b-head-end:96px}
+main.bloomB .chat[data-reading=bubbles]:not(.peek){
+  --b-skin:transparent;isolation:auto;
+  -webkit-backdrop-filter:none;backdrop-filter:none
+}
+main.bloomB .chat[data-reading=cards] .stream article.card{
+  -webkit-backdrop-filter:none;backdrop-filter:none;box-shadow:none;
+  border:0;border-radius:0;background:none;padding:0
+}
+main.bloomB .chat[data-reading=cards] .stream article.user.card{
+  background:color-mix(in srgb,var(--b-accent) 12%,var(--b-deep) 66%);
+  border-radius:16px 16px 4px;padding:8px 12px 10px
+}
+main.bloomB .chat[data-reading=cards] article .cardHead .identity{
+  flex-direction:row;flex:1 1 auto;min-width:0;min-height:32px;gap:7px;
+  justify-content:flex-start;align-items:center;padding:0;text-align:left;color:var(--b-text)
+}
+main.bloomB .chat[data-reading=cards] article .identity :is(img,b){
+  flex:none;width:24px;height:24px;margin:0;font-size:13px
+}
+main.bloomB .chat[data-reading=cards] article .identity .idText{
+  display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;
+  white-space:nowrap;font-size:calc(14px * var(--ui))
+}
+main.bloomB .chat[data-reading=cards] .stream article:not(.user) .body>.prose,
+main.bloomB .chat[data-reading=bubbles] .stream article .body>.prose{
+  text-shadow:0 1px 3px #080511d9,0 0 7px #08051166
+}
+main.bloomB .chat[data-reading] .bChatHead .jumpLatest{
+  justify-content:center;background:var(--b-wash);color:var(--b-accent);font-size:19px
+}
+@container conversation (max-width:390px) {
+  main.bloomB .bChatHead:has(.jumpLatest):has(.bBranches,.restoreB) .bMode span{display:none}
+}

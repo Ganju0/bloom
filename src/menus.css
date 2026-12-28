@@ -288,13 +288,9 @@ main .top .pop:has(.pages) {
   outline-offset: -2px;
 }
 .phone .picker .tools :is(input, select, button),
-.phone .alternates[data-multiple] button,
-.phone .treeRow > button:not(.settingRow) {
+.phone .alternates[data-multiple] button {
   min-height: 44px;
   min-width: 44px;
-}
-.phone .treeRow .twig {
-  width: 44px;
 }
 .settingRow .alternative {
   width: 100%;
@@ -734,25 +730,6 @@ main[data-reduced='true'] * {
   color: var(--accent);
   font-variant-numeric: tabular-nums;
   font-size: 13px;
-}
-.treeRow {
-  display: flex;
-  align-items: center;
-  border-left: 2px solid var(--line);
-  border-bottom: 1px solid var(--line);
-}
-.treeRow[data-path='true'] {
-  border-left-color: var(--accent);
-}
-.treeRow .twig {
-  width: 32px;
-  text-align: center;
-  flex-shrink: 0;
-  color: var(--muted);
-}
-.treeRow .settingRow {
-  flex: 1;
-  min-width: 0;
 }
 .results,
 .library > .gallery {
@@ -1361,11 +1338,6 @@ main.desktop[data-glass='room'] .panes .chat:after {
 .interior button.branchStar[aria-checked='true'] {
   color: var(--accent);
 }
-.interior .treeRow > button:not(.settingRow) {
-  background: transparent;
-  padding: 4px;
-  border-color: transparent;
-}
 .interior .branchFilters button.settingRow {
   flex: 1;
   padding: 4px;
@@ -1374,13 +1346,6 @@ main.desktop[data-glass='room'] .panes .chat:after {
 }
 .branchFilters {
   gap: 4px;
-}
-.interior .treeRow button.settingRow {
-  padding-inline: 4px;
-}
-.treeRow .settingRow strong {
-  display: block;
-  color: var(--accent);
 }
 .chatExports small {
   min-width: 0;
@@ -2334,10 +2299,6 @@ label.groupCheckRow > span {
 .interior .branchBrowser {
   width: min(100%, 920px);
   margin-inline: auto;
-}
-.desktop .interior .treeRow > button:not(.settingRow) {
-  min-width: 34px;
-  min-height: 34px;
 }
 .accessPanel, .chatDefaults {
   width: min(100%, 980px);
