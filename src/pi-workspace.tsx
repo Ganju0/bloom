@@ -36,6 +36,8 @@ export function SessionSearch({ sessions, current, select }: {
       <button key={s.id} type="button" className="piSearchResult" aria-current={s.id === current} onClick={() => select(s.id)}>
         <span className="stack compact">
           <strong>{s.title}</strong>
+          {s.latestJob?.status === 'running' && <small>Running</small>}
+          {s.latestJob?.status === 'queued' && <small>Waiting for model</small>}
           {snippet && snippet !== s.title && <small>{snippet}</small>}
         </span>
         {s.id === current && <Icon name="Check" />}

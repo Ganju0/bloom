@@ -1,4 +1,4 @@
-import { useReadings, vramLabel } from './system-readings';
+import { gpuDetails, useReadings, vramLabel } from './system-readings';
 import { CardComparison } from './character-edit';
 import { GroupCreator } from './group';
 import { TranscriptImport } from './transcript-import';
@@ -9,8 +9,8 @@ import { builtInFonts, type CustomFont } from './fonts';
 import { textSizeMin, textSizeMax, type useChatTextSize } from './chat-theme';
 import { ScopeBar, type ScopeInfo } from './theme';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
-import { ModelDetail } from './model-detail';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { ModelDetail, swapModelStatus } from './model-detail';
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { modelProvider, providers, providerName } from '../server/providers.mjs';
 import {
   art,
@@ -30,6 +30,7 @@ import {
   type Thread,
   type Tuning,
   type Job,
+  type LlamaSwapSummary,
   type profile,
 } from './api';
 import { Pages, FindList, Switch, usePage, trackFill } from './menus';
@@ -97,9 +98,17 @@ export function Characters({
   );
   const { rows, controls, reset, page } = usePage(matches);
   const room = rooms.find((r) => r.id === edit);
+  const gallery = useRef<HTMLDivElement>(null);
+  const lastPosition = useRef(0);
+  useLayoutEffect(() => {
+    if (gallery.current) {
+      gallery.current.scrollTop = lastPosition.current;
+      lastPosition.current = 0;
+    }
+  }, [edit, showTrash, creatingGroup]);
   const filter = (
-    <input type="search" placeholder="Search characters or tags" aria-label="Search characters or tags"
-      value={query} onChange={e=>{reset();setQuery(e.target.value);}} />
+    <input type="search" placeholder="Name or tag" aria-label="Search characters or tags"
+      value={query} onChange={e=>{reset();lastPosition.current = 0; setQuery(e.target.value);}} />
   );
   const historyRoom = hasDraft === undefined ? undefined : room?.id;
   useEffect(() => {
@@ -219,7 +228,10 @@ export function Characters({
     <Pages labels={['Characters', 'Personas']}>
       <div className="library characterLibrary">
         <div className="row libraryBar" role="group" aria-label="Character actions">
-          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')}>New character</Btn>
+          {filter}
+          <Btn label="New character" icon="Plus" cls="primary" run={() => setEdit('new')}>
+            <span>New<span className="characterWord"> character</span></span>
+          </Btn>
           <Btn label="Import" hint="Import JSON, PNG or CHARX" icon="Upload" run={() => importPicker.current?.click()}>
             <span>Import</span>
           </Btn>
@@ -234,10 +246,7 @@ export function Characters({
               e.target.value = '';
             }}
           />
-          <i />
-          <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)}>Trash</Btn>
         </div>
-        {filter}
         <div className="row libraryActions">
           <button
             aria-pressed={!onlyStars}
@@ -246,7 +255,7 @@ export function Characters({
               reset();
             }}
           >
-            All · {rooms.length}
+            All<span className="roomTotal"> · {rooms.length}</span>
           </button>
           <button
             aria-pressed={onlyStars}
@@ -258,7 +267,8 @@ export function Characters({
             Favorites
           </button>
           <i />
-          <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)}>New group</Btn>
+          <Btn icon="Users" label="New group" run={() => setCreatingGroup(true)}><span>New group</span></Btn>
+          <Btn icon="Trash2" label={'Trash · ' + trash.length} run={() => viewTrash(true)} />
           <Btn
             icon={list ? 'Grid2X2' : 'Menu'}
             label={list ? 'Grid view' : 'List view'}
@@ -266,7 +276,7 @@ export function Characters({
           />
         </div>
         {controls}
-        <div className={'gallery' + (list ? ' list' : '')} key={page}>
+        <div ref={gallery} className={'gallery' + (list ? ' list' : '')} key={page}>
           {!matches.length && <div className="libraryEmpty">
             <Icon name={query?'Search':'Users'} size={28}/>
             <strong>{query ? 'No matches' : 'No favorites yet'}</strong>
@@ -309,9 +319,12 @@ export function Characters({
                 cls="edit-character"
                 icon="Pencil"
                 label={'Edit ' + r.card.name}
-                run={() => setEdit(r.id)}
+                run={() => {
+                  lastPosition.current = gallery.current?.scrollTop ?? 0;
+                  setEdit(r.id);
+                }}
                 size={15}
-              />
+              >Edit</Btn>
             </div>
           ))}
         </div>
@@ -544,11 +557,6 @@ export function Models({
           <ModelList
             position={position}
             useModel={pick}
-            addConnection={() => {
-              setEditing(null);
-              setNewProvider('auto');
-              add(true);
-            }}
             stars={stars}
             connections={connections}
             customModels={customModels}
@@ -656,14 +664,13 @@ export function Models({
           </div>
         ))}
       </div>
-      <ModelHistory items={stats} />{' '}
+      <ModelHistory items={stats} />
     </Pages>
   );
 }
 export function ModelList({
   position,
   useModel,
-  addConnection,
   connections,
   customModels = [],
   model,
@@ -675,7 +682,6 @@ export function ModelList({
 }: {
   position?: React.RefObject<ModelPosition>;
   useModel?: (ref: string) => void;
-  addConnection?: () => void;
   connections: Connection[];
   customModels?: CustomModel[];
   model: string;
@@ -747,31 +753,28 @@ export function ModelList({
       if (next < 0) e.currentTarget.querySelector<HTMLInputElement>('input[type="search"]')?.focus();
       else rows[next].focus();
     }}>
-      {chips.length > 1 && (
-        <div className="modelFilterChips" role="group" aria-label="Filter models">
-          {chips.map(([key, label]) => (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={activeFilter === key}
-              onClick={() => {
-                if (position) position.current.filter = key;
-                setFilter(key);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
       <FindList
         continuous
         position={position}
         items={models}
         search="Search models"
-        pageStatus={addConnection ? () => (
-          <Btn label="Add API" icon="Plus" run={addConnection}>Add API</Btn>
-        ) : undefined}
+        filters={chips.length > 1 && (
+          <div className="modelFilterChips" role="group" aria-label="Filter models">
+            {chips.map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={activeFilter === key}
+                onClick={() => {
+                  if (position) position.current.filter = key;
+                  setFilter(key);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
         extract={(m) =>
           m.name + ' ' + m.baseModel + ' ' + m.server + ' ' + providerName(m.provider, 'Custom')
         }
@@ -781,6 +784,13 @@ export function ModelList({
           const engine = providerName(m.provider, 'Custom');
           const isSwap = m.router === 'llama-swap';
           const swapState = swapStates?.[m.baseRef]?.state;
+          // Keep short IDs and user-named presets intact. Separate only literal filename
+          // suffixes, so a long family name cannot hide Q4 vs Q8 behind an ellipsis.
+          const file = useModel && !m.custom && m.name.length > 23
+            ? m.name.match(/^(.+?)[_-](I?Q[0-9][A-Z0-9_]*|EXL[0-9]+|BF16|FP?(?:16|32)|U?INT[0-9]+)(?:\.gguf)?$/i)
+            : null;
+          const status = isSwap ? swapModelStatus(swapState) : '';
+          const selected = model === m.id;
           const warm = swapState === 'ready' || swapState === 'starting';
           return (
             <div className="modelEntry" key={m.id}>
@@ -795,26 +805,41 @@ export function ModelList({
                   (swapState === 'ready' ? ' · Warm in VRAM' : '')
                 }
                 onClick={() => pick(m.id)}
-                aria-pressed={model === m.id}
+                aria-pressed={selected}
+                aria-label={useModel ? 'Details for ' + name + (status ? ' · ' + status : '') : undefined}
               >
-                <span className="modelNameWrap">
-                  {warm && (
-                    <span
-                      className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')}
-                      aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
-                    />
-                  )}
-                  <span className="modelNameText">{m.shared ? name : m.name}</span>
-                  {m.custom && <em className="modelCustomTag">Custom</em>}
-                  {multiServer && !m.shared && (
-                    <small className="modelServerTag">{m.server}</small>
-                  )}
-                </span>
-                {model === m.id && <Icon name="Check" size={13} />}
-                {useModel && <Icon name="ChevronRight" size={13} />}
+                {useModel ? (
+                  <span className="catalogueName">
+                    <span className="modelNameText">{file?.[1] ?? m.name}</span>
+                    {(file || status || multiServer || m.custom) && (
+                      <small className="modelFacts">
+                        {file && <b>{file[2]}</b>}
+                        {status && <span>{warm && <span className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')} />}{status}</span>}
+                        {m.custom && <em className="modelCustomTag">Custom</em>}
+                        {multiServer && <span className="modelServerTag">{m.server}</span>}
+                      </small>
+                    )}
+                  </span>
+                ) : (
+                  <span className="modelNameWrap">
+                    {warm && (
+                      <span
+                        className={'modelWarmDot' + (swapState === 'starting' ? ' starting' : '')}
+                        aria-label={swapState === 'ready' ? 'Loaded in VRAM' : 'Loading'}
+                      />
+                    )}
+                    <span className="modelNameText">{m.shared ? name : m.name}</span>
+                    {m.custom && <em className="modelCustomTag">Custom</em>}
+                    {multiServer && !m.shared && (
+                      <small className="modelServerTag">{m.server}</small>
+                    )}
+                  </span>
+                )}
+                {useModel ? <Icon name="ChevronRight" size={13} /> : selected && <Icon name="Check" size={16} />}
               </button>
               <div className="modelRowActions">
-                {useModel && model !== m.id && (
+                {useModel && selected && <span className="pickedModel"><Icon name="Check" size={13} />Selected</span>}
+                {useModel && !selected && (
                   <button type="button" className="quickUse" aria-label={'Use ' + name} onClick={() => useModel(m.id)}>
                     Use
                   </button>
@@ -830,17 +855,20 @@ export function ModelList({
                   <Star favorite={favorite} />
                 </button>
                 {isSwap && onSwapLoad && onSwapUnload && (
-                  <Btn
-                    cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
-                    size={13}
-                    icon={warm ? 'Square' : 'Play'}
-                    label={(warm ? 'Stop ' : 'Start ') + m.baseModel}
-                    run={() =>
+                  <button
+                    type="button"
+                    className={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
+                    aria-label={(warm ? 'Stop ' : 'Start ') + m.baseModel}
+                    title={warm ? 'Unload ' + m.baseModel : 'Start and use ' + m.name}
+                    onClick={() =>
                       warm
                         ? onSwapUnload(m.connectionId, m.baseModel)
                         : onSwapLoad(m.connectionId, m.baseModel, m.id)
                     }
-                  />
+                  >
+                    {useModel ? (warm ? 'Stop' : selected ? 'Start' : 'Start & use') :
+                      <Icon name={warm ? 'Square' : 'Play'} size={13} />}
+                  </button>
                 )}
               </div>
             </div>
@@ -1093,53 +1121,71 @@ export function Appearance({
     </Pages>
   );
 }
-export function Monitor({ jobs }: { jobs: Data['jobs'] }) {
+export function Monitor({ jobs, routers, openRuntime, openModels }: {
+  jobs: Data['jobs'];
+  routers: LlamaSwapSummary['connections'];
+  openRuntime?: (connection: string) => void;
+  openModels?: () => void;
+}) {
   const { info, failed } = useReadings();
-  if (!info) return <p role="status">{failed ? 'System readings unavailable. Retrying…' : 'Reading system information…'}</p>;
-  const usedMemory = info.total - info.free;
-  const memory = (usedMemory / 2 ** 30).toFixed(1) + ' / ' + (info.total / 2 ** 30).toFixed(1) + ' GB';
+  const usedMemory = info && info.total - info.free;
+  const memory = info && usedMemory !== undefined && info.total > 0
+    ? (usedMemory / 2 ** 30).toFixed(1) + ' / ' + (info.total / 2 ** 30).toFixed(1) + ' GB' : '';
   return (
     <div className="stack systemReadings">
-      {failed && <small role="status">Showing the last available readings. Retrying…</small>}
-      <section className="stack compact">
-        <strong>{info.cpu}</strong>
-        <div className="row">Memory<i/>{memory}</div>
-        <progress aria-label="Memory" aria-valuetext={memory} max={info.total} value={usedMemory} />
-      </section>
-      {info.gpu.length ? (
-        info.gpu.map((gpu, i) => {
-          const [name, used, total, temp, busy] = gpu;
+      {!info ? <small role="status">{failed ? 'System readings unavailable. Retrying…' : 'Reading system information…'}</small> :
+        failed && <small role="status">Showing the last available readings. Retrying…</small>}
+      {info && <div className="systemHardware">
+        {info.gpu.map((gpu, i) => {
+          const [name, used, total] = gpu;
           const label = vramLabel(gpu);
-          const details = [
-            busy?.trim() && Number.isFinite(Number(busy)) && busy + '% utilization',
-            temp?.trim() && Number.isFinite(Number(temp)) && temp + '°C',
-          ].filter(Boolean).join(' · ');
+          const details = gpuDetails(gpu);
           return (
-            <section key={i} className="stack compact">
+            <section key={i}>
               <strong>{name}</strong>
               {label ? <>
-                <div className="row">VRAM<i/>{label}</div>
+                <div className="readingValue">VRAM<span>{label}</span></div>
                 <progress aria-label={name + ' VRAM'} aria-valuetext={label} max={total} value={used} />
               </> : <small>VRAM unavailable</small>}
               {details && <small>{details}</small>}
             </section>
           );
-        })
-      ) : (
-        <small>GPU readings unavailable</small>
-      )}
-      <strong>Recent generations</strong>
-      {jobs.length ? (
-        jobs.map((job) => (
-          <div className="line" key={job.id}>
-            {job.model}
-            <i />
-            {job.status}
+        })}
+        <section>
+          <strong>{info.cpu}</strong>
+          {memory ? <>
+            <div className="readingValue">RAM<span>{memory}</span></div>
+            <progress aria-label="Memory" aria-valuetext={memory} max={info.total} value={usedMemory} />
+          </> : <small>Memory unavailable</small>}
+          {!info.gpu.length && <small>GPU readings unavailable</small>}
+        </section>
+      </div>}
+      {openRuntime && routers.length ? routers.map(router => {
+        const active = router.models.filter(m => ['ready', 'starting', 'stopping'].includes(m.state));
+        return <section key={router.id}>
+          <div className="runtimeHeading">
+            <strong>{router.name}</strong>
+            <button className="quiet" aria-label={'Open llama-swap · ' + router.name} onClick={() => openRuntime(router.id)}>
+              Open llama-swap <Icon name="ChevronRight" size={14}/>
+            </button>
           </div>
-        ))
-      ) : (
-        <small>No requests yet</small>
-      )}
+          {!router.connected ? <small>Offline</small> : !active.length ? <small>No models loaded</small> :
+            active.map(m => <div className="systemItem" key={m.id}>
+              <span>{m.id}</span><small>{m.state === 'ready' ? 'Loaded' : m.state === 'starting' ? 'Loading' : 'Unloading'}</small>
+            </div>)}
+        </section>;
+      }) : (openRuntime || openModels) && <button className="quiet" onClick={() => openRuntime ? openRuntime('') : openModels?.()}>
+        {openRuntime ? 'Open llama-swap' : 'Open Models'} <Icon name="ChevronRight" size={14}/>
+      </button>}
+      <section>
+        <strong>Recent generations</strong>
+        {jobs.length ? jobs.map(job => (
+          <div className="systemItem" key={job.id}>
+            <span>{job.model}</span>
+            <small>{job.status}</small>
+          </div>
+        )) : <small>No requests yet</small>}
+      </section>
     </div>
   );
 }
@@ -1415,14 +1461,15 @@ export function History(props: HistoryProps) {
   };
   return <HistoryPages key={viewing.chat.id} {...props}
     thread={viewing} act={current ? props.act : props.inspectAct}
-    current={current} initial={inspection ? 1 : 0} position={position}
+    current={current} openId={props.thread.chat.id} initial={inspection ? 1 : 0} position={position}
     loading={loading} failure={failure} visit={visit} />;
 }
 
 function HistoryPages({
   character, chats, trash, thread, choose, openSplit, act, close, jobs, profileFor,
-  initial, current, position, visit, loading, failure,
+  initial, current, openId, position, visit, loading, failure,
 }: HistoryProps & {
+  openId: string;
   initial: number;
   current: boolean;
   position: React.RefObject<{ query: string; scroll: number }>;
@@ -1512,10 +1559,9 @@ function HistoryPages({
             >
               <Icon name="MessageCircle" />
               <span>
-                {chat.title}
-                <small>{new Date(chat.updated).toLocaleString()}</small>
+                <strong>{chat.title}</strong>
+                <small>{chat.id === openId ? 'Current · ' : ''}{new Date(chat.updated).toLocaleString(undefined, {dateStyle:'medium',timeStyle:'short'})}</small>
               </span>
-              <i />
               {loading === chat.id ? 'Loading…' : <Icon name="ChevronRight" />}
             </button>
           )}

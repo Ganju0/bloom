@@ -86,6 +86,7 @@ main.bloomB .interior :where(.apiForm, .chatDefaults, .fileApp, .characterLibrar
   .installedAppsSection, .settingsSearch, .accessPanel, .personaList, .bookLibrary) button:has(> svg:only-child) {
   min-width: var(--app-target);
 }
+main.bloomB .interior .libraryEmpty button { min-height: var(--app-target); }
 main.bloomB .interior .libraryEmpty {
   grid-column: 1/-1;
   display: flex;
@@ -129,6 +130,7 @@ main.bloomB .interior .pages > .pageNames button[aria-pressed] {
   color: var(--muted);
   box-shadow: none;
 }
+main.bloomB.phone .interior .pages:not(.ovisPages) > .pageNames button[aria-pressed] { min-width: 44px; }
 main.bloomB .interior .pages > .pageNames button[aria-pressed]:hover {
   color: var(--text);
   background: var(--soft);
@@ -147,6 +149,7 @@ main.bloomB .interior .pages > .pageNames button[aria-pressed=true] {
   main.bloomB.phone .interior .ovisPages .ovisTopActions button { min-height: 44px; padding-inline: 0; }
 }
 main.bloomB .interior .cardEditor { container: card / inline-size; }
+main.bloomB.phone .interior .cardEditor > .row button { min-width: 44px; }
 @container card (max-width: 425px) {
   main.bloomB .interior .cardEditor .pageNames {
     padding-inline: 0;
@@ -155,7 +158,7 @@ main.bloomB .interior .cardEditor { container: card / inline-size; }
   main.bloomB .interior .cardEditor .pageNames button[aria-pressed] {
     flex: 1 0 auto;
     font-size: var(--app-detail);
-    padding-inline: 2px;
+    padding-inline: max(3px, .32em);
   }
 }
 main.bloomB .window[data-surface=rooms] .characterLibrary,
@@ -189,18 +192,28 @@ main.bloomB .characterLibrary .gallery:not(.list) {
   gap: 12px;
 }
 main.bloomB .characterLibrary .gallery:not(.list) .cover {
-  border-radius: 16px;
+  flex-direction: column;
+  gap: 0;
   overflow: hidden;
-  background: linear-gradient(145deg, var(--tint), var(--field));
+  background: transparent;
   max-height: none;
   min-height: 0;
 }
+main.bloomB .characterLibrary .gallery:not(.list) .cover :is(img, .monogram) {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(145deg, var(--tint), var(--field));
+}
 main.bloomB .characterLibrary .cover .monogram { font-family: var(--app-title); color: var(--accent); }
 main.bloomB .characterLibrary .gallery:not(.list) .cover span {
-  color: white;
-  background: linear-gradient(transparent, color-mix(in srgb, var(--b-deep) 62%, transparent) 40%, var(--b-panel));
+  position: static;
+  color: var(--text);
+  background: transparent;
   text-align: left;
-  padding: 32px 12px 12px;
+  padding: 9px 10px 3px;
   font: 600 calc(17px * var(--ui, 1))/1.3 var(--app-title);
 }
 main.bloomB .characterLibrary .gallery .portrait button:is(.star, .edit-character) {
@@ -213,10 +226,18 @@ main.bloomB .characterLibrary .gallery .portrait button:is(.star, .edit-characte
 }
 main.bloomB .characterLibrary .gallery:not(.list) .portrait button:is(.star, .edit-character) {
   position: static;
-  width: 50%;
+  flex: 1 0 var(--app-target);
   border-radius: 0;
   backdrop-filter: none;
 }
+main.bloomB .characterLibrary .gallery .portrait button.edit-character {
+  width: auto;
+  gap: 5px;
+  padding-inline: 7px;
+  font-size: var(--app-label);
+  border-radius: var(--b-radius);
+}
+main.bloomB .characterLibrary .gallery:not(.list) .portrait button.star { flex: none; }
 main.bloomB .characterLibrary .gallery .portrait button.star[aria-pressed=true] svg { color: var(--accent); }
 main.bloomB .characterLibrary .gallery:not(.list) .portrait {
   flex-flow: row wrap;
@@ -231,7 +252,7 @@ main.bloomB .characterLibrary .gallery:not(.list) .portrait.chosen {
 main.bloomB .characterLibrary .gallery:not(.list) .portrait .cover {
   border-radius: var(--b-radius-lg) var(--b-radius-lg) 0 0;
   flex: 0 0 100%;
-  aspect-ratio: 1;
+  aspect-ratio: auto;
   outline-offset: -3px;
 }
 main.bloomB .characterLibrary .gallery:not(.list) .portrait.chosen .cover:not(:focus-visible) { outline: none; }
@@ -298,9 +319,15 @@ main.bloomB .interior .fileApp .results .settingRow { padding: 12px 4px; }
 main.bloomB .interior .fileApp .results small { margin-top: 4px; }
 main.bloomB .fileApp .fileLocation { margin-block: 0; }
 main.bloomB .fileApp .fileLocation summary {
+  font-size: var(--app-detail);
   margin: 0;
-  padding: 0 4px;
-  line-height: var(--app-target);
+  padding: 6px 4px;
+  display: list-item;
+  min-height: var(--app-target);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+  align-content: center;
   background: transparent;
   border: 0;
   color: var(--muted);
@@ -309,6 +336,8 @@ main.bloomB .fileApp .fileLocation[open] summary { color: var(--accent); }
 main.bloomB .fileApp .fileLocation :is(code, p) { display: block; margin-inline: 4px; }
 main.bloomB .interior .notebook { gap: 4px; max-width: 76ch; }
 main.bloomB .notebook .notePicker {
+  flex: 0 1 auto;
+  min-width: 0;
   position: relative;
   display: flex;
   align-items: center;
@@ -319,6 +348,13 @@ main.bloomB .notebook .notePicker {
   font-size: var(--app-label);
   border-radius: 10px;
 }
+main.bloomB .notebook .notebookHead { flex-wrap: nowrap; }
+main.bloomB .notebook .notebookHead button { flex: none; }
+main.bloomB .notebook .notebookHead .primary { margin-inline-start: auto; }
+main.bloomB .notebook .notePicker span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+main.bloomB .notebook .notePicker svg { flex: none; }
+main.bloomB .notebook .noteConflict { padding-block: 4px; border-top: 1px solid var(--line); }
+main.bloomB .notebook .noteConflict small { flex: 1 1 90px; }
 main.bloomB .notebook .notePicker:hover { background: var(--soft); }
 main.bloomB .notebook .notePicker:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 main.bloomB .notebook .notePicker select {
@@ -350,6 +386,7 @@ main.bloomB .notebook > small { padding: 4px; }
 main.bloomB .notebook article.fileText { padding: 0 4px; }
 @container documents (max-width: 350px) {
   main.bloomB .interior .fileTools button { padding-inline: 5px; }
+  main.bloomB .interior .fileTopRow button[aria-label=Trash] svg { display: none; }
 }
 
 /* The same reading order in all four libraries, even on a narrow phone. */
@@ -374,10 +411,63 @@ main.bloomB .interior :is(.characterLibrary,.bookLibrary,.chatLibrary,.fileApp) 
   padding-inline: 12px;
 }
 main.bloomB .interior :is(.chatLibrary,.characterLibrary) { container-type: inline-size; }
+main.bloomB .interior .characterLibrary { font-size: var(--app-body); }
+main.bloomB .interior .characterLibrary .libraryBar input[type=search] {
+  flex: 1 1 92px;
+  min-width: 0;
+}
+main.bloomB .interior .characterLibrary .libraryActions { flex-wrap: wrap; }
+main.bloomB .interior .characterLibrary .libraryActions button {
+  min-width: var(--app-target);
+  min-height: var(--app-target);
+}
+@container (max-width: 480px) {
+  main.bloomB .characterLibrary .characterWord { display: none; }
+}
+@container (max-width: 359px) {
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-label="New group"] svg { display: none; }
+  main.bloomB .interior .characterLibrary .libraryActions button { padding-inline: 5px; }
+}
+@container (max-width: 19em) {
+  main.bloomB .interior .characterLibrary .roomTotal { display: none; }
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-pressed] { min-width: 44px; }
+  main.bloomB .interior .characterLibrary .libraryBar button[aria-label="Import"] span { display: none; }
+  main.bloomB .interior .characterLibrary .libraryBar button[aria-label="Import"] svg { display: block; }
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-label] { min-width: 44px; padding-inline: 4px; }
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-label="New group"] span { display: none; }
+  main.bloomB .interior .characterLibrary .libraryActions button[aria-label="New group"] svg { display: block; }
+}
 main.bloomB .interior .chatLibrary { gap: 8px; }
 main.bloomB .interior .chatLibrary .findList .tools input { flex: 1; }
 main.bloomB .interior .bookLibrary { overflow: auto; }
 main.bloomB .interior .bookLibrary .results { min-height: 60px; }
+main.bloomB .interior :is(.bookLibrary,.chatLibrary) .results {
+  background: transparent;
+  border-radius: 0;
+  gap: 0;
+}
+main.bloomB .interior :is(.bookLibrary,.chatLibrary) .results .settingRow {
+  padding: 12px 4px;
+  gap: 10px;
+  border-radius: 0;
+}
+main.bloomB .interior :is(.bookLibrary,.chatLibrary) .settingRow > span { flex: 1; min-width: 0; text-align: start; }
+main.bloomB .interior :is(.bookLibrary,.chatLibrary) .settingRow :is(strong,small),
+main.bloomB .interior .fileApp .filePermission {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+main.bloomB .interior :is(.bookLibrary,.chatLibrary,.fileApp) .settingRow strong { font-size: var(--app-body); font-weight: 600; }
+main.bloomB .interior :is(.bookLibrary,.chatLibrary) .settingRow small { margin-top: 4px; }
+main.bloomB .interior .bookLibrary [data-active=true] > svg:first-child,
+main.bloomB .interior .bookLibrary [data-active=true] small,
+main.bloomB .interior .fileApp small.filePermission[data-shared=true] { color: var(--accent); }
+main.bloomB .interior .chatLibrary .settingRow[aria-pressed=true] {
+  background: var(--tint);
+  box-shadow: inset 2px 0 var(--accent);
+  padding-inline-start: 10px;
+}
 @container (max-width: 390px) {
   main.bloomB .interior .libraryBar button { padding-inline: 8px; }
 }
@@ -394,6 +484,7 @@ main.bloomB .interior .modelListWrap .results { background: transparent; border-
 main.bloomB .interior .modelListWrap .tools input { min-height: var(--app-target); }
 main.bloomB .interior .modelListWrap .tools button:not(:hover) { color: var(--accent); background: transparent; }
 main.bloomB .interior .modelListWrap .modelFilterChips button {
+  min-width: var(--app-target);
   min-height: var(--app-target);
   border: 1px solid transparent;
   border-radius: 10px;
@@ -453,8 +544,70 @@ main.bloomB .interior .modelListWrap .modelServerTag {
   max-width: 100%;
 }
 main.bloomB .interior .modelListWrap .modelNameText { flex: 1 1 128px; }
+main.bloomB .interior .modelCatalogue .tools .modelFilterChips { margin-top: 6px; }
+main.bloomB .interior .modelCatalogue .pickedModel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: var(--app-detail);
+  color: var(--accent);
+}
+main.bloomB .interior .modelCatalogue .modelListWrap .modelEntry button.modelSwapAction {
+  width: auto;
+  min-width: var(--app-target);
+  max-width: 5em;
+  color: var(--text);
+  font-size: var(--app-detail);
+  line-height: 1.25;
+  white-space: normal;
+  text-wrap: balance;
+  border: 1px solid var(--line);
+  padding: 0 5px;
+}
+main.bloomB .interior .modelCatalogue .modelListWrap .modelEntry button.modelSwapAction.warm { color: var(--b-pink); }
+main.bloomB .interior .modelCatalogue .modelEntry { flex-wrap: wrap; }
+main.bloomB .interior .modelCatalogue .modelRowActions { margin-left: auto; }
+main.bloomB .interior .modelCatalogue .modelEntry button.settingRow.modelPick {
+  flex-basis: 11em;
+  padding: 3px 5px 3px 8px;
+  gap: 2px;
+}
+main.bloomB .interior .modelCatalogue .catalogueName {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  line-height: 1.25;
+}
+main.bloomB .interior .modelCatalogue .modelNameText { font-weight: 550; }
+main.bloomB .interior .modelCatalogue .catalogueName small.modelFacts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0;
+  font-size: var(--app-detail);
+  line-height: 1.25;
+  color: var(--muted);
+}
+main.bloomB .interior .modelFacts b { color: var(--text); }
+main.bloomB .interior .modelFacts .modelWarmDot { display: inline-block; margin-right: 5px; }
 main.bloomB .interior .modelDetailHead { padding: 8px; background: var(--soft); }
+main.bloomB .interior .modelDetailTitle { max-height: min(8em, 20dvh); overflow-y: auto; }
+main.bloomB .interior .modelDetailTitle :is(strong, small) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
 main.bloomB .interior .modelDetailTitle strong { color: var(--accent); }
+main.bloomB .interior .modelDetailHead .modelSwapAction.warm { color: var(--b-pink); }
+main.bloomB .interior .modelDetailHead .modelSwapAction svg { fill: currentColor; }
+main.bloomB .interior .modelDetailHead { flex-wrap: wrap; }
+main.bloomB .interior .modelDetailHead .modelDetailTitle {
+  flex: 1 0 min(9em, calc(100% - 56px));
+  font-size: var(--app-label);
+}
+main.bloomB .interior .modelDetailActions { display: flex; align-items: center; gap: 6px; margin-inline-start: auto; }
 main.bloomB .interior .modelDetailTitle small { font-size: var(--app-detail); }
 main.bloomB .interior .modelStatsGrid > div { background: var(--soft); border: 0; padding: 12px; }
 main.bloomB .interior .modelStatsGrid small { font-size: var(--app-detail); }
@@ -606,14 +759,6 @@ main.bloomB .interior .vaultMenu .vaultMenuItem > svg { color: var(--accent); }
 @container canvas (max-width: 340px) {
   main.bloomB .interior .canvasActions :is(button, a.button) { padding-inline: 6px; font-size: var(--app-detail); }
 }
-@container canvas (min-width: 660px) {
-  main.bloomB .interior .canvasToolbar:has(.canvasTopRow) {
-    display: grid;
-    grid-template-columns: minmax(160px, 1fr) auto;
-  }
-  main.bloomB .interior .canvasMore { grid-column: 1/-1; justify-content: flex-end; }
-}
-
 /* Preserve specialized layouts and measurements while unifying their surfaces. */
 main.bloomB .interior .planPage { color: var(--text); }
 main.bloomB .interior .planPage h1 { font-family: var(--app-title); }
@@ -747,8 +892,32 @@ main.bloomB .interior .systemReadings {
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
-main.bloomB .systemReadings section { gap: 8px; }
-main.bloomB .systemReadings .row { flex-wrap: wrap; color: var(--muted); }
+main.bloomB .systemHardware {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
+  gap: 20px;
+}
+main.bloomB .systemReadings section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+main.bloomB .systemReadings > section { border-top: 1px solid var(--line); padding-top: 12px; }
+main.bloomB .systemReadings :is(.readingValue, .runtimeHeading, .systemItem) {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 4px 12px;
+  flex-wrap: wrap;
+}
+main.bloomB .systemReadings .readingValue { font-size: var(--app-label); color: var(--muted); }
+main.bloomB .readingValue span { font-size: var(--app-body); font-weight: 600; color: var(--text); }
+main.bloomB .systemReadings button { min-height: var(--app-target); font-size: var(--app-label); }
+main.bloomB .systemItem { font-size: var(--app-label); }
+main.bloomB .systemItem small:first-letter { text-transform: uppercase; }
+main.bloomB .systemItem span { min-width: 0; flex: 1 1 140px; }
+main.bloomB .systemReadings small { font-size: var(--app-detail); color: var(--muted); }
 main.bloomB .systemReadings progress {
   appearance: none;
   width: 100%;

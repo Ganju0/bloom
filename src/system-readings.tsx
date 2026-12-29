@@ -46,6 +46,13 @@ export function SystemReadings({enabled, children}: {enabled:boolean; children:R
   return <Readings.Provider value={status}>{children}</Readings.Provider>;
 }
 
+export function gpuDetails([, , , temp, busy]: string[]) {
+  return [
+    busy?.trim() && Number.isFinite(Number(busy)) && busy + '% GPU load',
+    temp?.trim() && Number.isFinite(Number(temp)) && temp + '°C',
+  ].filter(Boolean).join(' · ');
+}
+
 // NVIDIA reports memory in MiB. Keep the taskbar, System and llama-swap in sync.
 export function vramLabel(gpu?: string[]) {
   if (!gpu?.[1]?.trim() || !gpu[2]?.trim()) return '';

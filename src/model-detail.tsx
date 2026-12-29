@@ -19,6 +19,16 @@ const rate = (r: number | null | undefined, est?: number) =>
 const dur = (ms: number | null | undefined) =>
   ms == null ? '—' : ms < 100 ? Math.round(ms) + ' ms' : (ms / 1000).toFixed(2) + 's';
 
+export function swapModelStatus(state?: string) {
+  switch (state) {
+    case 'ready': return 'Loaded';
+    case 'starting': return 'Starting';
+    case 'stopped': return 'Stopped';
+    case 'stopping': return 'Stopping';
+    default: return '';
+  }
+}
+
 export function ModelDetail({
   preview,
   choice,
@@ -58,6 +68,7 @@ export function ModelDetail({
   const isSwap = choice.router === 'llama-swap';
   const warm = swapState === 'ready' || swapState === 'starting';
   const isActive = activeModel === choice.id;
+  const status = isSwap ? swapModelStatus(swapState) : '';
 
   // For custom models, buffer slider drags locally and save cleanly to SQLite on Save.
   const [customName, setCustomName] = useState(choice.custom?.name || '');
@@ -166,41 +177,44 @@ export function ModelDetail({
             {choice.name}
           </strong>
           <small>
-            {isCustom ? choice.baseModel : providerName(choice.provider, 'Custom')} ·{' '}
-            {choice.server}
+            {status && status + ' · '}
+            {isCustom ? choice.baseModel : providerName(choice.provider, 'Custom')} · {choice.server}
           </small>
         </div>
-        <button
-          type="button"
-          className="modelActionIcon modelStar"
-          aria-label={'Favorite ' + choice.name}
-          aria-pressed={favorite}
-          onClick={toggleFavorite}
-        >
-          <Star favorite={favorite} />
-        </button>
-        {isSwap && onSwapLoad && onSwapUnload && (
-          <Btn
-            cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
-            size={13}
-            icon={warm ? 'Square' : 'Play'}
-            label={(warm ? 'Stop ' : 'Start ') + choice.baseModel}
-            run={() =>
-              warm
-                ? onSwapUnload(choice.connectionId, choice.baseModel)
-                : onSwapLoad(choice.connectionId, choice.baseModel)
-            }
-          />
-        )}
-        {customDirty ? (
-          <button type="button" className="primary modelUseBtn" disabled={saving || !customName.trim()}
-            onClick={() => void saveCustomChanges()}>{saving ? 'Saving…' : 'Save'}</button>
-        ) : (
-          <button type="button" className={isActive ? 'modelUseBtn active' : 'modelUseBtn'}
-            aria-pressed={isActive} onClick={() => useModel(choice.id)}>
-            {isActive ? 'Active' : 'Use'}
+        <div className="modelDetailActions">
+          <button
+            type="button"
+            className="modelActionIcon modelStar"
+            aria-label={'Favorite ' + choice.name}
+            aria-pressed={favorite}
+            onClick={toggleFavorite}
+          >
+            <Star favorite={favorite} />
           </button>
-        )}
+          {isSwap && onSwapLoad && onSwapUnload && (
+            <Btn
+              cls={'modelActionIcon modelSwapAction' + (warm ? ' warm' : '')}
+              size={13}
+              icon={warm ? 'Square' : 'Play'}
+              label={(warm ? 'Stop ' : 'Start ') + choice.baseModel}
+              hint={warm ? 'Unload ' + choice.baseModel : 'Start and use ' + choice.name}
+              run={() =>
+                warm
+                  ? onSwapUnload(choice.connectionId, choice.baseModel)
+                  : onSwapLoad(choice.connectionId, choice.baseModel)
+              }
+            />
+          )}
+          {customDirty ? (
+            <button type="button" className="primary modelUseBtn" disabled={saving || !customName.trim()}
+              onClick={() => void saveCustomChanges()}>{saving ? 'Saving…' : 'Save'}</button>
+          ) : (
+            <button type="button" className={isActive ? 'modelUseBtn active' : 'modelUseBtn'}
+              aria-pressed={isActive} onClick={() => useModel(choice.id)}>
+              {isActive ? 'Selected' : 'Use'}
+            </button>
+          )}
+        </div>
       </div>
       {!saving && customDirty && revision !== choice.custom?.updated && (
         <div className="modelDetailSaveBar" role="alert">
@@ -321,7 +335,7 @@ export function ModelDetail({
                             aria-pressed={chosen}
                             onClick={() => useModel(ref)}
                           >
-                            {chosen ? 'Active' : 'Use'}
+                            {chosen ? 'Selected' : 'Use'}
                           </button>
                         </div>
                       </div>

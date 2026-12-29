@@ -1,5 +1,6 @@
 // @ts-check
 import { ensure, clean } from './validation.mjs';
+import { chatTitle, readChatFiles } from './chat-files.mjs';
 import { activityModel } from './initiative.mjs';
 import { currentWorkspace } from './workspace.mjs';
 import { BUILTIN_APP_IDS, piGrants, workspaceTools } from './app-tools.mjs';
@@ -267,7 +268,7 @@ export function createGenerationStart({
         if (canvasResult) canvas.claim(canvasResult.result,id);
         if (options.image) attach(id, options.image);
         if (!trigger && chat.title === 'New chat')
-          run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+          run('UPDATE chats SET title=? WHERE id=?', chatTitle(text), chat.id);
       }
       if (mode === 'speak') {
         ensure(isGroupRoom, 'Consecutive speaker turns require a group room.');
@@ -447,9 +448,10 @@ export function createGenerationStart({
       const share = vaultRequest ? viewer.grant(getChat(chat.id),vaultRequest,job) : undefined;
       if (vaultRequest) history.record(chat.id,job,id,'vault_send','shared');
       if (mode === 'send' && !canvasResult && !vaultRequest && !trigger) {
+        const message = clean(options.text);
         eventRules.onSend({
           trigger: 'phrase_match', room: chat.room, chat: chat.id,
-          text: clean(options.text), eventId: `send:${chat.id}:${id}`,
+          text: readChatFiles(message)?.text ?? message, eventId: `send:${chat.id}:${id}`,
         });
       }
       return { ...prepared, job, share };

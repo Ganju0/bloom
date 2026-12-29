@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
+import { useId, useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
 import { AppPermissions, JobDiagnosticsInline, type AccessProps } from './notes-access';
 import { InstalledAppsManager } from './apps-manager';
 import { hasOwner, Security } from './owner';
@@ -182,6 +182,7 @@ export function Switch({
   change,
   icon,
   detail,
+  paused,
   nested,
   disabled,
 }: {
@@ -190,26 +191,33 @@ export function Switch({
   change: (v: boolean) => void;
   icon?: string;
   detail?: string;
+  paused?: boolean;
   nested?: boolean;
   disabled?: boolean;
 }) {
+  const description = useId();
   return (
     <button
       className={nested ? 'settingRow nested' : 'settingRow'}
       type="button"
       role="switch"
-      disabled={disabled}
+      disabled={disabled || paused}
+      data-paused={paused || undefined}
       aria-checked={checked}
+      aria-describedby={detail ? description : undefined}
       aria-label={label}
       onClick={() => change(!checked)}
     >
       {icon && <Icon name={icon} size={18} />}
       <span>
         {label}
-        {detail && <small>{detail}</small>}
+        {detail && <small id={description}>
+          {paused && <strong>Paused in Apps &amp; Jobs</strong>}
+          {detail}
+        </small>}
       </span>
       <i />
-      <b className="switchRail" />
+      {paused ? <small className="pausedChoice">Saved {checked ? 'on' : 'off'}</small> : <b className="switchRail" />}
     </button>
   );
 }
@@ -275,6 +283,7 @@ export function FindList<T>({
   position,
   onQuery,
   pageStatus,
+  filters,
   current,
 }: {
   items: T[];
@@ -286,6 +295,7 @@ export function FindList<T>({
   outline?: React.Ref<() => void>;
   position?: React.RefObject<{query: string; scroll: number}>;
   onQuery?: (query: string) => void;
+  filters?: ReactNode;
   pageStatus?: (visible: T[]) => ReactNode;
   current?: { index: number; number: number; reveal?: () => void };
 }) {
@@ -370,6 +380,7 @@ export function FindList<T>({
           {pageStatus?.(rows.map(({ item }) => item))}
           {back && <button onClick={showCurrent}>Back to #{current.number}</button>}
         </div>
+        {filters}
         {controls}
       </div>
       <div className="results" key={page} ref={results}>

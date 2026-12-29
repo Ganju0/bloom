@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react';
 import { api, usePref, type Connection, type ModelChoice, type PiProposal, type Room, type Tuning } from './api';
 import { Btn, Icon, pushEscapeLayer } from './ui';
 import { PiCanvas, type PiCanvasItem } from './pi-canvas';
@@ -11,30 +11,30 @@ const newAppLabel = (room: Room) => 'New HTML app in ' + room.card.name;
 
 export type ToolEvent = { tool: string; status: string; summary?: string; at?: number };
 
-const TOOL_LABELS: Record<string, string> = {
-  canvas_create: 'Created Canvas',
-  canvas_list: 'Listed canvases',
-  canvas_read: 'Read Canvas',
-  canvas_edit: 'Updated Canvas',
-  bash: 'Ran bash',
-  read: 'Read host file',
-  write: 'Wrote host file',
-  edit: 'Edited host file',
-  rooms_list: 'Listed rooms & apps',
-  vault_inspect_app: 'Inspected app',
-  vault_propose_edit: 'Prepared app update',
-  webapp_propose_create: 'Prepared app',
-  webapp_map: 'Mapped files',
-  webapp_read_file: 'Read app file',
-  webapp_write_file: 'Wrote app file',
-  webapp_patch_file: 'Patched app file',
-  webapp_delete_file: 'Removed app file',
-  files_list: 'Listed files',
-  files_read: 'Read file',
-  files_write: 'Saved file',
-  notes_list: 'Listed notes',
-  notes_read: 'Read note',
-  notes_write: 'Saved note',
+const TOOL_LABELS: Record<string, [active: string, done: string]> = {
+  canvas_create: ['Creating a Canvas', 'Created Canvas'],
+  canvas_list: ['Listing canvases', 'Listed canvases'],
+  canvas_read: ['Reading a Canvas', 'Read Canvas'],
+  canvas_edit: ['Editing a Canvas', 'Updated Canvas'],
+  bash: ['Running a command', 'Ran bash'],
+  read: ['Reading a host file', 'Read host file'],
+  write: ['Writing a host file', 'Wrote host file'],
+  edit: ['Editing a host file', 'Edited host file'],
+  rooms_list: ['Finding rooms and apps', 'Listed rooms & apps'],
+  vault_inspect_app: ['Inspecting the app', 'Inspected app'],
+  vault_propose_edit: ['Preparing an update', 'Prepared app update'],
+  webapp_propose_create: ['Preparing an app', 'Prepared app'],
+  webapp_map: ['Listing app files', 'Mapped files'],
+  webapp_read_file: ['Reading an app file', 'Read app file'],
+  webapp_write_file: ['Writing an app file', 'Wrote app file'],
+  webapp_patch_file: ['Editing an app file', 'Patched app file'],
+  webapp_delete_file: ['Removing an app file', 'Removed app file'],
+  files_list: ['Listing files', 'Listed files'],
+  files_read: ['Reading a file', 'Read file'],
+  files_write: ['Saving a file', 'Saved file'],
+  notes_list: ['Listing notes', 'Listed notes'],
+  notes_read: ['Reading a note', 'Read note'],
+  notes_write: ['Saving a note', 'Saved note'],
 };
 
 const PROPOSAL_STATUS_LABELS: Record<string, string> = {
@@ -92,10 +92,76 @@ type Props = {
   profiles?: Record<string, Tuning>;
   openModels: () => void;
   onOpenApp?: (appId: string) => void;
+  onTask?: (task: PiTask | null) => void;
   refresh: () => Promise<unknown>;
 };
 
-export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, profiles, openModels, onOpenApp, refresh }: Props) {
+export type PiTask = { sessionId: string; jobId: string; session: string; activity: string };
+
+export function PiTaskStrip({ task, open, report }: {
+  task: PiTask; open: () => void; report: (e: unknown) => void;
+}) {
+  const [stopping, setStopping] = useState(false);
+  async function stop() {
+    if (stopping) return;
+    setStopping(true);
+    try {
+      await api('piStop', { sessionId: task.sessionId, jobId: task.jobId });
+    } catch (error) {
+      report(error);
+      setStopping(false);
+    }
+  }
+  return <div className="piPeek" onPointerDown={e => e.stopPropagation()}>
+    <button type="button" onClick={open} aria-label={'Return to Pi · ' + task.session}>
+      <Icon name="Brain" size={18} />
+      <span><strong>Pi · {task.session}</strong><small>{task.activity}</small></span>
+    </button>
+    <button type="button" className="stop" disabled={stopping} onClick={stop}
+      aria-label={'Stop Pi · ' + task.session}><Icon name="Square" size={13} />Stop Pi</button>
+  </div>;
+}
+
+// Only show the tool that is actually running, even if a queued instruction
+// just arrived. Tool arguments and summaries stay out of this status line.
+function piActivity(job: PiJob) {
+  const action = job.events.filter(event => event.tool !== 'steer' && event.tool !== 'followUp').at(-1);
+  return job.status === 'queued' ? 'Waiting for model' :
+    action?.status === 'running' ? TOOL_LABELS[action.tool]?.[0] || 'Running a tool' :
+    job.liveText ? 'Writing reply' : 'Preparing reply';
+}
+
+function PiProgress({ job, target, stop, disabled, openLog, logButton }: {
+  job: PiJob; target: string; stop: () => void; disabled: boolean;
+  openLog?: () => void; logButton: Ref<HTMLButtonElement>;
+}) {
+  const status = piActivity(job);
+  const pending = job.events.filter(event => event.status === 'queued').length;
+  // Pi polls active jobs. Use that refresh for the timer too.
+  const elapsed = Math.max(0, Math.floor((Date.now() - job.createdAt) / 1000));
+  const activity = (
+    <span className="piProgress" role="status" id="piCurrentRun">
+      <span className="row">
+        <strong>{status}</strong>
+        {pending > 0 && <small>{pending} queued</small>}
+        <small aria-hidden="true">{elapsed < 60 ? elapsed + 's' : Math.floor(elapsed / 60) + 'm ' + elapsed % 60 + 's'}</small>
+        {openLog && <Icon name="ChevronRight" size={14} />}
+      </span>
+      <small title={target + ' · ' + job.label}>{target} · {job.label}</small>
+    </span>
+  );
+  return <div className="row piRunStrip">
+    {openLog ? (
+      <button type="button" className="piLogLink" ref={logButton} onClick={openLog}
+        aria-label="Open run log" aria-describedby="piCurrentRun" title="Open run log">{activity}</button>
+    ) : activity}
+    <button type="button" className="stop" aria-describedby="piCurrentRun" disabled={disabled} onClick={stop}>
+      <Icon name="Square" size={13} /> Stop
+    </button>
+  </div>;
+}
+
+export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, profiles, openModels, onOpenApp, onTask, refresh }: Props) {
   const [piState, setPiState] = useState<PiState | null>(null);
   const [sessionId, setSessionId] = usePref('piSession', '');
   const [panel, setPanel] = useState<'' | 'Sessions' | 'Session options' | 'Context & skills' | 'Run log'>('');
@@ -106,7 +172,14 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const [selectedModelId, setSelectedModelId] = useState(() => preferred || choices[0]?.id || '');
   const [drafts, setDrafts] = usePref<Record<string, string>>('piDrafts', {});
   const [directSave, setDirectSave] = usePref<boolean>('piDirectSave', true);
-  const [attachedKey, setAttachedKey] = useState('');
+  const [targets, setTargets] = usePref<Record<string, string>>('piDraftTargets', {});
+  const attachedKey = targets[sessionId] || '';
+  const setAttachedKey = (key: string) => setTargets(prev => {
+    if (key) return { ...prev, [sessionId]: key };
+    const next = { ...prev };
+    delete next[sessionId];
+    return next;
+  });
   const [previewId, setPreviewId] = useState('');
   const [changingSession, setChangingSession] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
@@ -117,6 +190,9 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   const input = useRef<HTMLTextAreaElement>(null);
   const sessionPicker = useRef<HTMLButtonElement>(null);
   const options = useRef<HTMLButtonElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
+  const logButton = useRef<HTMLButtonElement>(null);
+  const returnTo = useRef(options);
   const panelHead = useRef<HTMLDivElement>(null);
   const lastReveal = useRef('');
 
@@ -146,7 +222,9 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
 
   const attached = useMemo(() => webAppChoices.find((v) => v.key === attachedKey) || null, [webAppChoices, attachedKey]);
 
-  const targetLabel = attached?.label ?? (createRoom ? newAppLabel(createRoom) : workspaceLabel);
+  const unavailable = !!attachedKey && !attached && !createRoom;
+  const targetLabel = unavailable ? 'Unavailable · Choose again' :
+    attached?.label ?? (createRoom ? newAppLabel(createRoom) : workspaceLabel);
   const choice = useMemo(
     () => choices.find((c) => c.id === selectedModelId) || choices.find((c) => c.id === preferred) || choices[0],
     [choices, selectedModelId, preferred],
@@ -185,8 +263,8 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   );
   function closePanel() {
     setPanel('');
-    const opener = panel === 'Sessions' ? sessionPicker : options;
-    requestAnimationFrame(() => opener.current?.focus({ preventScroll: true }));
+    const opener = panel === 'Sessions' ? sessionPicker : returnTo.current;
+    requestAnimationFrame(() => (opener.current || options.current)?.focus({ preventScroll: true }));
   }
   useEffect(() => {
     if (panel) return pushEscapeLayer(closePanel);
@@ -211,6 +289,14 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   };
   const latestJob = activeSession?.latestJob || null;
   const running = latestJob?.status === 'queued' || latestJob?.status === 'running';
+  // Publish only changes to the visible session. The app already polls this job.
+  const taskId = running ? latestJob.id : '';
+  const activity = running ? piActivity(latestJob) : '';
+  useLayoutEffect(() => {
+    if (!onTask || !taskId || !activeSession) return;
+    onTask({jobId: taskId, sessionId: activeSession.id, session: activeSession.title, activity});
+    return () => onTask(null);
+  }, [onTask, taskId, activeSession?.id, activeSession?.title, activity]);
   const showComposer = !panel || running || panel === 'Run log';
   useLayoutEffect(() => {
     const field = input.current;
@@ -281,7 +367,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   // resize the transcript. Leave readers browsing older messages in place.
   useLayoutEffect(() => {
     const el = scrollAreaRef.current;
-    const progress = el?.querySelector<HTMLElement>('.piProgress');
+    const progress = el?.querySelector<HTMLElement>('.piStreaming');
     if (!running || !el || !progress || panel || expanded) return;
     const bottom = () => progress.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
     let width = el.clientWidth;
@@ -315,7 +401,6 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
       if (id === activeSession?.id) return;
     }
     setSessionId(id);
-    setAttachedKey('');
     setPreviewId('');
     setPanel('');
     setExpanded('');
@@ -347,7 +432,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
   async function sendPrompt(result?: PiCanvasItem) {
     if (busyAction || (!result && !draft.trim()) || !activeSession) return;
     if (running && (result || !latestJob?.canSteer)) return;
-    if (!running && (!choice || !connUrl)) return;
+    if (!running && (!choice || !connUrl || unavailable)) return;
     setBusyAction(true);
     setError('');
     try {
@@ -449,13 +534,10 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
       })
     : m.content;
   const hasExpanded = !piState?.canvasPaused && activeSession?.canvases.some(c => c.canvasId === expanded);
-  const pending = latestJob?.events.filter(e => e.status === 'queued').length || 0;
-  const lastEvent = latestJob?.events.at(-1);
   const canSteer = running && latestJob.canSteer;
   const appOptions = webAppChoices.map(v => <option key={v.key} value={v.key}>{v.label}</option>);
   const saveMode = directSave ? 'Direct save' : 'Review first';
-  const optionsLabel = 'Session options · HTML app edits · ' + saveMode;
-  const runTarget = running && latestJob.targetRoom
+  const runTarget = running && latestJob.targetRoom && latestJob.targetVersion != null
     ? latestJob.targetAppId
       ? webAppChoices.find(v => v.appId === latestJob.targetAppId)?.label || 'Pinned app'
       : 'New HTML app in ' + roomNameOf(latestJob.targetRoom)
@@ -474,8 +556,8 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
           <Icon name="Plus" size={18} /><span>New</span>
         </button>
         <button type="button" className="piMore" ref={options} disabled={!activeSession || changingSession}
-          title={optionsLabel} aria-label={optionsLabel} onClick={() => setPanel('Session options')}>
-          <span>{saveMode}</span><Icon name="Ellipsis" size={18} />
+          title="Session options" aria-label="Session options" onClick={() => { returnTo.current = options; setPanel('Session options'); }}>
+          <Icon name="Ellipsis" size={18} />
         </button>
       </div>
 
@@ -521,7 +603,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                   <Icon name="Terminal" /> Check storage
                 </button>
               </div>
-              <small>Pi can run commands and edit files on the computer running Bloom.</small>
+              <small>Host shell lets Pi run commands and edit files on the computer running Bloom.</small>
             </div>
           )}
 
@@ -534,7 +616,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                     .filter((ev) => ev.status !== 'running')
                     .map((ev, idx) => (
                       <small key={idx}>
-                        {TOOL_LABELS[ev.tool] || ev.tool}
+                        {TOOL_LABELS[ev.tool]?.[1] || ev.tool}
                         {ev.status === 'error' ? ' (failed)' : ev.tool.startsWith('canvas_') && ev.summary ? ' · ' + ev.summary : ''}
                       </small>
                     ))}
@@ -543,22 +625,14 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
             </div>
           ))}
 
-          {latestJob && ['queued', 'running', 'interrupted', 'failed', 'cancelled'].includes(latestJob.status) && (
+          {running && <div className="piStreaming piLiveText">{latestJob.liveText}</div>}
+          {latestJob && ['interrupted', 'failed', 'cancelled'].includes(latestJob.status) && (
             <div className="stack compact piProgress" role="status">
               <strong>
-                {latestJob.status === 'queued'
-                  ? 'Waiting for model…'
-                  : latestJob.status === 'running'
-                    ? latestJob.chars ? `Working… ${latestJob.chars.toLocaleString()} characters` : 'Working…'
-                    : latestJob.status === 'interrupted'
-                      ? 'Interrupted by restart'
-                      : latestJob.status === 'cancelled'
-                        ? 'Stopped'
-                        : 'Run failed'}
+                {latestJob.status === 'interrupted' ? 'Interrupted by restart' :
+                  latestJob.status === 'cancelled' ? 'Stopped' : 'Run failed'}
               </strong>
-              {!running && latestJob.label && <small>{latestJob.label}</small>}
-              {running && lastEvent?.status === 'running' && <small>Running {lastEvent.tool}…</small>}
-              {running && pending > 0 && <small>{pending} queued</small>}
+              {latestJob.label && <small>{latestJob.label}</small>}
               {latestJob.liveText && <div className="piLiveText">{latestJob.liveText}</div>}
               {latestJob.error && latestJob.status === 'failed' && <small role="alert">{latestJob.error}</small>}
             </div>
@@ -667,22 +741,17 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
               {mode === 'steer' ? 'Steer' : 'Queue'}
             </button>
           </>}
-          {running ? (
-            <button type="button" className="stop" disabled={busyAction} onClick={() => void stopRun()}>
-              <Icon name="Square" size={13} /> Stop
-            </button>
-          ) : (
+          {!running && (
             <button type="button" className="primary bSend" aria-label="Send" title="Send"
-              disabled={busyAction || !draft.trim() || !choice || !connUrl} onClick={() => void sendPrompt()}>
+              disabled={busyAction || !draft.trim() || !choice || !connUrl || unavailable} onClick={() => void sendPrompt()}>
               <Icon name="Send" size={18} />
             </button>
           )}
         </div>
-        <div className="row piInputMeta">
-          {running ? <>
-            <span>{latestJob.label}</span>
-            <span>{runTarget}</span>
-          </> : <>
+        {running ? <PiProgress job={latestJob} target={runTarget} logButton={logButton}
+          openLog={panel ? undefined : () => { returnTo.current = logButton; setPanel('Run log'); }}
+          disabled={busyAction} stop={() => void stopRun()} /> : (
+          <div className="row piInputMeta">
             {choices.length > 0
               ? <PiModelSelect choices={choices} value={choice?.id || ''} change={setSelectedModelId} />
               : <button type="button" className="piSetUpModel" onClick={openModels}>Set up model <Icon name="ChevronRight" size={14} /></button>}
@@ -693,6 +762,7 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
               </span>
               <select aria-label="Target HTML app or room" title={targetLabel}
                 value={attachedKey} onChange={e => setAttachedKey(e.target.value)}>
+                {unavailable && <option value={attachedKey} disabled>{targetLabel}</option>}
                 <option value="">{workspaceLabel}</option>
                 <optgroup label="Create a new HTML app">
                   {orderedRooms.map(r => (
@@ -702,12 +772,13 @@ export function PiAgent({ rooms, activeRoomId, choices, preferred, connections, 
                 {!!appOptions.length && <optgroup label="Edit an installed HTML app">{appOptions}</optgroup>}
               </select>
             </span>
-            {(attached || createRoom) && (
-              <Btn cls="piUnpinBtn" label="Unpin target" icon="PinOff" hint="Return to the host shell and all rooms"
-                run={() => setAttachedKey('')} />
-            )}
-          </>}
-        </div>
+            <button type="button" className="piSaveMode" ref={saveButton} disabled={!activeSession || changingSession}
+              title="Change how Pi saves HTML app edits" aria-label={'HTML app edits · ' + saveMode}
+              onClick={() => { returnTo.current = saveButton; setPanel('Session options'); }}>
+              <span>App edits<Icon name="ChevronRight" size={14} /></span><span>{saveMode}</span>
+            </button>
+          </div>
+        )}
       </div>}
     </section>
   );

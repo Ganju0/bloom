@@ -23,7 +23,17 @@ export async function checkDesktopCleanup(p, core, shot) {
   const gallery = win.locator('.gallery');
   const tile = gallery.locator('.cover').first();
   assert.ok((await tile.boundingBox()).width < 600, 'Wide list uses multiple columns');
-  const search = win.getByPlaceholder('Search characters or tags');
+  const search = win.getByRole('searchbox', { name: 'Search characters or tags' });
+  await click(win, 'Grid view');
+  await gallery.evaluate(el => el.scrollTop = el.scrollHeight);
+  const last = gallery.locator('.edit-character').last();
+  await last.scrollIntoViewIfNeeded();
+  const position = await gallery.evaluate(el=>el.scrollTop);
+  await last.click();
+  await win.locator('.cardEditor').getByRole('button',{name:'Back',exact:true}).click();
+  assert.ok(position > 0 && Math.abs((await gallery.evaluate(el=>el.scrollTop)) - position)<2,
+    'Returning from the editor keeps the same part of the character library');
+  await click(win, 'List view');
   await search.fill('Card 17');
   await click(win, 'Edit Card 175');
   const description = win.locator('textarea[name=description]');

@@ -9,6 +9,16 @@ main.bloomB .interior .settingsPages button.toolToggle {
 }
 main.bloomB .interior button.toolToggle:not(:disabled):hover { background: var(--soft); }
 main.bloomB .accessScope button.toolToggle { margin-inline: -8px; }
+main.bloomB .accessPanel .fileShare span { flex: 1; min-width: 0; }
+main.bloomB .accessPanel .fileShare button { min-height: var(--app-target); }
+main.bloomB .accessPanel .characterGrants small { overflow-wrap: anywhere; }
+main.bloomB .interior .accessPanel button.settingRow[data-paused] { opacity: 1; }
+main.bloomB .accessPanel [data-paused] .pausedChoice { white-space: nowrap; flex-shrink: 0; }
+main.bloomB .accessPanel [data-paused] small strong {
+  display: block;
+  font-weight: 600;
+  color: var(--accent);
+}
 main.bloomB .interior .accessPanel .settingRow.nested {
   padding-inline-start: calc(18px + 24px * var(--ui, 1));
 }

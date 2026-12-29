@@ -143,8 +143,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
     .waitFor();
   await shot('branch-prompt');
   await tap('Dismiss');
-  await tap('Chat menu');
-  await tap('Chats & branches');
+  await tap('Recent chats');
   await tap('Open chat manager');
   await tap('Branches');
   const tree = p.locator('.page[aria-label="Branches"]');
@@ -229,8 +228,7 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await branches.locator('.treeRow', {hasText: 'At sunrise'}).getByRole('button', {name:/Jump to message/}).tap();
   await p.locator('.stream').getByText(/At sunrise/).waitFor();
   // Choosing a branch dismisses the manager. A return to this chat keeps its search.
-  await tap('Chat menu');
-  await tap('Chats & branches');
+  await tap('Recent chats');
   await tap('Open chat manager');
   await waitForPage('Branches');
   assert.equal(await filter.inputValue(), 'At sunrise');
@@ -315,8 +313,7 @@ async function inspectOtherChat(p, core, shot, waitForPage, original) {
   const button = name => p.getByRole('button',{name,exact:true}).first();
   const draft = p.locator('.composer textarea').first();
   await draft.fill('Keep the map on my desk');
-  await button('Chat menu').tap();
-  await button('Chats & branches').tap();
+  await button('Recent chats').tap();
   await button('Open chat manager').tap();
   await waitForPage('Chats');
   const entry = p.locator('.chatLibrary .results button',{hasText:'The missing passenger'});

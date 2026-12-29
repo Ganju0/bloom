@@ -127,19 +127,24 @@ export function Lorebooks({ data, chat, refresh }: {data:Data; chat: Chat; refre
           onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f) upload(f);}}/>
       </div>
       {notice}
-      {!books.length ? <p>Add details to the prompt when a keyword appears in chat. You can also import SillyTavern World Info or a character book.</p> :
+      {!books.length ? <div className="libraryEmpty">
+        <Icon name="BookMarked" size={28}/>
+        <strong>No lorebooks yet</strong>
+        <p>Add details that appear in the prompt when a keyword comes up. Import accepts SillyTavern World Info and character books.</p>
+      </div> :
         <input type="search" placeholder="Search books" aria-label="Search books" value={query}
           onChange={e=>{search(e.target.value);more(size);}}/>}
-      <div className="results">
-        {!!books.length && !results.length && <small>No matching books</small>}
-        {results.slice(0,limit).map(b=><button className="line" key={b.id} disabled={!!busy}
+      {!!books.length && !results.length && <div className="libraryEmpty"><Icon name="Search" size={28}/><strong>No matching books</strong></div>}
+      {!!results.length && <div className="results">
+        {results.slice(0,limit).map(b=><button className="settingRow" key={b.id} disabled={!!busy}
+          data-active={b.global || b.rooms.includes(chat.room) || b.chats.includes(chat.id)}
           onClick={()=>load(b.id)}>
           <Icon name="BookMarked"/>
-          <span className="grow"><strong>{b.name}</strong><small>{b.size} {b.size===1?'entry':'entries'} · {scope(b,chat,name)}</small></span>
+          <span className="grow"><strong>{b.name}</strong><small>{scope(b,chat,name)} · {b.size} {b.size===1?'entry':'entries'}</small></span>
           <Icon name="ChevronRight"/>
         </button>)}
         {results.length>limit && <button onClick={()=>more(limit+size)}>Show more</button>}
-      </div>
+      </div>}
     </div>;
   }
   const {book,id,revision} = draft;

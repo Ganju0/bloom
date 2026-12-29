@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { describeFileGrant } from './file-access';
 import { AppActivity } from './activity';
 import { promptTools } from '../server/prompt.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
@@ -12,6 +13,8 @@ import {
   type DiagnosticDisclosure,
   type DiagnosticState,
   type InstalledApp,
+  type FileGrant,
+  type NoteGrant,
   type Note,
   type Room,
   type Thread,
@@ -46,23 +49,36 @@ export function AppPermissions({ access }: { access: AccessProps }) {
 
   const room = access.character;
   const paused = pausedBuiltins(access.installedApps);
-  const activeNotes = notesGrant(room.noteGrants, access.chat.id);
-  const activeFiles = fileGrant(room.fileGrants, access.chat.id);
-  const notesOn = Boolean(activeNotes?.enabled) && !paused.notes;
-  const textFiles = activeFiles?.htmlRevision ? fileGrant(room.fileGrants, null) : activeFiles;
-  const filesOn = Boolean(textFiles?.enabled) && !paused.files;
-  const memoryOn = Boolean(room.memory?.enabled) && !paused.memory;
+  const notes = room.noteGrants ?? [];
+  const files = room.fileGrants ?? [];
+  const activeNotes: NoteGrant | undefined = notesGrant(notes, access.chat.id);
+  const activeFiles: FileGrant | undefined = fileGrant(files, access.chat.id);
+  // Changing an unrelated chat must not overwrite narrower settings on other branches.
+  const newNotesScope = notes.length ? 'chat' : 'room';
+  const newFilesScope = files.some(g => !g.htmlRevision) ? 'chat' : 'room';
+  const noteScope = activeNotes?.scope ?? newNotesScope;
+  const noteDuration = activeNotes && !activeNotes.enabled ? 'In use for this reply' :
+    noteScope === 'once' ? 'Next reply' : noteScope === 'chat' ? 'This chat' : 'All chats in this room';
+  const selected = activeNotes && !activeNotes.notes.includes('*') ? activeNotes.notes : null;
+  const noteDetail = selected
+    ? 'Read only · ' + (selected.length === 1 ? access.notes.find(n => n.id === selected[0])?.title || '1 note'
+      : selected.length + ' notes') + ' · ' + noteDuration
+    : 'Read, edit and create notes · ' + noteDuration;
+  const standing: FileGrant | undefined = activeFiles?.chat ? fileGrant(files, null) : undefined;
+  const fileDetail = activeFiles
+    ? describeFileGrant(activeFiles)
+    : 'Read, edit and create .md and .txt files · ' + (newFilesScope === 'chat' ? 'This chat' : 'All chats in this room');
   const comfy = room.comfy || { enabled: true, confirm: false, active: false };
-  const comfyOn = Boolean(comfy.enabled) && !paused.comfy;
+  const comfyOn = Boolean(comfy.enabled);
   // A pre-upgrade server would interpret piWebApps as a host grant too.
   const separateGrants = typeof room.piHost === 'boolean';
-  const piWebAppsOn = Boolean(room.piWebApps) && !paused.canvas;
+  const piWebAppsOn = Boolean(room.piWebApps);
   const piHostOn = Boolean(room.piHost);
   const coding = room.piCodingModel;
   const codingChoice = coding && access.choices.find(c => c.connectionId === coding.connection &&
     c.baseModel === coding.model && c.custom?.id === coding.preset && (!c.supported || c.supported.includes('tools')) &&
     access.connections.some(conn => conn.id === c.connectionId && conn.url === coding.url));
-  const cardOn = Boolean(room.characterGrant) && !paused.character;
+  const cardOn = Boolean(room.characterGrant);
 
   const hasBranchCanvas = branch(access.thread).some(
     (t) => t.role === 'assistant' && Boolean(extractCanvasHtml(t.content)),
@@ -85,12 +101,6 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         ).tools
       : null;
 
-  // Pausing an installed app is global. Per-character switches must never resume it.
-  const pausedNames = [
-    paused.canvas && 'HTML Apps', paused.files && 'Shared Files', paused.notes && 'Room notes',
-    paused.memory && 'Memory', paused.character && 'Character card editing', paused.comfy && 'Media Studio',
-  ].filter(Boolean);
-
   async function runChange(fn: () => Promise<void>, host = false) {
     if (busy) return;
     setBusy(true);
@@ -110,7 +120,8 @@ export function AppPermissions({ access }: { access: AccessProps }) {
       await api('notesAccess', {
         room: room.id,
         chat: access.chat.id,
-        scope: next ? 'room' : 'off',
+        scope: next ? newNotesScope : 'off',
+        expected: notes.map(g => g.revision),
         allNotes: next,
       });
     });
@@ -121,7 +132,9 @@ export function AppPermissions({ access }: { access: AccessProps }) {
       await api('fileAccess', {
         room: room.id,
         chat: access.chat.id,
-        scope: next ? 'room' : 'off',
+        scope: next ? newFilesScope : 'off',
+        expected: files.map(g => g.revision),
+        files: !next && activeFiles?.htmlRevision ? activeFiles.files : undefined,
         mode: 'direct',
         allFiles: next,
       });
@@ -182,19 +195,17 @@ export function AppPermissions({ access }: { access: AccessProps }) {
       {error && !error.host && <small role="alert">{error.message}</small>}
       {!separateGrants && <small role="alert">Update the server and reload to manage HTML Apps and shell access separately.</small>}
 
-      {!!pausedNames.length && (
-        <small role="status">Paused in Apps &amp; Jobs · {pausedNames.join(', ')}</small>
-      )}
       <div className="group toolGrants characterGrants">
         <Switch
           label="HTML Apps"
           icon="AppWindow"
-          disabled={busy || !separateGrants || paused.canvas}
+          disabled={busy || !separateGrants}
+          paused={paused.canvas}
           detail="Read, build and edit apps in this room. Bloom saves each version."
           checked={piWebAppsOn}
           change={(piWebApps) => void togglePi({ piWebApps })}
         />
-        {separateGrants && piWebAppsOn && (
+        {separateGrants && piWebAppsOn && !paused.canvas && (
           <label className="settingRow nested">
             <span className="piModelField">
               Coding model
@@ -204,43 +215,57 @@ export function AppPermissions({ access }: { access: AccessProps }) {
             </span>
           </label>
         )}
-        <Switch
-          label="Shared Files"
-          disabled={busy || paused.files}
-          icon="Folder"
-          detail={activeFiles?.htmlRevision ? (filesOn ? 'Text access resumes after the next reply.' :
-            'Text access is off. One HTML upload is shared separately in Files.') :
-            'Read, edit and create .md and .txt files across rooms.'}
-          checked={filesOn}
-          change={(next) => void toggleFiles(next)}
-        />
+        {activeFiles && (activeFiles.htmlRevision || standing) && !paused.files ? (
+          <div className="settingRow fileShare">
+            <Icon name="Folder" size={18} />
+            <span>Shared Files
+              <small>{fileDetail}</small>
+              {standing && <small>After sharing ends · {describeFileGrant(standing)}</small>}
+            </span>
+            <button type="button" disabled={busy || !activeFiles.enabled}
+              onClick={() => void toggleFiles(false)}>End share</button>
+          </div>
+        ) : (
+          <Switch
+            label="Shared Files"
+            disabled={busy || activeFiles?.enabled === false}
+            paused={paused.files}
+            icon="Folder"
+            detail={fileDetail}
+            checked={!!activeFiles}
+            change={(next) => void toggleFiles(next)}
+          />
+        )}
         <Switch
           label="Room notes"
-          disabled={busy || paused.notes}
+          disabled={busy || activeNotes?.enabled === false}
+          paused={paused.notes}
           icon="FileText"
-          detail="Read, edit and create notes in this room."
-          checked={notesOn}
+          detail={noteDetail}
+          checked={!!activeNotes}
           change={(next) => void toggleNotes(next)}
         />
         <Switch
           label="Memory"
-          disabled={busy || paused.memory}
+          disabled={busy}
+          paused={paused.memory}
           icon="Brain"
           detail="Search and save memories across this character’s chats."
-          checked={memoryOn}
+          checked={!!room.memory?.enabled}
           change={(next) => void toggleMemory(next)}
         />
         <Switch
           label="Character card editing"
           icon="CircleUserRound"
-          disabled={busy || paused.character}
+          disabled={busy}
+          paused={paused.character}
           detail={cardOn
             ? 'You review edits in chat. Changing card or artwork access clears pending edits.'
             : 'Read the card and suggest changes for your review.'}
           checked={cardOn}
           change={(on) => void changeCardMode(on ? 'card' : 'off')}
         />
-        {cardOn && (
+        {cardOn && !paused.character && (
           <Switch
             nested
             label="Include artwork"
@@ -252,13 +277,14 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         )}
         <Switch
           label="ComfyUI tools"
-          disabled={busy || paused.comfy}
+          disabled={busy}
+          paused={paused.comfy}
           icon="Images"
           detail="Manage workflows and generate media."
           checked={comfyOn}
           change={(enabled) => void toggleComfy({ enabled })}
         />
-        {comfyOn && (
+        {comfyOn && !paused.comfy && (
           <Switch
             nested
             label="Ask before running ComfyUI"
@@ -270,10 +296,11 @@ export function AppPermissions({ access }: { access: AccessProps }) {
         {comfy.hordeReady && (
           <Switch
             label="AI Horde tools"
-            disabled={busy || paused.comfy}
+            disabled={busy}
+            paused={paused.comfy}
             icon="Sparkles"
             detail="Send image prompts to external workers after you approve each request."
-            checked={!!comfy.horde && !paused.comfy}
+            checked={!!comfy.horde}
             change={(horde) => void toggleComfy({ horde })}
           />
         )}

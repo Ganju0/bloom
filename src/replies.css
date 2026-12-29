@@ -432,6 +432,182 @@ main.bloomB .studioAnswer .studioTitle .studioInfo {
   .bloomB .replySheet .replyLead { padding-block: 6px; }
 }
 
+/* Compare long answers at reading width and preserve each side's place. */
+.bloomB .studioAnswer .sampleSnippet {
+  color:var(--b-text);
+  font:400 var(--chat-text-size)/1.52 var(--chat-font);
+  -webkit-line-clamp:2;
+  white-space:normal;
+}
+.bloomB .studioActions .readPair {
+  background:var(--b-accent);
+  color:var(--b-on-accent);
+  border-radius:var(--b-radius-sm);
+}
+@container conversation (max-width:470px) {
+  .bloomB .studioActions:has(.readPair) button span { display:none }
+  .bloomB .studioActions:has(.readPair) button { min-width:var(--b-hit) }
+}
+main.bloomB[data-glass] .shade .glass.pop.studioReader {
+  height:calc(100dvh - 48px);
+  max-height:100%;
+  width:min(100%,1184px);
+  background:var(--b-solid);
+  color:var(--b-text);
+}
+main.bloomB.phone .shade:not(.attached):has(.studioReader) {
+  padding:var(--safe-top) var(--safe-right) var(--safe-bottom) var(--safe-left);
+  grid-template-rows:minmax(0,1fr);
+}
+main.bloomB.phone .shade .glass.pop.studioReader {
+  height:100%;width:100%;border:0;border-radius:0;
+}
+main.bloomB .pop.studioReader > .interior {
+  padding:0;
+  gap:0;
+  flex:1;
+  min-height:0;
+  overflow:hidden;
+  container:reading / inline-size;
+}
+.bloomB .studioQuestion {
+  flex:none;
+  min-width:0;
+  border-bottom:var(--b-rule);
+  background:var(--b-wash);
+  margin:0;
+  font-size:var(--size);
+  color:var(--b-text);
+}
+.bloomB .studioQuestion summary {
+  display:flex;
+  width:100%;
+  border:0;
+  background:none;
+  border-radius:0;
+  margin:0;
+  align-items:center;
+  min-height:var(--b-hit);
+  gap:12px;
+  padding-inline:16px;
+  color:var(--b-accent);
+  font-size:var(--b-small);
+}
+.bloomB .studioQuestion summary svg { flex:none; margin-left:auto }
+.bloomB .studioQuestion[open] summary svg { transform:rotate(180deg) }
+.bloomB .studioQuestion summary span {
+  color:var(--b-muted);
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  overflow:hidden;
+}
+.bloomB .studioQuestion[open] summary span { display:none }
+.bloomB .studioQuestion > div {
+  max-height:18dvh;
+  overflow:auto;
+  padding:0 16px 12px;
+  overflow-wrap:anywhere;
+  white-space:pre-wrap;
+}
+.bloomB .studioSides,.bloomB .studioPages {
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+.bloomB .studioSides { flex:none }
+.bloomB .studioPages {
+  flex:1;
+  min-height:0;
+  grid-template-rows:minmax(0,1fr);
+}
+.bloomB .studioPages section {
+  min-width:0;
+  display:flex;
+  flex-direction:column;
+}
+main.bloomB .studioSides button,.bloomB .studioLegend {
+  display:flex;
+  flex:none;
+  gap:12px;
+  min-height:var(--b-hit);
+  align-items:center;
+  padding:8px 16px;
+  min-width:0;
+  border:0;
+  border-bottom:var(--b-rule);
+  border-radius:0;
+  text-align:left;
+}
+main.bloomB .studioSides button[aria-pressed=true] {
+  background:color-mix(in srgb,var(--b-accent) 10%,transparent);
+  box-shadow:inset 0 -2px var(--b-accent);
+  color:var(--b-text);
+}
+.bloomB :is(.studioSides,.studioLegend) b { color:var(--b-accent); font-size:calc(16px * var(--ui)) }
+.bloomB :is(.studioSides,.studioLegend) span { display:grid; min-width:0; gap:4px }
+.bloomB :is(.studioSides,.studioLegend) :is(strong,small) {
+  overflow:hidden;white-space:nowrap;text-overflow:ellipsis;
+}
+.bloomB :is(.studioSides,.studioLegend) small { font-size:var(--b-small); font-weight:400; color:var(--b-muted) }
+.bloomB .studioScroll {
+  min-height:0;
+  flex:1;
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:12px 16px 24px;
+}
+.bloomB .studioScroll .prose { font:400 var(--size)/1.58 var(--interface-font); color:var(--b-text) }
+.bloomB .studioScroll .prose em { color:inherit }
+.bloomB .studioScroll :is(.proseTableWrap,.proseCode) { max-width:100%;overflow:auto }
+.bloomB .studioScroll table { border-collapse:collapse; min-width:100% }
+.bloomB .studioScroll :is(td,th) { border:var(--b-rule);padding:4px 8px;text-align:left }
+.bloomB .studioScroll :is(th,code,blockquote) { background:var(--b-wash) }
+.bloomB .studioScroll .proseList { padding-inline-start:24px }
+.bloomB .studioScroll .proseHeading { margin:0.7em 0 0;font-size:1.15em }
+.bloomB .studioScroll blockquote { margin:0;padding:8px 12px;border-left:2px solid var(--b-accent) }
+.bloomB .studioReadFoot {
+  flex:none;
+  display:flex;
+  align-items:center;
+  padding:8px;
+  border-top:var(--b-rule);
+  gap:4px;
+}
+main.bloomB .studioReadFoot :is(select,button) { min-height:var(--b-hit);min-width:var(--b-hit);padding-inline:8px }
+.bloomB .studioReadFoot select { flex:1; max-width:390px }
+.bloomB .studioReadFoot > div {
+  flex:1;
+  display:flex;
+  min-width:0;
+  gap:4px;
+  align-items:center;
+  justify-content:space-between;
+}
+.bloomB .studioReadFoot .studioCurrent {
+  display:flex;
+  gap:6px;
+  padding:0 8px;
+  font-size:var(--b-small);
+  align-items:center;
+  color:var(--b-muted);
+}
+.bloomB .studioReadFoot > div:last-child button.primary { margin-left:auto }
+.bloomB .studioReadFoot .readSide { color:var(--b-accent) }
+@container reading (min-width:720px) {
+  main.bloomB .studioReadFoot .readSide, .bloomB .studioSides { display:none }
+  .bloomB .studioPages section + section { border-inline-start:var(--b-rule) }
+  .bloomB .studioScroll { padding:16px 24px 32px }
+  .bloomB .studioLegend { padding-inline:24px }
+}
+@container reading (max-width:719.99px) {
+  .bloomB .studioReadFoot[data-side=a] > div:last-child,
+  .bloomB .studioReadFoot[data-side=b] > div:first-child { display:none }
+  .bloomB .studioPages { grid-template-columns:minmax(0,1fr) }
+  .bloomB .studioPages section { grid-area:1/1 }
+  .bloomB .studioPages[data-side=a] section:last-child,
+  .bloomB .studioPages[data-side=b] section:first-child { visibility:hidden }
+  .bloomB .studioLegend { display:none }
+}
+
 /* Chats is an outline, with one vertical rail per fork. */
 .bloomB .treeHeader,.bloomB .treeLine,.bloomB .treeActions{
   display:flex;align-items:center;gap:6px;min-width:0;flex:none

@@ -18,6 +18,7 @@ function Preview({room,slot,images={},alt,fallbackName}:{room?:Room;slot:Slot;im
   const url=id && id!=='reset'?mediaUrl(id):slot==='portrait'?portrait:
     !id && background?'/api/background?id='+room?.id+'&view='+slot+'&v='+background:
     room?.original?.[slot]?'/api/art?id='+room.id+'&view='+slot:live?'':portrait;
+  if (!alt && slot !== 'portrait' && url && url === portrait) return <span className="artEmpty">Uses portrait</span>;
   const nameText = fallbackName ?? room?.card.name ?? '';
   return url ? <img alt={alt || labels[slot]} src={url} /> :
     <span className="artEmpty">{slot==='portrait'?nameText.slice(0,1) || '+':live?'Live':'Default'}</span>;

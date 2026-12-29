@@ -155,23 +155,57 @@ main .window.fullscreen {
   backdrop-filter: none !important;
   background: color-mix(in srgb, var(--paper, #14151c) 98%, #0a0b10) !important;
 }
-.canvasToolbar {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  min-width: 0;
-  flex: none;
+.canvasCreate,
+.canvasTrashList {
+  width: min(100%, 520px);
+  margin-inline: auto;
 }
-.canvasTopRow {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.canvasStart .row, .canvasPanel .row { flex-wrap: wrap; }
+.canvasCreate p,
+.canvasCreate strong { overflow-wrap: anywhere; }
+.canvasCreate p {
+  color: var(--muted);
+  font-size: var(--app-label);
+  line-height: 1.5;
+  margin-block: 4px 12px;
+}
+.canvasStart .libraryEmpty p { margin: 0; overflow-wrap: anywhere; }
+.canvasStart .libraryEmpty .row { justify-content: center; width: 100%; }
+.canvasStart :is(.libraryEmpty,.canvasCreate) .row button {
+  padding-inline: 8px;
+  font-size: var(--app-label);
+  flex-grow: 1;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.canvasStart .canvasCreate .row { max-width: 360px; }
+main.bloomB .interior .canvasRoomApps button.settingRow {
+  padding: 6px 4px;
+  min-height: var(--app-target);
+}
+.canvasStart .canvasRoomApps .glyph {
+  width: 28px;
+  min-height: 28px;
+  background: var(--tint);
+  border-radius: var(--b-radius-sm);
+  overflow: hidden;
+}
+.canvasAppName { flex: 1; }
+.canvasRoomApps small { flex: none; }
+.canvasTrashList > button { align-self: start; }
+
+/* The toolbar belongs to the window, which can be narrower than the phone. */
+.canvasToolbar {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
   min-width: 0;
+  align-items: center;
+  flex: none;
 }
 .canvasPicker {
   min-width: 0;
-  flex: 1 1 auto;
-  max-width: 100%;
+  width: 100%;
+  text-overflow: ellipsis;
 }
 .canvasFullBtn {
   flex: none;
@@ -179,15 +213,15 @@ main .window.fullscreen {
   background: var(--soft);
 }
 .canvasActions {
+  grid-column: 1/-1;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
   min-width: 0;
 }
-.canvasActions::-webkit-scrollbar {
-  display: none;
-}
+.canvasToolbar:not(:has(.canvasPicker)) { grid-template-columns: auto minmax(0,1fr); }
+.canvasToolbar:not(:has(.canvasPicker)) .canvasActions:not(.canvasMore) { grid-column: 2; }
+.canvasActions:not(.canvasMore) { flex-wrap: nowrap; align-items: stretch; }
 .canvasActions :is(button, a.button) {
   flex: none;
   font-size: calc(12px * var(--ui, 1));
@@ -197,6 +231,20 @@ main .window.fullscreen {
   border: 1px solid var(--line);
   background: var(--soft);
 }
+.canvasToolbar .canvasActions:not(.canvasMore) button:has(span) {
+  flex: 1 1 auto;
+  min-width: min-content;
+  white-space: normal;
+  overflow-wrap: normal;
+}
+@container canvas (max-width: 380px) {
+  .canvasActions:not(.canvasMore) button:has(span) svg { display: none; }
+}
+@container canvas (min-width: 540px) {
+  .canvasToolbar:has(.canvasPicker) { grid-template-columns: minmax(130px,1fr) auto auto; }
+  .canvasToolbar:has(.canvasPicker) .canvasActions:not(.canvasMore) { grid-column: 3; }
+  .canvasMore { justify-content: end; }
+}
 .canvasNotice {
   flex-wrap: wrap;
   padding: 6px 8px;
@@ -205,6 +253,7 @@ main .window.fullscreen {
   border: 1px solid var(--line);
   gap: 6px;
 }
+.canvasNotice small { min-width: 0; flex: 1 1 90px; overflow-wrap: anywhere; }
 .canvasPanel {
   padding: 8px 10px;
   border-radius: 10px;
@@ -219,6 +268,16 @@ main .window.fullscreen {
   min-width: 0;
   box-sizing: border-box;
 }
+main.bloomB .interior .canvasApp .canvasSavePanel {
+  max-height: none;
+  padding: 8px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+}
+.canvasSavePanel small { font-size: var(--app-detail); }
 .canvasVersionList {
   max-height: min(28dvh, 200px);
   overflow-y: auto;
@@ -268,6 +327,7 @@ main .window.fullscreen {
 .phone .canvasApp :is(select, .canvasFullBtn, .canvasPanel button, .canvasNotice button) {
   min-height: 36px;
 }
+.phone .canvasApp :is(button, .button) { min-width: 44px; }
 .phone .canvasActions :is(button, a.button) {
   min-height: 32px;
   padding: 4px 9px;

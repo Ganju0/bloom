@@ -204,7 +204,7 @@ export async function checkComposer(p, core, story, requests, shot) {
   );
   const attach = () =>
     p
-      .locator('input[aria-label="Image attachment"]')
+      .locator('input[aria-label="File attachment"]')
       .setInputFiles({ name: 'dot.png', mimeType: 'image/png', buffer: png });
   await attach();
   const preview = p.getByAltText('Image preview');
@@ -219,8 +219,7 @@ export async function checkComposer(p, core, story, requests, shot) {
   );
   assert.deepEqual(posted, []);
   assert.equal(requests.length, 1);
-  await button('Chat menu').tap();
-  await p.getByRole('dialog').getByRole('button',{name:'New chat',exact:true}).tap();
+  await button('New chat').tap();
   await waitForText('');
   assert.equal(await preview.count(), 0);
   await input.fill('A second chat');

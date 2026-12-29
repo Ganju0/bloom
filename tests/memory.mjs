@@ -143,8 +143,7 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.locator('.toast').waitFor({state:'detached'});
 
   // Delete the first chat through Chats -> Stats UI and verify memory survives in the replacement chat.
-  await p.getByRole('button', { name: 'Chat menu', exact: true }).tap();
-  await p.getByRole('button', { name: 'Chats & branches' }).tap();
+  await p.getByRole('button', { name: 'Recent chats', exact:true }).tap();
   await p.getByRole('button', { name: 'Open chat manager' }).tap();
   await p.getByRole('button', { name: 'Manage & stats', exact: true }).tap();
   await waitForPage('Manage & stats');
@@ -159,7 +158,8 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await p.locator('.stream').getByText('From memory: Prefers iced matcha with oat milk').waitFor();
 
   // Open Message details -> Sent prompt and verify Memory activity shows search + Original chat deleted.
-  await p.locator('.stream article').last().getByRole('button', { name: /Message details/ }).tap();
+  await p.locator('.stream article').last().getByRole('button', { name: 'Message actions' }).tap();
+  await p.getByRole('button', { name: 'Message details', exact:true }).tap();
   const activity = p.getByRole('region', { name: 'Memory activity' });
   await activity.waitFor();
   await activity.getByText(/Searched “matcha”/).waitFor();
@@ -167,10 +167,9 @@ export async function checkMemory(p, core, shot, waitForPage) {
   await activity.getByText('Original chat deleted').waitFor();
   await shot('memory-inspect');
 
-  // Verify Prompt inspector quick Memory button works from Chat menu.
+  // Verify Prompt inspector quick Memory button works from Chat.
   await p.locator('.pop header button').last().tap();
-  await p.getByRole('button', { name: 'Chat menu', exact: true }).tap();
-  await p.getByRole('button', { name: 'Prompt inspector' }).tap();
+  await p.getByRole('button', { name: 'Inspect prompt' }).tap();
   await p.getByRole('button', { name: 'Memory · On' }).tap();
   await p.locator('.pop .memoryPanel').getByText('Prefers iced matcha with oat milk').waitFor();
   await p.locator('.pop .memoryPanel').getByText(/Original chat deleted/).waitFor();

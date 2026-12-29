@@ -1,7 +1,7 @@
 import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
-export async function checkConnectionEditing(page, core, shot) {
+export async function checkConnectionEditing(page, core, shot, reloadAfterSync) {
   await core.action('connect', {
     name: 'Local Test',
     url: 'https://test.invalid/v1',
@@ -13,11 +13,12 @@ export async function checkConnectionEditing(page, core, shot) {
   await page.goto('/');
   await page.waitForSelector('.composer textarea');
 
-  // Open Models app -> verify top-level Add API action is visible on Models tab at 320px
+  // Open Models app -> verify search has the full Models tab at 320px
   await openMobileApp(page, 'System tools', 'Models');
-  await page.getByRole('button', { name: 'Add API', exact: true }).first().waitFor({ state: 'visible' });
+  await page.locator('.modelCatalogue input[type=search]').waitFor();
+  assert.equal(await page.locator('.modelCatalogue').getByRole('button',{name:'Add API'}).count(),0);
   const overflowModels = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
-  assert.equal(overflowModels, false, 'Models tab with Add API must not overflow at 320px');
+  assert.equal(overflowModels, false, 'Models tab must not overflow at 320px');
 
   // Switch to APIs tab and edit connection in place
   await page.getByRole('button', { name: 'APIs', exact: true }).click();
@@ -45,6 +46,7 @@ export async function checkConnectionEditing(page, core, shot) {
 
   // A second API at the same host but a stopped port can be added and edited.
   const button = name => page.getByRole('button', { name, exact: true }).first();
+  await button('APIs').click();
   await button('Add API').click();
   await nameInput.fill('Stopped server');
   await page.getByLabel('API base URL').fill('https://test.invalid:9100');
@@ -64,7 +66,7 @@ export async function checkConnectionEditing(page, core, shot) {
   const updated = core.state().connections.find(c => c.id === conns[0].id);
   assert.equal(updated.hasKey, true);
   assert.deepEqual(updated.models, []);
-  await page.reload();
+  await reloadAfterSync();
   await page.locator('nav.mobile').waitFor();
   await openMobileApp(page, 'System tools', 'Models');
   await button('APIs').click();

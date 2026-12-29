@@ -142,6 +142,8 @@ export async function checkComfy(p, core, shot, waitForPage) {
     url: 'https://llm.invalid/v1',
     key: '',
   });
+  if (process.env.UI_SCALE) await p.addInitScript(uiScale =>
+    localStorage.setItem('bloom-a.ui', JSON.stringify({uiScale})), Number(process.env.UI_SCALE));
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   await p.locator('.phone').waitFor();
@@ -149,6 +151,24 @@ export async function checkComfy(p, core, shot, waitForPage) {
   // Open Media Studio from Recents and connect + sync ComfyUI.
   await openMobileApp(p, 'Workspace', 'Media Studio', 'tap');
   const createPage = p.getByRole('region', { name: 'Create' });
+  const provider = p.getByLabel('Image generation backend');
+  assert.ok(await provider.evaluate(el => !!el.closest('.window > header')), 'Provider belongs in the window title');
+  for (const width of [320, 360, 390, 768, 1280, 1920, 390]) {
+    await p.setViewportSize({ width, height: 844 });
+    await p.waitForTimeout(130);
+    const box = await provider.boundingBox();
+    const close = await p.getByRole('button', { name: 'Close Media Studio' }).boundingBox();
+    assert.ok(box.x + box.width <= close.x && close.x + close.width <= width, 'Provider and Close fit at ' + width);
+    if (width <= 390) assert.ok(box.height >= 44);
+    await shot('comfy-setup-' + width);
+  }
+  await p.getByRole('button', { name: 'Gallery', exact: true }).tap();
+  await waitForPage('Gallery');
+  await p.getByRole('button', { name: 'Videos', exact: true }).tap();
+  await p.getByText('No videos yet', { exact: true }).waitFor();
+  await p.getByRole('button', { name: 'Show all media', exact: true }).tap();
+  await p.getByRole('region', {name: 'Gallery'}).getByRole('button', { name: 'Create media', exact: true }).tap();
+  await waitForPage('Create');
   await createPage.getByLabel('ComfyUI URL').fill('http://comfy-browser.invalid:8189');
   await createPage.getByRole('button', { name: 'Connect', exact: true }).tap();
   await createPage.getByLabel('Workflow', { exact: true }).waitFor();
@@ -212,6 +232,11 @@ export async function checkComfy(p, core, shot, waitForPage) {
   await waitForPage('Queue');
   const queueTile = p.getByRole('region', { name: 'Queue' }).locator('.mediaTile').first();
   await queueTile.waitFor();
+  await shot('comfy-queue');
+  await provider.selectOption('horde');
+  await p.getByText('No AI Horde jobs yet', { exact: true }).waitFor();
+  await provider.selectOption('comfy');
+  await queueTile.waitFor();
   assert.ok((await queueTile.boundingBox()).width < 240, 'Queue output should leave room for more jobs');
   await p.getByRole('button', { name: 'Create', exact: true }).click();
   await waitForPage('Create');
@@ -260,10 +285,25 @@ export async function checkComfy(p, core, shot, waitForPage) {
     await wfPage.getByText(/1 models|1 workflows/).first().waitFor();
     await setup.locator('summary').first().tap();
     await shot('workflow-list');
+    await wfPage.getByRole('button', { name: 'Use Sm Sketch in Create' }).tap();
+    await waitForPage('Create');
+    assert.match(await createPage.getByLabel('Workflow', { exact: true }).locator('option:checked').innerText(), /Sm Sketch/);
+    await p.getByRole('button', { name: 'Workflows', exact: true }).tap();
+    await waitForPage('Workflows');
     await wfPage.getByRole('button', { name: 'Edit UI' }).first().tap();
     await p.getByText(/Mapped controls/).waitFor();
     await shot('comfy-mapper');
-    await p.getByRole('button', { name: 'Back to workflows' }).tap();
+    const mapper = p.getByRole('dialog', {name: 'Edit workflow UI'});
+    const dismiss = mapper.getByRole('button', {name: 'Dismiss'});
+    const name = mapper.getByLabel('Workflow name');
+    await name.fill('Harbor sketch');
+    p.once('dialog', popup => popup.dismiss());
+    await dismiss.tap();
+    assert.equal(await name.inputValue(), 'Harbor sketch');
+    p.once('dialog', popup => popup.accept());
+    await dismiss.tap();
+    await mapper.waitFor({state: 'detached'});
+    await waitForPage('Workflows');
   } finally {
     rmSync(smDir, { recursive: true, force: true });
   }

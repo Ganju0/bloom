@@ -1,7 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useSyncExternalStore } from 'react';
 import type { Thread } from './api';
 
-type Draft = { text: string; image?: Blob; savingImage?: boolean; revision?: string; warning?: string };
+export type ChatFile = {name: string; content: string};
+export type Attachments = { image?: Blob; files?: ChatFile[] };
+type Draft = Attachments & { text: string; savingImage?: boolean; revision?: string; warning?: string };
 export const draftKey = (chat: string, leaf: string) => JSON.stringify([chat, leaf || '']);
 const memoryOnly = 'Draft recovery is unavailable. Keep this tab open until you send.';
 const changedElsewhere = 'Another tab changed this draft. Copy your edits before reloading.';
@@ -15,9 +17,9 @@ function recover(chat: string, saved: Draft, consume = true) {
     const raw = sessionStorage.getItem(key);
     if (!raw) return;
     if (consume) sessionStorage.removeItem(key);
-    const { bases, text, removeImage } = JSON.parse(raw);
+    const { bases, text, files, removeImage } = JSON.parse(raw);
     if (typeof text === 'string' && Array.isArray(bases) && bases.includes(saved.revision ?? null)) {
-      return removeImage ? { text, image: undefined } : { text };
+      return removeImage ? { text, files, image: undefined } : { text, files };
     }
   } catch {
     // The regular IndexedDB copy remains usable without session storage.
@@ -89,12 +91,12 @@ async function write(chat: string, previous: Draft, draft: Draft) {
         reject(new Error(changedElsewhere));
         return;
       }
-      if (!draft.text && !draft.image) {
+      if (!draft.text && !draft.image && !draft.files?.length) {
         drafts.delete(chat);
         images.delete(chat);
         return;
       }
-      drafts.put({ text: draft.text, revision: draft.revision, hasImage: !!draft.image }, chat);
+      drafts.put({ text: draft.text, files: draft.files, revision: draft.revision, hasImage: !!draft.image }, chat);
       if (previous.image !== draft.image) {
         if (attachment) images.put(attachment, chat);
         else images.delete(chat);
@@ -103,8 +105,8 @@ async function write(chat: string, previous: Draft, draft: Draft) {
   });
 }
 
-function snippet(draft?: { text: string; image?: Blob; hasImage?: boolean }) {
-  return draft?.text.trim().slice(0, 120) || (draft?.image || draft?.hasImage ? 'Image' : '');
+function snippet(draft?: Attachments & { text: string; hasImage?: boolean }) {
+  return draft?.text.trim().slice(0, 120) || draft?.files?.[0].name || (draft?.image || draft?.hasImage ? 'Image' : '');
 }
 
 // A new ordinary reply may arrive from a second device. Carry typing forward
@@ -149,7 +151,7 @@ export function useDrafts(first?: Thread, second?: Thread) {
           const bases = [writes.base.revision, writes.writing.revision];
           sessionStorage.setItem(
             pendingKey(chat),
-            JSON.stringify({ bases, text: draft.text, removeImage: !draft.image }),
+            JSON.stringify({ bases, text: draft.text, files: draft.files, removeImage: !draft.image }),
           );
         } catch {
           // Best effort when the page closes before the write completes.
@@ -179,17 +181,17 @@ export function useDrafts(first?: Thread, second?: Thread) {
 
   async function carry(from: string, to: string) {
     const draft = latest.current[from];
-    if (!draft || (!draft.text && !draft.image) || sending.current.has(from)) return;
+    if (!draft || (!draft.text && !draft.image && !draft.files?.length) || sending.current.has(from)) return;
     await load(to);
     const destination = latest.current[to];
-    if (latest.current[from].revision !== draft.revision || destination.text || destination.image ||
+    if (latest.current[from].revision !== draft.revision || destination.text || destination.image || destination.files?.length ||
       sending.current.has(from)) return;
-    update(to, { text: draft.text, image: draft.image });
+    update(to, { text: draft.text, files: draft.files, image: draft.image });
     // In particular, don't delete an image until its bytes are durable at
     // the destination. A quota error or another tab may have won the write.
     await writes.current.get(to);
     if (latest.current[from].revision === draft.revision && !latest.current[to].warning)
-      update(from, { text: '', image: undefined });
+      update(from, { text: '', files: undefined, image: undefined });
   }
 
   const previous = useRef<Array<Thread|undefined>>([]);
@@ -229,14 +231,14 @@ export function useDrafts(first?: Thread, second?: Thread) {
     }
   }
 
-  function update(chat: string, fields: Partial<Pick<Draft, 'text' | 'image'>>) {
+  function update(chat: string, fields: Partial<Pick<Draft, 'text' | 'image' | 'files'>>) {
     const previous = latest.current[chat];
     if (!previous) return;
     const draft = { ...previous, ...fields };
     const prefix = sending.current.get(chat);
     if (prefix && !draft.text.startsWith(prefix)) sending.current.set(chat, null);
     if (draft.image !== previous.image) draft.savingImage = !!draft.image && !previous.warning;
-    draft.revision = draft.text || draft.image ? crypto.randomUUID() : undefined;
+    draft.revision = draft.text || draft.image || draft.files?.length ? crypto.randomUUID() : undefined;
     publish(chat, draft);
     if (!previous.warning && !pending.current.has(chat)) writes.current.set(chat,persist(chat, previous));
   }
@@ -252,6 +254,7 @@ export function useDrafts(first?: Thread, second?: Thread) {
     const current = latest.current[chat];
     update(chat, {
       text: prefix ? current.text.slice(prefix.length) : current.text,
+      files: current.files?.filter(file => !sent.files?.includes(file)),
       image: current.image === sent.image ? undefined : current.image,
     });
     if (next && next !== chat) void carry(chat, next);

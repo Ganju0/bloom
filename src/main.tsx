@@ -1,3 +1,4 @@
+import { withChatFiles } from '../server/chat-files.mjs';
 import { useInitiative, type Trigger } from './initiative';
 import { flushInteraction, updateDesktop, noteWindowUse, snapshotWorkspace, acceptWorkspace } from './live-frame';
 import { pausedBuiltins as pausedApps } from '../server/app-tools.mjs';
@@ -67,7 +68,7 @@ import { RoomStage } from './stage';
 import { LlamaSwapApp } from './llamaswap';
 import { Agents } from './agents';
 import { Ovis } from './ovis';
-import { PiAgent } from './pi-agent';
+import { PiAgent, PiTaskStrip, type PiTask } from './pi-agent';
 import { ChatPane, Canvas, type Sheet } from './chat';
 import { StandaloneApp } from './vault-chat';
 import { SceneDialogue } from './scene-dialogue';
@@ -222,6 +223,7 @@ function Bloom() {
     window.addEventListener('pagehide',stopRecording);
     return () => window.removeEventListener('pagehide',stopRecording);
   },[recording]);
+  const [piTask, setPiTask] = useState<PiTask | null>(null);
   const [appMenus, setAppMenus] = useState<Record<string, boolean>>({});
   const [appAlerts, setAppAlerts] = useState<Record<string, boolean>>({});
   const [pop, popup] = useState(''),
@@ -245,6 +247,7 @@ function Bloom() {
   >('canvasOrigins', {});
   const [canvasOriginThreads, setCanvasOriginThreads] = useState<Record<string, Thread>>({});
   const [ovisQuota, setOvisQuota] = useState<string | null>(null);
+  const [mediaHeader, setMediaHeader] = useState<HTMLSpanElement | null>(null);
   const [online, connected] = useState(true);
   const room = data?.rooms.find((r) => r.id === roomId) || data?.rooms[0];
   const vault = useMemo(() => new Map((room?.vaultApps || []).map(app =>
@@ -1644,7 +1647,7 @@ function Bloom() {
       window.removeEventListener('keydown', keyboard);
     };
   }, []);
-  const needSystemInfo = !mobile || wins.some((w) => w.id === 'system' && !w.hidden);
+  const needSystemInfo = !mobile || active?.id === 'system' || active?.id === 'llamaswap';
   useEffect(() => {
     if (id) void load(id).catch(errorOf);
     if (other) void load(other).catch(errorOf);
@@ -2042,7 +2045,8 @@ function Bloom() {
     const { chat } = t;
     const key = draftKey(chat.id, chat.leaf);
     const draft = useDraft ? drafts.source.get(key) : undefined;
-    if (useDraft && !draft?.text.trim() && !draft?.image) throw Error('Write a message or attach an image.');
+    const message = withChatFiles(draft?.text ?? '', draft?.files);
+    if (useDraft && !message.trim() && !draft?.image) throw Error('Write a message or attach a file.');
     const secondary = t === otherThread;
     const preview = secondary ? secondPreview : firstPreview;
     const pinned = secondary && !!splitLeaf;
@@ -2065,7 +2069,7 @@ function Bloom() {
         workspace,trigger,
         ...input, chat: chat.id, ...selection(t), branchOrigin, includeTarget: true,
         ...(draft && {
-          text: draft.text.trim() ? draft.text : 'Describe this image.',
+          text: message.trim() ? message : 'Describe this image.',
           image: draft.image ? await imageData(draft.image) : undefined,
         }),
       });
@@ -2243,6 +2247,7 @@ function Bloom() {
         return (
           <MediaStudio
             key={room.id}
+            header={mediaHeader}
             reactions={data.reactions?.filter(r=>r.room===room.id)}
             reduced={prefs.reduced}
             requestedDraft={requestedDraft}
@@ -2259,7 +2264,12 @@ function Bloom() {
       case 'diagnostics':
         return <DeviceChecks recording={recording} start={()=>{recordDevice();setRecording(true);}} stop={stopRecording}/>;
       case 'system':
-        return <Monitor jobs={data.jobs} />;
+        return <Monitor jobs={data.jobs} routers={swapSummary.connections}
+          openRuntime={!hasLlamaSwap || hidden.includes('llamaswap') ? undefined : connection => {
+            setSwapTab(prev => ({ page: 0, seq: prev.seq + 1, connection }));
+            open('llamaswap');
+          }}
+          openModels={hidden.includes('models') ? undefined : () => open('models')} />;
       case 'plan':
         return <ProjectPlan room={room} refresh={refresh} launch={id => open('vault-' + id)} />;
       case 'agents':
@@ -2274,6 +2284,7 @@ function Bloom() {
       case 'pi':
         return (
           <PiAgent
+            onTask={mobile ? setPiTask : undefined}
             rooms={data.rooms}
             activeRoomId={room.id}
             choices={choices}
@@ -2292,6 +2303,14 @@ function Bloom() {
           installedApps={data.installedApps || []}
           onOpenApp={appId=>open('vault-'+appId)}
           roomApps={room.vaultApps?.filter(app => !hidden.includes(`vault-${app.id}` as const))}
+          onOpenChat={() => {
+            if (mobile) setSheet('full');
+            else {
+              desktopAppFocused.current = false;
+              setFront(true);
+              setChatOpen(true);
+            }
+          }}
           onOpenPi={hidden.includes('pi') || document.documentElement.hasAttribute('data-demo') ? undefined : () => open('pi')}
           onPopOut={!mobile ? (turnId) => open('canvas:' + turnId, appOwners.canvas || '') : undefined}
           busy={data.jobs.some(job=>job.chat===canvasThread.chat.id && job.status==='running')} />;
@@ -2813,6 +2832,8 @@ function Bloom() {
         mobile={mobile}
         openSummarySeq={!secondary ? summaryRequestSeq : undefined}
         sheet={sceneOwner && !secondary ? 'compact' : sheet}
+        peekTask={mobile && sheet === 'peek' && !secondary && !sceneOwner && active && active.id !== 'pi' &&
+          !busy && piTask && <PiTaskStrip key={piTask.jobId} task={piTask} open={() => open('pi')} report={errorOf} />}
         setSheet={setSheet}
         compact={!secondary && (!!sceneOwner || (mobile ? sheet === 'compact' : chatMode === 'compact'))}
         hideChat={
@@ -2838,7 +2859,7 @@ function Bloom() {
         open={(value) => open(value, secondary ? 'second' : 'first')}
         closePopup={() => popup('')}
         drafts={drafts.source}
-        attach={(image) => drafts.update(destination, { image })}
+        attach={changes => drafts.update(destination, changes)}
         setDraft={(text) => drafts.update(destination, { text })}
         send={async (mode, turn, text, ref, _keepComparison, speakerId) => {
           if (!modelName && !ref) {
@@ -2853,7 +2874,7 @@ function Bloom() {
             return false;
           }
           const input = {
-            mode, turn, text, instruction: text, profile: specific, speakerId,
+            mode, turn, text, instruction: mode === 'send' ? undefined : text, profile: specific, speakerId,
             ...(mode === 'regen' && { repeats: regens, preserveLeaf: true }),
           };
           if (!['send', 'speak', 'regen'].includes(mode))
@@ -2973,7 +2994,7 @@ function Bloom() {
       {mobile?'Cancel':'Cancel check-in'}
     </Btn>
   ) : (
-    <Btn label="Hard Stop" icon="Square" size={15} active={busy} cls="stop" run={() => act('stop')}>{mobile?'Stop':'Stop all'}</Btn>
+    <Btn label="Hard Stop" icon="Square" size={15} active={busy} cls="stop" run={() => act('stop')}>Stop all</Btn>
   );
   const roomFont = chatFontFamily(look.font, data.fonts || []);
   const frameView = view as 'desktop' | 'mobile';
@@ -3201,6 +3222,7 @@ function Bloom() {
               ) : undefined
             }
             headerExtra={
+              w.id === 'media' ? <span className="mediaProvider" ref={setMediaHeader} /> :
               w.id === 'ovis' && ovisQuota ? (
                 <span className="ovisHeaderQuota" title={ovisQuota}>{ovisQuota}</span>
               ) : undefined

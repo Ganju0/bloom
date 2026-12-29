@@ -12,6 +12,15 @@ main.bloomB .themesApp .scopeBar{
   flex:none;gap:2px;padding:10px 14px 0;border-bottom:1px solid var(--b-line)
 }
 main.bloomB .themesApp .scopeSeg{gap:6px}
+main.bloomB .themesApp .scopeSeg button[aria-pressed=true]{
+  border-color:var(--accent);
+  background:var(--tint);
+  color:var(--accent);
+  font-weight:600;
+}
+main.bloomB .themesApp .scopeSeg button span{white-space:normal;overflow-wrap:anywhere}
+main.bloomB .themesApp .scopeStatus small{white-space:normal;overflow-wrap:anywhere}
+main.bloomB .themesApp .scopeStatus button{max-width:54%;white-space:normal}
 main.bloomB .themesApp :is(button,input:not([type=range]),select,summary){min-height:var(--app-target)}
 main.bloomB .themesApp :is(.scopeSeg button,.scopeStatus,.scopeStatus button,.scopeStatus small,small){
   font-size:var(--app-label);line-height:1.45

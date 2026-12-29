@@ -266,7 +266,7 @@ export function Window({
   const [zone, setZone] = useState<Rect | null>(null);
   const workspace = () => ({ x: 6, y: 6, w: Math.max(280, wide - 12), h: window.innerHeight - 66 });
   function drag(e: React.PointerEvent, edge?: ResizeEdge) {
-    if (mobile || !e.isPrimary || e.button !== 0 || (e.target as Element).closest('button')) return;
+    if (mobile || !e.isPrimary || e.button !== 0 || (e.target as Element).closest('button,select,input,textarea,a')) return;
     e.preventDefault();
     const box = frame.current!.getBoundingClientRect();
     const start = { x: box.x - offsetX, y: box.y, w: box.width, h: box.height };
@@ -329,7 +329,7 @@ export function Window({
         <header
           onPointerDown={(e) => drag(e)}
           onDoubleClick={(e) => {
-            if (!mobile && !(e.target as Element).closest('button')) maximize();
+            if (!mobile && !(e.target as Element).closest('button,select,input,textarea,a')) maximize();
           }}
         >
           {headerLeft}

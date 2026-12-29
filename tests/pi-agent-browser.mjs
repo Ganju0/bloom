@@ -195,12 +195,13 @@ export async function checkPiAgent(p, core, screenshot) {
     assert.equal(await attachSelect.inputValue(), target);
     assert.ok(await piInput.evaluate(el => el === document.activeElement), 'Focus draft after ' + title);
     assert.equal(await starters.count(), 0, 'Do not replace a draft with a starter');
-    if (target) await piRoot.getByRole('button', { name: 'Unpin target' }).click();
+    if (target) await attachSelect.selectOption('');
     await piInput.fill('');
   }
   const first = (await core.action('piState', {})).sessions.find(s => s.id === firstSessionVal);
   assert.deepEqual(first.messages, []);
   assert.equal(first.latestJob, null, 'Starter actions must never run a task');
+  await attachSelect.selectOption(roomA + ':' + appId);
   await piInput.fill('Session 1 unsent draft');
   await piRoot.getByRole('button', { name: /New session/i }).click();
   await p.waitForFunction(() => {
@@ -213,6 +214,9 @@ export async function checkPiAgent(p, core, screenshot) {
   assert.equal(await sessionSelect.getAttribute('value'), firstSessionVal);
   assert.equal(await starters.count(), 0);
   assert.equal(await piInput.inputValue(), 'Session 1 unsent draft');
+  assert.equal(await attachSelect.inputValue(), roomA + ':' + appId,
+    'A draft for an app must not switch back to the host after visiting another session');
+  await attachSelect.selectOption('');
 
   // General question answer
   await piInput.fill('What is 6 * 7?');
@@ -225,21 +229,53 @@ export async function checkPiAgent(p, core, screenshot) {
   const stopBtn = piRoot.getByRole('button', { name: /^Stop$/i });
   await stopBtn.waitFor();
   assert.equal(await stopBtn.count(), 1, 'expected exactly one Stop button inside Pi Agent');
+  assert.ok(await stopBtn.evaluate(button => button.closest('.piInput').querySelector('[role=status]')
+    ?.innerText.includes('Host shell')), 'Identify the active workspace at the Stop control');
   await stopBtn.click();
   await piRoot.getByText('Stopped').waitFor();
+
+  // A second task can be stopped from Notes without closing it or losing the draft.
+  await piInput.fill('SLOW_PI_TASK');
+  await piRoot.getByRole('button', { name: 'Send', exact: true }).click();
+  await stopBtn.waitFor();
+  await openMobileApp(p, 'Workspace', 'Notes', 'tap');
+  const peek = p.locator('.piPeek');
+  await peek.getByRole('button', {name:/Return to Pi/}).tap();
+  await stopBtn.waitFor();
+  await openMobileApp(p, 'Workspace', 'Notes', 'tap');
+  const body = p.locator('.fileApp:visible').getByLabel('Note text');
+  await body.fill('Crossing the river at noon.');
+  await body.blur();
+  for (const width of [320, 360, 390]) {
+    await p.setViewportSize({ width, height: width === 320 ? 640 : 780 });
+    await screenshot('pi-notes-' + width);
+    assert.ok(await peek.locator('strong').evaluate(el => el.clientWidth >= 140), 'Visible Pi task title');
+    assert.ok(await peek.evaluate(el => el.scrollWidth <= el.clientWidth + 1 &&
+      [...el.querySelectorAll('button')].every(b => b.clientHeight >= 44)));
+  }
+  const stopped = p.waitForRequest(r=>r.url().endsWith('/api/piStop'));
+  await peek.getByRole('button',{name:/Stop Pi/}).tap();
+  const stopBody = (await stopped).postDataJSON();
+  assert.ok(stopBody.jobId && stopBody.sessionId === firstSessionVal);
+  await peek.waitFor({state:'hidden'});
+  assert.equal(await body.inputValue(), 'Crossing the river at noon.');
+  await p.getByRole('button',{name:'Open chat', exact:true}).waitFor();
+  await p.setViewportSize({width:320,height:660});
+  await openMobileApp(p, 'System tools', 'Pi Agent', 'tap');
 
   // Select installed HTML app, switch to "Review first" mode, and run inspect + propose (no internal Vault/SDK jargon on screen)
   assert.equal(await piRoot.getByText(/SDK v/i).count(), 0, 'internal SDK version jargon should not appear');
   const directSwitch = piRoot.getByRole('switch', { name: 'Direct save' });
-  assert.match(await more.innerText(), /Direct save/);
-  await more.click();
+  const saveMode = piRoot.getByRole('button', { name: /^HTML app edits/ });
+  assert.match(await saveMode.innerText(), /Direct save/);
+  await saveMode.click();
   await shot('pi-options-320');
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'true');
   await directSwitch.click();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
   await p.keyboard.press('Escape');
-  await p.waitForFunction(() => document.activeElement.matches('.piMore'));
-  assert.match(await more.innerText(), /Review first/);
+  await p.waitForFunction(() => document.activeElement.matches('.piSaveMode'));
+  assert.match(await saveMode.innerText(), /Review first/);
   await p.setViewportSize({ width: 1280, height: 820 });
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await piInput.fill('Fix Dice Broken');
@@ -323,14 +359,14 @@ export async function checkPiAgent(p, core, screenshot) {
   await checkNoProposalOverlap(p, 'phone-320x660');
   await shot('pi-phone-320');
   await checkTarget();
-  await piRoot.getByRole('button', { name: 'Unpin target' }).click();
+  await attachSelect.selectOption('');
   await checkTarget();
   await shot('pi-workspace-320');
   await attachSelect.selectOption(`create:${roomA}`);
   await checkTarget();
   await attachSelect.selectOption(`${roomA}:${appId}`);
   await checkTarget();
-  assert.match(await more.innerText(), /Review first/);
+  assert.match(await saveMode.innerText(), /Review first/);
   await more.click();
   assert.equal(await directSwitch.getAttribute('aria-checked'), 'false');
   await back.click();
@@ -414,12 +450,24 @@ export async function checkPiAgent(p, core, screenshot) {
     await picker.selectOption(destination);
     await p.waitForFunction(selected, destination);
     await phone.setViewportSize({ width: 320, height: 660 });
+    // Another device removed this app while the browser still held its draft.
+    await phone.evaluate(id => {
+      localStorage.setItem('bloom-a.piSession', JSON.stringify(id));
+      localStorage.setItem('bloom-a.piDrafts', JSON.stringify({ [id]: 'Update the old app' }));
+      localStorage.setItem('bloom-a.piDraftTargets', JSON.stringify({ [id]: 'missing:app' }));
+    }, firstSessionVal);
     await openMobileApp(phone, 'System tools', 'Pi Agent', 'tap');
     const standalone = phone.locator('.piAgentRoot');
     const model = standalone.getByLabel('Pi model');
     await model.selectOption(destination);
-    await standalone.getByLabel('Target HTML app or room').selectOption(roomA + ':' + appId);
     const message = standalone.getByLabel('Message Pi Agent');
+    const target = standalone.getByLabel('Target HTML app or room');
+    await standalone.getByText('Unavailable · Choose again', { exact: true }).first().waitFor();
+    assert.equal(await message.inputValue(), 'Update the old app');
+    assert.equal(await target.inputValue(), 'missing:app');
+    assert.ok(await standalone.getByRole('button', { name: 'Send', exact: true }).isDisabled(),
+      'A removed target cannot send its draft to the host');
+    await target.selectOption(roomA + ':' + appId);
     const task = 'Review the controls.\nKeep the app usable on phones.\n'.repeat(4);
     await message.fill(task);
     await phone.setViewportSize({ width: 320, height: 420 });
@@ -567,6 +615,26 @@ async function checkPiWorkspace(page, core, root, shot) {
   await input.fill('Check the map');
   await button('Send').click();
   await button('Stop').waitFor();
+  for (const width of [320, 360, 390, 768, 1280, 1920]) {
+    await page.setViewportSize({ width, height: width > 700 ? 820 : 780 });
+    await shot('pi-running-' + width);
+    assert.ok(await root.evaluate(el => {
+      const stop = el.querySelector('.piInput button.stop')?.getBoundingClientRect();
+      const activity = el.querySelector('.piInput [role=status]')?.getBoundingClientRect();
+      return stop && activity && stop.top < activity.bottom && stop.bottom > activity.top &&
+        el.querySelectorAll('[role=status]').length === 1 &&
+        el.scrollWidth <= el.clientWidth + 1;
+    }), 'One status next to Stop at ' + width);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await session.click();
+  await root.locator('.piSearchResult[aria-current=true]').getByText('Running', { exact: true }).waitFor();
+  assert.equal(await button('Stop').count(), 1);
+  await navigation.click();
+  await button('Open run log').click();
+  await root.locator('.piRun').first().waitFor();
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => document.activeElement.matches('.piLogLink'));
   await input.fill('Find rest stops');
   await root.getByLabel('How to send').selectOption('followUp');
   await button('Queue').click();

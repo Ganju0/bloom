@@ -424,27 +424,25 @@ export function HordeCreatePanel({
 
   if (!horde.enabled) {
     const hasTypedKey = Boolean(apiKeyInput.trim());
+    const savedKey = horde.hasKey && baseUrlInput.trim() === horde.baseUrl;
     return (
-      <div className="stack memoryForm">
-        <strong>Connect AI Horde</strong>
+      <div className="stack hordeSetup">
         <small>
-          Generate images for free on the community AI Horde cluster. Kudos are AI Horde
-          community credits; an API key adds priority queue and higher resolutions. You can also
-          start immediately in anonymous mode.
+          AI Horde sends prompts and input images to community workers. An API key gives priority in the queue.
         </small>
         <label>
           AI Horde API key
           <input
             type="password"
             value={apiKeyInput}
-            placeholder="Optional (leave blank for anonymous)"
+            placeholder={savedKey ? 'Saved key' : 'Optional for anonymous use'}
             onChange={(e) => setApiKeyInput(e.target.value)}
           />
         </label>
-        {horde.hasKey && (
+        {savedKey && (
           <small className="hordeHint">A key is saved. Leave this blank to keep using it.</small>
         )}
-        <details className="group">
+        <details className="group samplerSection">
           <summary>Advanced endpoint</summary>
           <label>
             AI Horde API URL
@@ -467,13 +465,13 @@ export function HordeCreatePanel({
               ? 'Connecting…'
               : hasTypedKey
                 ? 'Connect with API key'
-                : horde.hasKey
+                : savedKey
                   ? 'Reconnect with saved key'
-                  : 'Connect AI Horde'}
+                  : 'Continue anonymously (free)'}
           </button>
-          <button type="button" disabled={busy} onClick={() => connectHorde(true)}>
-            Continue anonymously (free)
-          </button>
+          {savedKey && <button type="button" disabled={busy} onClick={() => connectHorde(true)}>
+            Forget key and use anonymously
+          </button>}
         </div>
       </div>
     );
@@ -1250,7 +1248,7 @@ export function HordeModelsTab({
         </small>
       )}
 
-      <details className="group mediaConnectionSettings">
+      <details className="group samplerSection mediaConnectionSettings">
         <summary>
           AI Horde Connection ·{' '}
           {horde.enabled
@@ -1352,7 +1350,7 @@ export function HordeModelsTab({
       </details>
 
       {!!horde.presets?.length && (
-        <details className="group">
+        <details className="group samplerSection">
           <summary>Saved presets · {horde.presets.length}</summary>
           <div className="stack compact">
             {horde.presets.map((pr) => (

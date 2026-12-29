@@ -81,6 +81,8 @@ export async function checkWindowDrag(page, pane, mode, shot) {
       const dx = side.includes('l') ? 8 : side.includes('r') ? -8 : 0;
       const dy = side.includes('t') ? 8 : side.includes('b') ? -8 : 0;
       await drag(handle,dx,dy);
+      // WebKit can acknowledge mouse.up before React paints the final pointer move.
+      await frame.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       assert.deepEqual(await rect(frame),[x+Math.max(0,dx),y+Math.max(0,dy),w-Math.abs(dx),h-Math.abs(dy)],
         'Resize '+side+' without shifting the opposite edge');
     }

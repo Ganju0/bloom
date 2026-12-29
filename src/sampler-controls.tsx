@@ -1,3 +1,4 @@
+import { withChatFiles } from '../server/chat-files.mjs';
 import { useChatDraft, type DraftSource } from './drafts';
 import { useEffect, useState } from 'react';
 import { snapshotWorkspace } from './live-frame';
@@ -25,7 +26,8 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
   const [include, show] = useState(false);
   const [copied, mark] = useState('');
   const [failed, fail] = useState(false);
-  const ready = Boolean(draft?.text.trim() || draft?.image);
+  const message = withChatFiles(draft?.text ?? '', draft?.files);
+  const ready = Boolean(message.trim() || draft?.image);
   const [checked, setChecked] = useState<{workspace: PreviewWorkspace | null} | {error:string}>();
   const {id, room:roomId, leaf} = thread.chat;
   const {connection, model} = requestProfile;
@@ -80,7 +82,7 @@ export function RequestPreview({ preview, params }: { preview: Preview; params: 
           thread.chat,
           pathTurns,
           requestProfile,
-          draft?.text,
+          message,
           !!draft?.image,
           grants.memory,
           grants.comfy,

@@ -470,7 +470,11 @@ export const Agents=memo(function Agents({mobile}:{mobile:boolean}) {
     if (!snapshot.detail) select('');
     else if (!snapshot.detail.draft) sessionStorage.setItem(sessionKey,selected);
   },[chosen,selected,snapshot?.requested,snapshot?.detail?.id,snapshot?.detail?.draft]);
-  if (!snapshot) return <div role="status">{offline || 'Loading sessions…'}</div>;
+  if (!snapshot) return <div className="libraryEmpty">
+    <Icon name="Terminal" size={28}/>
+    <strong role="status">{offline || 'Loading sessions…'}</strong>
+    {offline && <button className="primary" onClick={refresh}>Retry</button>}
+  </div>;
   const {sessions,allHistory=false,detail,turns,older,root}=snapshot;
   const nav={sessions,allHistory,selected:saved?.link||selected,select,openSaved,library,root,wide,pinned,pin,offline:!!offline,
     installed:providers.filter(p=>snapshot[p]),usageRevision:snapshot.usageRevision};

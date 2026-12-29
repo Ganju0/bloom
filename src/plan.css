@@ -10,7 +10,7 @@
   min-height: 0;
   flex: 1;
   --plan-line: color-mix(in srgb, currentColor 14%, transparent);
-  --plan-ink: color-mix(in srgb, var(--accent) 78%, white);
+  --plan-ink: var(--accent);
 }
 .planBook,
 .planSheet,
@@ -46,7 +46,7 @@
   padding: calc(24px * var(--ui, 1)) calc(26px * var(--ui, 1)) calc(44px * var(--ui, 1));
   font-size: calc(14px * var(--ui, 1));
   line-height: 1.55;
-  color: #f3f5fc;
+  color: var(--text);
 }
 .planTop,
 .planTools {
@@ -163,7 +163,7 @@
   box-shadow: inset 3px 0 var(--accent);
 }
 .interior .planBook button:not(.primary):hover {
-  background: #ffffff12;
+  background: var(--soft);
 }
 .planEmpty {
   padding: 14px;
@@ -198,7 +198,7 @@
   white-space: pre-wrap;
 }
 .planBook [role='alert'] {
-  color: #ffbba6;
+  color: var(--b-pink);
   overflow-wrap: anywhere;
 }
 @container planner (width < 680px) {
@@ -228,8 +228,9 @@
     flex-shrink: 0;
   }
 }
+.phone .planTop button { min-width: var(--app-target); }
 .phone .planBook :is(button, select, input, a) {
-  min-height: calc(44px * var(--ui, 1));
+  min-height: var(--app-target);
 }
 main.phone[data-ios-inputs='true'] .planBook input,
 main.phone[data-ios-inputs='true'] .planBook textarea {
@@ -239,14 +240,6 @@ main.phone[data-ios-inputs='true'] .planBook textarea {
   .planTop small {
     display: none;
   }
-}
-.window:has(.planLayout) {
-  --plan-paper: color-mix(in srgb, var(--paper) 85%, #101622);
-}
-main[data-glass] .glass.window:has(.planLayout) {
-  background: color-mix(in srgb, var(--plan-paper) 96%, transparent);
-  color: #fafbff;
-  --muted: #c7d0df;
 }
 .planBook .planTools small,
 .planChapter,
@@ -279,7 +272,7 @@ main[data-glass] .glass.window:has(.planLayout) {
 }
 .planFiles select {
   flex: 1;
-  color: #f3f5fc;
+  color: var(--text);
   font-size: 14px;
   text-overflow: ellipsis;
 }
@@ -288,13 +281,13 @@ main[data-glass] .glass.window:has(.planLayout) {
   overflow-wrap: anywhere;
 }
 .planLayout > [role='alert'] {
-  color: #ffbba6;
+  color: var(--b-pink);
 }
 .phone .planFiles {
   padding: 4px 8px;
 }
 .phone .planFiles :is(select, button) {
-  min-height: calc(44px * var(--ui, 1));
+  min-height: var(--app-target);
   min-width: 44px;
 }
 main.phone[data-ios-inputs='true'] .planFiles select {

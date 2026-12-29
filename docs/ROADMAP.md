@@ -1,5 +1,11 @@
 # Bloom B development sequence
 
+**29 December · Step 9 · Owner request** · The conversation itself now has its own review, separate from Chats and Studio. Compare **Chat - Bloom B.html** in Project Plan on the development server. The typing row now uses + and the up arrow. Try the corner editor on a phone, attach HTML and text together, and check reading position on keyboard dismissal. Verify custom styles at your usual text size.
+
+**29 December · Step 9 · Owner priority** · Finish the remaining native apps before changing the connection between Pi and the PC. The development server has the comparison **Native apps - Bloom B.html** in Project Plan. Collect individual feedback while using the full workspace. Optional Diagnostics, legacy Ovis and user-installed apps are separate from the 15 standard launchers.
+
+**29 December · Step 9 · Owner request** · Implemented the second pass on Models, Characters, Settings, Pi Agent and Studio. Review **Five screens - Bloom B.html** in Project Plan on the development server. Check a real cold model start, touch scrolling, keyboard height and locking the phone while Pi runs before extending the changes to more screens.
+
 **28 December · Character tool history · Owner request** · Exercise memory and Pi in one reply. Stop during a later action, reopen the same branch and ask what completed. Verify permission changes, short contexts, and the expanded activity on phone and desktop.
 
 **28 December · UI scale · Owner request** · Check menu spacing, phone touch controls and the reset button at 60% and 150%. Keep chat text independent of interface scale.
@@ -364,7 +370,7 @@ Owner review follow-up · The compact Models editor, shared favorites, stable se
 
 In progress · Provider capabilities and Samplers. Backend filtering passed simulated catalog, restart and provider-switch checks. The controls and JSON preview now use those rules. The expanded preview matched a captured message request in Firefox. Firefox checks cover a changed catalog, identical IDs on different APIs, preset recall and a neutral reset. Check the resulting request against a live server. Verify phone quick tuning separately from all five pages of the app. Keep live checks separate from simulations.
 
-Start the conversation engine with branch integrity, reversible recovery and generation settings. Chat menu → Prompt inspector supports prompt-only changes. Auto limits, warnings, reversible summaries and suggested titles work with simulated providers. Verify them on both devices alongside branch naming, star filters and whole-tree restore. Keep background execution for the app stage. Define a safe, optional single-job diagnostic before connecting ComfyUI to a model. Test it independently of workflow edits and retries.
+Start the conversation engine with branch integrity, reversible recovery and generation settings. Inspect prompt supports prompt-only changes. Auto limits, warnings, reversible summaries and suggested titles work with simulated providers. Verify them on both devices alongside branch naming, star filters and whole-tree restore. Keep background execution for the app stage. Define a safe, optional single-job diagnostic before connecting ComfyUI to a model. Test it independently of workflow edits and retries.
 
 The owner confirmed that replies stream together on the phone and laptop from either device. Firefox checks cover local recovery of unsent text and an image across reloads, switching chats, a rejected send and a slow acknowledgment. Repeat on the devices with separate drafts in the same chat. During a long reply, scroll up on the phone and open its keyboard. Check that reading position stays independent of the laptop. Inspect the prompt, change the model, lock the phone, resume the stream and use Stop. Keep chats, unsent work, model history and active apps intact. Test scrolling the bottom half of Home from an icon. Check that pulling chat over Home hides the icons under it and that Recents restores a running app. Compare an HTML review with the plan on both devices. Review open Project Plan comments before deciding the next implementation slice.
 

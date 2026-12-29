@@ -19,7 +19,7 @@ import {
   type VaultLauncher,
 } from './api';
 import type { PromptProfile } from './inspector';
-import { Btn, Icon } from './ui';
+import { Badge, Btn, Icon } from './ui';
 import './canvas.css';
 
 export const htmlOf = extractCanvasHtml;
@@ -766,12 +766,13 @@ export function Canvas({
   menuOpen = false,
   onOpenApp,
   roomApps,
+  onOpenChat,
   onOpenPi,
   onPopOut,
   onCloseWindow,
   onFullscreen,
   ...props
-}: Props & { onFullscreen: () => void; roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; roomApps?: VaultLauncher[]; onOpenPi?: () => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
+}: Props & { onFullscreen: () => void; roomId?: string; selected: string; libraryRevision?: string; pinned?: boolean; menuOpen?: boolean; onOpenApp?: (appId: string) => void; roomApps?: VaultLauncher[]; onOpenChat?: () => void; onOpenPi?: () => void; onPopOut?: (turnId: string) => void; onCloseWindow?: () => void }) {
   const effectiveRoom = roomId || props.thread.chat.room;
   const chatId = props.thread.chat.id;
   const allChatTurns = useMemo(
@@ -789,28 +790,34 @@ export function Canvas({
   const [saveVersions, setSaveVersions] = useState<CanvasSaveVersion[]>([]);
   const [reloadKey, setReloadKey] = useState(0);
   const [statusMsg, setStatusMsg] = useState('');
-  const [savedAppNotice, setSavedAppNotice] = useState<{ id: string; title: string } | null>(null);
+  const [savedAppNotice, setSavedAppNotice] = useState<string | null>(null);
   const [errMsg, setErrMsg] = useState('');
-  const [undoAction, setUndoAction] = useState<{ kind: 'unhide'; turnId: string; title: string } | null>(null);
+  const [undoAction, setUndoAction] = useState<{ turnId: string; title: string } | null>(null);
 
   // Save-to-Apps form state
   const [appTitle, setAppTitle] = useState('');
-  const [appDesc, setAppDesc] = useState('');
   const [appNote, setAppNote] = useState('');
-  const [targetAppId, setTargetAppId] = useState('');
+  const [targetApp, setTargetApp] = useState<VaultApp>();
+  const targetAppId = targetApp?.id || '';
   const [savingApp, setSavingApp] = useState(false);
 
+  const [libraryError, setLibraryError] = useState(false);
+  const libraryRead = useRef(0);
   const loadLibrary = useCallback(async () => {
+    const request = ++libraryRead.current;
     try {
       const res = await fetch(
         `/api/canvas-library?room=${encodeURIComponent(effectiveRoom)}&chat=${encodeURIComponent(chatId)}`,
       );
-      if (res.ok) {
-        const data = (await res.json()) as CanvasLibrary;
+      if (!res.ok) throw new Error();
+      const data = (await res.json()) as CanvasLibrary;
+      if (libraryRead.current === request) {
         setLibrary(data);
+        setLibraryError(false);
       }
     } catch {
-      // Keep working with local chat turns if library fetch fails
+      // Chat canvases remain usable even when room history is unavailable.
+      if (libraryRead.current === request) setLibraryError(true);
     }
   }, [effectiveRoom, chatId]);
 
@@ -832,7 +839,7 @@ export function Canvas({
     [allChatTurns, hiddenIds],
   );
   const roomCanvases = library?.roomCanvases || [];
-  const vaultApps = library?.vaultApps.filter(a=>!a.webApp) || [];
+  const vaultApps = library?.vaultApps.filter(a=>!a.webApp && !a.shared) || [];
   const hiddenCanvases = library?.hiddenCanvases || [];
   const trashedApps = library?.trashedApps || [];
 
@@ -897,41 +904,49 @@ export function Canvas({
       ? library?.chatCanvases.find((c) => c.turnId === resolved.turn.id)
       : undefined;
 
-  const openSaveToApps = () => {
-    if (!resolved) return;
-    const defaultTitle =
-      resolved.kind === 'chat'
-        ? titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
-        : resolved.entry.title;
-    setAppTitle(defaultTitle);
-    setAppDesc('');
-    setAppNote('');
-    setTargetAppId('');
+  const targetChanged = targetApp && !vaultApps.some(a => a.id === targetApp.id && a.version === targetApp.version);
+  const canvasTitle = resolved?.kind === 'chat'
+    ? titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn))
+    : resolved?.entry.title || '';
+
+  function dismissNotice() {
+    setStatusMsg('');
+    setSavedAppNotice(null);
+    setUndoAction(null);
     setErrMsg('');
+  }
+
+  const openSaveToApps = () => {
+    dismissNotice();
+    setAppTitle(canvasTitle);
+    setAppNote('');
+    setTargetApp(undefined);
     setPanel(panel === 'saveApp' ? 'none' : 'saveApp');
   };
 
   const submitSaveToApps = async () => {
-    if (!resolved || savingApp) return;
+    if (!resolved || savingApp || targetChanged) return;
     setSavingApp(true);
     setErrMsg('');
     try {
-      const existing = targetAppId ? vaultApps.find((a) => a.id === targetAppId) : undefined;
+      // Save against the version chosen in the form, even after a remote update.
       const res = await api<{ app: VaultApp }>('vaultSaveApp', {
         room: effectiveRoom,
-        title: appTitle.trim() || existing?.title || 'Saved App',
-        description: appDesc.trim(),
+        title: appTitle.trim(),
+        description: targetApp?.description || '',
         note: appNote.trim(),
-        appId: existing?.id,
-        expectedVersion: existing?.version,
+        appId: targetApp?.id,
+        expectedVersion: targetApp?.version,
         chat: resolved.kind === 'chat' ? chatId : resolved.entry.chatId,
         turn: resolved.kind === 'chat' ? resolved.turn.id : resolved.entry.turnId,
       });
       await loadLibrary();
       setPanel('none');
       setUndoAction(null);
-      setSavedAppNotice({ id: res.app.id, title: res.app.title });
-      setStatusMsg(`Saved "${res.app.title}" (v${res.app.version}) to Apps.`);
+      setSavedAppNotice(res.app.id);
+      setStatusMsg(targetApp
+        ? `Updated “${res.app.title}” to version ${res.app.version}.`
+        : `Saved “${res.app.title}” to Room apps.`);
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Could not save app.');
     } finally {
@@ -953,7 +968,7 @@ export function Canvas({
       });
       setReloadKey((k) => k + 1);
       await Promise.all([loadVersions(), loadLibrary()]);
-      setStatusMsg(versionId ? 'Restored selected save snapshot.' : 'Undid last canvas save.');
+      setStatusMsg(versionId ? 'Restored this save.' : 'Undid last canvas save.');
     } catch (e) {
       setErrMsg(e instanceof Error ? e.message : 'Could not restore save.');
     }
@@ -978,33 +993,34 @@ export function Canvas({
     }
   };
 
-  const deleteCurrent = async () => {
+  const hideCurrent = async () => {
     if (!resolved || resolved.kind !== 'chat') return;
     setErrMsg('');
     try {
       const title = titleFor(resolved.turn, visibleChatTurns.indexOf(resolved.turn));
       await api('canvasHide', { chat: chatId, turn: resolved.turn.id });
       setSavedAppNotice(null);
-      setUndoAction({ kind: 'unhide', turnId: resolved.turn.id, title });
-      setStatusMsg(`Removed "${title}" from Canvas list (chat message kept).`);
+      setUndoAction({ turnId: resolved.turn.id, title });
+      setStatusMsg(`Hid “${title}” from the list. It stays in chat.`);
       setPanel('none');
       await loadLibrary();
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : 'Could not delete item.');
+      setErrMsg(e instanceof Error ? e.message : 'Could not hide this canvas.');
     }
   };
 
-  const runUndo = async () => {
-    if (!undoAction) return;
+  const unhide = async ({ turnId, title }: {turnId:string; title:string}) => {
     setErrMsg('');
     try {
-      await api('canvasUnhide', { chat: chatId, turn: undoAction.turnId });
-      setSelection(`turn:${undoAction.turnId}`);
-      setStatusMsg(`Restored "${undoAction.title}" to Canvas list.`);
+      await api('canvasUnhide', { chat: chatId, turn: turnId });
+      setSelection(`turn:${turnId}`);
+      setPanel('none');
+      setSavedAppNotice(null);
+      setStatusMsg(`Restored “${title}”.`);
       setUndoAction(null);
       await loadLibrary();
     } catch (e) {
-      setErrMsg(e instanceof Error ? e.message : 'Undo failed.');
+      setErrMsg(e instanceof Error ? e.message : 'Could not restore this canvas.');
     }
   };
 
@@ -1016,220 +1032,191 @@ export function Canvas({
         : '';
 
   const trashCount = hiddenCanvases.length + trashedApps.length;
+  const notice = <>
+    {statusMsg && <div className="row canvasNotice" role="status">
+      <small>{statusMsg}</small>
+      {savedAppNotice && onOpenApp &&
+        <button type="button" className="primary" onClick={() => {
+          onOpenApp(savedAppNotice);
+          dismissNotice();
+        }}>Open app</button>}
+      {undoAction && <button type="button" className="primary" onClick={() => unhide(undoAction)}>Undo</button>}
+      <Btn icon="X" label="Dismiss notice" run={dismissNotice}/>
+    </div>}
+    {libraryError && <div className="row canvasNotice" role="alert">
+      <small>Couldn’t load room history.</small>
+      <button type="button" onClick={loadLibrary}>Retry</button>
+    </div>}
+    {errMsg && <small role="alert">{errMsg}</small>}
+  </>;
+
+  const trash = panel === 'trash' && <section className="stack compact canvasPanel" aria-label="Canvas Trash">
+    <div className="row">
+      <strong>Trash</strong><i/>
+      <Btn icon="X" label="Close Trash" run={()=>setPanel('none')}/>
+    </div>
+    {hiddenCanvases.map(h => (
+      <div className="row canvasVersionRow" key={h.turnId}>
+        <div className="stack compact canvasVersionMeta"><span>{h.title}</span><small>Hidden canvas</small></div>
+        <button type="button" onClick={() => unhide(h)}>Restore</button>
+      </div>
+    ))}
+    {trashedApps.map(a => (
+      <div className="row canvasVersionRow" key={a.id}>
+        <div className="stack compact canvasVersionMeta">
+          <span>{a.title}</span><small>{a.webApp ? 'Web app' : 'HTML app'} · v{a.version}</small>
+        </div>
+        <button type="button" onClick={async () => {
+          dismissNotice();
+          try {
+            await api('vaultRestoreApp', {room: effectiveRoom, appId: a.id});
+            setPanel('none');
+            await loadLibrary();
+            setSavedAppNotice(a.id);
+            setStatusMsg(`Restored “${a.title}” to Room apps.`);
+          } catch (e) { setErrMsg(e instanceof Error ? e.message : 'Could not restore this app.'); }
+        }}>Restore</button>
+        {resolved && <button type="button" className="danger" onClick={async () => {
+          if (!confirm(`Delete “${a.title}” permanently? You can’t undo this.`)) return;
+          dismissNotice();
+          try {
+            await api('vaultDeleteApp', {room: effectiveRoom, appId: a.id, permanent: true});
+            if (trashCount === 1) setPanel('none');
+            await loadLibrary();
+          } catch (e) { setErrMsg(e instanceof Error ? e.message : 'Could not delete this app.'); }
+        }}>Delete forever</button>}
+      </div>
+    ))}
+  </section>;
+
+  const trashButton = trashCount > 0 && <button type="button"
+    aria-expanded={panel === 'trash'} onClick={() => setPanel(panel === 'trash' ? 'none' : 'trash')}>
+    <Icon name="Trash2"/><span>Trash ({trashCount})</span>
+  </button>;
 
   if (!resolved) {
     if (pinned) {
       return (
         <div className="stack fill pad canvasEmpty">
-          <p className="empty">This canvas is no longer visible on its original turn.</p>
-          <div className="row">
-            {undoAction && (
-              <button type="button" onClick={runUndo}>
-                Undo delete
-              </button>
-            )}
-            {onCloseWindow && (
-              <button type="button" onClick={onCloseWindow}>
-                Close window
-              </button>
-            )}
-          </div>
+          {notice}
+          {!undoAction && <p className="empty">This canvas is no longer visible on its original turn.</p>}
+          {onCloseWindow && <button type="button" onClick={onCloseWindow}>Close window</button>}
         </div>
       );
     }
+    const hasApps = !!roomApps?.length && !!onOpenApp;
+    const mixed = roomApps?.some(app => app.webApp) && roomApps.some(app => !app.webApp);
     return (
       <div className="stack fill canvasApp canvasStart">
-        <div className="libraryEmpty">
-          <Icon name="PanelsTopLeft" size={28}/>
-          <strong>No canvases yet</strong>
-          <p>Ask {props.character} for an interactive preview in chat. Save it to Room apps to open it on its own.</p>
-          {onOpenPi && <Btn icon="Brain" label="Open Pi Agent" run={onOpenPi}>Open Pi Agent</Btn>}
-        </div>
-        {!!roomApps?.length && onOpenApp && (
+        {notice}
+        {!library && !libraryError ? <small role="status">Loading canvases…</small> :
+          <div className={hasApps || trashCount ? 'canvasCreate' : 'libraryEmpty'}>
+            {!hasApps && !trashCount && <Icon name="PanelsTopLeft" size={28}/>}
+            <strong>Start a canvas</strong>
+            <p>Ask {props.character} for an interactive preview.</p>
+            <div className="row">
+              {onOpenChat && <Btn icon="MessageCircle" label="Open chat" cls="primary" run={onOpenChat}>Open chat</Btn>}
+              {onOpenPi && <Btn icon="Brain" label="Open Pi Agent" run={onOpenPi}>Open Pi Agent</Btn>}
+            </div>
+          </div>}
+        {hasApps && (
           <section className="canvasRoomApps" aria-label="Room apps">
             <strong>Room apps</strong>
             {roomApps.map(app => (
-              <button className="settingRow" key={app.id} onClick={() => onOpenApp(app.id)}>
-                <Icon name="PanelsTopLeft" size={16}/><span>{app.title}</span><i/><Icon name="ChevronRight" size={16}/>
+              <button type="button" className="settingRow" key={app.id} aria-label={app.title}
+                aria-description={app.webApp ? 'Web app' : 'HTML app'} onClick={() => onOpenApp(app.id)}>
+                <Badge id={`vault-${app.id}`} title={app.title} mark={app.linkIcon}/>
+                <span className="canvasAppName">{app.title}</span>
+                {mixed && <small>{app.webApp ? 'Web app' : 'HTML app'}</small>}
+                <Icon name="ChevronRight" size={16}/>
               </button>
             ))}
           </section>
         )}
-        {trashCount > 0 && (
-          <div className="stack compact canvasPanel">
-            <strong>Trash ({trashCount})</strong>
-            {hiddenCanvases.map((h) => (
-              <div className="row canvasVersionRow" key={h.turnId}>
-                <span>{h.title}</span>
-                <i />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api('canvasUnhide', { chat: chatId, turn: h.turnId });
-                    setSelection(`turn:${h.turnId}`);
-                    await loadLibrary();
-                  }}
-                >
-                  Restore
-                </button>
-              </div>
-            ))}
-            {trashedApps.map((a) => (
-              <div className="row canvasVersionRow" key={a.id}>
-                <span>{a.title} (App)</span>
-                <i />
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
-                    await loadLibrary();
-                    onOpenApp?.(a.id);
-                  }}
-                >
-                  Restore
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        {trashCount > 0 && <div className="stack compact canvasTrashList">{trashButton}{trash}</div>}
       </div>
     );
   }
 
-  const expand = <Btn icon="Maximize2" label="Fullscreen HTML" cls="canvasFullBtn" size={14} run={onFullscreen} />;
   return (
     <div className="stack fill canvasApp">
       {(!pinned || menuOpen) && <div className="canvasToolbar">
-        {!pinned && <div className="canvasTopRow">
-            <select
-              className="canvasPicker"
-              value={pickerValue}
-              aria-label="Canvas"
-              onChange={(e) => {
-                setSelection(e.target.value);
-                setPanel('none');
-                setErrMsg('');
-              }}
-            >
-              {visibleChatTurns.length > 0 && (
-                <optgroup label="This chat">
-                  {visibleChatTurns.map((m, i) => (
-                    <option key={m.id} value={`turn:${m.id}`}>
-                      {titleFor(m, i)}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-              {roomCanvases.length > 0 && (
-                <optgroup label="Room history">
-                  {roomCanvases.map((c) => (
-                    <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>
-                      {c.title} · {c.chatTitle}
-                    </option>
-                  ))}
-                </optgroup>
-              )}
-            </select>
-          {expand}
-        </div>}
-
+        {!pinned && <select
+          className="canvasPicker"
+          value={pickerValue}
+          aria-label="Canvas"
+          onChange={e => {
+            const value = e.target.value;
+            if (value.startsWith('app:')) return onOpenApp?.(value.slice(4));
+            setSelection(value);
+            setPanel('none');
+            dismissNotice();
+          }}
+        >
+          {visibleChatTurns.length > 0 && (
+            <optgroup label="This chat">
+              {visibleChatTurns.map((m, i) => (
+                <option key={m.id} value={`turn:${m.id}`}>{titleFor(m, i)}</option>
+              ))}
+            </optgroup>
+          )}
+          {roomCanvases.length > 0 && (
+            <optgroup label="Room history">
+              {roomCanvases.map(c => (
+                <option key={c.turnId} value={`room:${c.chatId}:${c.turnId}`}>{c.title} · {c.chatTitle}</option>
+              ))}
+            </optgroup>
+          )}
+          {!!roomApps?.length && onOpenApp && <optgroup label="Room apps">
+            {roomApps.map(app => <option key={app.id} value={'app:' + app.id}>
+              {app.title} · {app.webApp ? 'Web app' : 'HTML app'}
+            </option>)}
+          </optgroup>}
+        </select>}
+        <Btn icon="Maximize2" label="Fullscreen HTML" cls="canvasFullBtn" run={onFullscreen}/>
         <div className="canvasActions">
-          {pinned && expand}
-          {resolved.kind === 'chat' && (
-            <button
-              type="button"
-              aria-expanded={panel === 'versions'}
-              onClick={() => setPanel(panel === 'versions' ? 'none' : 'versions')}
-            >
-              <Icon name="RotateCcw" />
-              Versions
-              {currentChatMeta?.versionCount ? ` (${currentChatMeta.versionCount})` : ''}
-            </button>
-          )}
-          <button
-            type="button"
-            aria-expanded={panel === 'saveApp'}
-            onClick={openSaveToApps}
-          >
-            <Icon name="AppWindow" />
-            Save to Room apps
+          <button type="button" aria-expanded={panel === 'saveApp'} onClick={openSaveToApps}>
+            <Icon name="AppWindow"/><span>Save to Room apps</span>
           </button>
-          {trashCount > 0 && (
-            <button
-              type="button"
-              aria-expanded={panel === 'trash'}
-              onClick={() => setPanel(panel === 'trash' ? 'none' : 'trash')}
-            >
-              Trash ({trashCount})
+          {resolved.kind === 'chat' && (
+            <button type="button" aria-expanded={panel === 'versions'} onClick={() => {
+              dismissNotice();
+              setPanel(panel === 'versions' ? 'none' : 'versions');
+            }}>
+              <Icon name="RotateCcw"/>
+              <span>Versions{currentChatMeta?.versionCount ? ` (${currentChatMeta.versionCount})` : ''}</span>
             </button>
           )}
-          {resolved.kind === 'chat' ? (
-            <button type="button" aria-label="More canvas actions" title="More canvas actions"
-              aria-expanded={panel === 'actions'} onClick={() => setPanel(panel === 'actions' ? 'none' : 'actions')}>
-              <Icon name="Ellipsis"/>
-            </button>
-          ) : downloadHref && (
-            <a className="button" download href={downloadHref}><Icon name="Download"/>Download HTML</a>
-          )}
+          <button type="button" aria-label="More canvas actions" title="More canvas actions"
+            aria-expanded={panel === 'actions' || panel === 'trash'}
+            onClick={() => setPanel(panel === 'actions' || panel === 'trash' ? 'none' : 'actions')}>
+            <Icon name="Ellipsis"/>
+          </button>
         </div>
-        {panel === 'actions' && resolved.kind === 'chat' && (
+        {panel === 'actions' && (
           <div className="canvasActions canvasMore" role="group" aria-label="Canvas actions">
-            {downloadHref && (
-              <a className="button" download href={downloadHref}><Icon name="Download"/>Download HTML</a>
-            )}
-            {onPopOut && (
-              <button type="button" aria-label="Pop out into new window"
+            {downloadHref && <a className="button" download href={downloadHref}>
+              <Icon name="Download"/>Download HTML
+            </a>}
+            {resolved.kind === 'chat' && <>
+              {onPopOut && <button type="button" aria-label="Pop out into new window"
                 onClick={() => {setPanel('none');onPopOut(resolved.turn.id);}}>
-                <Icon name="ExternalLink"/>Pop out
+                <Icon name="ExternalLink"/><span>Pop out</span>
+              </button>}
+              <button type="button" onClick={hideCurrent}>
+                <Icon name="Minus"/><span>Hide from list</span>
               </button>
-            )}
-            <button type="button" className="danger" aria-label="Delete" onClick={deleteCurrent}>
-              <Icon name="Trash2"/>Delete
-            </button>
+            </>}
+            {trashButton}
           </div>
         )}
       </div>}
-
-      {statusMsg && (
-        <div className="row canvasNotice" role="status">
-          <small>{statusMsg}</small>
-          <i />
-          {savedAppNotice && onOpenApp && (
-            <button
-              type="button"
-              className="primary"
-              onClick={() => {
-                onOpenApp(savedAppNotice.id);
-                setSavedAppNotice(null);
-              }}
-            >
-              Open app
-            </button>
-          )}
-          {undoAction && (
-            <button type="button" className="primary" onClick={runUndo}>
-              Undo
-            </button>
-          )}
-          <button
-            type="button"
-            aria-label="Dismiss notice"
-            onClick={() => {
-              setStatusMsg('');
-              setUndoAction(null);
-              setSavedAppNotice(null);
-            }}
-          >
-            <Icon name="X" />
-          </button>
-        </div>
-      )}
-      {errMsg && <small role="alert">{errMsg}</small>}
+      {notice}
+      {trash}
 
       {panel === 'versions' && resolved.kind === 'chat' && (
         <section className="stack compact canvasPanel" aria-label="Canvas save versions">
           <div className="row">
-            <strong>Save versions</strong>
             <i />
             <button
               type="button"
@@ -1258,16 +1245,13 @@ export function Canvas({
           {versionsState === 'loading' && !saveVersions.length ? (
             <small>Loading saved versions…</small>
           ) : versionsState === 'ready' && !saveVersions.length ? (
-            <small>No saved state snapshots yet for this canvas.</small>
+            <small>No saves yet.</small>
           ) : !saveVersions.length ? null : (
             <div className="stack compact canvasVersionList">
               {saveVersions.map((v) => (
                 <div className="row canvasVersionRow" key={v.id}>
                   <div className="stack compact canvasVersionMeta">
-                    <span>
-                      {v.current ? 'Current · ' : ''}
-                      {v.kind} · {v.summary}
-                    </span>
+                    <span>{v.current ? 'Current' : v.kind === 'restore' ? 'Restored' : v.kind === 'clear' ? 'Cleared' : 'Saved'}{v.summary && ' · ' + v.summary}</span>
                     <small>
                       {formatTime(v.createdAt)} · {v.bytes} B
                     </small>
@@ -1286,29 +1270,25 @@ export function Canvas({
       )}
 
       {panel === 'saveApp' && (
-        <section className="stack compact canvasPanel" aria-label="Save to Room apps">
-          <strong>Save to Room apps</strong>
-          <small>
-            Open this copy from Room apps. Your chat keeps the original. The app runs in a sandbox without host credentials or automatic model access.
-          </small>
-          {vaultApps.some((a) => !a.shared) && (
+        <section className="stack compact canvasPanel canvasSavePanel" aria-label="Save to Room apps">
+          <small>{targetAppId ? "Updates the selected HTML app." : "Creates an HTML app."} The original stays in chat.</small>
+          {(vaultApps.length > 0 || targetApp) && (
             <label className="stack compact">
               <small>Destination</small>
               <select
                 aria-label="Room app destination"
-                value={targetAppId}
+                value={targetChanged ? 'changed' : targetAppId}
                 onChange={(e) => {
                   const val = e.target.value;
-                  setTargetAppId(val);
-                  const existing = vaultApps.find((a) => !a.shared && a.id === val);
-                  if (existing) {
-                    setAppTitle(existing.title);
-                    setAppDesc(existing.description);
-                  }
+                  const target = vaultApps.find(a => a.id === val);
+                  setTargetApp(target);
+                  setAppTitle(target?.title || canvasTitle);
+                  setErrMsg('');
                 }}
               >
+                {targetChanged && <option value="changed" disabled>App changed · choose again</option>}
                 <option value="">Create new room app</option>
-                {vaultApps.filter((a) => !a.shared).map((a) => (
+                {vaultApps.map((a) => (
                   <option key={a.id} value={a.id}>
                     Update “{a.title}” (v{a.version} → v{a.version + 1})
                   </option>
@@ -1344,64 +1324,12 @@ export function Canvas({
             <button
               type="button"
               className="primary"
-              disabled={savingApp || !appTitle.trim()}
+              disabled={savingApp || targetChanged || !appTitle.trim()}
               onClick={submitSaveToApps}
             >
               {savingApp ? 'Saving…' : targetAppId ? 'Save new version' : 'Save app'}
             </button>
           </div>
-        </section>
-      )}
-
-      {panel === 'trash' && (
-        <section className="stack compact canvasPanel" aria-label="Canvas Trash">
-          <strong>Hidden canvases &amp; room app Trash</strong>
-          {hiddenCanvases.map((h) => (
-            <div className="row canvasVersionRow" key={h.turnId}>
-              <span>{h.title} (hidden chat canvas)</span>
-              <i />
-              <button
-                type="button"
-                onClick={async () => {
-                  await api('canvasUnhide', { chat: chatId, turn: h.turnId });
-                  setSelection(`turn:${h.turnId}`);
-                  setPanel('none');
-                  await loadLibrary();
-                }}
-              >
-                Restore
-              </button>
-            </div>
-          ))}
-          {trashedApps.map((a) => (
-            <div className="row canvasVersionRow" key={a.id}>
-              <span>
-                {a.title} (v{a.version} · room app)
-              </span>
-              <i />
-              <button
-                type="button"
-                onClick={async () => {
-                  await api('vaultRestoreApp', { room: effectiveRoom, appId: a.id });
-                  setPanel('none');
-                  await loadLibrary();
-                  setSavedAppNotice({ id: a.id, title: a.title });
-                  setStatusMsg(`Restored "${a.title}" from Trash.`);
-                }}
-              >
-                Restore
-              </button>
-              <button
-                type="button"
-                onClick={async () => {
-                  await api('vaultDeleteApp', { room: effectiveRoom, appId: a.id, permanent: true });
-                  await loadLibrary();
-                }}
-              >
-                Purge
-              </button>
-            </div>
-          ))}
         </section>
       )}
 
@@ -1421,7 +1349,7 @@ export function Canvas({
       {resolved.kind === 'room' && (
         <>
           <small>
-            Viewing room history from “{resolved.entry.chatTitle}”. Save to Room apps or download HTML to reuse it.
+            Preview from “{resolved.entry.chatTitle}”
           </small>
           <iframe
             title={resolved.entry.title}

@@ -94,6 +94,12 @@ export async function checkCanvasVault(p, core, shot) {
   await p.setViewportSize({ width: 390, height: 844 });
   await p.goto('/');
   await p.locator('.phone').waitFor();
+  const canvasApp = p.locator('.canvasApp');
+  await p.locator('.composer textarea').fill('Keep this draft');
+  await openMobileApp(p, 'Workspace', 'Canvas', 'tap');
+  await canvasApp.getByRole('button',{name:'Open chat'}).tap();
+  await p.locator('.composer textarea').waitFor();
+  assert.equal(await p.locator('.composer textarea').inputValue(),'Keep this draft');
 
   // Send a message to receive the interactive HTML canvas
   await p.locator('.composer textarea').fill('Build a lantern counter');
@@ -102,14 +108,14 @@ export async function checkCanvasVault(p, core, shot) {
 
   // Open Canvas from the Workspace category
   await openMobileApp(p, 'Workspace', 'Canvas', 'tap');
-  const canvasApp = p.locator('.canvasApp');
   await canvasApp.waitFor();
   await canvasApp.locator('select[aria-label="Canvas"]').waitFor();
   const more = canvasApp.getByRole('button', {name: 'More canvas actions'});
   await more.tap();
   assert.match(await canvasApp.locator('a[download]').getAttribute('href'), /^\/api\/canvas-download\?id=/);
-  await canvasApp.getByRole('button', {name: 'Delete', exact: true}).waitFor();
-  await more.tap();
+  await canvasApp.getByRole('button', {name: 'Hide from list', exact: true}).tap();
+  await canvasApp.getByRole('button',{name:'Undo',exact:true}).tap();
+  await canvasApp.locator('.canvasPicker').waitFor();
   assert.equal(await canvasApp.locator('.canvasMore').count(), 0);
 
   // Interact inside the Canvas iframe to save two distinct versions
@@ -163,11 +169,30 @@ export async function checkCanvasVault(p, core, shot) {
   await canvasApp.getByRole('button', { name: 'Save to Room apps' }).tap();
   const savePanel = canvasApp.getByRole('region', { name: 'Save to Room apps' });
   await savePanel.waitFor();
+  await p.setViewportSize({width:320,height:568});
+  await p.waitForTimeout(200);
+  const saveAction = await savePanel.getByRole('button', { name: 'Save app' }).boundingBox();
+  const viewport = await canvasApp.boundingBox();
+  assert.ok(saveAction.y+saveAction.height <= viewport.y+viewport.height+1, 'Save should fit on a short phone');
+  await shot('canvas-save-320');
+  await p.setViewportSize({width:390,height:844});
+  // Another device cannot silently change the version this form would replace.
+  const room = core.state().chats[0].room;
+  const {app:otherApp} = await core.action('vaultSaveApp',{room,title:'Harbor',html:'<p>Morning</p>'});
+  const destination = savePanel.getByLabel('Room app destination');
+  await destination.selectOption(otherApp.id);
+  await core.action('vaultSaveApp',{room,appId:otherApp.id,expectedVersion:otherApp.version,title:'Harbor',html:'<p>Dusk</p>'});
+  await destination.locator('option:checked').filter({hasText:'App changed'}).waitFor({state:'attached'});
+  assert.ok(await savePanel.getByRole('button',{name:'Save new version'}).isDisabled());
+  await destination.selectOption('');
+  assert.equal(await savePanel.getByPlaceholder('Dice Roller').inputValue(),'Lantern Counter');
+  await core.action('vaultDeleteApp',{room,appId:otherApp.id,permanent:true});
   await savePanel.getByPlaceholder('Dice Roller').fill('Saved Lantern');
   await savePanel.getByPlaceholder('Initial save or what changed').fill('First vault build');
   await savePanel.getByRole('button', { name: 'Save app' }).tap();
 
-  await canvasApp.getByText(/Saved "Saved Lantern" \(v1\) to Apps/i).waitFor();
+  await canvasApp.getByText(/Saved “Saved Lantern” to Room apps/i).waitFor();
+  await canvasApp.locator('.canvasPicker optgroup[label="Room apps"] option').filter({hasText:'Saved Lantern'}).waitFor({state:'attached'});
   await canvasApp.getByRole('button', { name: 'Open app', exact: true }).tap();
 
   // Standalone HTML app opens cleanly with left hamburger menu (Versions, Download HTML, Delete)
@@ -231,9 +256,10 @@ export async function checkCanvasVault(p, core, shot) {
   await menu.getByRole('menuitem', { name: 'Delete app' }).tap();
   await p.getByText(/Moved "Saved Lantern" to Trash/i).tap();
   await openMobileApp(p, 'Workspace', 'Canvas', 'tap');
+  await more.tap();
   await canvasApp.getByRole('button', { name: /Trash/i }).tap();
   await canvasApp.getByRole('region', { name: 'Canvas Trash' }).getByRole('button', { name: 'Restore' }).tap();
-  await canvasApp.getByText(/Restored "Saved Lantern" from Trash/i).waitFor();
+  await canvasApp.getByText(/Restored “Saved Lantern” to Room apps/i).waitFor();
   await canvasApp.getByRole('button', { name: 'Open app', exact: true }).tap();
   await launched.getByText('Count: 1').waitFor();
   await shot('canvas-vault-restored-390');

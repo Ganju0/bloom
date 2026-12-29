@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import {
   api,
   type Action,
@@ -402,8 +403,13 @@ function WorkflowMapper({
     };
   }, [workflowId]);
 
-  if (error) return <p role="alert">{error}</p>;
-  if (!detail) return <p role="status">Loading workflow…</p>;
+  const dialog = (body: ReactNode) => (
+    <Pop title="Edit workflow UI" focusOnOpen className="mediaInspector" close={() => {
+      if (!saving && (!dirty || confirm('Discard your workflow changes?'))) close();
+    }}>{body}</Pop>
+  );
+  if (error) return dialog(<p role="alert">{error}</p>);
+  if (!detail) return dialog(<p role="status">Loading workflow…</p>);
 
   const mappedTargets = new Set(bindings.map((b) => b.nodeId + ':' + b.input));
   const availableInputs = detail.nodes.filter(
@@ -480,11 +486,19 @@ function WorkflowMapper({
     }
   };
 
-  return (
-    <div className="stack">
-      <div className="row">
-        <Btn icon="ArrowLeft" label="Back to workflows" run={close} />
-        <strong className="editorTitle">Edit UI · {detail.name}</strong>
+  return dialog(
+    <div className="stack workflowMapper">
+      <div className="row workflowName">
+        <label>
+          Workflow name
+          <input
+            value={name}
+            onChange={(e) => {
+              setName(e.target.value);
+              setDirty(true);
+            }}
+          />
+        </label>
         <button
           type="button"
           className={dirty ? 'primary' : undefined}
@@ -494,16 +508,6 @@ function WorkflowMapper({
           {saving ? 'Saving…' : 'Save'}
         </button>
       </div>
-      <label>
-        Workflow name
-        <input
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setDirty(true);
-          }}
-        />
-      </label>
       <div className="row">
         <strong>Mapped controls · {bindings.length}</strong>
         <i />
@@ -511,11 +515,13 @@ function WorkflowMapper({
           type="button"
           disabled={saving}
           onClick={async () => {
+            if (dirty && !confirm('Replace your changes with automatically mapped controls?')) return;
             setSaving(true);
             try {
               const res = await act('comfyConfigure', { id: detail.id, autoMap: true });
               if (res?.workflow) {
                 setBindings(res.workflow.bindings);
+                setName(res.workflow.name);
                 setDirty(false);
               }
             } finally {
@@ -768,7 +774,7 @@ function JobFailureDiagnostic({
 
           {!diagnostics?.enabled ? (
             <small role="status">
-              Job diagnostics are off by default. Enable them in Settings → Apps → Job diagnostics to
+              Job diagnostics are off by default. Enable them in Settings → Apps &amp; Jobs → Job diagnostics to
               preview and send a redacted report for this job.
             </small>
           ) : (
@@ -855,6 +861,7 @@ function JobFailureDiagnostic({
 
 export function MediaStudio({
   reactions=[],reduced=false,
+  header,
   room,
   comfy,
   media,
@@ -866,6 +873,7 @@ export function MediaStudio({
   requestedDraft,
 }: {
   reactions?:StageReaction[];reduced?:boolean;
+  header: HTMLSpanElement | null;
   room: Room;
   comfy: {
     url: string;
@@ -891,6 +899,7 @@ export function MediaStudio({
   const lastLiveDraft = useRef(studioDraft?.id);
   const [appliedDraft, setAppliedDraft] = useState<ComfyStudioDraft>();
   const [createView, showCreate] = useState(0);
+  const navigate = useRef<(index: number) => void>(null);
   const dirtyRef = useRef(false);
   const [focusCreateTick, setFocusCreateTick] = useState(0);
   const sm = comfy.stabilityMatrix || { path: '', detectedPath: '', packages: [], workflowCount: 0, models: [] };
@@ -904,7 +913,6 @@ export function MediaStudio({
   const [busy, setBusy] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [workflowQuery, setWorkflowQuery] = useState('');
-  const [editingWf, setEditingWf] = useState('');
   const [mapperPop, setMapperPop] = useState('');
   const [importing, setImporting] = useState(false);
   const [importName, setImportName] = useState('');
@@ -946,6 +954,7 @@ export function MediaStudio({
     presets: [],
   };
   const [backend, setBackend] = useState<'comfy' | 'horde'>(horde.activeBackend || 'comfy');
+  const [switchingBackend, setSwitchingBackend] = useState(false);
   const [hordeForm, setHordeForm] = useState<HordeFormState>(() => defaultHordeForm(horde));
   const [hordeModels, setHordeModels] = useState<HordeModel[]>([]);
   const [hordeStyles, setHordeStyles] = useState<HordeStyle[]>([]);
@@ -1022,10 +1031,17 @@ export function MediaStudio({
     return () => window.clearTimeout(timer);
   }, [focusCreateTick]);
 
-  const switchBackend = (next: 'comfy' | 'horde') => {
+  const switchBackend = async (next: 'comfy' | 'horde') => {
+    // A late response to a previous choice must not swap the queue back.
+    if (switchingBackend || next === backend) return;
+    setSwitchingBackend(true);
     setBackend(next);
     setUploadError('');
-    void act('hordeBackend', { backend: next });
+    try {
+      if (!await act('hordeBackend', { backend: next })) setBackend(backend);
+    } finally {
+      setSwitchingBackend(false);
+    }
   };
 
   useEffect(() => {
@@ -1165,12 +1181,11 @@ export function MediaStudio({
     }
   };
 
-  const connectAndSync = async () => {
+  const syncWorkflows = async (connect = false) => {
     setBusy(true);
     setStatusMsg('');
     try {
-      const cfg = await act('comfyConfig', { url: urlInput });
-      if (!cfg) return;
+      if (connect && !await act('comfyConfig', { url: urlInput })) return;
       const synced = await act('comfySync', {});
       if (synced) setStatusMsg('Synced ' + (synced.count ?? 0) + ' workflows from ComfyUI.');
     } finally {
@@ -1183,6 +1198,8 @@ export function MediaStudio({
     [jobs, backend],
   );
   const activeJob = backendJobs.find((j) => j.status === 'running' || j.status === 'queued');
+  const inQueue = (job: ComfyJob) => job.status === 'running' || job.status === 'queued' || job.status === 'awaiting_approval';
+  const queue = [...backendJobs.filter(inQueue), ...backendJobs.filter(job => !inQueue(job))];
   const latestDone = backendJobs.find((j) => j.status === 'done' && j.mediaIds.length > 0);
   const latestAssets = useMemo(
     () =>
@@ -1204,18 +1221,10 @@ export function MediaStudio({
 
   function renderCreate() {
     const ready = backend === 'horde' ? horde.enabled : comfy.url && workflow;
-    const previous = backend === 'horde' && backendJobs[0]?.id !== latestDone?.id;
+    const previous = backendJobs[0]?.id !== latestDone?.id;
     return (
       <div className="stack mediaCreate">
         <div className="stack mediaControls">
-          <label className="row mediaProvider">
-            Provider
-            <select aria-label="Image generation backend" value={backend}
-              onChange={event => switchBackend(event.target.value === 'horde' ? 'horde' : 'comfy')}>
-              <option value="comfy">ComfyUI</option>
-              <option value="horde">AI Horde</option>
-            </select>
-          </label>
           {backend === 'horde' ? (
             <HordeCreatePanel
               room={room}
@@ -1248,7 +1257,10 @@ export function MediaStudio({
               act={act}
             />
           ) : !comfy.url ? (
-            <div className="comfyConnect">
+            <form className="comfyConnect" onSubmit={e => {
+              e.preventDefault();
+              if (!busy && urlInput.trim()) void syncWorkflows(true);
+            }}>
               <label>
                 ComfyUI URL
                 <input
@@ -1258,21 +1270,23 @@ export function MediaStudio({
                 />
               </label>
               <button
-                type="button"
+                type="submit"
                 className="primary"
                 disabled={busy || !urlInput.trim()}
-                onClick={connectAndSync}
               >
                 {busy ? 'Connecting…' : 'Connect'}
               </button>
-            </div>
+            </form>
           ) : !workflow ? (
-            <div className="stack memoryForm">
+            <div className="libraryEmpty">
               <strong>No workflows yet</strong>
-              <small>Sync your saved workflows from ComfyUI or import a workflow JSON.</small>
-              <button type="button" className="primary" disabled={busy} onClick={() => act('comfySync', {})}>
-                Sync from ComfyUI
-              </button>
+              <div className="row mediaActions">
+                <button type="button" className="primary" disabled={busy} onClick={() => syncWorkflows()}>
+                  {busy ? 'Syncing…' : 'Sync from ComfyUI'}
+                </button>
+                <button type="button" onClick={() => {setImporting(true); navigate.current?.(2);}}>Import JSON</button>
+              </div>
+              {statusMsg && <small role="status">{statusMsg}</small>}
             </div>
           ) : (
             <>
@@ -1493,49 +1507,63 @@ export function MediaStudio({
 
   return (
     <div className="mediaStudio">
-      <Pages key={createView} labels={['Create', 'Gallery', backend === 'horde' ? 'Models' : 'Workflows', 'Queue']}>
+      {header && createPortal(
+        <select aria-label="Image generation backend" value={backend} disabled={switchingBackend}
+          title="Provider for Create and Queue"
+          onChange={event => switchBackend(event.target.value === 'horde' ? 'horde' : 'comfy')}>
+          <option value="comfy">ComfyUI</option>
+          <option value="horde">AI Horde</option>
+        </select>, header)}
+      <Pages key={createView} navigate={navigate} labels={['Create', 'Gallery', backend === 'horde' ? 'Models' : 'Workflows', 'Queue']}>
         {renderCreate()}
 
-        <div className="stack">
-          <div className="row libraryActions">
-            <button type="button" aria-pressed={roomOnly} onClick={() => setRoomOnly(true)}>
-              {room.card.name}
-            </button>
-            <button type="button" aria-pressed={!roomOnly} onClick={() => setRoomOnly(false)}>
-              All rooms
-            </button>
-            <i />
-            {(['all', 'image', 'video'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={kindFilter === k}
-                onClick={() => setKindFilter(k)}
-              >
-                {k === 'all' ? 'All' : k === 'image' ? 'Images' : 'Videos'}
-              </button>
-            ))}
-          </div>
-          <div className="row libraryActions">
-            <button onClick={()=>editReaction('list')}>Reactions</button>
-            <button disabled={busy} onClick={()=>clipUpload.current?.click()}>Import video</button>
-            <input hidden ref={clipUpload} aria-label="Import reaction video" type="file" accept="video/webm,video/mp4,video/quicktime"
-              onChange={async e=>{
-                const file=e.target.files?.[0];e.target.value='';
-                if (!file) return;
-                if (!file.type.startsWith('video/')) {setClipError('Choose a video file.');return;}
-                setBusy(true);setClipError('');
-                try {
-                  const saved=await api<MediaAsset>('media-upload?room='+encodeURIComponent(room.id)+'&name='+encodeURIComponent(file.name),file);
-                  setRetry(n=>n+1);setKindFilter('video');editReaction(saved);
-                } catch(err){setClipError((err as Error).message);}
-                finally{setBusy(false);}
-              }}/>
+        <div className="stack mediaGallery">
+          <div className="galleryTools">
+            <div className="row libraryActions galleryFilter">
+              <select aria-label="Gallery room" value={roomOnly ? 'room' : 'all'}
+                onChange={e => setRoomOnly(e.target.value === 'room')}>
+                <option value="room">{room.card.name}</option>
+                <option value="all">All rooms</option>
+              </select>
+              {(['all', 'image', 'video'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  aria-pressed={kindFilter === k}
+                  onClick={() => setKindFilter(k)}
+                >
+                  {k === 'all' ? 'All' : k === 'image' ? 'Images' : 'Videos'}
+                </button>
+              ))}
+            </div>
+            <div className="row libraryActions">
+              <button onClick={()=>editReaction('list')}>Reactions</button>
+              <button disabled={busy} onClick={()=>clipUpload.current?.click()}>Import video</button>
+              <input hidden ref={clipUpload} aria-label="Import reaction video" type="file" accept="video/webm,video/mp4,video/quicktime"
+                onChange={async e=>{
+                  const file=e.target.files?.[0];e.target.value='';
+                  if (!file) return;
+                  if (!file.type.startsWith('video/')) {setClipError('Choose a video file.');return;}
+                  setBusy(true);setClipError('');
+                  try {
+                    const saved=await api<MediaAsset>('media-upload?room='+encodeURIComponent(room.id)+'&name='+encodeURIComponent(file.name),file);
+                    setRetry(n=>n+1);setKindFilter('video');editReaction(saved);
+                  } catch(err){setClipError((err as Error).message);}
+                  finally{setBusy(false);}
+                }}/>
+            </div>
           </div>
           {clipError && <small role="alert">{clipError}</small>}
-          {galleryError && <p role="alert">{galleryError} <button onClick={() => setRetry((n) => n + 1)}>Retry</button></p>}
+          {galleryError && <p role="alert">{galleryError} <button onClick={() =>
+            galleryCursor ? void loadMoreGallery() : setRetry((n) => n + 1)}>Retry</button></p>}
           {galleryError && !galleryItems.length ? null : galleryBusy && !galleryItems.length ? <p>Loading gallery…</p> : !galleryItems.length ? (
-            <p>No saved media yet.</p>
+            <div className="libraryEmpty">
+              <Icon name="Images" size={28} />
+              <strong>{kindFilter === 'all' ? 'No saved media yet' : kindFilter === 'image' ? 'No images yet' : 'No videos yet'}</strong>
+              {kindFilter === 'all' ?
+                <button onClick={() => navigate.current?.(0)}>Create media</button> :
+                <button onClick={() => setKindFilter('all')}>Show all media</button>}
+            </div>
           ) : (
             <div className="mediaMasonry">
               {galleryItems.map((a) => (
@@ -1561,7 +1589,7 @@ export function MediaStudio({
               ))}
             </div>
           )}
-          {galleryCursor && <button type="button" disabled={galleryBusy} onClick={() => void loadMoreGallery()}>{galleryBusy ? 'Loading…' : 'Load more'}</button>}
+          {!galleryError && galleryCursor && <button type="button" disabled={galleryBusy} onClick={() => void loadMoreGallery()}>{galleryBusy ? 'Loading…' : 'Load more'}</button>}
         </div>
 
         <div className="stack">
@@ -1586,8 +1614,6 @@ export function MediaStudio({
               }}
               act={act}
             />
-          ) : editingWf ? (
-            <WorkflowMapper workflowId={editingWf} act={act} close={() => setEditingWf('')} />
           ) : (
             <>
               <div className="row workflowSearch">
@@ -1613,7 +1639,7 @@ export function MediaStudio({
                     type="button"
                     className={!comfy.url ? 'primary' : undefined}
                     disabled={busy || !urlInput.trim()}
-                    onClick={connectAndSync}
+                    onClick={() => syncWorkflows(true)}
                   >
                     {busy ? 'Syncing…' : comfy.url ? 'Sync workflows' : 'Connect & sync'}
                   </button>
@@ -1801,26 +1827,31 @@ export function MediaStudio({
               )}
 
               {!matches.length ? (
-                <p>{workflows.length ? 'No matching workflows.' : 'No workflows loaded yet.'}</p>
+                workflows.length > 0 && <div className="libraryEmpty">
+                  <strong>No matching workflows</strong>
+                  <button onClick={() => setWorkflowQuery('')}>Clear search</button>
+                </div>
               ) : (
-                <div className="stack compact">
+                <div className="workflowList">
                   {matches.map((w) => (
-                    <div className="memoryItem" key={w.id}>
+                    <div className="row workflowEntry" key={w.id}>
+                      <button className="useWorkflow" aria-label={'Use ' + w.name + ' in Create'}
+                        aria-current={workflow?.id === w.id || undefined}
+                        onClick={() => {
+                          setSelectedId(w.id);
+                          setSavingPreset(false);
+                          setConfirmDeleteWf('');
+                          navigate.current?.(0);
+                        }}>
+                        <span>
+                          <strong>{w.name}</strong>
+                          <small>{w.kind} · {w.bindings.length} fields ·{' '}
+                            {w.source === 'comfy' ? 'ComfyUI' : w.source === 'stability-matrix' ? 'Stability Matrix' : 'Imported'}
+                          </small>
+                        </span>
+                        <Icon name="ChevronRight" size={16} />
+                      </button>
                       <div className="row">
-                        <strong>{w.name}</strong>
-                        <i />
-                        <small>{w.kind}</small>
-                      </div>
-                      <div className="row memoryMeta">
-                        <small>
-                          {w.bindings.length} fields ·{' '}
-                          {w.source === 'comfy'
-                            ? 'ComfyUI'
-                            : w.source === 'stability-matrix'
-                              ? 'Stability Matrix'
-                              : 'Imported'}
-                        </small>
-                        <i />
                         {confirmDeleteWf === w.id ? (
                           <>
                             <button type="button" onClick={() => setConfirmDeleteWf('')}>
@@ -1839,7 +1870,7 @@ export function MediaStudio({
                           </>
                         ) : (
                           <>
-                            <button type="button" onClick={() => setEditingWf(w.id)}>
+                            <button type="button" onClick={() => setMapperPop(w.id)}>
                               Edit UI
                             </button>
                             <Btn
@@ -1858,18 +1889,25 @@ export function MediaStudio({
           )}
         </div>
 
-        <div className="stack">
-          {!backendJobs.length ? (
-            <p>{backend === 'horde' ? 'No AI Horde jobs yet.' : 'No ComfyUI jobs yet.'}</p>
+        <div className="stack mediaQueue">
+          {!queue.length ? (
+            <div className="libraryEmpty">
+              <strong>{backend === 'horde' ? 'No AI Horde jobs yet' : 'No ComfyUI jobs yet'}</strong>
+              <button onClick={() => navigate.current?.(0)}>Create media</button>
+            </div>
           ) : (
-            backendJobs.map((j) => (
-              <div className="memoryItem" key={j.id}>
-                <div className="row">
+            queue.map((j) => (
+              <div className="memoryItem" key={j.id} data-state={j.status}>
+                <div className="row jobHeading">
                   <strong>{j.workflowName}</strong>
                   <i />
-                  <small>{j.status.replace('_', ' ')}</small>
+                  {j.status !== 'running' && j.status !== 'queued' &&
+                    <small>{j.status === 'awaiting_approval' ? 'Needs approval' : j.status}</small>}
+                  <time dateTime={new Date(j.createdAt).toISOString()} title={new Date(j.createdAt).toLocaleString()}>
+                    {new Date(j.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}
+                  </time>
                 </div>
-                {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}</div>}
+                {j.promptText && <div className="memoryText">{j.promptText.slice(0, 180)}{j.promptText.length > 180 && '…'}</div>}
                 {j.backend==='horde' && j.status==='awaiting_approval' && (
                   <details className="approvalInputs">
                     <summary>Review what goes to AI Horde workers</summary>
@@ -1878,10 +1916,10 @@ export function MediaStudio({
                   </details>
                 )}
                 {j.setWallpaper && ['queued', 'running', 'awaiting_approval'].includes(j.status) && <small>Also changes {j.setWallpaper === 'both' ? 'phone and desktop' : j.setWallpaper} wallpaper.</small>}
-                {j.status === 'running' && (
-                  <div className="stack compact">
+                {(j.status === 'running' || j.status === 'queued') && (
+                  <div className="queueProgress">
                     <small role="status" aria-live="polite">
-                      {j.stage}
+                      {j.stage || (j.status === 'queued' ? 'Queued' : 'Running')}
                       {j.progress != null ? ' · ' + j.progress + '%' : ''}
                     </small>
                     <progress max={100} value={j.progress ?? undefined} aria-label="Generation progress" />
@@ -1958,11 +1996,7 @@ export function MediaStudio({
           if (dirtyRef.current && currentValues[promptField.key] && !confirm('Replace the prompt in Create?')) return;
           setField(promptField.key,prompt);setBackend('comfy');editReaction(undefined);showCreate(n=>n+1);
         }:undefined}/>}
-      {mapperPop && (
-        <Pop title="Workflow UI" close={() => setMapperPop('')}>
-          <WorkflowMapper workflowId={mapperPop} act={act} close={() => setMapperPop('')} />
-        </Pop>
-      )}
+      {mapperPop && <WorkflowMapper workflowId={mapperPop} act={act} close={() => setMapperPop('')} />}
       {inspectAsset && (
         <Pop
           title={inspectAsset.workflowName || 'Media'}

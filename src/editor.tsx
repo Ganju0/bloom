@@ -423,7 +423,12 @@ export function CardEditor({
   const [draft, edit] = useState<Fields>({});
   const dirty = Object.keys(images).length>0 || Object.keys(draft).length > 0 || !room || (!!initialFormat && format !== initialFormat);
   const value = (key: string) => (Object.hasOwn(draft, key) ? draft[key] : d[key]);
-  const update = (key: string, v: unknown) => edit((prev) => ({ ...prev, [key]: v }));
+  const canSave = dirty && !!format && !!String(value('name') ?? '').trim() && !saving && !stale;
+  const update = (key: string, v: unknown) => edit((prev) => {
+    const next = { ...prev, [key]: v };
+    if (v === (d[key] ?? '')) delete next[key];
+    return next;
+  });
   const text = (key: string, label: string, rows = 0) => {
     const props = {
       name: key,
@@ -505,9 +510,9 @@ export function CardEditor({
         )}
         <button
           type="button"
-          disabled={!format || saving || stale}
+          disabled={!canSave}
           onClick={submit}
-          className={dirty ? 'primary' : undefined}
+          className={canSave ? 'primary' : undefined}
         >
           Save
         </button>
@@ -525,10 +530,12 @@ export function CardEditor({
       )}
       <Pages labels={['Profile', 'Greetings', 'Lore', 'Creator', 'Memory', 'Data']}>
         <div className="stack">
-          {text('name', 'Name')}
-          {format === 3 && text('nickname', 'Nickname')}
-          <Artwork room={room} images={images} update={setImages}/>
+          <div className="characterNames">
+            {text('name', 'Name')}
+            {format === 3 && text('nickname', 'Nickname')}
+          </div>
           {text('description', 'Description', 5)}
+          <Artwork room={room} images={images} update={setImages}/>
           {text('personality', 'Personality', 4)}
           {text('scenario', 'Scenario', 4)}
           {json('tags', 'Tags', '["fantasy", "adventure"]', 2)}

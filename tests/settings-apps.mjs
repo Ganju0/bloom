@@ -55,8 +55,8 @@ export async function checkSettingsApps(p, shot) {
   await win.getByRole('button', { name: 'Resume', exact: true }).waitFor();
   await shot('settings-apps-detail-1280');
   await win.getByRole('button', { name: 'AI Access', exact: true }).click();
-  await win.getByText('Paused in Apps & Jobs · Room notes', {exact: true}).waitFor();
-  assert.ok(await switchFor('Room notes', false).isDisabled());
+  await switchFor('Room notes', true).getByText('Paused in Apps & Jobs', {exact:true}).waitFor();
+  assert.ok(await switchFor('Room notes', true).isDisabled());
   assert.equal(await access.getByRole('switch', { name: /Desktop styling|Live views/ }).count(), 0);
   await toggle(host, true);
   await toggle(host, false);

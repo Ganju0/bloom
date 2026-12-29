@@ -31,7 +31,12 @@ export async function checkReplyDrafts(page, core, requests) {
   await click('Preview reply');
   await waitDraft('');
   const buffer = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64');
-  await first.locator('input[aria-label="Image attachment"]').setInputFiles({name:'dot.png',mimeType:'image/png',buffer});
+  await first.locator('input[aria-label="File attachment"]').setInputFiles([
+    {name:'dot.png',mimeType:'image/png',buffer},
+    {name:'branch.txt',mimeType:'text/plain',buffer:Buffer.from('Only with the original opening')},
+  ]);
+  const removeFile = pane => pane.getByRole('button',{name:'Remove branch.txt'});
+  await removeFile(first).waitFor();
   await first.getByAltText('Image preview').waitFor();
   await fill('Original with picture');
   await click('Return to branch');
@@ -39,6 +44,7 @@ export async function checkReplyDrafts(page, core, requests) {
   await page.reload();
   await waitDraft('Keep this with the other opening');
   assert.equal(await page.getByAltText('Image preview').count(),0);
+  assert.equal(await removeFile(first).count(),0);
   await click('Openings · 2',first);
   await click('Resume draft');
   await waitDraft('Original with picture');
@@ -79,6 +85,7 @@ export async function checkReplyDrafts(page, core, requests) {
   await primaryTab.waitFor({state:'detached'});
   await waitDraft('Original with picture','second');
   await second.getByAltText('Image preview').waitFor();
+  await removeFile(second).waitFor();
   const response = page.waitForResponse('**/api/generate');
   await click('Send',second);
   const sent = await response;
@@ -89,6 +96,7 @@ export async function checkReplyDrafts(page, core, requests) {
   assert.equal(core.thread(chat).chat.leaf,sibling);
   assert.equal(requests.length,1);
   assert.doesNotMatch(JSON.stringify(requests[0].messages), /Alternative greeting/);
+  assert.match(requests[0].messages.at(-1).content[0].text, /Only with the original opening/);
   assert.equal(requests[0].messages.at(-1).content[1].image_url.url,'data:image/png;base64,'+buffer.toString('base64'));
 
   // A new tab in the second pane can also be closed independently.

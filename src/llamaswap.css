@@ -1,4 +1,5 @@
 .swapApp {
+  container: runtime / inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
@@ -20,9 +21,14 @@
   min-width: 0;
 }
 
-.swapTop > i {
+.swapIdentity {
+  display: flex;
   flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
 }
+.swapIdentity .swapSelect { width: 100%; }
 
 .swapConnName {
   font-size: calc(13px * var(--ui, 1));
@@ -138,7 +144,8 @@
 .swapLogControls {
   display: flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 4px;
 }
 
 .swapLogControls > i {
@@ -252,13 +259,13 @@
 
 .swapLogView {
   flex: 1 1 auto;
-  min-height: 180px;
+  min-height: 120px;
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--line);
   border-radius: 8px;
   padding: 8px;
-  background: color-mix(in srgb, #08090d 62%, transparent);
+  background: var(--field);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: calc(11px * var(--ui, 1));
   line-height: 1.42;
@@ -281,28 +288,22 @@
 }
 
 .swapGpuCard {
-  padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  padding-block: 4px 8px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .swapGpuHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
   font-size: calc(12px * var(--ui, 1));
 }
 
-.swapGpuHead strong {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
+.swapGpuHead strong { overflow-wrap: anywhere; font-size: var(--app-label); }
 
 .swapGpuHead span {
   color: var(--muted);
@@ -364,37 +365,24 @@
 
 .swapTextBtn {
   padding: 2px 8px;
-  min-height: 26px;
-  font-size: calc(11px * var(--ui, 1));
-}
-
-.swapEmptyCard {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
+  min-height: var(--app-target);
+  font-size: var(--app-label);
 }
 
 .swapLoadedCard {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 9px 10px;
-  border-radius: 9px;
-  border: 1px solid var(--line);
-  background: color-mix(in srgb, #4ade80 6%, transparent);
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
 }
 
 .swapLoadedCard.starting {
-  background: color-mix(in srgb, #f5b951 8%, transparent);
+  border-color: var(--accent);
 }
 
 .swapLoadedCard.stale {
-  background: color-mix(in srgb, var(--soft, #ffffff12) 45%, transparent);
-  opacity: 0.65;
+  color: var(--muted);
 }
 
 .swapLoadedHead {
@@ -413,10 +401,9 @@
 }
 
 .swapLoadedTitle strong {
-  font-size: calc(13px * var(--ui, 1));
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-size: var(--app-body);
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .swapLoadedTitle small {
@@ -428,20 +415,19 @@
 }
 
 .swapCmdBox {
-  border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
-  padding-top: 6px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+  padding-inline-start: 14px;
 }
 
 .swapCmdBox > summary {
-  min-height: 30px;
-  padding: 4px 0;
-  color: var(--muted);
-  cursor: pointer;
-  font-size: calc(11px * var(--ui, 1));
+  line-height: var(--app-target);
+  padding: 0 4px;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: var(--app-label);
 }
+.swapGpuCard small { color: var(--muted); font-size: var(--app-detail); }
 
 .swapCmdBox > small {
   overflow-wrap: anywhere;
@@ -465,7 +451,7 @@
   margin: 0;
   padding: 6px 8px;
   border-radius: 6px;
-  background: color-mix(in srgb, #08090d 55%, transparent);
+  background: var(--field);
   border: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: calc(11px * var(--ui, 1));
@@ -478,9 +464,8 @@
 
 .swapHeading {
   color: var(--muted);
-  font-size: calc(11px * var(--ui, 1));
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
+  font-size: var(--app-label);
+  font-weight: 600;
 }
 
 .swapActRow {
@@ -576,40 +561,30 @@
   flex: 0 0 auto;
 }
 
-@media (max-width: 520px) {
-  .swapTop {
-    gap: 5px;
-    flex-wrap: wrap;
-  }
-
-  .swapTop > i { flex: 1; }
-
-  .swapConnName,
-  .swapSelect {
-    max-width: min(45vw, 150px);
-    min-width: 0;
-  }
-
-  .swapMeta { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+main.bloomB .interior :is(.swapApp,.swapEmpty) :is(button,select,input,summary) {
+  min-height: var(--app-target);
+  min-width: var(--app-target);
+}
+main.bloomB .interior .swapApp :is(.swapSeg button, .swapLoadedTitle small, .swapLogView, .swapCmd) {
+  font-size: var(--app-detail);
+}
+main.bloomB .interior .swapApp .swapSeg button { padding-inline: 6px; }
+.swapSeg { max-width: 100%; flex-wrap: wrap; }
+.swapLoadedHead > button { flex: none; }
+.swapApp .swapProfileRow select { min-width: 0; flex: 1; }
+@container runtime (max-width: 520px) {
+  .swapTop { gap: 6px; }
+  .swapIdentity { flex-direction: column; align-items: flex-start; gap: 0; }
+  .swapIdentity > * { max-width: 100%; }
+  .swapMeta { font-size: var(--app-detail); }
 
   .swapSectionHead { flex-wrap: wrap; }
   .swapSectionHead .swapHeading { flex: 1 1 auto; }
 
-  .swapLoadedCard {
-    padding: 7px;
-    gap: 5px;
-  }
+  .swapLoadedCard { gap: 4px; }
 
   .swapLoadedHead {
     gap: 6px;
-  }
-
-  .swapLoadedTitle strong {
-    font-size: calc(12px * var(--ui, 1));
-  }
-
-  .swapCmd {
-    font-size: calc(10px * var(--ui, 1));
   }
 
   .swapStatsGrid {

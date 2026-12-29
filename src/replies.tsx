@@ -102,16 +102,16 @@ function StepThought({ title, text }: { title: string; text: string }) {
   return <><strong>{title}</strong>{text}</>;
 }
 
-export function Thinking({ text, turn }: { text: string; turn: Turn }) {
+export function Thinking({ text, turn, concise }: { text: string; turn: Turn; concise?: boolean }) {
   const steps = useMemo(() => readSteps(turn.revision || turn.bodyDeferred ? null : turn.stats),
     [turn.stats, turn.revision, turn.bodyDeferred]);
   const actions = steps.reduce((count,s) => count + s.actions.length, 0);
   if (!text && !actions) return null;
   const tail = text.slice(steps.at(-1)?.end ?? 0).trim();
   return <details className="thinkingBlock">
-    <summary>{text ? 'Thinking' : 'Activity'} · {actions
-      ? actions + (actions === 1 ? ' action' : ' actions')
-      : '~' + Math.ceil(text.length / 3) + ' tokens'}</summary>
+    <summary>{text ? concise ? 'Reasoning' : 'Thinking' : 'Activity'}
+      {actions ? ' · ' + actions + (actions === 1 ? ' action' : ' actions')
+        : !concise && ' · ~' + Math.ceil(text.length / 3) + ' tokens'}</summary>
     <div className="prose" tabIndex={0}><div ref={dialogueEdges}>
       {steps.map(({end,actions}, i) => <div className="replyStep" key={i}>
         <StepThought title={'Step ' + (i+1)} text={text.slice(steps[i-1]?.end ?? 0, end).trim()}/>
@@ -175,8 +175,10 @@ export function ReplyPager({ p, turn, index, browse }: {
 }
 
 export function StudioStats({ turn, runs }: { turn: Turn; runs: Run[] }) {
+  const estimate = '~' + Math.ceil((turn.bodyChars ?? turn.content.length) / 3);
+  if (turn.revision) return <small>Edited · {estimate}t</small>;
   const counts = totals(runs);
-  const tokens = counts.output == null ? '~' + Math.ceil((turn.bodyChars ?? turn.content.length) / 3)
+  const tokens = counts.output == null ? estimate
     : (counts.estimatedOutput ? '~' : '') + counts.output;
   const rate = alternative('', runs).rate;
   return <small>{tokens}t{rate !== '—' && <> · {rate}</>}</small>;
@@ -184,11 +186,130 @@ export function StudioStats({ turn, runs }: { turn: Turn; runs: Run[] }) {
 
 type StudioOption = { key: string; name: string; turn?: Turn; number?: number; item?: Candidate };
 
+// Share in-flight requests and retry state between the transcript and reader.
+function useReplyHydration(p: ChatProps, missing: string) {
+  const [retryPage, retry] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+    if (missing === '[]' || !p.hydrateTurns) return;
+    let active = true;
+    p.hydrateTurns(JSON.parse(missing)).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [missing, retryPage, p.thread.chat.leaf]);
+  return failed ? <button onClick={() => retry(retryPage + 1)}>Reload full replies</button> : null;
+}
+
+type StudioChoice = StudioOption & { turn: Turn; number: number };
+
+function longAnswer(turn: Turn) {
+  return (turn.bodyChars ?? turn.content.length) > 240 || turn.content.split('\n', 5).length === 5;
+}
+
+function sample(p: ChatProps, turn: Turn) {
+  const text = excerpt(turn).slice(0, 300)
+    .replace(/{{char}}/gi, () => turn.speakerName || p.room.card.name)
+    .replace(/{{user}}/gi, () => p.thread.chat.persona);
+  return <div className="sampleSnippet">{text}</div>;
+}
+
+// The reader uses the same two turns as the transcript. Reading, switching
+// sides and changing B never select a branch or take over the draft.
+function StudioReader({ p, index, records, a, b, selected, choices, loading, change, close }: {
+  p: ChatProps; index: ReplyIndex; records: Map<string,Run[]>;
+  a: StudioChoice; b: StudioChoice; selected?: Turn; choices: StudioChoice[]; loading: ReactNode;
+  change: (key: string) => void; close: () => void;
+}) {
+  const [side, show] = useState('a');
+  const offsets = useRef(new Map<string, number>());
+  const second = useRef<HTMLDivElement>(null);
+  const start = useRef<{x:number; y:number} | null>(null);
+  const i = choices.findIndex(o => o.key === b.key);
+  function preview(o: StudioChoice, label: string) {
+    const original = index.originPath.has(o.key);
+    if (selected?.id === o.key) return <span className="studioCurrent">
+      <Icon name="Check"/>{label} · {original ? 'Current reply' : 'Previewing'}
+    </span>;
+    return <button className="primary" disabled={p.job?.status === 'running' || p.previewLoading || o.turn.bodyDeferred}
+      onClick={() => { close(); p.previewReply(original ? null : o.key); }}>
+      {original ? 'Back to current' : 'Preview ' + label}<Icon name={original ? 'ArrowLeft' : 'ArrowUpRight'}/>
+    </button>;
+  }
+  const prompt = a.turn.parent && index.turns.get(a.turn.parent);
+  const pick = (key: string) => {
+    if (second.current) offsets.current.set(b.key, second.current.scrollTop);
+    change(key);
+    show('b');
+  };
+  useLayoutEffect(() => {
+    if (second.current && !b.turn.bodyDeferred) second.current.scrollTop = offsets.current.get(b.key) || 0;
+  }, [b.key, b.turn.bodyDeferred]);
+  const heading = (o: StudioChoice, label: string) => <>
+    <b>{label}</b>
+    <span><strong>{o.name}</strong><StudioStats turn={o.turn} runs={records.get(o.key) || []} /></span>
+  </>;
+  return <Pop title="Compare replies" className="studioReader" close={close} focusOnOpen>
+    {prompt && <details className="studioQuestion">
+      <summary>Prompt <span>{excerpt(prompt) || 'Image'}</span><Icon name="ChevronDown"/></summary>
+      <div tabIndex={0}>{excerpt(prompt) || 'Image'}</div>
+    </details>}
+    <div className="studioSides" role="group" aria-label="Show reply">
+      {[a,b].map((o,k) => {
+        const name = k ? 'B' : 'A';
+        return <button key={name} aria-label={'Read ' + name + ' · ' + o.name} title={o.name}
+          aria-pressed={side === name.toLowerCase()} onClick={() => show(name.toLowerCase())}>
+          {heading(o, name)}
+        </button>;
+      })}
+    </div>
+    <div className="studioPages" data-side={side}
+      onTouchStart={e => {
+        const finger = e.touches[0];
+        start.current = e.touches.length === 1 && !(e.target as Element).closest('pre, table, a, summary')
+          ? {x:finger.clientX, y:finger.clientY} : null;
+      }}
+      onTouchEnd={e => {
+        const from = start.current;
+        start.current = null;
+        if (!from || e.touches.length || !window.getSelection()?.isCollapsed) return;
+        const dx = e.changedTouches[0].clientX - from.x;
+        const dy = e.changedTouches[0].clientY - from.y;
+        if (Math.abs(dx) > Math.max(52, 2 * Math.abs(dy))) show(dx < 0 ? 'b' : 'a');
+      }}>
+      {[a,b].map((o,k) => <section key={o.key}>
+        <div className="studioLegend" title={o.name}>{heading(o, k ? 'B' : 'A')}</div>
+        <div className="studioScroll" role="region" aria-label={'Reply ' + (k ? 'B' : 'A')} tabIndex={0}
+          ref={k ? second : undefined}>
+          {o.turn.bodyDeferred ? loading : <ReplyBody p={p} turn={o.turn}/>}
+        </div>
+      </section>)}
+    </div>
+    <div className="studioReadFoot" data-side={side}>
+      <div>
+        {preview(a, 'A')}
+        <button className="readSide" onClick={()=>show('b')}>Read B<Icon name="ChevronRight"/></button>
+      </div>
+      <div>
+        {choices.length === 1 ? <button className="readSide" onClick={()=>show('a')}>
+          <Icon name="ChevronLeft"/>Read A
+        </button> : <>
+          <Btn icon="ChevronLeft" label="Previous candidate" disabled={i <= 0} run={()=>pick(choices[i-1].key)}/>
+          <select value={b.key} aria-label="Change B" onChange={e=>pick(e.target.value)}>
+            {choices.map(o=><option key={o.key} value={o.key}>B · #{o.number} · {o.name}</option>)}
+          </select>
+          <Btn icon="ChevronRight" label="Next candidate" disabled={i >= choices.length-1} run={()=>pick(choices[i+1].key)}/>
+        </>}
+        {preview(b, 'B')}
+      </div>
+    </div>
+  </Pop>;
+}
+
 // Only the selected answer hosts live message content. Alternatives use the
 // read-only renderer, including when a model proposes a Canvas or an app.
-function StudioAlternative({ p, index, records, option, picker, group }: {
+function StudioAlternative({ p, index, records, option, picker, group, compact, loading }: {
   p: ChatProps; index: ReplyIndex; records: Map<string,Run[]>;
-  option: StudioOption; picker?: ReactNode; group?: Comparison;
+  option: StudioOption; picker?: ReactNode; group?: Comparison; compact?: boolean; loading: ReactNode;
 }) {
   const { turn, item, name } = option;
   const runs = turn && records.get(turn.id);
@@ -197,15 +318,6 @@ function StudioAlternative({ p, index, records, option, picker, group }: {
   const running = job?.status === 'running';
   const queued = group?.status === 'running' && !job && !item?.error;
   const draft = useDraftSnippet(p.drafts, p.thread.chat.id, turn?.id || '');
-  const [failed, setFailed] = useState(false);
-  const [retry, setRetry] = useState(0);
-  useEffect(() => {
-    if (!turn?.bodyDeferred || !p.hydrateTurns) return;
-    let active = true;
-    setFailed(false);
-    p.hydrateTurns([turn.id]).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [turn?.id, turn?.bodyDeferred, retry, p.thread.chat.leaf]);
   const inBranch = !!turn && index.originPath.has(turn.id);
   return <div className="studioAnswer" data-reply={turn?.id}>
     <div className="studioTitle">
@@ -222,8 +334,11 @@ function StudioAlternative({ p, index, records, option, picker, group }: {
       </div>}
     </div>
     {turn ? <>
-      <ReplyBody p={p} turn={turn} run={job} />
-      {failed && <button onClick={() => setRetry(retry+1)}>Reload full reply</button>}
+      {compact ? <>
+        <Thinking key={turn.id} turn={turn} text={reasoningText(turn)} />
+        {sample(p, turn)}
+      </> : <ReplyBody p={p} turn={turn} run={job} />}
+      {turn.bodyDeferred && loading}
       {draft && <span className="replyDraft"><b>Draft</b> {draft}</span>}
     </> : item && <>
       <small>{item.error || job?.error || (queued ? 'Queued' : item.staged ? 'Ready · Tools off' : job?.status || 'Skipped')}</small>
@@ -240,22 +355,25 @@ function StudioAlternative({ p, index, records, option, picker, group }: {
 // A new run replaces just the comparison side. Picking it never selects a branch.
 export function StudioRound({ p, index, parent, selected, records, open, children }: {
   p: ChatProps; index: ReplyIndex; parent: string; selected?: Turn;
-  records: Map<string,Run[]>; open: (panel: ReplyPanel) => void; children?: ReactNode;
+  records: Map<string,Run[]>; open: (panel: ReplyPanel) => void; children?: (sample?: ReactNode) => ReactNode;
 }) {
   const group = index.groups.get(parent);
   const turns = index.replies.get(parent) || [];
   const pending = index.pending.get(parent) || [];
-  const options: StudioOption[] = [];
+  const actual: StudioChoice[] = [];
   for (const [i,turn] of turns.entries()) {
-    if (turn.id === selected?.id) continue;
     const item = index.candidates.get(turn.id);
     const run = records.get(turn.id)?.[0];
     const name = item?.name || run?.reported || turn.model || turn.speakerName || p.room.card.name;
-    options.push({ key:turn.id, turn, number:i+1, name, item });
+    actual.push({ key:turn.id, turn, number:i+1, name, item });
   }
+  const anchor = selected ? actual.find(o=>o.turn.id === selected.id) : actual[0];
+  const available = actual.filter(o=>o !== anchor);
+  const options: StudioOption[] = [...available];
   pending.forEach((item,i) => options.push({ key:item.job || 'pending-' + i, item, name:item.name }));
   const [picked, setPicked] = useState<{key:string; count:number}>();
-  const first = !selected ? options.shift() : undefined;
+  const [reading, setReading] = useState(false);
+  const first = !selected ? anchor ?? options.shift() : undefined;
   const count = turns.length + pending.length;
   const newestReply = options[options.length - pending.length - 1];
   const current = (picked?.count === count && options.find(o=>o.key === picked.key)) ||
@@ -269,19 +387,28 @@ export function StudioRound({ p, index, parent, selected, records, open, childre
       </option>)}
     </select>;
   const busy = p.job?.status === 'running' || p.previewLoading;
+  const other = current?.turn && available.find(o=>o.key === current.key);
+  const missing = JSON.stringify([first, current].flatMap(o=>o?.turn?.bodyDeferred ? [o.key] : []));
+  const reload = useReplyHydration(p, missing);
+  const loading = reload || <small role="status">Loading full reply…</small>;
+  const complete = anchor && other && ![anchor,other].some(o=>records.get(o.key)?.[0]?.status === 'running');
+  const compact = complete && (longAnswer(anchor.turn) || longAnswer(other.turn));
   return <section className="studioRound" aria-label="Compare answers" data-parent={parent}>
     <div className="studioGrid">
-      {children}
-      {first && <StudioAlternative p={p} index={index} records={records} group={group} option={first}/>}
-      {current && <StudioAlternative p={p} index={index} records={records} group={group} option={current} picker={picker}/>}
+      {children?.(compact && selected ? sample(p,selected) : undefined)}
+      {first && <StudioAlternative compact={compact} loading={loading} p={p} index={index} records={records} group={group} option={first}/>}
+      {current && <StudioAlternative compact={compact} loading={loading} p={p} index={index} records={records} group={group} option={current} picker={picker}/>}
     </div>
+    {reading && anchor && other && <StudioReader selected={selected} loading={loading} p={p} index={index} records={records} a={anchor} b={other}
+      choices={available} change={key=>setPicked({key,count})} close={()=>setReading(false)}/>}
     <div className="studioActions">
+      {compact && <Btn icon="BookOpen" label="Read both replies" cls="readPair" run={()=>setReading(true)}>Read both</Btn>}
       {(count > 1 || group) && <Btn icon="Layers" label={turns.length > 1 ? 'Compare ' + turns.length + ' replies' : 'All replies'}
-        run={()=>open({parent})}>{turns.length > 1 ? turns.length + ' replies' : 'All replies'}</Btn>}
+        run={()=>open({parent})}>{turns.length > 1 ? turns.length + ' replies' : 'All replies'}<Icon name="ChevronDown" size={12}/></Btn>}
       {group && <Btn icon="SlidersHorizontal" label="Model tools"
-        run={()=>open({parent,tools:true,focus:current?.turn?.id})}>Model tools</Btn>}
+        run={()=>open({parent,tools:true,focus:current?.turn?.id})}><span>Model tools</span></Btn>}
       {(group || selected) && <Btn icon="Plus" label="Add model" disabled={busy}
-        run={()=>p.open(group ? 'compare:' + group.id : 'compareTurn:' + selected!.id)}>Add model</Btn>}
+        run={()=>p.open(group ? 'compare:' + group.id : 'compareTurn:' + selected!.id)}><span>Add model</span></Btn>}
     </div>
   </section>;
 }
@@ -393,15 +520,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
   const { rows, controls, page, reset } = usePage(results, pageSize, start);
   const lastPage = page === Math.max(0, Math.ceil(results.length / pageSize) - 1);
   const missing = JSON.stringify(rows.flatMap(({ turn }) => 'id' in turn && turn.bodyDeferred ? [turn.id] : []));
-  const [retryPage, retry] = useState(0);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    setFailed(false);
-    if (missing === '[]' || !p.hydrateTurns) return;
-    let active = true;
-    p.hydrateTurns(JSON.parse(missing)).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [missing, retryPage, chat.leaf]);
+  const reload = useReplyHydration(p, missing);
   useLayoutEffect(() => {
     const el = list.current;
     if (!el) return;
@@ -487,7 +606,7 @@ export function ReplySheet({ p, index, path, records, panel, close, message }: S
               <button onClick={() => { focusCurrent.current = true; reset(); }}>Back to #{current+1}</button>}
           </div>}
           {controls}
-          {failed && <button onClick={() => retry(retryPage + 1)}>Reload full replies</button>}
+          {reload}
           <div className="replyList" ref={list}>
             {rows.map(({ turn, number }) => 'greeting' in turn ? (
               <div className="replyChoice" key={'opening-' + turn.greeting}>

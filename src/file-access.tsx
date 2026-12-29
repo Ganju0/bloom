@@ -7,22 +7,27 @@ type ListedFile = { name: string; bytes: number; at: number; editable: boolean }
 
 const scopeLabels: Record<FileGrant['scope'], string> = {
   once: 'Next reply',
-  chat: 'This chat until revoked',
-  room: 'All chats until revoked',
+  chat: 'This chat',
+  room: 'All chats in this room',
 };
 
 const modeLabels: Record<FileGrant['mode'], string> = {
   read: 'Read only',
-  propose: 'Reviewed proposals',
-  direct: 'Direct edit (with history)',
+  propose: 'Suggest edits for review',
+  direct: 'Read and edit',
 };
+
+export function fileAccessLabel(grant: FileGrant) {
+  return [modeLabels[grant.mode], grant.enabled ? scopeLabels[grant.scope] : 'In use for this reply'].join(' · ');
+}
 
 export function describeFileGrant(grant?: FileGrant, pendingCount = 0) {
   const suffix = pendingCount > 0 ? ` · ${pendingCount} pending` : '';
   if (!grant) return pendingCount > 0 ? `Off${suffix}` : 'Off';
-  if (!grant.enabled) return `In use for one reply${suffix}`;
-  const count = grant.files.length + (grant.files.length === 1 ? ' file' : ' files');
-  return `${modeLabels[grant.mode]} · ${scopeLabels[grant.scope]} · ${count}${suffix}`;
+  const all = grant.files.includes('*');
+  const files = all ? 'All .md and .txt files' : grant.files.length === 1 ? grant.files[0] : grant.files.length + ' files';
+  const mode = all && grant.mode === 'direct' ? 'Read, edit and create' : modeLabels[grant.mode];
+  return [mode, files, grant.enabled ? scopeLabels[grant.scope] : 'In use for this reply'].join(' · ') + suffix;
 }
 
 export function FileAccess({

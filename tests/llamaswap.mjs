@@ -146,8 +146,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   // and Switch model shows warm dot + star to the left of Start/Stop on one compact row!
   const current = p.getByRole('button', { name: 'Switch model · Qwen4-35B-EXL3', exact: true });
   await current.locator('.dot.live').waitFor();
-  await p.getByRole('button', { name: 'Chat menu' }).click();
-  await p.locator('.menuRows').getByRole('button', { name: /Switch model/i }).click();
+  await current.click();
   await p.waitForSelector('.modelWarmDot');
   await p.waitForSelector('.modelSwitcher .modelSwapAction');
   const checkCompactRow = async (scope) => {
@@ -255,6 +254,9 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
     await p.setViewportSize({width, height:width===320 ? 568 : 844});
     await p.waitForTimeout(180);
     await shot('model-editor-' + width);
+    const actions=await p.locator('.modelDetailHead .modelDetailActions button').evaluateAll(buttons=>
+      buttons.map(b=>b.getBoundingClientRect().y+b.getBoundingClientRect().height/2));
+    assert.ok(actions.length===3 && Math.max(...actions)-Math.min(...actions)<2,'Keep star, load and selection together');
     assert.ok(await p.locator('.modelDetail').evaluate(el=>el.scrollWidth<=el.clientWidth+1));
   }
   await goDetail('Preset');
@@ -266,7 +268,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   running = [{model: 'DeepSeek-V4-Q8', state:'ready', cmd:'test',ttl:0}];
   pushSwapEvent({type:'modelStatus',data:[{id:'Qwen4-35B-EXL3',state:'stopped'},{id:'DeepSeek-V4-Q8',state:'ready'}]});
   await p.locator('.modelDetailHead button[aria-label="Start Qwen4-35B-EXL3"]').waitFor();
-  assert.equal(await p.locator('.modelDetailHead .modelUseBtn').innerText(), 'Active');
+  assert.equal(await p.locator('.modelDetailHead .modelUseBtn').innerText(), 'Selected');
   running = [{model:'Qwen4-35B-EXL3',state:'ready',cmd:'/opt/tabbyapi/llamaswap-run.sh --port 10041',ttl:0}];
   pushSwapEvent({type:'modelStatus',data:[{id:'Qwen4-35B-EXL3',state:'ready'},{id:'DeepSeek-V4-Q8',state:'stopped'}]});
   await p.locator('.modelDetailHead button[aria-label="Stop Qwen4-35B-EXL3"]').waitFor();
@@ -281,7 +283,7 @@ export async function checkLlamaSwap(p, core, shot, waitForPage) {
   // 3. Open llama-swap app: verify Runtime (loaded model + launch cmd, no 45-model duplicate), Logs, Activity
   await openMobileApp(p, 'System tools', 'llama-swap');
   await p.waitForSelector('.swapApp');
-  await p.waitForFunction(() => document.body.innerText.includes('Warm · TabbyAPI'));
+  await p.waitForFunction(() => document.body.innerText.includes('Loaded · TabbyAPI'));
   await p.waitForFunction(() => document.querySelector('.swapCmd')?.textContent?.includes('llamaswap-run.sh'));
   await shot('llamaswap-runtime-phone');
 

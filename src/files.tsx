@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { fileGrant } from '../server/app-tools.mjs';
 import { api, type Note, type Room, type Chat } from './api';
+import { fileAccessLabel } from './file-access';
 import { Btn, Icon } from './ui';
 import './files.css';
 
@@ -200,6 +201,17 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
   const grants = room.fileGrants || [];
   const current = fileGrant(grants,chat.id);
   const pending = current?.htmlRevision ? current.files[0] : '';
+  // Only mark documents covered by the effective grant for this conversation.
+  // A temporary HTML share takes precedence and already has its own Cancel row.
+  const textGrant = current?.htmlRevision ? undefined : current;
+  function accessFor(item: Entry) {
+    if (!textGrant || item.editable === false) return null;
+    const selected = textGrant.files.includes('*') || textGrant.files.includes(item.name);
+    return <small className="filePermission" data-shared={selected && !shareUnavailable}>
+      {selected ? <><bdi>{room.card.name}</bdi> · {shareUnavailable ? 'Access unavailable' : fileAccessLabel(textGrant)}</> :
+        <>Not shared with <bdi>{room.card.name}</bdi></>}
+    </small>;
+  }
   function shareHtml(file?: Entry) {
     void run(file ? 'Sharing…' : 'Cancelling…', async () => {
       const target = file ? {scope:'once', mode:'read', files:[file.name],
@@ -233,6 +245,7 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
     </div>
     {conflict ? <small role="alert">The saved file changed or was removed. Reopening discards this draft.</small> :
       notice || <small>{dirty?'Unsaved changes':base.revision?formatSize(base.bytes)+' · '+stamp(base.at):'Shared across rooms · .md or .txt · 1 MB max'}</small>}
+    {base.revision && textGrant && (shareUnavailable ? <small>{shareUnavailable}</small> : accessFor(base))}
     {preview ? <article className="fileText" tabIndex={0}><Preview body={draft.body}
       markdown={/\.md$/i.test(filename(draft.name))}/></article> :
       <textarea className="fileText" aria-label="File contents" placeholder="Start writing…" value={draft.body}
@@ -348,12 +361,13 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
         <Btn label="Upload" hint="Upload files up to 50 MB each" icon="Upload" disabled={!!busy} run={()=>directUpload.current?.click()}>Upload</Btn>
         <input ref={directUpload} type="file" multiple hidden aria-label="Upload files"
           onChange={e=>{if(e.target.files?.length)uploadDirect(e.target.files);e.target.value='';}}/>
-        <i/><Btn label="Trash" icon="Trash2" disabled={!!busy} run={()=>navigate('trash')}/>
+        <i/><Btn label="Trash" icon="Trash2" disabled={!!busy} run={()=>navigate('trash')}>Trash</Btn>
       </div>
       <input type="search" aria-label="Search files" placeholder="Search names and text" maxLength={256}
         value={query} onChange={e=>{search(e.target.value);page(0);error('');tell('');}}/>
     </>}
     {!history && !trash && selection}
+    {!history && !trash && textGrant && shareUnavailable && <small>{shareUnavailable}</small>}
     {listError ? <div className="row"><small role="alert">{listError}</small>
       <button onClick={()=>retry(n=>n+1)}>Retry</button></div> :
       notice || (!list && <small role="status">Loading…</small>)}
@@ -365,9 +379,9 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
     {!!list?.total && <>
       {trash || history ? <small>{trash?'Open a deleted file to restore it.':'Select a version to review before saving.'}</small> :
         <details className="fileLocation">
-          <summary>{list.total} {list.total===1?'file':'files'} · Your library across rooms</summary>
+          <summary>{list.total} {list.total===1?'file':'files'} · {query ? 'Search results' : 'All rooms'}{!current && !room.group && <> · No files shared with <bdi>{room.card.name}</bdi></>}</summary>
+          <p>Manage access to text files in Settings → AI Access → Shared Files. Open an HTML file to share it for one reply.</p>
           {list.folder && <code>{list.folder}</code>}
-          <p>Upload saves files here. New file → Import text opens a .md or .txt draft. To let a character read HTML, open the upload and choose Share for next reply.</p>
         </details>}
       <div className="results" key={offset}>
         {list.items.map(item=><button className="settingRow" key={item.id||item.name} disabled={!!busy}
@@ -378,7 +392,8 @@ export function Files({revision,room,chat,shareUnavailable,refresh,launch}:{
           })}>
           <Icon name={history?'RotateCcw':item.editable===false?(isPreviewImage(item.mime)?'Image':isAppFile(item.name)?'CodeXml':'Folder'):'FileText'}/>
           <span><strong>{history?stamp(item.at):item.name}</strong>
-            <small>{!history && stamp(item.at)+' · '}{formatSize(item.bytes)}</small></span>
+            <small>{!history && stamp(item.at)+' · '}{formatSize(item.bytes)}</small>
+            {!history && !trash && accessFor(item)}</span>
           <Icon name="ChevronRight"/>
         </button>)}
       </div>
@@ -543,9 +558,9 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
     <div className="row notebookHead">
       <div className="notePicker">
         <Icon name="BookOpen"/>
-        <span aria-hidden="true">{notes.length===1?'1 note':notes.length+' notes'}</span>
+        <span aria-hidden="true">{roomName && <><bdi>{roomName}</bdi> · </>}{notes.length===1?'1 note':notes.length+' notes'}</span>
         <Icon name="ChevronDown" size={14}/>
-        <select aria-label="Notes" value={missing?'':base.id} disabled={!!busy}
+        <select aria-label="Notes" title={roomName ? 'Notes in ' + roomName : 'Room notes'} value={missing?'':base.id} disabled={!!busy}
         onChange={e=>e.target.value==='trash'?chooseTrash(trash[0].token):open(notes.find(n=>n.id===e.target.value)||blank)}>
         <option value="">New note{drafts.items?.has('')?' · Draft':''}</option>
         {trash.length>0 && <option value="trash">Trash ({trash.length})</option>}
@@ -553,8 +568,7 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
         </select>
       </div>
       <Btn label="New note" icon="Plus" disabled={!!busy} run={()=>open(blank)}/>
-      <i/>
-      <button className="primary" disabled={!canSave} title="Save (Ctrl / ⌘ S)" aria-keyshortcuts="Control+s Meta+s"
+      <button className="primary" disabled={!canSave} title="Save to room (Ctrl / ⌘ S)" aria-keyshortcuts="Control+s Meta+s"
         onClick={()=>void save()}>Save</button>
     </div>
     {restoring && <div className="row">
@@ -572,8 +586,26 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
       <textarea ref={editor} onBlur={rememberPosition} onScroll={rememberPosition}
         className="fileText" aria-label="Note text" placeholder="Write a note…" disabled={!!busy}
         value={draft.body} onChange={e=>update({body:e.target.value})}/>}
-    {issue ? <small role="alert">{issue}</small> : (busy || (target===undefined && (status || (!dirty && !kept)))) &&
-      <small role="status">{busy || status || ('Room note' + (roomName?' · '+roomName:' · This room only'))}</small>}
+    {issue ? <small role="alert">{issue}</small> : (busy || (target===undefined && status && !stale && !missing)) &&
+      <small role="status">{busy || status}</small>}
+    {stale && current && <div className="row noteConflict">
+      <small>Changed elsewhere</small>
+      <button disabled={!!busy} onClick={()=>open(current,true)}>Reopen</button>
+      {dirty && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
+    </div>}
+    {missing && <div className="row noteConflict">
+      <small>Deleted elsewhere</small>
+      <button disabled={!!busy} onClick={()=>open(notes[0] || blank,true)}>Close</button>
+      {(dirty || base.body) && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
+    </div>}
+    {target===undefined && (dirty || kept) && <div className="row noteDraft">
+      {unsaved && dirty && <button disabled={!!busy} onClick={()=>{
+        rememberPosition();
+        drafts.store(base.id,{base,draft});tell('');error('');
+      }}>{kept?'Update draft':'Keep draft'}</button>}
+      <small role="status">{matches?'Kept in this tab':kept?'Earlier draft kept':'Unsaved'} · Lost on reload{dirty && !draft.title.trim() && ' · Add a title to save'}</small>
+      {kept && <button disabled={!!busy} onClick={()=>open(current || blank,true)}>Discard</button>}
+    </div>}
     {target===undefined ? <div className="row fileTools">
       <button onClick={()=>{rememberPosition();show(!preview);}}>{preview?'Edit':'Preview'}</button>
       <i/><Btn label="Copy to Files" icon="Folder" disabled={!!busy||!draft.body} run={()=>{
@@ -589,23 +621,5 @@ export function Notes({room,roomName,notes,refresh,drafts,trash=[]}:{
         <Btn label="Cancel copy" icon="X" disabled={!!busy} run={()=>{copy(undefined);error('');}}/>
       </div>
     </>}
-    {stale && current && <div className="row">
-      <small>Changed elsewhere</small>
-      <button disabled={!!busy} onClick={()=>open(current,true)}>Reopen</button>
-      {dirty && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
-    </div>}
-    {missing && <div className="row">
-      <small>Deleted elsewhere</small>
-      <button disabled={!!busy} onClick={()=>open(notes[0] || blank,true)}>Close</button>
-      {(dirty || base.body) && <button disabled={!!busy||target!==undefined} onClick={()=>void save(true)}>Save a copy</button>}
-    </div>}
-    {target===undefined && (dirty || kept) && <div className="row noteDraft">
-      {unsaved && dirty && <button disabled={!!busy} onClick={()=>{
-        rememberPosition();
-        drafts.store(base.id,{base,draft});tell('');error('');
-      }}>{kept?'Update draft':'Keep draft'}</button>}
-      <small role="status">{matches?'Kept in this tab':kept?'Earlier draft kept':'Unsaved'} · Lost on reload</small>
-      {kept && <button disabled={!!busy} onClick={()=>open(current || blank,true)}>Discard</button>}
-    </div>}
   </div>;
 }

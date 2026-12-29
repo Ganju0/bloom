@@ -1,4 +1,4 @@
-import { useReadings, vramLabel } from './system-readings';
+import { gpuDetails, useReadings, vramLabel } from './system-readings';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
@@ -165,7 +165,7 @@ export function LlamaSwapApp({
     [models],
   );
   const stateCounts = [
-    ['ready', 'ready'], ['starting', 'loading'], ['stopping', 'unloading'],
+    ['ready', 'loaded'], ['starting', 'loading'], ['stopping', 'unloading'],
   ].flatMap(([state, label]) => {
     const count = activeModels.filter((m) => m.state === state).length;
     return count ? [count + ' ' + label] : [];
@@ -212,14 +212,23 @@ export function LlamaSwapApp({
       await navigator.clipboard.writeText(text);
       setCopiedKey(key);
       setTimeout(() => setCopiedKey((prev) => (prev === key ? '' : prev)), 1200);
-    } catch {}
+    } catch { setActionError('Could not copy to the clipboard. Select the text to copy it.'); }
   }
 
-  if (state && !state.configured) {
+  if (!state) return actionError ? (
+    <div className="libraryEmpty">
+      <strong role="alert">{actionError}</strong>
+      <button className="primary" onClick={() => {
+        setActionError('');
+        void refreshAll();
+      }}>Retry</button>
+    </div>
+  ) : <p role="status">Checking llama-swap…</p>;
+  if (!state.configured) {
     return (
       <div className="swapEmpty">
-        <strong>No llama-swap server connected</strong>
-        <p>Add a llama-swap API endpoint in Models to inspect loaded launch commands, stream logs, and track throughput.</p>
+        <strong>Connect llama-swap</strong>
+        <p>Add your server in Models → APIs to see loaded models, requests and logs.</p>
         <button type="button" className="primary" onClick={openModels}>
           Open Models &amp; APIs
         </button>
@@ -230,47 +239,48 @@ export function LlamaSwapApp({
   const vram = vramLabel(info?.gpu?.[0]);
   const gpu = info?.gpu?.[0];
   const gpuPct =
-    gpu && Number(gpu[2]) > 0 ? Math.min(100, Math.round((100 * Number(gpu[1])) / Number(gpu[2]))) : null;
+    vram && gpu ? Math.min(100, Math.round((100 * Number(gpu[1])) / Number(gpu[2]))) : null;
 
+  const details = gpu && gpuDetails(gpu);
   return (
     <div className="swapApp">
       <div className="swapTop">
         <span className={'swapDot ' + (connected ? 'ready' : 'offline')} />
-        {state && state.connections.length > 1 ? (
-          <select
-            className="swapSelect"
-            aria-label="llama-swap connection"
-            value={connId}
-            onChange={(e) => {
-              ++refreshSequence.current;
-              setModels([]);
-              setInflight([]);
-              setLogs({ upstream: [], proxy: [] });
-              setLogTimeline([]);
-              setStats(null);
-              setActivity([]);
-              setProfiles({active: null, list: []});
-              setActionError('');
-              setLastError(null);
-              setSelectedId(e.target.value);
-            }}
-          >
-            {state.connections.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <strong className="swapConnName">
-            {state?.connections?.[0]?.name || 'llama-swap'}
-          </strong>
-        )}
-        <small className="swapMeta">
-          {connected ? (state?.version ? state.version : 'Live') : 'Offline'}
-          {vram ? ' · Host GPU ' + vram : ''}
-        </small>
-        <i />
+        <div className="swapIdentity">
+          {state.connections.length > 1 ? (
+            <select
+              className="swapSelect"
+              aria-label="llama-swap connection"
+              value={connId}
+              onChange={(e) => {
+                ++refreshSequence.current;
+                setModels([]);
+                setInflight([]);
+                setLogs({ upstream: [], proxy: [] });
+                setLogTimeline([]);
+                setStats(null);
+                setActivity([]);
+                setProfiles({active: null, list: []});
+                setActionError('');
+                setLastError(null);
+                setSelectedId(e.target.value);
+              }}
+            >
+              {state.connections.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          ) : (
+            <strong className="swapConnName">
+              {state?.connections?.[0]?.name || 'llama-swap'}
+            </strong>
+          )}
+          <small className="swapMeta">
+            {connected ? (state?.version ? state.version : 'Live') : 'Offline'}
+          </small>
+        </div>
         <Btn
           icon="RefreshCw"
           label="Refresh llama-swap"
@@ -304,14 +314,14 @@ export function LlamaSwapApp({
       {(actionError || lastError || state?.error) && (
         <div className="swapBanner error" role="alert">
           <span>{actionError || lastError?.message || state?.error}</span>
-          <Btn
+          {(actionError || lastError) && <Btn
             icon="X"
             label="Dismiss error"
             run={() => {
               setActionError('');
-              if (lastError) void runAction('dismiss', 'dismiss-error', {});
+              if (!actionError && lastError) void runAction('dismiss', 'dismiss-error', {});
             }}
-          />
+          />}
         </div>
       )}
 
@@ -331,18 +341,15 @@ export function LlamaSwapApp({
           {gpu && (
             <div className="swapGpuCard">
               <div className="swapGpuHead">
-                <strong>{gpu[0]}</strong>
-                <span>
-                  {'Host GPU · ' + vram}
-                  {gpu[3] ? ` · ${gpu[3]}°C` : ''}
-                  {gpu[4] ? ` · ${gpu[4]}%` : ''}
-                </span>
+                <strong>Host GPU · {gpu[0]}</strong>
+                <span>{vram || 'VRAM unavailable'}</span>
               </div>
               {gpuPct !== null && (
                 <div className="swapBar" aria-hidden="true">
                   <b style={{ width: gpuPct + '%' }} />
                 </div>
               )}
+              {details && <small>{details}</small>}
             </div>
           )}
 
@@ -372,30 +379,23 @@ export function LlamaSwapApp({
                   ? 'Last known state (offline)'
                   : stateCounts || 'Models in memory'}
               </small>
-              <button type="button" className="swapTextBtn" onClick={openModels}>
-                Manage models ({models.length})
+              <button type="button" className="swapTextBtn quiet" onClick={openModels}>
+                Manage models{models.length ? ' (' + models.length + ')' : ''}
               </button>
             </div>
             {!activeModels.length ? (
-              <div className="swapEmptyCard">
-                <p className="swapQuiet">
-                  {connected ? 'No models currently loaded in VRAM.' : 'Server offline — status unavailable.'}
-                </p>
-                <button type="button" onClick={openModels}>
-                  Open Models
-                </button>
-              </div>
+              <p className="swapQuiet">{connected ? 'No models loaded.' : 'Connect to see loaded models.'}</p>
             ) : (
               activeModels.map((m) => {
                 const busy = busyKey === 'unload:' + m.id;
                 const stateText =
                   m.state === 'ready'
-                    ? 'Warm' +
+                    ? 'Loaded' +
                       (m.engine ? ' · ' + m.engine : '') +
                       (m.ttl ? ' · TTL ' + m.ttl + 's' : '')
                     : m.state === 'starting'
                       ? 'Loading · ' + (formatElapsed(m.since, now) || '0:00')
-                      : 'Unloading…';
+                      : m.state === 'stopping' ? 'Unloading…' : 'Status unknown';
                 return (
                   <div key={m.id} className={'swapLoadedCard ' + m.state + (connected ? '' : ' stale')}>
                     <div className="swapLoadedHead">
@@ -407,23 +407,21 @@ export function LlamaSwapApp({
                         <strong>{m.id}</strong>
                         <small>
                           {!connected && 'Last seen · '}
-                          {stateText}
-                          {m.proxy ? ' · ' + m.proxy : ''}
+                          {busy ? 'Unloading…' : stateText}
                         </small>
                       </div>
-                      <Btn
-                        icon="Square"
-                        size={13}
-                        label={'Unload ' + m.id}
+                      <button
+                        type="button"
+                        aria-label={'Unload ' + m.id}
                         disabled={!connected || busy || m.state === 'stopping'}
-                        run={() => void runAction('unload:' + m.id, 'unload', { model: m.id })}
-                      />
+                        onClick={() => void runAction('unload:' + m.id, 'unload', { model: m.id })}
+                      >Unload</button>
                     </div>
                     {(m.cmd || m.proxy) && (
                       <details className="swapCmdBox">
                         <summary>Launch details</summary>
                         {m.proxy && <small>{m.proxy}</small>}
-                        <div className="swapCmdHead">
+                        {m.cmd && <div className="swapCmdHead">
                           <small>Command</small>
                           <Btn
                             icon={copiedKey === 'cmd:' + m.id ? 'Check' : 'Copy'}
@@ -431,7 +429,7 @@ export function LlamaSwapApp({
                             label={'Copy launch command for ' + m.id}
                             run={() => void copyText('cmd:' + m.id, m.cmd!)}
                           />
-                        </div>
+                        </div>}
                         {m.cmd && <pre className="swapCmd">{m.cmd}</pre>}
                       </details>
                     )}
@@ -500,6 +498,7 @@ export function LlamaSwapApp({
             </div>
             <input
               type="search"
+              aria-label="Filter logs"
               placeholder="Filter logs"
               value={logQuery}
               onChange={(e) => setLogQuery(e.target.value)}

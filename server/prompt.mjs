@@ -1,3 +1,4 @@
+import { readChatFiles, withChatFiles } from './chat-files.mjs';
 import { sharedControls, installedControls } from './app-authoring.mjs';
 import { replaceCanvasHtml } from './canvas-html.mjs';
 import { workspaceTools, piHostCharacterTools, noteTools, characterTools, viewTools, fileTools, desktopTools, valueTools, canvasTools, piWebAppTools } from './app-tools.mjs';
@@ -749,8 +750,11 @@ export function assemble(
   }
   const entries = path.map((turn, i) => {
     const originalRole = turn.originalRole || turn.role;
-    const text =
-      originalRole === 'assistant' && !turn.replaced && !turn.position && !turn.summary
+    // HTML templates and text samples may contain literal Bloom macros.
+    const attached = originalRole === 'user' && readChatFiles(turn.content);
+    const text = attached
+      ? withChatFiles(expandDynamic(attached.text, macroOptions), attached.files)
+      : originalRole === 'assistant' && !turn.replaced && !turn.position && !turn.summary
         ? replaceCanvasHtml(render(turn.content))
         : expandDynamic(turn.content, macroOptions);
     const name = originalRole === 'assistant' ? (turn.speakerName || card.name) : user;

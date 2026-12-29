@@ -158,8 +158,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
       await page.getByRole('button', { name: 'Chat', exact: true }).first().click();
       await page.locator('.chat.full').waitFor({ state: 'visible' });
     }
-    await page.locator('.chat [aria-label="Chat menu"]').first().click();
-    await page.getByRole('button', { name: 'Chats & branches', exact: true }).click();
+    await page.locator('.chat [aria-label="Recent chats"]').first().click();
     await page.locator('.pop button.settingRow', { hasText: title }).first().click();
     await page.locator('.pop').waitFor({ state: 'detached' });
     // The popover closes before an uncached thread finishes loading.
@@ -325,8 +324,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await restoreTheme();
   assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');
 
-  await page.locator('.chat [aria-label="Chat menu"]').first().click();
-  await page.locator('.pop').getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.locator('.chat').first().getByRole('button', { name: 'New chat', exact: true }).click();
   await page.waitForFunction(
     () => document.querySelector('main')?.style.getPropertyValue('--menu-bg')?.trim() === '#282828',
   );
@@ -447,8 +445,7 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   if (await chatThreeTab.count()) {
     await chatThreeTab.first().click();
   } else {
-    await secondPane.locator('[aria-label="Chat menu"]').first().click();
-    await page.getByRole('button', { name: 'Chats & branches', exact: true }).click();
+    await secondPane.locator('[aria-label="Recent chats"]').first().click();
     await page.locator('.pop button.settingRow', { hasText: 'Chat Three' }).first().click();
     await page.locator('.pop').waitFor({ state: 'detached' });
   }

@@ -248,7 +248,9 @@ async function reconnect(t, engine) {
 
   // Finish while the reader is scrolled up and a different chat occupies the laptop split.
   await send('A longer story');
-  output('Once upon a time. ' + 'The river ran through the woods. '.repeat(200));
+  // Exact repeats trip the reply loop guard before the second device reconnects.
+  output('Once upon a time. ' + Array.from({ length: 200 }, (_, i) =>
+    'At mile ' + (i + 1) + ', the river ran through the woods. ').join(''));
   await phone.getByText(/Once upon a time/).first().waitFor();
   await button(laptop, 'Side by side').click();
   const second = laptop.locator('[data-pane=second] .composer textarea');
@@ -281,7 +283,7 @@ async function reconnect(t, engine) {
   const original = service.core.thread(id).chat.leaf;
   await first.fill('Only on the laptop');
   const image = phone.getByAltText('Image preview');
-  await phone.getByLabel('Image attachment').setInputFiles({
+  await phone.getByLabel('File attachment').setInputFiles({
     name:'phone.png', mimeType:'image/png',
     buffer:Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
   });

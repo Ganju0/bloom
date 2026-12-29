@@ -1,5 +1,6 @@
 // @ts-check
 import { ensure, clean } from './validation.mjs';
+import { chatTitle, readChatFiles } from './chat-files.mjs';
 import { assemble, comparisonVariant, comparisonReport } from './prompt.mjs';
 import { orderQueue } from './swap-queue.mjs';
 import { randomUUID as uid } from 'node:crypto';
@@ -140,12 +141,12 @@ export function comparisonQueue({
         parent = append(chat.id, chat.leaf, 'user', text);
         if (input.image) attach(parent, input.image);
         if (chat.title === 'New chat')
-          run('UPDATE chats SET title=? WHERE id=?', text.slice(0, 46), chat.id);
+          run('UPDATE chats SET title=? WHERE id=?', chatTitle(text), chat.id);
         eventRules.onSend({
           trigger: 'phrase_match',
           room: chat.room,
           chat: chat.id,
-          text,
+          text: readChatFiles(text)?.text ?? text,
           eventId: `send:${chat.id}:${parent}`,
         });
       }

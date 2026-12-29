@@ -8,7 +8,7 @@ export async function checkTranscript(p, core, shot) {
   p.on('request', r => { if (r.url().endsWith('/api/importChat')) posts.push(r.postDataJSON()); });
   await p.goto('/');
   const open = async () => {
-    await click('Chat menu'); await click('Chats & branches'); await click('Open chat manager');
+    await click('Recent chats'); await click('Open chat manager');
     await click('Import chat');
   };
   await open();

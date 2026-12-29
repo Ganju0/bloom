@@ -1,7 +1,7 @@
 import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
 
-export async function checkFavorites(p,core,shot) {
+export async function checkFavorites(p,core,shot,settle) {
   const {connection} = await core.action('connect',{name:'Router',url:'https://example.invalid/v1'});
   const ref = connection+':Model 44';
   const change = starred => core.action('modelFavorite',{ref,starred});
@@ -14,6 +14,8 @@ export async function checkFavorites(p,core,shot) {
   const star = p.getByRole('button',{name:'Favorite Router · Model 44',exact:true});
   const first = async () => (await models.first().textContent()).trim();
   await star.waitFor();
+  // Finish loading before intercepting this test's intentional pair of reads.
+  await settle();
   assert.equal(await first(),'Model 44');
 
   // The write triggers a local refresh and a second one via the server event.

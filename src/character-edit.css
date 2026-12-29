@@ -23,7 +23,22 @@
   place-items:center;
   background:var(--soft);
 }
-.artSlots button:first-child img {object-position:center 25%}
+.characterNames {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,9em),1fr));
+  gap:10px;
+}
+.characterNames label {min-width:0}
+.artSlots :is(img,.artEmpty) {
+  height:42px;
+  color:var(--muted);
+  font-size:var(--app-detail);
+  overflow-wrap:anywhere;
+}
+.artSlots button > span:last-child {overflow-wrap:anywhere}
+.artSlots button:first-child img {object-fit:contain;object-position:center}
+main.bloomB.phone .cardEditor .characterNames input {min-height:44px}
+.artSlots button > .artEmpty {height:auto;min-height:42px;line-height:1.2;padding:4px}
 .artPicker,.editReview section {border-block-end:1px solid var(--line);padding-block:10px}
 .artPicker,.editReview section {display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .artPicker input[hidden] {display:none}

@@ -193,7 +193,8 @@ export async function checkHorde(p, core, shot, waitForPage) {
 
   // Switch provider to AI Horde
   await p.getByLabel('Image generation backend').selectOption('horde');
-  await p.getByRole('button', { name: 'Connect AI Horde' }).waitFor();
+  await p.getByRole('button', { name: 'Continue anonymously (free)' }).waitFor();
+  await shot('horde-setup');
 
   // Configure mock Horde URL via Advanced endpoint and connect with API key
   await p.locator('summary', { hasText: 'Advanced endpoint' }).click();
@@ -385,6 +386,7 @@ export async function checkHorde(p, core, shot, waitForPage) {
   assert.equal(connOpen, false, 'AI Horde connection settings should start collapsed');
   const fluxRow = p.getByRole('button', { name: 'Use Flux.1-Schnell fp8 in Create' });
   await fluxRow.waitFor();
+  await shot('horde-models');
   const fluxText = await fluxRow.innerText();
   assert.match(fluxText, /9 workers/);
   assert.match(fluxText, /1 job queued/);

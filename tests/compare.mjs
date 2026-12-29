@@ -24,8 +24,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   const compose = p.locator('.composer textarea').first();
 
   const openSwitch = async () => {
-    await tap('Chat menu');
-    await tap('Switch model');
+    await p.getByRole('button',{ name:/^Switch model ·/ }).tap();
   };
 
   // Switch model is now clean single-select with filter chips (no checkboxes).
@@ -41,7 +40,10 @@ export async function checkCompare(p, core, story, requests, shot) {
   await shot('compose');
   await tap('Send');
   await p.getByRole('button', {name:'Stop reply', exact:true}).first().waitFor();
-  story.write('A tiny lantern still burning beneath the water.', 'Look below the pier.');
+  const passage = Array.from({ length: 18 }, (_, i) =>
+    'Marker ' + (i+1) + '. Below the pier, the river widened into another street. ' +
+    'Across the water you could see the outlines of a house.').join('\n\n');
+  story.write('A tiny lantern still burning beneath the water.\n\n' + passage, 'Look below the pier.');
   await p.getByText(/tiny lantern/).waitFor();
   await shot('stream');
   story.end();
@@ -101,6 +103,51 @@ export async function checkCompare(p, core, story, requests, shot) {
     assert.ok(await pair.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
 
+  // Long comparisons use the available screen, without navigating or changing the branch.
+  assert.ok(await pair.evaluate(el => el.clientHeight < 500));
+  await tap('Read both replies', pair);
+  const reader = p.locator('.studioReader');
+  const a = reader.locator('[aria-label="Reply A"]');
+  const b = reader.locator('[aria-label="Reply B"]');
+  const sides = reader.locator('.studioSides button');
+  assert.ok(await a.evaluate(el => el.clientHeight > innerHeight * 0.65 && el.scrollHeight > el.clientHeight));
+  assert.equal(await b.isVisible(), false);
+  assert.equal(await reader.getByRole('button', { name: 'Preview B' }).count(), 0);
+  await reader.getByText(/Current reply/).waitFor();
+  await tap('Read B', reader);
+  await reader.getByRole('button', { name: 'Preview B' }).waitFor();
+  await tap('Read A', reader);
+  assert.match(await a.textContent(), /Marker 18/);
+  await a.evaluate(el => { el.scrollTop = 275; });
+  if (p.context().browser()?.browserType().name() === 'chromium') {
+    const touch = await p.context().newCDPSession(p);
+    const swipe = (type, x) => touch.send('Input.dispatchTouchEvent', {
+      type, touchPoints: x ? [{ x, y: 360 }] : [],
+    });
+    await swipe('touchStart', 284);
+    await swipe('touchMove', 100);
+    await swipe('touchEnd');
+    await touch.detach();
+  } else await sides.last().tap();
+  await b.getByText(/river had swallowed/).waitFor();
+  assert.equal(await a.isVisible(), false);
+  await sides.first().tap();
+  assert.equal(await a.evaluate(el => el.scrollTop), 275);
+  await reader.locator('.studioQuestion summary').tap();
+  await reader.locator('.studioQuestion > div').waitFor();
+  assert.equal(await reader.locator('.studioQuestion > div').textContent(), prompt);
+  await capture('reader', 320);
+  await reader.locator('.studioQuestion summary').tap();
+  await capture('reader', 1280);
+  await b.waitFor();
+  assert.ok((await a.boundingBox()).x < (await b.boundingBox()).x);
+  await p.keyboard.press('Escape');
+  await reader.waitFor({ state: 'hidden' });
+  await p.setViewportSize({ width: 390, height: 844 });
+  assert.equal(original(), firstReply);
+  assert.equal(await compose.inputValue(), 'Original draft');
+  assert.equal(requests.length, 2);
+
   // Inspect prompt & settings of the focused lane.
   await tap('Model tools',pair);
   await tap('Prompt & settings', group);
@@ -143,12 +190,30 @@ export async function checkCompare(p, core, story, requests, shot) {
   // Browsing runs and editing a candidate do not change the original destination.
   await tap('Message actions',active);
   await tap('Edit message',dialog);
-  await dialog.locator('textarea[name=text]').fill('A drowned city.');
+  const edited = 'A drowned city.\n\n' + passage;
+  await dialog.locator('textarea[name=text]').fill(edited);
   await dialog.getByRole('button', { name: 'Save', exact: true }).tap();
-  await active.getByText('A drowned city.').waitFor();
+  await active.getByText(/A drowned city/).waitFor();
   assert.equal(original(), firstReply);
   assert.equal(await compose.inputValue(), 'Original draft');
-  await tap('Preview reply',group);
+  await tap('Dismiss', replies);
+  await tap('Read both replies', pair);
+  await sides.last().tap();
+  await b.getByText(/A drowned city/).waitFor();
+  assert.equal(await sides.last().locator('small').textContent(), 'Edited · ~' + Math.ceil(edited.length / 3) + 't');
+  await capture('candidates', 320);
+  assert.ok(await reader.locator('.studioReadFoot').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await p.setViewportSize({ width: 390, height: 844 });
+  await b.evaluate(el => { el.scrollTop = 327; });
+  await tap('Previous candidate', reader);
+  await b.getByText(/river had swallowed/).waitFor();
+  assert.equal(await b.evaluate(el => el.scrollTop), 0);
+  await tap('Next candidate', reader);
+  await b.getByText(/A drowned city/).waitFor();
+  assert.equal(await b.evaluate(el => el.scrollTop), 327);
+  assert.equal(original(), firstReply);
+  assert.equal(await compose.inputValue(), 'Original draft');
+  await tap('Preview B', reader);
   await p.locator('.bPreview').waitFor();
   await compose.fill('How deep?');
   await tap('Return to branch');
@@ -164,7 +229,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   await tap('Send');
   await p.getByText('Attempt 4').waitFor();
   assert.equal(requests.length, 4);
-  assert.equal(requests[3].messages.at(-2).content, 'A drowned city.');
+  assert.equal(requests[3].messages.at(-2).content, edited);
   assert.equal(requests[3].messages.at(-1).content, 'How deep?');
 
   // Extending an earlier comparison preserves the current descendant and its draft.
@@ -262,7 +327,8 @@ export async function checkRegens(p, core, requests, shot, story) {
     await shot('menu-' + width);
     assert.ok(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
-  await tap('Switch model');
+  await p.keyboard.press('Escape');
+  await p.getByRole('button',{ name:/^Switch model ·/ }).tap();
   await dialog.locator('.modelPick').filter({ hasText: 'Qwen-27B' }).first().tap();
   await compose.fill('Where does the path lead?');
   await tap('Send');

@@ -15,8 +15,14 @@
 .interior:has(> .mediaStudio) { overflow:hidden; padding:0; }
 .mediaStudio .page { padding: 10px 12px; }
 .mediaStudio .page > .stack { gap: 8px; }
+.mediaStudio .page > .stack:not(.mediaGallery) { width: min(100%, 960px); margin-inline: auto; }
+.mediaStudio .page > .mediaCreate:not(:has(.hordePreview)),
+.mediaStudio .page > .stack:has(.workflowSearch) { max-width: 720px; }
+.mediaStudio :is(.comfyConnect, .hordeSetup) { max-width: 540px; }
+.mediaStudio .page label { color: var(--muted); font-size: var(--app-label); }
+.mediaStudio .page label :is(input, select, textarea) { color: var(--text); }
 .mediaStudio select, .mediaStudio input { min-width:0; }
-.mediaConnectionSettings .memoryForm { padding: 8px; margin: 4px; }
+.mediaConnectionSettings .memoryForm { padding: 8px; margin: 4px; background: none; border: 0; }
 .workflowSearch input { flex: 1; }
 .desktop .mediaStudio .pageNames button[aria-pressed] { min-height: 30px; }
 .desktop .mediaStudio .page > .stack { gap: 6px; }
@@ -27,14 +33,12 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
-  border-radius: 12px;
-  background: var(--paper, #17141d);
-  border: 1px solid var(--line);
-  box-shadow: 0 -4px 18px var(--shadow, #0008);
+  padding: 6px 0;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
   min-width: 0;
 }
-.mediaGenerate { width: 100%; min-height: 44px; box-shadow: 0 2px 12px var(--shadow, #0006); }
+.mediaGenerate { width: 100%; min-height: 44px; }
 .hordeProgressCard { min-width: 0; }
 .hordeProgressCard strong { min-width: 0; overflow-wrap: anywhere; }
 .hordeAlert {
@@ -43,7 +47,7 @@
   border-radius: 8px;
   border: 1px solid color-mix(in srgb, #f87171 45%, var(--line));
   background: color-mix(in srgb, #f87171 14%, var(--paper, #17141d));
-  color: #ffd7d7;
+  color: var(--text);
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -52,7 +56,7 @@
   display: block;
   width: 100%;
   padding: 0 2px;
-  color: #ffb4a8;
+  color: var(--b-pink);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
@@ -82,7 +86,7 @@
 }
 .hordeFieldError {
   display: block;
-  color: #ffb4a8;
+  color: var(--b-pink);
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;
@@ -95,12 +99,18 @@
 }
 .hordeWarning small {
   display: block;
-  color: #ffe0a3;
+  color: var(--text);
   font-size: 12px;
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .mediaStudio .libraryActions { flex-wrap: wrap; row-gap: 4px; min-width: 0; }
+.galleryTools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
+.galleryTools .galleryFilter { flex: 1 1 300px; gap: 2px; }
+.galleryFilter select { flex: 1 1 80px; max-width: 240px; margin-right: 4px; }
+.mediaStudio .libraryActions button { min-width: 44px; padding-inline: 8px; }
+.mediaStudio .page .mediaGallery .mediaTileCap { max-width: 100%; font-size: var(--app-detail); color: var(--muted); }
+.mediaStudio .mediaTile :is(img,video) { min-height: 44px; object-fit: contain; }
 .mediaSlot .row { flex-wrap: wrap; }
 .mediaMetaGrid {
   margin: 0;
@@ -369,23 +379,72 @@
   gap: 6px;
 }
 
-.mediaStudio .mediaControls .mediaProvider {
-  display: flex;
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  color: var(--muted);
+/* Keep provider choice within reach on Create, Queue and the provider's catalogue. */
+.mediaProvider { display: flex; flex: none; }
+.mediaProvider select {
+  width: auto;
+  min-height: var(--b-hit);
+  padding: 0 6px;
+  font-size: calc(13px * var(--ui));
+  color: var(--b-text);
+  background: var(--b-wash);
+  border: 1px solid var(--b-line);
+  border-radius: var(--b-radius-sm);
+  cursor: pointer;
 }
-.mediaStudio .mediaProvider select { width: auto; }
+.mediaProvider select option { background: var(--b-solid); color: var(--b-text); }
+.mediaProvider select:focus-visible { outline: 2px solid var(--b-accent); }
+.phone .mediaProvider select { min-height: 44px; }
+.window[data-surface="media"] > header { container: mediaHeader / inline-size; }
+main.bloomB .window[data-surface="media"] > header > strong { white-space: normal; overflow: hidden; }
+@container mediaHeader (max-width: 370px) {
+  main.bloomB.desktop .window[data-surface="media"] > header > .glyph { display: none; }
+  main.bloomB.desktop .window[data-surface="media"] > header > strong { font-size: min(5.5cqw, calc(15px * var(--ui))); }
+}
 .mediaStudio .comfyConnect {
   display: flex;
   flex-wrap: wrap;
   align-items: end;
   gap: 8px;
 }
-.mediaStudio .comfyConnect label { display: grid; gap: 6px; flex: 1 1 172px; min-width: 0; }
-.mediaStudio .comfyConnect button { flex: 0 0 auto; }
+.mediaStudio .comfyConnect label { display: grid; gap: 6px; flex: 1 1 calc(172px * var(--ui)); min-width: 0; }
+.mediaStudio .comfyConnect button { flex: 0 0 auto; min-height: var(--app-target); }
+.mediaStudio .hordeSetup > small { font-size: var(--app-label); line-height: 1.5; }
+.mediaStudio .hordeSetup label { display: grid; gap: 6px; }
+.mediaStudio .hordeSetup button { white-space: normal; }
+.mediaStudio .workflowEntry { gap: 4px; min-width: 0; border-bottom: 1px solid var(--line); }
+.mediaStudio .workflowEntry > .row { flex: none; gap: 4px; }
+main.bloomB .mediaStudio .workflowEntry .useWorkflow {
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0;
+  padding: 8px 4px; text-align: left; white-space: normal; overflow-wrap: anywhere;
+  background: transparent; border: 0; border-inline-start: 2px solid transparent; border-radius: 0;
+}
+.workflowEntry .useWorkflow > span { flex: 1; }
+.workflowEntry small { display: block; margin-top: 4px; font-size: var(--app-detail); color: var(--muted); }
+main.bloomB .mediaStudio .workflowEntry .useWorkflow[aria-current] {
+  color: var(--accent); background: var(--tint); border-inline-start-color: var(--accent);
+}
+main.bloomB .mediaStudio .workflowEntry .useWorkflow:hover { background: var(--soft); }
+.workflowMapper > .row { flex-wrap: wrap; }
+.workflowMapper .workflowName { align-items: end; }
+.workflowName label { display: grid; gap: 4px; min-width: 0; flex: 1; }
+.workflowName input { width: 100%; }
+.workflowMapper .memoryMeta small { overflow-wrap: anywhere; }
+.workflowMapper .memoryItem, .mediaQueue .memoryItem {
+  padding: 8px 0; background: transparent; border: none;
+  border-bottom: 1px solid var(--line); border-radius: 0;
+}
+.mediaQueue .jobHeading { flex-wrap: wrap; overflow-wrap: anywhere; }
+.mediaQueue .jobHeading small { text-transform: capitalize; }
+.mediaQueue .jobHeading time { font-size: var(--app-detail); color: var(--muted); }
+.mediaQueue [data-state="awaiting_approval"] .jobHeading small { color: var(--accent); }
+.mediaQueue .memoryText { font-size: var(--app-label); color: var(--muted); }
+.mediaQueue .mediaPreviewGrid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+.mediaQueue .mediaTile :is(video,img) { max-height: 160px; }
+.queueProgress { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; }
+.queueProgress > button { grid-column: 2; grid-row: 1 / 3; }
+.queueProgress small { overflow-wrap: anywhere; }
+.mediaStudio progress { width: 100%; height: 8px; accent-color: var(--accent); }
 .hordeStatusBar {
   padding: 5px 8px;
   border-radius: 8px;
@@ -412,21 +471,23 @@
   width: 100%;
   min-width: 0;
 }
-.hordeModelRow {
+main.bloomB .mediaStudio .hordeModelRow {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   width: 100%;
   min-width: 0;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--soft);
-  border: 1px solid var(--line);
+  padding: 8px 4px;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--line);
   text-align: left;
   gap: 3px;
   white-space: normal;
   min-height: 44px;
 }
+main.bloomB .mediaStudio .hordeModelRow:hover { background: var(--soft); }
 .hordeModelTop {
   display: flex;
   align-items: center;
@@ -444,18 +505,15 @@
 }
 .hordeUseCue {
   flex: none;
-  padding: 1px 7px;
-  border-radius: 999px;
-  border: 1px solid var(--edge);
   color: var(--accent);
-  font-size: 11px;
+  font-size: var(--app-label);
   font-weight: 600;
 }
 .hordeModelMeta {
   display: block;
   min-width: 0;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: var(--app-detail);
   line-height: 1.35;
   white-space: normal;
   overflow-wrap: anywhere;
@@ -470,12 +528,12 @@
   min-width: 44px;
 }
 .phone .mediaStudio .page button.triggerPill {
-  min-height: 38px;
+  min-height: 44px;
   padding: 4px 10px;
 }
 .phone .mediaStudio .page input[type='range'] {
-  min-height: 36px;
-  height: 36px;
+  min-height: 44px;
+  height: 44px;
   padding: 0;
 }
 .phone .mediaStudio .page .hordeModelRow {
@@ -526,9 +584,9 @@
     grid-template-columns: repeat(auto-fill, minmax(144px, 1fr));
   }
 }
-.phone .mediaStudio .page .libraryActions button {
-  min-width: 36px;
-}
+.phone .workflowMapper :is(input, select, button) { min-height: 44px; min-width: 44px; }
+.phone .workflowMapper :is(input, select) { min-width: 0; }
+.phone .workflowMapper .memoryMeta button { flex: none; }
 /* Inspector Pop is portaled outside .mediaStudio; keep its phone actions comfortable. */
 .phone .pop.mediaInspector > header {
   height: 46px;

@@ -1856,13 +1856,6 @@ label.personaChoice:not(.button) {
 
 .bookLibrary, .bookLibrary .results { gap: 10px; }
 .bookLibrary .results { overflow-y: auto; min-height: 0; }
-.bookLibrary .line .grow { flex: 1; text-align: left; min-width: 0; }
-.bookLibrary .line :is(strong,small) {
-  display: block;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
 .bookBody { display: flex; flex: 1; min-height: 0; }
 .bookEditor .row > select, .bookEditor .settingRow span { min-width: 0; overflow-wrap: anywhere; }
 .bookEditor > [role="status"] { padding-inline: 12px; }
