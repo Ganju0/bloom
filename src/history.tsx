@@ -1,7 +1,7 @@
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { visibleReply } from '../server/transcript.mjs';
-export { visibleReply };
+import { chatReply } from '../server/transcript.mjs';
+export { chatReply, visibleReply } from '../server/transcript.mjs';
 import {
   api,
   type Action,
@@ -26,7 +26,7 @@ const time = (ms: number | null) =>
 
 function preview(content: string) {
   return (
-    visibleReply(content) ||
+    chatReply(content) ||
     (extractCanvasHtml(content) ? 'Canvas' : content ? 'No visible text' : 'Writing…')
   );
 }

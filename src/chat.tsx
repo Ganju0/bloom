@@ -15,7 +15,7 @@ import { Summary } from './summary';
 import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
 import { draftPrompt, budgetStatus, promptTools, maxRegens } from '../server/prompt.mjs';
 import { GenerationDetails, PromptInspector, type PromptProfile } from './inspector';
-import { totals, visibleReply } from './history';
+import { chatReply, totals, visibleReply } from './history';
 import { Fragment, memo, useState, useRef, useLayoutEffect, useEffect, useMemo } from 'react';
 import {
   api,
@@ -84,6 +84,7 @@ export type ChatProps = {
   model: string;
   profile: PromptProfile;
   look: Look;
+  iosInputs: boolean;
   act: Action;
   mobile: boolean;
   openSummarySeq?: number;
@@ -482,7 +483,7 @@ function Message({
   // Streaming updates replace the thread. Reuse unchanged prose while keeping message actions current.
   const body = useMemo(() => {
     if(activity) return <div className="prose">{turn.content.replace(/^\[(?:Desktop · )?|\]$/g,'')}</div>;
-    const text = user ? turn.content : visibleReply(turn.content)
+    const text = user ? turn.content : chatReply(turn.content)
       .replace(/{{char}}/gi, () => author)
       .replace(/{{user}}/gi, () => chat.persona);
     return text && <div className="prose">{prose(text)}</div>;
@@ -1133,10 +1134,19 @@ export function ChatPane(props: ChatProps) {
       el.style.height = '';
       return;
     }
-    el.style.height = 'auto';
-    el.style.height = el.scrollHeight + 2 + 'px';
-    // A draft can gain or lose lines on rotation, window resize or docking.
-  }, [draft, p.sheet, compact, mobile, innerWidth, p.frame.style.width]);
+    // An existing draft can rewrap when the font changes, including when
+    // a newly selected web font finishes loading after the first layout.
+    const measure = () => {
+      el.style.height = 'auto';
+      el.style.height = el.scrollHeight + 2 + 'px';
+    };
+    measure();
+    if (document.fonts.status === 'loading') {
+      document.fonts.addEventListener('loadingdone', measure, { once:true });
+      return () => document.fonts.removeEventListener('loadingdone', measure);
+    }
+  }, [draft, p.sheet, p.layout, compact, mobile, innerWidth, p.frame.style.width,
+    p.look.font, p.look.size, p.iosInputs]);
   // A new chat or a different branch starts at its end. An incoming turn on
   // this same path must not pull a reader away from earlier messages.
   const lastLeaf = useRef(thread.chat.leaf);

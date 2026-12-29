@@ -1,8 +1,16 @@
 # Themes
 
+**Settings → Theme → UI scale** adjusts menu text and spacing in this browser from 60% to 150% in 5% steps. Reset returns to 100%. Chat text has a separate setting.
+
 Open **Recents → Themes** on a phone or **Apps → Themes** on a laptop. You can pin it, leave it beside Chat or return through Recents. **Settings → Theme** still controls the device font, interface scale, motion and input zoom, and links to Themes.
 
 [Compare all 40 looks](../public/desktop-styles.html) on the same sample desktop. The full installation also lists the gallery in Project Plan under **Desktop styles - Bloom B.html**.
+
+**Chat menu → Appearance → Framing & text → Text size** sets the reading size for all chats in this browser. Set each phone, tablet or computer separately. Tabs at the same Bloom address share the setting. The message box, sent messages and expanded reasoning follow the reply text. When enabled, **Prevent iOS input zoom** keeps phone input text at least 16 px. Reset returns to the theme’s size. Clearing site data removes the local choice.
+
+## Wallpaper and color
+
+Bloom asks Dark Reader to leave the desktop theme alone. Switching materials keeps the wallpaper. **Automatic accent** uses the host’s color and brightness sample for the displayed wallpaper or portrait. Phone and desktop can have different pictures. The same picture has the same sample on both. Live HTML keeps its authored palette when present. If the host cannot decode an image, Bloom tries the browser, then the original accent or the default. Near-gray manual colors keep the glass neutral. If the built-in screenshot reports a blocked capture, use your device’s screenshot shortcut and **Files → Upload**.
 
 ## Try a design
 

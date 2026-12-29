@@ -129,6 +129,11 @@ export function listen({ connected, checkpoint, memory, studio, present, busy, u
     stream = source;
     source.onerror = () => {
       if (stream !== source || suspended || disposed) return;
+      if (document.querySelector('meta[name="bloom-access"]')) {
+        void fetch('/api/owner').then((res) => {
+          if (res.status === 401 || res.status === 403) location.reload();
+        }).catch(() => {});
+      }
       stopCommands();
       signalDevice('disconnected',0,'shell');
       if (stream.readyState === EventSource.CLOSED) recover();

@@ -363,7 +363,10 @@ async function liveTrial(options, task, fetcher, key) {
       await core.action('appPause', { id, paused: true });
     }
     const { id: chat, room, leaf, contextId } = core.state().chats[0];
-    const { connection } = await core.action('connect', { name: 'Fixture', url: endpoint, provider: 'compatible' });
+    const { connection, modelCount } = await core.action('connect', { name: 'Fixture', url: endpoint, provider: 'compatible' });
+    // Saving an offline API is valid in Models. A live trial still requires a ready model.
+    if (problem) throw problem;
+    if (!modelCount) throw new Problem('model-missing');
     if (desktop) {
       const profile = { connection, model, context: 16384, reserve: 3072,
         params: { max_tokens: 3072, temperature: 0.3, ...(effort && { reasoning_effort: effort }) } };

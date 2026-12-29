@@ -140,7 +140,7 @@ export function surfaceVars(theme, id, prefix = '', tone) {
 }
 
 function roomArtUrl(room) {
-  return room?.art ? '/api/art?id=' + encodeURIComponent(room.id) + (room.png ? '&png=1' : '') : '';
+  return room?.art ? '/api/art?id=' + encodeURIComponent(room.id) + (room.png ? '&png=1' : '') + '&v=' + (room.editRevision || 'initial') : '';
 }
 
 function hasAnyKeys(obj) {

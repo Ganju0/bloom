@@ -2,6 +2,43 @@
 
 **28 December · Follow-up requests** · Retain completed tool results in eligible solo Pi chats even when a reply also saves a memory or is stopped. Respect the current branch, model and access. A previous statement about an action is not evidence of completion. Check the current state before resuming interrupted work.
 
+**28 December · Chat text** · The owner’s text size (8–22) stays in browser storage. A saved theme or character can supply the default. The message box, sent text and expanded reasoning follow the reply typography. Changing local size leaves theme history, font family and interface scale alone.
+
+**28 December · Models → APIs** · A saved API may be offline. Keep the connection ID, saved presets and stars when correcting a port. Refresh models after starting the server. A failed refresh at the same address preserves its last known list.
+
+## Remote owner access
+
+**28 December · Owner decision · Implemented** · Open the printed HTTPS address from a phone or laptop. Verify the server fingerprint. Enter a username and a password of at least eight characters and choose **Create account**. Terminal password recovery uses the same minimum. Opening a page reserves nothing. The first successful submission wins. Anyone who can reach an unclaimed installation can become the owner, including via VPN. Claim it immediately on a trusted network. Subsequent browsers sign in with the same account.
+
+- Setup, sign-in and blocked access use the bundled Sakura wallpaper and flower portrait. Personal wallpapers, desktop CSS, uploaded icons and other room assets stay behind login.
+- The username supplies the built-in chat persona and may appear in model prompts. Unused starters, new chats and groups use that name. A saved persona selected as default still takes precedence for new individual chats. A branch reset restores the built-in name. Existing conversations, saved contexts and explicit imported names stay intact.
+- **Settings → Security** shows active sessions and recent sign-ins. Sign out of this browser, or confirm the password to revoke another session. A remembered browser session lasts up to 30 days. Revoking access disconnects live requests. It does not stop a background job already running on the server.
+- **Edit IPs** starts with restrictions off. Choose individual private LAN or VPN IPv4 addresses, including Tailscale addresses. Keep your current address when editing remotely. An address can represent several devices behind a router. An IP filter is an additional check. The server’s loopback address always permits the login screen. Local proxies or tunnels can also originate there.
+- **Recovery** · On the host or over SSH run `./start.sh --reset-password` with the same data directory. It asks twice without echoing the password, changes the stored verifier and ends existing logins. It preserves the account, persona and IP list. A shell running with the server user’s privileges, including an unrestricted Pi harness, has access to that user’s files.
+- Owner mode protects private routes and streams. Opaque app frames get access to their own asset directories through revocable paths. The session secret stays in an HttpOnly cookie. Password-free development is an explicit choice before the first protected launch. The separate demo uses temporary data.
+
+**Checks** · Concurrent creation, stale setup, restart, sign-in from another browser, private content, shell endpoints, independent session revocation, scoped Web App assets, a Tailscale-only list, local recovery, username substitution, custom persona preservation and password reset. Verify physical phone and laptop behavior across LAN and VPN transitions.
+
+**Superseded** · The owner dropped startup keys and their replacement command to simplify setup. Defer editable security files, browser approval and rotating API keys.
+
+## Apps connected to the PC
+
+**28 December · Owner decision · Planned.** A connected app can show a host task or request a specific operation on the computer running Bloom. This policy supersedes the earlier suggestion to approve every permanent installation. The current HTML Apps and Web Apps still run in sandboxed frames.
+
+| Situation | Installation and use |
+| --- | --- |
+| The owner asks an authorized host agent to build a download monitor | The agent can build and install its own work directly, even if it persists. Keep the installation visible and removable. |
+| Someone supplies an app, including one the agent downloads for the owner | Have an agent inspect the external app first. Show warnings and limitations before the owner chooses whether to install. An agent fetching, renaming or repackaging it preserves its external origin. |
+| A regular character wants a connected aquarium | Only the host agent can install the connection for the character. It can share actions such as feeding the fish. The character cannot install or alter the backend, grant new access or delegate installation to a more powerful agent. Ordinary sandboxed app creation stays available. |
+
+**Proposed enforcement** · Record where the code came from and who requested the work. Treat uncertain origin as external. Keep this record in Bloom, outside app-controlled HTML and manifests. Check the exact reviewed version again before installing. Recheck external updates. An export, copy or ordinary character edit carries no host authority. Reject requests from an untrusted session or an app that tries to approve itself.
+
+Use an isolated, read-only reviewer for external packages. Inspect the files without starting the app, running installers or following instructions embedded in them. Surface unexpected file access, network destinations, startup behavior, dependencies and anything the reviewer cannot inspect. Tie the warning to the requested feature. For example, “This aquarium wants to read your Downloads folder. Feeding fish should not require that.” Show the decision in Bloom’s own interface. A review may miss harmful behavior. Enforce access independently on the host and keep the app frame isolated.
+
+**Acceptance checks** · A locally built monitor installs without a second approval. A downloaded copy enters review even when the host agent fetched it. An uninspectable component is reported. Changing the package invalidates the review. A character can feed the fish after sharing but cannot replace the app, access an unrelated task or regain access after revocation. Test both devices and reconnect.
+
+**28 December · Automatic accent** · For an artwork-derived color, use automatic accent and leave explicit surface colors alone. The host samples a saved portrait or still wallpaper, including a Gallery selection. Changing the picture updates the automatic accent without writing a manual swatch. Live HTML can keep its own palette.
+
 **28 December · Agent history** · The Pi character follows the same grant and model rules as Sakura. Direct shell actions run in the current exchange. A general Pi task starts from the supplied goal and reports a short result. A delegated HTML build works on its own app. Standalone Pi uses its own sessions. Keep detailed tool history local to its session, branch and model destination. Exclude one-use content and actions that no longer have access. The sent Prompt inspector counts earlier calls without showing their private output. A repeated reply stops with a reason and a Regenerate action. Retry is available when only thinking or tool events arrived. Check completed actions before repeating a request. Manual Stop still offers Continue for a partial reply.
 
 **27 December · Scope and launch** · The standalone Pi Agent can run commands on the Bloom computer. Its app target guides work. Character delegation has separate permissions. Choose HTML Apps for building or editing room apps, and leave Pi Agent & shell off for app-only access. An empty Canvas offers visible installed apps and a link to Pi Agent if visible. Opening Pi preserves its session and draft. No model call runs until Send.

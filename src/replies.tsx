@@ -3,7 +3,7 @@ import type { Candidate, Comparison, Room, Run, Turn } from './api';
 import type { ChatProps } from './chat';
 import { ComparisonReplies, comparisonEntry, modelRef } from './compare';
 import { useDraftSnippet } from './drafts';
-import { alternative, BranchTree, visibleReply, totals } from './history';
+import { alternative, BranchTree, chatReply, totals } from './history';
 import { FindList, usePage } from './menus';
 import { prose } from './prose';
 import { continuations, type Ending, type ReplyIndex } from './reply-paths';
@@ -138,7 +138,7 @@ export function ReplyBody({ p, turn, run }: { p: ChatProps; turn: Turn; run?: Ru
   const thought = reasoningText({
     content, thought: patch && patch.thought.length >= turn.thought.length ? patch.thought : turn.thought,
   });
-  const text = turn.bodyDeferred && !patch ? turn.preview : visibleReply(content)
+  const text = turn.bodyDeferred && !patch ? turn.preview : chatReply(content)
     .replace(/{{char}}/gi, () => turn.speakerName || p.room.card.name)
     .replace(/{{user}}/gi, () => chat.persona);
   const body = useMemo(() => text && prose(text), [text]);

@@ -16,7 +16,7 @@ import {
   type CompareDraftEntry,
   type CompareTarget,
 } from './compare';
-import { useChatTheme } from './chat-theme';
+import { useChatTheme, useChatTextSize } from './chat-theme';
 import { useBranchThinking, thinkingOf, withSavedThinking } from './branch-thinking';
 import { useCustomTuning } from './custom-tuning';
 import { useModelFavorites } from './model-favorites';
@@ -26,7 +26,8 @@ import { ProjectPlan } from './plan';
 import { listen, withCheckpoint, type Checkpoint, type Presentation } from './events';
 import { useChatWindows } from './desktop';
 import { cycleWindowFocus, gridRects, normalizeWindowArrangement, serializeWindowArrangement, shouldPersistWindowArrangement, canvasWindowId, isCanvasWindowId, canvasTurnFromWindowId, titleOfHtml } from './desktop-layout.mjs';
-import { Theme, Wallpaper, useBlossom, type Chrome, type ScopeInfo } from './theme';
+import { Theme, Wallpaper, type Chrome, type ScopeInfo } from './theme';
+import { useBlossom } from './blossom';
 import { themeLibrary } from '../server/theme-library.mjs';
 import { materialReset } from '../server/desktop-surfaces.mjs';
 import { compileThemeCSS } from '../server/theme-css.mjs';
@@ -74,10 +75,10 @@ import { CanvasFullscreenControls, canvasOnPath, flushSelections } from './canva
 import { ModelLineup, type Placement, type PresentationMode } from './presentation';
 import { Badge, Btn, Icon, Pop, Window, type Rect, type Win } from './ui';
 import { useGlass } from './glass';
-import { Settings, uiDefaults, LinkRow, Switch, Pages } from './menus';
+import { Settings, uiDefaults, uiScaleRange, LinkRow, Switch, Pages } from './menus';
 import { Samplers } from './samplers';
 import { PopupAssistant } from './popup-assistant';
-import { isPhoneViewport } from './viewport';
+import { followViewport, isPhoneViewport } from './viewport';
 import { canCaptureScreen, captureScreenToFiles, uploadScreenshotBlob } from './screenshot';
 import { chatFontFamily, customFontCss, type CustomFont } from './fonts';
 import './fonts.css';
@@ -89,6 +90,8 @@ import './materials.css';
 import './launcher.css';
 import './paper.css';
 import './themes-app.css';
+import './owner.css';
+import { needsLogin, OwnerLogin } from './owner';
 
 // Preserve pin choices and keep search order identical to the visible launcher.
 const everyday:AppId[]=['rooms','chats','notes','files','canvas','media','lorebooks','themes'];
@@ -136,7 +139,7 @@ function Bloom() {
   const prefs = {
     ...uiDefaults,
     ...savedPrefs,
-    uiScale: Math.min(125, Math.max(80, Number(savedPrefs?.uiScale) || 100)),
+    uiScale: Math.min(uiScaleRange.max, Math.max(uiScaleRange.min, Number(savedPrefs?.uiScale) || uiDefaults.uiScale)),
     iosInputs: typeof savedPrefs?.iosInputs === 'boolean' ? savedPrefs.iosInputs : uiDefaults.iosInputs,
   };
   const [hiddenApps] = usePref<Record<string, AppId[]>>('hiddenApps', {});
@@ -618,8 +621,9 @@ function Bloom() {
       setChosen((prev) => ({ ...prev, [room.id]: prev[room.id] || id }));
   }, [id, room?.id]);
   const chatIds = new Set(chats.map((c) => c.id));
+  // A pinned branch belongs to its own pane. It must not reopen a tab in the first pane.
   const tabs = Array.from(
-    new Set([...(opened[room?.id || ''] || []), id, ...(other ? [other] : [])]),
+    new Set([...(opened[room?.id || ''] || []), id]),
   ).filter((k) => chatIds.has(k));
   const rid = room?.id || '';
   function showPresentation(mode: PresentationMode) {
@@ -670,6 +674,7 @@ function Bloom() {
   });
   const theme = resolved.theme as Chrome;
   const look = resolved.look as Look;
+  const textSize = useChatTextSize(look.size);
   const customStyle = useMemo(()=>{
     if (new URLSearchParams(location.search).get('plain')==='1') return '';
     try { return theme.css ? compileThemeCSS(theme.css) : ''; }
@@ -1539,17 +1544,12 @@ function Bloom() {
   const act: Action = perform;
   const secondAct: Action = (type, input) => perform(type, input, true);
   useEffect(() => {
+    const stopViewport = followViewport();
     const resize = () => {
       setMobile(isPhoneViewport());
       setViewportSize(innerWidth + 'x' + innerHeight);
-      const vp = window.visualViewport;
-      document.documentElement.style.setProperty(
-        '--phone-height',
-        (vp && vp.scale === 1 ? Math.min(vp.height, innerHeight) : innerHeight) + 'px',
-      );
     };
     resize();
-    window.visualViewport?.addEventListener('resize', resize);
     const keyboard = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -1640,7 +1640,7 @@ function Bloom() {
       window.removeEventListener('bloom-open-media', openMedia);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('resize', resize);
-      window.visualViewport?.removeEventListener('resize', resize);
+      stopViewport();
       window.removeEventListener('keydown', keyboard);
     };
   }, []);
@@ -2178,6 +2178,7 @@ function Bloom() {
         return (
           <Characters
             personas={data.personas || []}
+            basePersona={data.basePersona}
             chat={thread.chat}
             active={room.id}
             rooms={data.rooms}
@@ -2496,6 +2497,7 @@ function Bloom() {
             mobile={mobile}
             frameView={view as 'desktop' | 'mobile'}
             look={appLook}
+            textSize={textSize}
             accent={appearanceScope === 'chat' ? glass.accent : appLook.autoTint ? glass.accent : appLook.accent}
             fonts={data.fonts || []}
             uploadFont={async (file) => {
@@ -2611,6 +2613,16 @@ function Bloom() {
   }
   function pane(t: Thread, secondary = false) {
     const key = t.chat.id;
+    const paneTabs = secondary
+      ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
+      : tabs.filter((k) => mobile || splitLeaf || k !== other);
+    const selectTab = (k: string) => secondary ? choose(k, rid, true) : openChatIntent(k, rid);
+    const closeTab = async (closing: string) => {
+      const next = paneTabs.find(k => k !== closing);
+      if (!next || !(await selectTab(next))) return;
+      // Normal navigation remembers the chat we left. Only dismiss it after a successful switch.
+      setOpened(prev => ({ ...prev, [rid]: (prev[rid] || []).filter(k => k !== closing) }));
+    };
     const layout = secondary ? secondaryReader : primaryView;
     const destination = draftKey(key, t.chat.leaf);
     const preview = secondary ? secondPreview : firstPreview;
@@ -2795,7 +2807,8 @@ function Bloom() {
         supported={choice?.supported}
         choices={choices}
         canSwitch={choices.length > 0}
-        look={look}
+        look={{...look, size: textSize.value}}
+        iosInputs={prefs.iosInputs}
         act={secondary ? secondAct : act}
         mobile={mobile}
         openSummarySeq={!secondary ? summaryRequestSeq : undefined}
@@ -2816,30 +2829,9 @@ function Bloom() {
         }
         sheetHeight={sheetHeight}
         setSheetHeight={setSheetHeight}
-        tabs={
-          secondary
-            ? Array.from(new Set([key, ...tabs.filter((k) => k !== id)]))
-            : tabs.filter((k) => mobile || splitLeaf || k !== other)
-        }
-        choose={(k) => (secondary ? choose(k, rid, true) : openChatIntent(k, rid))}
-        closeTab={(k) => {
-          const rest = tabs.filter((x) => x !== k);
-          if (k === other) {
-            const nextOther = rest.find((x) => x !== id);
-            if (nextOther) {
-              ++secondaryNavigation.current;
-              ++localCursorInvalidationRef.current;
-              switchSplit(nextOther);
-            } else {
-              exitSplit();
-            }
-          }
-          setOpened({ ...opened, [room!.id]: rest });
-          if (k === id) {
-            const next = rest.find((x) => x !== other);
-            if (next) void openChatIntent(next, rid);
-          }
-        }}
+        tabs={paneTabs}
+        choose={selectTab}
+        closeTab={closeTab}
         split={!!other}
         secondary={secondary}
         toggleSplit={toggleSplit}
@@ -3057,7 +3049,8 @@ function Bloom() {
     '--zoom': live ? 1 : wallZoom / 100,
     '--blur': look.blur + 'px',
     '--frost': look.frost + 'px',
-    '--size': look.size + 'px',
+    '--size': textSize.value + 'px',
+    '--compact-text': textSize.value < 14 ? 'var(--size)' : undefined,
     '--ui': String(prefs.uiScale / 100),
     '--width': width + 'px',
     '--b-reading-font': roomFont || 'Lora, Georgia, serif',
@@ -3687,4 +3680,4 @@ function Bloom() {
     </SceneDialogue.Provider>
   );
 }
-createRoot(document.getElementById('root')!).render(<Bloom />);
+createRoot(document.getElementById('root')!).render(needsLogin ? <OwnerLogin /> : <Bloom />);

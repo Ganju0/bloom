@@ -88,7 +88,43 @@ async function checkRoomColors(page, shot) {
   assert.notEqual(observations[0].dialogue, observations[1].dialogue, 'Dialogue gradient must use the current room');
 }
 
+async function checkHostColors(context, core) {
+  const page = await context.newPage();
+  const room = core.state().rooms[0].id;
+  const set = (view, image) => core.action('wallpaper', { room, view, image });
+  const tint = expected => page.waitForFunction(value =>
+    document.querySelector('main')?.style.getPropertyValue('--pigment') === value, expected, { timeout: 5000 });
+  try {
+    await page.addInitScript(() => {
+      window.sampleReads = 0;
+      const original = CanvasRenderingContext2D.prototype.getImageData;
+      CanvasRenderingContext2D.prototype.getImageData = function (...args) {
+        if (this.canvas.width === 32 && this.canvas.height === 32) {
+          window.sampleReads++;
+          throw new Error('Canvas sampling disabled');
+        }
+        return original.apply(this, args);
+      };
+    });
+    await set('desktop', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVQI12N8EaTBwMDAwMDAxAADCBYAJ/ABaNYHqZ4AAAAASUVORK5CYII=');
+    await set('mobile', 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAADCAIAAADZSiLoAAAAF0lEQVQI12NUqTjAwMDAwMDAxAADCBYAJewBYrMh1L0AAAAASUVORK5CYII=');
+    await page.setViewportSize({ width: 360, height: 740 });
+    await page.goto('/');
+    await tint('#6faadd');
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await tint('#df8c75');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await tint('#6faadd');
+    assert.equal(await page.evaluate(() => window.sampleReads), 0);
+  } finally {
+    await page.close();
+    await set('desktop', null);
+    await set('mobile', null);
+  }
+}
+
 export async function checkDesktopAppearance(page, core, shot, waitForPage) {
+  await checkHostColors(page.context(), core);
   await checkRoomColors(page, shot);
   const room = core.state().rooms[0];
   const chat1 = core.state().chats.find((c) => c.room === room.id);
@@ -302,7 +338,8 @@ export async function checkDesktopAppearance(page, core, shot, waitForPage) {
   await switchChatMobile('Chat Three');
   await restoreTheme();
   await page.reload();
-  await page.waitForSelector('.composer textarea');
+  // The disabled composer can mount before IndexedDB returns the saved draft.
+  await page.waitForSelector('.composer textarea:enabled');
   assert.equal((await readStyle()).menuBg, '#2e3440');
   assert.match((await readStyle()).wallpaper, /scope=chat/);
   assert.equal(await page.locator('.composer textarea').inputValue(), 'Keep my draft');

@@ -127,7 +127,7 @@ function paeth(a, b, c) {
   return c;
 }
 
-export function resizePngPure(bytes, maxDim = THUMB_MAX) {
+function scalePng(bytes, maxDim, square) {
   const buf = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes);
   if (buf.length < 33 || !buf.subarray(0, 8).equals(PNG_SIG)) return null;
 
@@ -162,7 +162,7 @@ export function resizePngPure(bytes, maxDim = THUMB_MAX) {
   // Pure fallback supports non-interlaced 8-bit Grayscale(0), RGB(2), GrayAlpha(4), RGBA(6)
   const channels = colorType === 0 ? 1 : colorType === 2 ? 3 : colorType === 4 ? 2 : colorType === 6 ? 4 : 0;
   if (!width || !height || bitDepth !== 8 || !channels || interlace !== 0 || !idatParts.length) return null;
-  if (width <= maxDim && height <= maxDim) return null;
+  if (!square && width <= maxDim && height <= maxDim) return null;
 
   const MAX_PURE_PNG_DIM = 4096;
   const MAX_PURE_PNG_PIXELS = 16 * 1024 * 1024;
@@ -202,8 +202,8 @@ export function resizePngPure(bytes, maxDim = THUMB_MAX) {
   }
 
   const scale = Math.min(maxDim / width, maxDim / height);
-  const outW = Math.max(1, Math.round(width * scale));
-  const outH = Math.max(1, Math.round(height * scale));
+  const outW = square ? maxDim : Math.max(1, Math.round(width * scale));
+  const outH = square ? maxDim : Math.max(1, Math.round(height * scale));
   const outStride = outW * channels;
   const rawOut = Buffer.alloc(outH * (outStride + 1));
 
@@ -228,6 +228,29 @@ export function resizePngPure(bytes, maxDim = THUMB_MAX) {
     }
   }
 
+  return { rawOut, outW, outH, channels, colorType };
+}
+
+// The automatic glass palette needs the pixels, without an encode/decode round trip.
+export function pngSample(bytes, size) {
+  const scaled = scalePng(bytes, size, true);
+  if (!scaled) return null;
+  const { rawOut, channels } = scaled;
+  const pixels = new Uint8Array(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    const src = i * channels + Math.floor(i / size) + 1; // skip each row's filter byte
+    pixels[4 * i] = rawOut[src];
+    pixels[4 * i + 1] = rawOut[src + (channels >= 3 ? 1 : 0)];
+    pixels[4 * i + 2] = rawOut[src + (channels >= 3 ? 2 : 0)];
+    pixels[4 * i + 3] = channels % 2 ? 255 : rawOut[src + channels - 1];
+  }
+  return pixels;
+}
+
+export function resizePngPure(bytes, maxDim = THUMB_MAX) {
+  const scaled = scalePng(bytes, maxDim, false);
+  if (!scaled) return null;
+  const { rawOut, outW, outH, colorType } = scaled;
   const ihdr = Buffer.alloc(13);
   ihdr.writeUInt32BE(outW, 0);
   ihdr.writeUInt32BE(outH, 4);

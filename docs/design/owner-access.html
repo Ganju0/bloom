@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bloom · Owner setup and persona</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:clamp(16px,4vw,48px);max-width:1060px;font:16px/1.5 system-ui;background:#140817;color:#fff3f9}
+h1,h2{font-weight:560;line-height:1.2;letter-spacing:-.02em}h2{margin-top:40px}p{max-width:66ch;color:#e7c8da}
+figure{margin:0}figcaption{padding:8px 0 16px;color:#e7c8da}
+img{display:block;max-width:100%;height:auto;border-radius:12px}
+.pair{display:flex;flex-wrap:wrap;gap:24px}.pair figure{flex:1 1 270px;max-width:360px}
+a{color:#ffb6d7}a:focus-visible{outline:2px solid currentColor;outline-offset:4px}
+</style>
+<h1>One owner across devices</h1>
+<p>Use a trusted network for the first launch. The first person to finish setup becomes the owner. All images show a disposable test account.</p>
+<div class="pair">
+<figure><img src="screens/owner/setup-360.png" alt="Create your account on a phone"><figcaption>Set up the server in a phone browser.</figcaption></figure>
+<figure><img src="screens/owner/security.png" alt="Sessions and allowed IPs under Security"><figcaption>Manage signed-in devices from the same phone.</figcaption></figure>
+</div>
+<h2>CRT Blossom</h2>
+<p>Sign-in uses Sakura’s original flower and moonlit wallpaper. Personal room artwork stays private. The device’s wallpaper quality and reduced motion settings apply here too.</p>
+<div class="pair">
+<figure><img src="screens/owner/signed-out.png" alt="Phone sign-in with the glowing flower and plum glass"><figcaption>Sign in on a phone</figcaption></figure>
+<figure><img src="screens/owner/short.png" alt="Password length guidance below the password field"><figcaption>Correct a short password</figcaption></figure>
+</div>
+<h2>Sign in from a laptop</h2>
+<figure><img src="screens/owner/login.png" alt="Bloom sign-in screen on desktop"><figcaption>Use the same username and password when you open Bloom on another device.</figcaption></figure>
+<h2>Change who you play</h2>
+<p>The test username is <b>river</b>. Choose a saved persona for a branch or return to the username. The login stays the same.</p>
+<div class="pair">
+<figure><img src="screens/owner/reset-persona.png" alt="Robin is active and Reset to river is available"><figcaption>Playing as Robin</figcaption></figure>
+<figure><img src="screens/owner/restored-persona.png" alt="The current persona is now river"><figcaption>Back to river</figcaption></figure>
+</div>
+<details><summary>Optional IP restrictions</summary>
+<p>Select the LAN or VPN addresses you use. When editing the list remotely, keep the current IP. The server’s local browser can reach sign-in even if your other addresses change.</p>
+<img src="screens/owner/allowed.png" alt="Select individual VPN and LAN IPs">
+</details>
+<h2>Checks</h2>
+<p>Chromium, Firefox and WebKit passed sign-in, persona switching, session revocation and sign-out in separate browser profiles. Setup was checked at 320, 360, 768, 1280 and 1920 pixels. The screenshots are from Chromium. Physical devices and a live VPN remain to check.</p>
+</html>

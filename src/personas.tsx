@@ -149,7 +149,7 @@ function matches(chat: Chat, item: Persona) {
     (item.position !== 'at_depth' || settings?.depth === item.depth);
 }
 
-export function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; act: Action }) {
+export function Personas({ items, chat, act, baseName = 'You' }: { items: Persona[]; chat: Chat; act: Action; baseName?: string }) {
   const [edit, setEdit] = useState<Persona | 'new'>();
   const choice = items.find((item) => item.isDefault);
   const apply = (item?: Persona) => act('usePersona', {
@@ -163,8 +163,8 @@ export function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; a
       <div className="row">
         <strong>Chatting as {chat.persona}</strong>
         <i />
-        {(chat.personaSettings || chat.personaBio || chat.persona !== 'You') && (
-          <button aria-label="Reset this branch to You" onClick={() => apply()}>Reset to You</button>
+        {(chat.personaSettings || chat.personaBio || chat.persona !== baseName) && (
+          <button aria-label={'Reset this branch to ' + baseName} onClick={() => apply()}>Reset to {baseName}</button>
         )}
         <Btn icon="Plus" label="New persona" run={() => setEdit('new')}>New</Btn>
       </div>
@@ -183,7 +183,7 @@ export function Personas({ items, chat, act }: { items: Persona[]; chat: Chat; a
                 });
               }}
             >
-              <option value="">You</option>
+              <option value="">{baseName}</option>
               {items.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
             </select>
           </label>

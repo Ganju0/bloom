@@ -47,7 +47,21 @@ export async function checkReplyDrafts(page, core, requests) {
   assert.equal(requests.length,0);
   await click('Return to branch');
 
-  // Open that draft in a second pane, then move the first pane to another chat.
+  // Closing a tab should survive a reload without deleting its branch or draft.
+  await waitDraft('Keep this with the other opening');
+  const primaryTab = first.locator('.tabs .tab').filter({hasText:'Primary'});
+  await click('Close tab',primaryTab);
+  await waitDraft('');
+  await primaryTab.waitFor({state:'detached'});
+  await page.reload();
+  await waitDraft('');
+  assert.equal(await primaryTab.count(),0);
+  await click('Recent chats',first);
+  await page.locator('.pop .settingRow').filter({hasText:'Primary'}).click();
+  await waitDraft('Keep this with the other opening');
+  assert.equal(core.thread(chat).chat.leaf,sibling);
+
+  // Closing the primary tab must not close its pinned branch in a second pane.
   await page.setViewportSize({width:1366,height:820});
   await first.getByRole('button',{name:'Hide chat'}).waitFor();
   await click('Recent chats',first);
@@ -57,10 +71,12 @@ export async function checkReplyDrafts(page, core, requests) {
     const branchPage = document.querySelector('.page[aria-label="Branches"]:not([inert])');
     return branchPage && branchPage.parentElement.scrollLeft === branchPage.parentElement.clientWidth;
   });
+  await click('Options for #1');
   await click('Open branch #1 in split');
   await waitDraft('Original with picture','second');
-  await click('Other',first);
+  await click('Close tab',primaryTab);
   await waitDraft('');
+  await primaryTab.waitFor({state:'detached'});
   await waitDraft('Original with picture','second');
   await second.getByAltText('Image preview').waitFor();
   const response = page.waitForResponse('**/api/generate');
@@ -74,4 +90,13 @@ export async function checkReplyDrafts(page, core, requests) {
   assert.equal(requests.length,1);
   assert.doesNotMatch(JSON.stringify(requests[0].messages), /Alternative greeting/);
   assert.equal(requests[0].messages.at(-1).content[1].image_url.url,'data:image/png;base64,'+buffer.toString('base64'));
+
+  // A new tab in the second pane can also be closed independently.
+  await fill('Still in Other');
+  await click('New chat',second.locator('.tabs'));
+  const newTab = second.locator('.tab[data-active=true]').filter({hasNotText:'Primary'});
+  await click('Close tab',newTab);
+  await newTab.waitFor({state:'detached'});
+  await second.locator('.tab[data-active=true]').filter({hasText:'Primary'}).waitFor();
+  await waitDraft('Still in Other');
 }

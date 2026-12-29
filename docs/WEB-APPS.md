@@ -1,5 +1,7 @@
 # Web Apps from a folder
 
+**Planned external app review** · An app supplied by someone else will need agent inspection and owner approval before installation. A local folder alone does not establish who authored it. See [Apps connected to the PC](APPLICATION-CONTROLS.md#apps-connected-to-the-pc). The instructions below describe current sandboxed builds.
+
 A Web App is a browser build you can develop independently of Bloom. A single HTML file can use this route too. Use an [HTML app](WEB-APP-LAB.md) when you want to edit the source inside Bloom. Use a Web App when you already have a project, a build process or large assets.
 
 ## Try the existing Freedoom port

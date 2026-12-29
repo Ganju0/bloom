@@ -441,6 +441,8 @@ const service = app({
       ],
   directory,
   fetcher: async (url, options) => {
+    if (process.env.CHECK_CONNECTIONS && url.startsWith('https://test.invalid:9100/'))
+      throw new TypeError('fetch failed');
     if (process.env.CHECK_DIAGNOSTICS) return diagnosticsFetch(url, options);
     if (process.env.CHECK_COMFY && url.includes('comfy-browser.invalid'))
       return comfyFetch(url, options);
@@ -2153,7 +2155,7 @@ async function checkDefault() {
   await chat.press('Enter');
   await p.getByPlaceholder('http://127.0.0.1:8888/v1').fill('http://example.invalid/v1');
   await shot('connection');
-  await click('Connect');
+  await click('Save connection');
   await p.getByText('Qwen-27B').first().waitFor();
   await click('Minimize Models');
   assert.equal(await chat.inputValue(), 'A coffee, please.');
@@ -2903,7 +2905,7 @@ async function checkProviders() {
   await p.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('llamacpp');
   await shot('provider-connect');
   catalog = ['another-model', 'studio/chat:latest'];
-  await tap('Connect');
+  await tap('Save connection');
   const models = p.locator('.window .page[aria-label="Models"] .results');
   await models.getByText('another-model').waitFor();
   assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
@@ -3089,7 +3091,7 @@ async function checkProviders() {
   await p.getByLabel('API base URL').fill('https://replacement.invalid');
   await p.getByRole('combobox', { name: 'Provider', exact: true }).selectOption('openrouter');
   catalog = ['studio/chat:latest'];
-  await tap('Connect');
+  await tap('Save connection');
   await models.getByText('studio/chat:latest').waitFor();
   assert.equal(await models.locator('.modelPick[aria-pressed=true]').count(), 0);
   await models.getByText('studio/chat:latest').tap();

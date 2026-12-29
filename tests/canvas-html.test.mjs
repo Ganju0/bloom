@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { extractCanvasHtml } from '../server/canvas.mjs';
-import { visibleReply } from '../server/transcript.mjs';
+import { chatReply, visibleReply } from '../server/transcript.mjs';
 import { fixture } from './app-fixture.mjs';
 
 const document = '<!-- bloom:app -->\n<!doctype html>\n<html lang="en"><head><title>Story</title></head>\n<body><script>const privateSource=1;</script></body></html>';
@@ -19,6 +19,22 @@ test('an unfenced app between paragraphs preserves the surrounding chat only',()
   assert.equal(extractCanvasHtml('A\n<HTML><body>text</body></HTML>\nB'),'<HTML><body>text</body></HTML>');
   assert.equal(extractCanvasHtml('```HTML\r\n<p>inline</p>\r\n```'),'<p>inline</p>\r\n');
   assert.equal(visibleReply('A\n```\n'+document+'\n```\nB'),'A\n\nB');
+});
+
+test('Chat joins only the paragraphs around an extracted Canvas', () => {
+  const menu = '```html\n<h1>Menu</h1>\n```';
+  const before = 'One.\n\n\n\nTwo.';
+  const after = 'Three.\n\n\nFour.';
+  assert.equal(chatReply(before + '\n\n' + menu + '\n\n' + after), before + '\n\n' + after);
+  assert.equal(chatReply(reply), 'Here it is.\n\nTap to start.');
+  assert.equal(chatReply('A\n' + menu + '\nB'), 'A\n\nB');
+  assert.equal(chatReply('A\r\n \r\n  ' + document + ' \r\n\r\n  - B'), 'A\r\n\r\n  - B');
+  assert.equal(chatReply('A\n\n' + menu.slice(0, -3)), 'A');
+  assert.equal(chatReply(menu + '\n\nStart.'), 'Start.');
+  assert.equal(chatReply('End.\n\n' + menu), 'End.');
+  assert.equal(chatReply(before + '\n\n' + after), before + '\n\n' + after);
+  const example = '```text\n' + document + '\n```';
+  assert.equal(chatReply(example), example);
 });
 
 test('an existing raw reply works across preview, saves, library, installation and prompt history',async t=>{

@@ -135,6 +135,7 @@ export function createWorkspaceState({
         };
       })),
       personas: personas.list(),
+      basePersona: personas.baseName(),
       filesRevision: getFilesRevision(),
       activeJobs: (() => {
         const out = [];

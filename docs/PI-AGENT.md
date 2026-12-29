@@ -2,6 +2,8 @@
 
 **28 December · Character chat** · Expand Thinking or Activity on a multi-step reply to check the order of model passes and actions. A tool request without a returned result is unconfirmed. After a stop, check the current state before repeating an action. The standalone Pi app keeps its own Run log.
 
+**28 December · Planned PC connections** · An authorized agent can install its own work for the owner without another approval. Fetching a third-party package still requires inspection and the owner’s decision. A regular character’s delegated HTML build cannot install a host connection. See [Apps connected to the PC](APPLICATION-CONTROLS.md#apps-connected-to-the-pc). Existing Direct save settings still govern ordinary HTML edits.
+
 ## 27 December · Starting and returning to work
 
 Tap the session title to search or switch. Plus starts another session. Pick a starter to prepare a draft, then check the model and target beside the message field before sending. Standalone Pi can act on the computer running Bloom. Picking an app focuses the task and leaves those host abilities intact.

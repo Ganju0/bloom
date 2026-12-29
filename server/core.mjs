@@ -82,10 +82,11 @@ import { ensure, clean } from './validation.mjs';
  *   changed?: (chat?: string, kind?: string, data?: unknown) => void,
  *   sendAppCommand?: (client:string, command:object, signal:AbortSignal) => Promise<any>,
  *   directory?: string | null,
+ *   onArtwork?: (bytes: Uint8Array) => void,
  *   hordeOptions?: object
  * }} [options]
  */
-export function createCore(file, { starters, fetcher = fetch, changed = () => {}, sendAppCommand, directory = null, hordeOptions = {} } = {}) {
+export function createCore(file, { starters, fetcher = fetch, changed = () => {}, sendAppCommand, onArtwork = () => {}, directory = null, hordeOptions = {} } = {}) {
   const { db, one, all, run } = openDatabase(file);
   const plan = planStorage(db, changed);
   const prompts = recentPrompts();
@@ -164,6 +165,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     changed,
     applyWallpaper: (room, view, mime, bytes) => {
       validateImage(mime, bytes);
+      onArtwork(bytes);
       run(
         'INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',
         room,
@@ -177,7 +179,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     isPaused: () => installedApps.isPaused(BUILTIN_APP_IDS.comfy),
     hordeOptions,
   });
-  const edits=characterEdits({one,all,run,media,parseImage,validateImage,onPath,isPaused:()=>installedApps.isPaused(BUILTIN_APP_IDS.character)});
+  const edits=characterEdits({one,all,run,media,parseImage,validateImage,onArtwork,onPath,isPaused:()=>installedApps.isPaused(BUILTIN_APP_IDS.character)});
   // Connections saved before provider selection retain Bloom's original sampler fields.
   const connections =
     'FROM connections LEFT JOIN connection_providers USING(id) LEFT JOIN connection_limits USING(id) LEFT JOIN connection_capabilities USING(id) LEFT JOIN connection_routers USING(id) LEFT JOIN connection_runtime USING(id) LEFT JOIN connection_thinking USING(id)';
@@ -577,6 +579,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     );
     ensure(found.asset.kind === 'image', 'Wallpaper must be an image.');
     validateImage(found.asset.mime, found.bytes);
+    onArtwork(found.bytes);
     return found;
   }
   function attach(id, data) {
@@ -587,7 +590,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     const card = getRoom(room).card;
     const id = uid();
     const cleanTitle = String(title || 'New chat').trim().slice(0, 160) || 'New chat';
-    run('INSERT INTO chats(id,room,title,updated) VALUES(?,?,?,?)', id, room, cleanTitle, Date.now());
+    run('INSERT INTO chats(id,room,title,persona,updated) VALUES(?,?,?,?,?)', id, room, cleanTitle, personas.baseName(), Date.now());
     if (groups.isGroup(room)) {
       return { room, chat: id };
     }
@@ -596,10 +599,11 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     if (initial) tree.setContext({ id, leaf }, initial);
     return { room, chat: id };
   }
-  function addRoom({ card, image, attachments = [] }) {
+  function addRoom({ card, image, attachments = [] }, warm = true) {
     const id = uid();
     character(card);
     run('INSERT INTO rooms VALUES(?,?,?)', id, JSON.stringify(card), image);
+    if (warm && image) onArtwork(image);
     for (const [path, bytes] of attachments) run('INSERT INTO card_assets VALUES(?,?,?)', id, path, bytes);
     return newChat(id);
   }
@@ -638,7 +642,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       id,
       room,
       title,
-      typeof p.persona === 'string' && p.persona.trim() ? p.persona.trim() : 'You',
+      typeof p.persona === 'string' && p.persona.trim() ? p.persona.trim() : personas.baseName(),
       typeof p.note === 'string' ? p.note : '',
       Date.now(),
     );
@@ -687,7 +691,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
             'SELECT id FROM rooms WHERE image=? AND NOT EXISTS(SELECT 1 FROM openbloom WHERE room=rooms.id) ORDER BY rowid LIMIT 1',
             image,
           );
-        const room = existing ? existing.id : addRoom({ card: entry.card, image }).room;
+        const room = existing ? existing.id : addRoom({ card: entry.card, image }, false).room;
         const style = {
           ...entry.style,
           desktop: !!entry.desktop,
@@ -811,9 +815,14 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
       mergeThinking, liveThinkingJson, thinkingEpochs, saveThinking, all, publish,
     }),
     charactersCommands({ transaction, addRoom, importChat, one, edits, personas, run, publish }),
-    groupsCommands({ transaction, one, groups, run, append, all, canvas, desktopAppearance, publish }),
+    groupsCommands({ transaction, one, groups, run, append, all, canvas, desktopAppearance, personas, publish }),
     desktopCommands({
-      getRoom, reviewedCanvas, transaction, desktopAppearance, validateWallpaperAsset, parseImage,
+      getRoom, reviewedCanvas, transaction, desktopAppearance, validateWallpaperAsset,
+      parseImage(data) {
+        const file = parseImage(data);
+        onArtwork(file.bytes);
+        return file;
+      },
       publish,
     }),
     studioCommands({

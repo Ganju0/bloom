@@ -1877,6 +1877,11 @@ article.card.user,
 }
 @media (max-width: 640px), (max-height: 500px) and (max-width: 960px) {
   main.phone {
+    /* A browser toolbar can leave the 100dvh page ancestors a frame (or
+       a toolbar) shorter than the visible area. Anchor to the viewport. */
+    position: fixed;
+    top: var(--phone-top, 0px);
+    left: 0;
     --safe-top: env(safe-area-inset-top, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --safe-bottom: env(safe-area-inset-bottom, 0px);

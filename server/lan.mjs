@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:https';
 
-function privateAddress(address) {
+export function privateAddress(address) {
   if (!isIPv4(address)) return false;
   const [a, b] = address.split('.').map(Number);
   return (
@@ -109,8 +109,8 @@ export function lanServer(directory, handle, ip = lanAddress(process.env.BLOOM_L
     }
     return handle(req, res);
   });
-  function describe(port) {
-    console.log('Listening • 0.0.0.0:' + port + ' (HTTPS, no password)');
+  function describe(port, owner = false) {
+    console.log('Listening • 0.0.0.0:' + port + (owner ? ' (HTTPS, owner login)' : ' (HTTPS, no password)'));
     console.log('Phone and laptop • https://' + ip + ':' + port);
     console.log('Local • https://127.0.0.1:' + port);
     console.log('Self-signed certificate • SHA-256 ' + fingerprint);

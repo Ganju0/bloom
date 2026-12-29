@@ -15,7 +15,22 @@ CREATE TABLE IF NOT EXISTS default_persona(
 );
 `;
 
+// Starter chats already exist when the browser creates the first account.
+// Leave transcripts, imported names and every saved branch choice alone.
+export function nameStarterPersonas(db, name) {
+  db.prepare(`UPDATE chats SET persona=?
+    WHERE persona='You' AND title='New chat'
+      AND NOT EXISTS (SELECT 1 FROM persona_details WHERE chat=chats.id)
+      AND NOT EXISTS (SELECT 1 FROM context_versions WHERE chat=chats.id)
+      AND NOT EXISTS (SELECT 1 FROM turns WHERE chat=chats.id AND (role='user' OR parent IS NOT NULL))`)
+    .run(name);
+}
+
 export function personaStore({ one, all, run, parseImage }) {
+  function baseName() {
+    if (!one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='bloom_owner'")) return 'You';
+    return one('SELECT username FROM bloom_owner WHERE id=1')?.username || 'You';
+  }
   const query = `SELECT p.*,o.portrait,o.revision,
     coalesce(o.position,'before_char') AS position, coalesce(o.role,'system') AS role,
     coalesce(o.depth,2) AS depth, d.id IS NOT NULL AS isDefault
@@ -31,7 +46,7 @@ export function personaStore({ one, all, run, parseImage }) {
   }
 
   function snapshot(saved) {
-    if (!saved) return { persona: 'You', personaBio: '', personaSettings: null };
+    if (!saved) return { persona: baseName(), personaBio: '', personaSettings: null };
     const { name, description, position, depth, role, portrait } = saved;
     return { persona: name, personaBio: description, personaSettings: { position, depth, role, portrait } };
   }
@@ -84,6 +99,7 @@ export function personaStore({ one, all, run, parseImage }) {
   }
 
   return {
+    baseName,
     list: () => all(query + ' ORDER BY p.name COLLATE NOCASE,p.id'),
     portrait: (id) => one('SELECT mime,bytes FROM persona_portraits WHERE id=?', id),
     initial: () => {

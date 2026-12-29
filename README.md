@@ -13,9 +13,11 @@ A fresh, single-owner browser desktop for character and game conversations. New 
 
 ## Try the latest changes
 
+Automatic glass uses the host’s sample of the current portrait or still wallpaper. Ordinary PNG cards work with Node alone. Install FFmpeg on the host for JPEG, WebP and additional PNG formats. If the host cannot decode an image, Bloom tries the browser and finally a saved or default accent.
+
 [Compare 18 interface proposals](public/bloom-study.html) with the current build. Use **All screens** for the assessment. The sample reply controls and views work inside the study. Changes to navigation and draft recovery are proposals.
 
-Sakura starts with **CRT Blossom** and a matching flower icon. On a phone, tap **Home → Wallpaper**. On either screen, open **Settings → Theme → Wallpaper**. Each browser remembers a quality choice. Medium runs at up to 24 fps. High adds petals and runs at up to 60 fps. Low keeps the glow still. Reduce motion pauses animation regardless of the saved choice.
+Sakura starts with **CRT Blossom** and a matching flower icon. Sign-in uses the same bundled art and this browser’s motion preferences. Your personal artwork stays behind the login. On a phone, tap **Home → Wallpaper**. On either screen, open **Settings → Theme → Wallpaper**. Each browser remembers a quality choice. Medium runs at up to 24 fps. High adds petals and runs at up to 60 fps. Low keeps the glow still. Reduce motion pauses animation regardless of the saved choice.
 
 Open **Themes** from Recents or Apps. **Library** has 36 designs plus Glass, Matte, Paper and Terminal. **Customize** starts on the taskbar. **Saved** brings back a style or a whole desktop. [Browse the screenshots](public/desktop-styles.html) or [write a theme](docs/THEMES.md).
 
@@ -116,6 +118,8 @@ The local skill in `.agents/skills/herdr/SKILL.md` comes from `herdr --skill` in
 
 Run `./start.sh` or `npm start` on the host with Node 22.13 or newer and OpenSSL. Open the printed HTTPS URL on your phone and laptop. LAN access is required on every launch. The client is already built, so no install is needed to run it. The host also has [local access](https://127.0.0.1:3004). Use `PORT` to choose a different port.
 
+**Claim your server immediately on a trusted network.** This includes the first normal launch after upgrading from a password-free build. Anyone who can reach the unclaimed installation can create its single owner account. Verify the certificate fingerprint in the terminal and create the account in your browser. Use a password of at least 8 characters. The username becomes the default persona and can appear in model prompts. Sign in with that account on your other devices.
+
 1. In chat, press **Connect model**, or open **Models** from Recents on a phone or Apps on desktop.
 2. Choose the provider and enter your server's OpenAI-compatible base URL, for example `http://127.0.0.1:8888/v1` for a local router on port 8888. The Node process contacts the model server. Select a model after discovery.
 3. Send a message. **Samplers** controls per-request settings and saves named presets on this device. Leave thinking on Model default until you know which options the model supports.
@@ -178,7 +182,11 @@ Only the optional migration needs the original character store and sibling OpenR
 
 Bloom listens on `0.0.0.0:3004` over HTTPS. Open the printed phone URL on the same private network. The wildcard address is for the server only. The browser uses the host's LAN address.
 
-There is **no password** during development. Clients on private IPv4 networks, Tailscale's `100.64.0.0/10` range and localhost have full access to chats and model controls. Use a trusted network and keep the port off the public internet. The self-signed certificate may cause a browser warning. Compare the fingerprint to the terminal.
+**Settings → Security** lists sessions and recent sign-ins. Sign out individual sessions or choose **Edit IPs** to restrict sign-in to selected private IPv4 addresses. Include the addresses you use on both your LAN and VPN. Several devices may share an IP through a router. The server browser at `https://127.0.0.1:3004` can always reach sign-in, even if your IP list blocks other connections. Passwords are still required. Keep Bloom on a trusted network and off the public internet.
+
+If you forget the password, run `./start.sh --reset-password` on the server or over SSH using the same OS account and `BLOOM_B_DATA`. Enter the new password twice. Existing sessions are revoked and chats are preserved.
+
+For isolated development, `NODE_ENV=development ./start.sh` or `NODE_ENV=development npm start` runs without a login only on data that has never started in owner mode. This grants every permitted network client access to host controls. Use disposable data. Once owner mode is initialized, the development flag cannot disable it.
 
 For a device outside the LAN, open `https://<tailscale-ip>:3004`. To print the tailnet address and put it on the certificate instead, start with `BLOOM_LAN_IP=<tailscale-ip> ./start.sh`.
 
@@ -198,7 +206,7 @@ Use **Session settings** to rename the conversation or choose a model and reason
 
 Closing the window leaves the host turn running. Reopen the same session on either device. Unsent drafts stay in the open window. The host retains text, bounded tool previews and session settings in `agents.sqlite` in the Bloom data directory. Back up that file along with the provider’s own session data. Only the provider can resume the underlying run context. If the host restarts, review the last action before continuing. Bloom does not replay a prompt or approval.
 
-**Trusted LAN only.** Agents can operate files and run commands with the provider's host privileges. The working directory selector limits where sessions start. It cannot confine a provider's commands. The installation is shared and password-free. Do not expose it to the public internet. Set `BLOOM_AGENTS=0` to disable these endpoints. Pi host tools have their own controls.
+**Trusted LAN only.** Agents can operate files and run commands with the provider's host privileges. The working directory selector limits where sessions start. It cannot confine a provider's commands. Anyone with the owner login can use those controls. Keep Bloom off the public internet. Set `BLOOM_AGENTS=0` to disable these endpoints. Pi host tools have their own controls.
 
 - `BLOOM_AGENT_HISTORY=all` includes saved conversations across folders. To remember that on one host, put the single word `all` in `data/agent-history` in the checkout. The file stays local. Use `BLOOM_AGENT_HISTORY=project` to override it. A clean checkout defaults to project-only history. All connected clients can see the enabled history. Codex lists interactive, unarchived threads across model providers. Internal helper runs stay out of the list.
 - `BLOOM_AGENT_ROOT` selects the working directory for new sessions. It defaults to the checkout with the supplied launchers. To resume work in the parent project itself, use `BLOOM_AGENT_ROOT=.. ./test-bloom.sh --devices`. That also permits starting sessions in its subfolders. Previously imported sessions keep their original absolute working directory. If that directory falls outside the configured root, the saved transcript remains readable.
@@ -219,7 +227,7 @@ Views follow the branch and each successful change is saved with its reply. Hidi
 
 Try asking a connected model to make a small interactive game as a single fenced HTML block with inline CSS and JavaScript. Have it read its initial state from `window.bloom.state` and call `window.bloom.save({ ... })` on each move. A game needs to use that interface for saves to persist. No external libraries or network resources are available in the sandbox.
 
-Select the game title in the reply for inline play, or expand it into Canvas. The Canvas picker covers HTML replies in the current conversation. A fork of the game message copies its save. Subsequent updates to those two copies are independent. Later model requests include a canvas marker and omit the saved state. The canvas can still load its save. Anyone with access to this password-free development server can open the canvas. Earlier requests may already have included saved data. This first version does not take an automatic snapshot of every ancestor's game at every dialogue turn.
+Select the game title in the reply for inline play, or expand it into Canvas. The Canvas picker covers HTML replies in the current conversation. A fork of the game message copies its save. Subsequent updates to those two copies are independent. Later model requests include a canvas marker and omit the saved state. The canvas can still load its save. Any signed-in owner session can open the canvas. Earlier requests may already have included saved data. This first version does not take an automatic snapshot of every ancestor's game at every dialogue turn.
 
 A widget can offer a result with `window.bloom.result(actionId, value)`, using a unique action ID and a small JSON object. Review it inline or in Canvas. **Send to chat** creates one visible message and requests a reply. **Dismiss** skips it. Both preserve the draft. See the [Canvas contract](docs/APPLICATION-CONTROLS.md#sharing-one-canvas-result).
 

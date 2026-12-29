@@ -135,7 +135,39 @@ export async function checkComposer(p, core, story, requests, shot) {
   await pause();
   assert.equal(await stream.evaluate((el) => el.scrollTop), 740);
   assert.ok((await input.boundingBox()).y < 400);
+  // During a toolbar transition the CSS viewport can be a toolbar shorter
+  // than the area Firefox reports to the page. A clipped parent loses the bar.
+  await viewport(390, 400);
+  const stale = await p.addStyleTag({ content: 'html, body, #root { height: 336px }' });
+  await pause();
+  await shot('moving-toolbar');
+  const edges = async (top, bottom) => {
+    const bounds = await p.evaluate(() => {
+      const nav = document.querySelector('nav.mobile');
+      const chat = document.querySelector('.chat.full');
+      const r = nav.getBoundingClientRect();
+      const draft = chat.querySelector('.composer').getBoundingClientRect();
+      return [chat.getBoundingClientRect().top, r.bottom, draft.bottom <= r.top + 1,
+        nav.contains(document.elementFromPoint(innerWidth/2, r.bottom - 1))];
+    });
+    assert.deepEqual(bounds, [top, bottom, true, true], 'Chat and taskbar follow the visible phone area');
+    assert.equal(await stream.evaluate(el => el.scrollTop), 740);
+    assert.equal(await input.inputValue(), 'The reader is still here.');
+  };
+  await edges(0,400);
+  await stale.evaluate(el => el.remove());
+  await viewport(390, 844);
+  // A keyboard pan or toolbar can change visual position without resizing the window.
+  for (const top of [52, 18, 0]) {
+    await p.evaluate(y => {
+      Object.defineProperty(visualViewport, 'offsetTop', { configurable: true, value: y });
+      visualViewport.dispatchEvent(new Event('scroll'));
+    }, top);
+    await pause();
+    await edges(top,400+top);
+  }
   await p.evaluate(() => {
+    delete visualViewport.offsetTop;
     delete visualViewport.height;
     visualViewport.dispatchEvent(new Event('resize'));
   });

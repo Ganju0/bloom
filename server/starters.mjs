@@ -13,6 +13,17 @@ export function starterProfiles() {
   return profiles;
 }
 
+// Sign-in can use only these bundled assets. Never consult installed rooms,
+// user imports, or the database when serving a signed-out request.
+let blossomIcon;
+export function sakuraArtwork(path) {
+  if (path === '/sakura.html') return blossom;
+  if (path === '/sakura.jpg') {
+    blossomIcon ??= Buffer.from(starterProfiles().find(p => p.source === 'sakura').portrait, 'base64');
+    return blossomIcon;
+  }
+}
+
 // Only the exact original wallpaper gets the faster renderer. Keep the user's
 // app, stored bytes, revisions, undo history and even one-character edits intact.
 export function wallpaperSource(scene) {

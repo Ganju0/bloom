@@ -45,7 +45,7 @@ export function canvasReply(body,requests) {
     const content='Here is '+title+'.\n```html\n'+marker+'<html><title>'+title+'</title><body><input aria-label="Label" value="'+title+'"></body></html>\n```';
     return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
   }
-  const content=requests.length===1?'Try your luck.\n```html\n'+roller+'\n```':'The harbor guard nods.';
+  const content=requests.length===1?'Try your luck.\n\n```html\n'+roller+'\n```\n\nYour turn.':'The harbor guard nods.';
   return Response.json({choices:[{message:{content},finish_reason:'stop'}]});
 }
 export async function checkCanvas(p,core,shot,requests) {
@@ -87,6 +87,8 @@ export async function checkCanvas(p,core,shot,requests) {
   await input.fill('Make me a dice roller');
   await tap('Send');
   await game.getByText('Roll d20').waitFor();
+  assert.equal(await p.locator('.stream article .body > .prose', { hasText: 'Try your luck.' }).innerText(),
+    'Try your luck.\n\nYour turn.');
   await tap('Hide canvas');
   assert.equal(await p.locator('.game iframe').count(),0);
   await tap('Show canvas');

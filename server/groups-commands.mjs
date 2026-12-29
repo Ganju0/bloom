@@ -3,7 +3,7 @@ import { clean, ensure } from './validation.mjs';
 import { randomUUID as uid } from 'node:crypto';
 import { cardName, GROUP_TURN_ORDERS } from './groups.mjs';
 
-export function groupsCommands({ transaction, one, groups, run, append, all, canvas, desktopAppearance, publish }) {
+export function groupsCommands({ transaction, one, groups, run, append, all, canvas, desktopAppearance, personas, publish }) {
   return {
     groupCreate(p) {
       let result = {};
@@ -36,7 +36,7 @@ export function groupsCommands({ transaction, one, groups, run, append, all, can
         );
         const chatId = uid();
         const now = Date.now();
-        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', chatId, groupId, name, null, '', 'You', now);
+        run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', chatId, groupId, name, null, '', personas.baseName(), now);
         let firstGreeting = '';
         let greetingSpeaker = null;
         for (const m of createdMembers) {
@@ -125,7 +125,7 @@ export function groupsCommands({ transaction, one, groups, run, append, all, can
         let newLeaf = null;
         const cloneTitle = opts.conversation ? (srcChat.title || groupName) : groupName;
         const cloneNote = opts.conversation ? (srcChat.note || '') : '';
-        const clonePersona = opts.conversation ? (srcChat.persona || 'You') : 'You';
+        const clonePersona = (opts.conversation && srcChat.persona) || personas.baseName();
         run('INSERT INTO chats VALUES(?,?,?,?,?,?,?)', newChatId, groupId, cloneTitle, null, cloneNote, clonePersona, now);
 
         if (opts.conversation) {

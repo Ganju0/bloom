@@ -80,7 +80,7 @@ test('3-tier desktop appearance inheritance, 3+1 chats, restart, ownership, stal
     scope: 'chat',
     room: room.id,
     chat: chat3,
-    look: { accent: '#fabd2f', autoTint: false, frames: { desktop: { x: 20, y: 80, zoom: 130, fit: 'contain' } } },
+    look: { size: 8, accent: '#fabd2f', autoTint: false, frames: { desktop: { x: 20, y: 80, zoom: 130, fit: 'contain' } } },
     theme: { surface: '#282828', popup: '#1d2021' },
     expectedRevision: 'initial',
   });
@@ -124,6 +124,7 @@ test('3-tier desktop appearance inheritance, 3+1 chats, restart, ownership, stal
       assert.equal(d.hasChatOverride, false);
     }
     assert.equal(d3.look.accent, '#fabd2f');
+    assert.equal(d3.look.size, 8);
     assert.equal(d3.theme.surface, '#282828');
     assert.equal(d3.wallpaper.source, 'chat');
     assert.equal(d3.hasChatOverride, true);

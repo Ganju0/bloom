@@ -356,13 +356,13 @@ export async function probeThinkingLevels(fetcher, connection, model) {
   }
 }
 
-export async function discover(fetcher, connection, allowEmpty = false) {
+export async function discover(fetcher, connection, allowEmpty = false, timeout = 15000) {
   const r = await fetcher(connection.url + '/models', {
     headers: auth(connection.key),
-    signal: AbortSignal.timeout(15000),
+    signal: AbortSignal.timeout(timeout),
   });
   if (!r.ok)
-    throw Error('Model discovery failed (HTTP ' + r.status + '). Check the URL and API key.');
+    throw Object.assign(Error('Model discovery failed (HTTP ' + r.status + '). Check the URL and API key.'), {status: r.status});
   const { data } = await r.json();
   if (!Array.isArray(data)) throw Error('Expected a list of models from /models.');
   const ids = new Set(),

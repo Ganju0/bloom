@@ -45,7 +45,8 @@ files=(
   public/long-replies.{html,css,js} public/reading-{phone,wide,sakura}.jpg
   public/sample-{darkroom,moonrise,starfall,wayfarer}.jpg
   public/fonts/*.woff2 public/fonts/LICENSE.txt
-  docs/design/desktop-styles.html docs/mockups/themes.html
+  docs/design/desktop-styles.html docs/design/owner-access.html docs/mockups/themes.html
+  docs/design/screens/owner/{allowed,login,reset-persona,restored-persona,security,setup-360,short,signed-out}.png
   docs/examples/{checklist,driftwood-bay,night-watch}.html
   docs/examples/{darkroom,moonrise,starfall,wayfarer}/{index.html,styles.css,app.js}
   docs/examples/freedoom/{index.html,style.css,app.js}

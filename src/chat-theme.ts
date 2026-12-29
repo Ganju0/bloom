@@ -1,5 +1,38 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Data } from './api';
+
+const textSizeKey = 'bloom-a.chatTextSize';
+export const textSizeMin = 8;
+export const textSizeMax = 22;
+
+function readTextSize() {
+  try {
+    const value = Number(localStorage.getItem(textSizeKey));
+    if (Number.isInteger(value) && value >= textSizeMin && value <= textSizeMax) return value;
+  } catch { /* Browser storage can be disabled. */ }
+  return null;
+}
+
+// A reading preference belongs to the browser. Keep it out of saved looks,
+// even when the owner edits a shared theme while this override is active.
+export function useChatTextSize(themeSize: number) {
+  const [local, setLocal] = useState(readTextSize);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key === textSizeKey || event.key === null) setLocal(readTextSize());
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
+  }, []);
+  function set(value: number | null) {
+    setLocal(value);
+    try {
+      if (value === null) localStorage.removeItem(textSizeKey);
+      else localStorage.setItem(textSizeKey, String(value));
+    } catch { /* Keep the choice for the current tab. */ }
+  }
+  return { value: local ?? themeSize, overridden: local !== null, set };
+}
 
 // Pausing a saved look belongs to the visit, not the stored appearance. Only
 // the visual revision matters. A reply or a new window must not wake up HTML.

@@ -520,8 +520,11 @@ main .top .pop:has(.pages) {
   gap: 6px;
   align-items: center;
 }
-.uiScaleRow .range.simple {
-  grid-template-columns: 82px 1fr 38px;
+.page .uiScaleRow .range.simple {
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+}
+.uiScaleRow .range.simple small {
+  min-width: 4.75ch;
 }
 .page .fontRow {
   display: grid;

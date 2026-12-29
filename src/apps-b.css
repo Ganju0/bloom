@@ -469,7 +469,14 @@ main.bloomB .interior .modelListWrap .modelFilterChips { gap: 0; }
 
 /* Settings search sits over the current page so edits and scroll positions survive. */
 main.bloomB .settingsPages { position: relative; }
-main.bloomB .interior .settingsPages > .pageNames { padding-right: 52px; }
+main.bloomB .interior .settingsPages > .pageNames {
+  margin-right: calc(var(--app-target) + 8px);
+}
+main.bloomB .interior .settingsPages .uiScaleRow > button {
+  min-width: var(--app-target);
+  min-height: var(--app-target);
+}
+main.bloomB.phone .interior .uiScaleRow input[type=range] { height: 44px; }
 main.bloomB .interior .settingsPages button.settingsSearchButton {
   position: absolute;
   inset: 0 4px auto auto;
@@ -534,11 +541,13 @@ main.bloomB .interior .settingsPages :where(.pageSizeSetting, .chatDefaults form
 @container (max-width: 460px) {
   main.bloomB .interior .settingsPages > .pageNames {
     gap: 0;
-    padding-inline: 2px 44px;
+    padding-inline: 2px;
+    margin-right: var(--app-target);
   }
   main.bloomB .interior .settingsPages button.settingsSearchButton { right: 0; }
   main.bloomB .interior .settingsPages > .pageNames button[aria-pressed] {
     flex: 1 1 auto;
+    min-width: min-content;
     font-size: var(--app-detail);
     padding-inline: 3px;
     white-space: normal;

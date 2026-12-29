@@ -1,4 +1,4 @@
-import { replaceCanvasHtml } from './canvas-html.mjs';
+import { canvasProse, replaceCanvasHtml } from './canvas-html.mjs';
 // Shared with the browser. Keep the file and all excluded fields on the device.
 export const transcriptLimit = 8 * 1024 * 1024;
 function activePath({ chat, turns }) {
@@ -50,7 +50,15 @@ export function previewTranscript(raw) {
 }
 
 export function visibleReply(content) {
-  return replaceCanvasHtml(content, '')
+  return cleanReply(replaceCanvasHtml(content, ''));
+}
+
+export function chatReply(content) {
+  return cleanReply(canvasProse(content));
+}
+
+function cleanReply(text) {
+  return text
     .replace(/<think>[\s\S]*?(?:<\/think>|$)/gi, '')
     .replace(/\[\]\(#[^\n]*\)/g, '')
     .trim();

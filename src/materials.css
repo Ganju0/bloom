@@ -141,7 +141,7 @@ main.bloomB[data-composer-style=terminal] .chat .composer {
   --b-muted:color-mix(in srgb,var(--b-accent) 44%,#bac3bd);
   --b-on-accent:#041108;
   --b-reading-font:var(--room-font,ui-monospace,'Courier New',monospace);
-  --b-reading:clamp(14px,calc(var(--size) * 1.05),42px);
+  --b-reading:var(--compact-text,calc(var(--size) * 1.05));
   --b-line:color-mix(in srgb,var(--b-accent) 32%,transparent);
   --b-rule:1px solid var(--b-line);
   --b-wash:color-mix(in srgb,var(--b-accent) 6%,transparent);
@@ -183,7 +183,11 @@ main.bloomB[data-composer-style=terminal] .chat .composer{
   border-radius:0;border-color:var(--terminal-active);box-shadow:none;
   & .bSend{border-radius:0}
 }
-main.bloomB[data-composer-style=terminal] .chat .composer textarea {font-family:inherit}
+main.bloomB[data-material=terminal] .chat:not(.compact),
+main.bloomB[data-dialogue-style=terminal] .chat.compact {
+  --chat-font:var(--room-font,ui-monospace,'Courier New',monospace);
+  --b-reading:var(--compact-text,calc(var(--size) * 1.05));
+}
 main.bloomB.phone[data-material] .glass.window[data-finish]{border-width:0;border-radius:0}
 main.bloomB.phone[data-material] .chat.peek:not(.moving){border-radius:0;border-width:0}
 

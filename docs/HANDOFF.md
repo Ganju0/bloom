@@ -1,16 +1,90 @@
 # Continuing Bloom
 
+## 29 December · Owner access and desktop release
+
+**Upgrade** · On the first normal launch of an unclaimed installation, create the owner account immediately on a trusted network. Existing owner accounts continue to work. See [owner setup and security](design/owner-access.html) and [recovery instructions](../README.md).
+
+**Release checks** · The isolated build reproduced the client and Project Plan byte for byte. Type checks, 668 tests and the publication checks passed. Chromium, Firefox and WebKit passed owner setup and sign-in. Chromium also passed Bloom B, Connections, Reply drafts, Composer, Canvas, Desktop appearance, Atmosphere and Project Plan. Firefox passed Composer and Theme. Physical phone and laptop handoff, the Android toolbar and a real VPN connection still need device checks.
+
 ## 29 December · Pi and Qwen release checks
 
 **Isolated build** · The release includes tool history, the per-reply Thinking and Activity display, repetition detection and reasoning support. The build, client and server type checks and 655 tests passed. Chromium, Firefox and WebKit passed Activity and Prompt. Chromium also passed Pi, Branches, Compare, Recovery, Regeneration, Stream performance, Bloom B and Project Plan. Phone and laptop layouts were checked in browsers. Physical devices remain unverified.
 
 ## 28 December · Character thinking and tool history
 
-**Owner request · Implemented** · Open Thinking or Activity on a new multi-step reply to see each model pass with its reasoning and tool outcomes. Long sections open separately. Message details distinguishes zero recorded calls from missing statistics and shows the provider’s reasoning token count when available.
+**Owner request · Implemented** · Open Thinking or Activity on a new multi-step reply to see each model pass with its reasoning and tool outcomes. Long sections open separately. Message details distinguishes zero recorded calls from missing statistics and shows the provider’s reasoning token count when available. Read the local phone comparison in Project Plan → Document → Thinking and tool history - Bloom B.html.
 
 **What goes back to the model** · This supersedes the Pi-only rule for solo character replies. Bloom can include completed Pi calls alongside memory saves and other eligible actions, including pairs returned before Stop. Unconfirmed actions have no invented result. Check current state before repeating them. The selected path, matching reply, destination and current permissions still govern reuse. One-use access and transient Canvas selections stay out. Older results shorten first as space runs out. Sending history never runs an old action. Old replies retain whatever was originally saved. Standalone Pi keeps its separate Run log.
 
 **Verified in the full development workspace** · Build, type checks and 668 tests passed. In disposable chats with scripted Pi reads and memory saves, local Qwen 4 recalled the exact random value after reopening each database, once after completion and once after Stop. Chromium, Firefox and WebKit passed Activity and Prompt. Chromium also passed Recovery, Compare, Stream performance, Bloom B and Project Plan. The production LAN server on port 3004 serves the tested JavaScript and CSS and requires sign-in. Physical phone and laptop checks remain open.
+
+## 28 December · Interface scale and closing chat tabs
+
+**Owner requests · Implemented** · Settings → Theme → UI scale offers 60%–150% in 5% steps. Default and reset are 100%. The slider, track and startup checks share one range. Each browser keeps its existing choice. Chat text, taskbar geometry and phone tap targets stay separate. Narrow Settings headers scroll when the section names need more space.
+
+**Tabs** · The X waits for a successful switch before removing the old tab from this browser’s open list. A pinned branch opens in its own pane without forcing a tab back into the first pane. Reopen a closed conversation through Recent chats or Chats. Closing preserves branches, drafts and attachments.
+
+**Verified** · Build, type checks, 662 tests and diff check passed. Chromium, Firefox and WebKit checked Settings, both scale limits at 320 px, fresh desktop loads, reset, close and reopen after reload, split branches and draft recovery. Chromium also passed Default, Branches, Chat Trash and Project Plan. The broader Bloom B suite passed in all three engines. WebKit reported two intermittent resize assertions in parallel runs and passed alone. The LAN server on port 3004 serves the tested JavaScript and CSS. Physical phone and laptop checks remain open.
+
+## 28 December · Chat typography
+
+**Owner request · Implemented** · In Chat, Studio and Dialogue, the current reply sets the typeface and size for the message box, sent text and expanded reasoning. Changing size reflows a multiline draft without clearing it. Controls and the Thinking label keep their interface sizes. With Prevent iOS input zoom enabled, phone input text stays at least 16 px. The browser preference and theme reset work as before.
+
+**Verified** · Build, type checks, 662 tests and diff check passed. Chromium, Firefox and WebKit checked phone and desktop layouts, streaming reasoning, a room font, text sizes from 8 to 22, the iOS setting and draft resizing. Chromium also passed Compare, Default and Project Plan. The LAN server on port 3004 serves the tested JavaScript and CSS. Physical phone and laptop checks remain open.
+
+## 28 December · Browser text size
+
+**Owner request · Implemented** · Chat menu → Appearance → Framing & text stores one local text size for all chats and rooms in this browser profile at the current Bloom address. Tabs follow changes. Reset clears the override and uses the current theme size. Older saved themes still supply defaults. Moving the slider leaves the appearance record and its history unchanged. Clearing site data removes the preference. If the browser blocks local storage, a choice lasts for the current page.
+
+**Verified** · Build, type checks, 662 tests, diff check and Chromium Project Plan passed. Chromium, Firefox and WebKit ran the Bloom B scenario at phone and desktop sizes. Two profiles on the same chat kept sizes 8 and 17 through reload. A second tab followed a change to 10 and a reset to the theme’s 12. Shared appearance writes stayed at zero. WebKit’s first parallel run stopped at the window drag assertion and passed separately. Port 3004 serves the updated assets without a server restart. Physical devices remain to check.
+
+## 28 December · Offline API setup and smaller chat text
+
+**Owner requests · Implemented** · Models → APIs saves a valid name, provider, address and key before looking for models. The initial model list request gets 2.5 seconds. A failed lookup shows a saved notice with guidance. Refresh models retries with the normal timeout. Editing an address or key clears the previous model list and engine information. An offline rename keeps the list. The connection ID, stars and presets survive. Background refresh reads the current port for queued APIs. The live diagnostics runner still requires a ready model.
+
+**Chat** · Appearance → Framing & text → Text size now starts at 8. Values below the default of 14 render at the selected pixel size in Chat, Studio, Dialogue and reply previews. Larger text retains its styling. Composer and interface sizing are unchanged.
+
+**Verified** · Build, type checks, 662 tests and diff check passed. Chromium, Firefox and WebKit passed Connections and Bloom B including mobile edits, reload, smaller message sizes and desktop checks. Chromium also passed Providers, Default and Project Plan. In a disposable database a real closed loopback port saved, refreshed after startup and kept the known model during an offline rename. The LAN server on port 3004 serves the tested build and retained all three sessions. Physical phone, laptop and live llama-swap port changes remain unverified.
+
+## 28 December · Sakura login
+
+**Implemented** · Sign-in, setup and the blocked-address screen use the bundled CRT Blossom scene and flower icon with a plum glass panel. The only new public artwork paths are `/sakura.html` and `/sakura.jpg`. Both serve the shipped originals even after the owner customizes Sakura. The scene shares the desktop’s quality and reduced motion behavior. See the [phone and desktop previews](design/owner-access.html).
+
+**Verified** · Build, type checks, 660 tests, the Chromium Project Plan check and the screen review passed. Chromium, Firefox and WebKit passed the login and wallpaper checks in temporary workspaces. Confirmed sign-in on the live LAN server at 390 and 1280 pixels, a 401 from the private state endpoint before sign-in and both existing sessions still present. Physical devices remain untested.
+
+## 28 December · First browser setup and account persona
+
+**Owner decision · Implemented** · On normal start the first successful setup creates the one owner account. No startup key, timer, configuration file or local-browser requirement. Claim the installation immediately on a trusted network. This applies on upgrade from development as well. The service on port 3004 was restarted in owner mode. Setup and terminal recovery now accept a minimum of eight characters by owner request. An unconfigured development-only data directory can still run password-free via `NODE_ENV=development`. Once owner mode has started the flag cannot disable it.
+
+**Access** · [Settings → Security](APPLICATION-CONTROLS.md#remote-owner-access) includes sign-out, remote session revocation, recent logins and an optional private IPv4 list. Read the limits on loopback, reverse proxies and host tools. `./start.sh --reset-password` is the terminal fallback. Owner checks run before private routes and scoped asset requests in `server/owner-access.mjs`. Owner setup names untouched starter chats, and `server/personas.mjs` supplies the built-in persona for new chats and branch reset. Existing conversations and saved choices are preserved. See the [screen review](design/owner-access.html).
+
+**Verified** · Both setup and recovery refused seven characters and accepted eight in disposable workspaces. Checked the updated form hint and signed-out API rejection on the LAN after restart. Build, type checks, diff check, 659 tests and Chromium Project Plan checks at 320 through 1920 and print passed. `BLOOM_TEST_BROWSER=chromium node tests/owner-browser.mjs` also passed with firefox and webkit using separate browser profiles. Checked simultaneous creation, restart, a synthetic Tailscale-only list, private routes, live revocation, an installed Web App’s module and relative fetch, terminal recovery, persona switching and prompt expansion. Isolated startup confirmed development, normal and then development launches retain protection after initialization. Physical phone, laptop, live Tailscale and WireGuard, and a full live model run remain unverified.
+
+## 28 December · Policy for apps connected to the PC
+
+**Owner decision · Planned** · An authorized host agent may install what it builds for the owner without a second prompt. External apps require agent inspection and an owner decision. An agent downloading someone else’s app still counts as an external install. Regular characters may use actions shared by a host agent and cannot install a PC connection. See [installation rules and proposed checks](APPLICATION-CONTROLS.md#apps-connected-to-the-pc).
+
+**Status at that checkpoint** · Updated the design and Project Plan only. Connected app review and installation enforcement remain future work. See the later entry above for owner login. Build, 653 tests, diff check and the Chromium Plan scenario at widths 320 through 1920 passed. Runtime policy checks and physical phone and laptop verification remain future work.
+
+## 28 December · Chat spacing around Canvas
+
+**Owner request · Implemented** · Chat, regenerated replies and history previews keep one blank line between paragraphs where Bloom extracts a Canvas. Other paragraph breaks and indented text survive. Only the display uses `chatReply`. Dialogue, saved messages, prompt placeholders and transcript exports keep the existing behavior.
+
+**Checks** · Build, type checks, 653 tests and diff check passed. Chromium, Firefox and WebKit passed Canvas, Project Plan and Bloom B. The independent Firefox Canvas rerun passed after one intermittent popup input failure. The Dialogue test now varies room numbers so the repetition detector does not stop its long mock stream. At equal width and font size the example went from 393 px to 337 px in Firefox and Chromium. Dialogue remained at 225 px. The LAN host served the current bundle. Physical phone and laptop confirmation remains open.
+
+## 28 December · Host artwork colors
+
+**Owner request · Implemented** · Automatic accent and brightness follow the still wallpaper or portrait for any card. The host warms the palette cache on imports, portrait edits and wallpaper uploads. Existing art is read on demand. The normal art and background routes accept `&palette=1` and apply their existing scope checks. A local worker uses the PNG thumbnail reader or optional FFmpeg, and the bounded in-memory cache shares results by file content. Browser sampling remains available on older hosts or a decode failure. No new settings, database upgrade, or edits to stored conversations. Live HTML keeps its authored accent when available. An explicit manual accent takes precedence.
+
+**Checks** · Build, type checks, 652 tests and diff check passed. Chromium, Firefox and WebKit passed Desktop Appearance, Atmosphere, Project Plan, Character, Bubbles and Default. WebKit initially read an empty disabled composer before draft loading finished. The test now waits for the enabled input. An unrelated Firefox Ovis click timed out under parallel load and passed on a separate run. Protected Firefox and ordinary engines matched on both stills. Verified PNG, JPEG and WebP locally and repeated palette reads for all seven live images. Physical phone and laptop confirmation remains open.
+
+**Earlier spacing observation** · Dialogue collapses plain-text paragraph breaks. Chat originally kept both pairs surrounding hidden HTML. The Canvas spacing change above addresses that gap.
+
+## 28 December · Wallpaper and automatic accent
+
+**Owner report · Implemented** · Dark Reader replaced the image variable with the fallback gradient. The desktop shell now uses its documented `darkreader-lock` tag. Firefox with fingerprinting resistance returned a repeating eight-pixel pattern and produced different hues on reload. Glass now ignores that pattern, keeps near-gray manual accents neutral and falls back to the original room accent or Bloom default. The screenshot action rejects the same pattern before uploading. No room settings or artwork migrations.
+
+**Checks** · Build, type checks, 650 tests, diff check and the Plan, Desktop Appearance and Atmosphere scenarios passed in Chromium, Firefox and WebKit. With Dark Reader 4.9.135 injected into an isolated workspace, switching Terminal → Glass, reload and a phone viewport retained the stills. Protected Firefox used the original accent. Synthetic capture in protected Firefox stopped the track and skipped upload. Ordinary Firefox and Chromium uploaded to the mock endpoint. The LAN host served the updated shell and bundles. Check the real phone and laptop with their installed extensions and native screen pickers.
 
 ## 28 December · Pi history and automatic loop stops
 
@@ -23,6 +97,12 @@
 **Loops** · `server/loop-guard.mjs` checks the answer and reasoning independently every 128 characters. A matching suffix must cover at least 2,048 characters and six identical cycles, with a maximum period of 2,048 characters. A single repeated character needs 8,192 characters. A tool cycle of up to four actions must recur three times with identical results, with a minimum of ten actions for successful runs. The next matching action is blocked before execution. These heuristics can interrupt deliberately repeated material and miss changing patterns. No automatic retry. Check completed effects before retrying. Character chat preserves the partial reply or returns to the user message. Standalone Pi reports an error in the run log.
 
 **Checks** · In a disposable 40,960-token chat on local Qwen 4 through llama-swap, one permitted file read returned a random code. The visible reply omitted it. After reopening the database, the model recovered the code without a second read with both thinking off and Extra high. The harness buffered the local response to validate allowed calls. Streaming and cancellation were tested separately. An offline replay caught the reported output at 13,184 of 101,730 characters. The build, type checks, Node suite and Chromium, Firefox and WebKit checks for RECOVERY, REGEN, PROMPT, PLAN, PI, BRANCHES, COMPARE and STREAM_PERF passed. Check Stop, a locked phone, toolbar movement, keyboard and handoff to a physical laptop with the owner.
+
+## 28 December · Firefox toolbar and Thinking in all chat layouts
+
+**Owner report · Implemented** · A short page ancestor could clip the composer and taskbar when Firefox changed toolbar height. Anchor the phone workspace to the visible viewport and follow changes in height and top offset. In Chat, Studio and Dialogue, expand Thinking on the individual reply when the model returned text. This also works for a regeneration that is still streaming outside the selected branch. Dialogue keeps the composer in reach and shows which edges have more to read.
+
+**Verification** · The build, client and server type checks, 632 Node tests and Chromium with CHECK_PLAN passed. Chromium, Firefox and WebKit passed BLOOM_B, BRANCHES, COMPARE, COMPOSER, REGEN, SAFE_AREA, STAGE, VALUES, PLAN and STREAM_PERF. WebKit added a final newline to rendered block text, so the Studio check verifies visibility and exact source text separately. COMPARE passed on rerun in all three engines. A simulated 64 px height mismatch reproduced the missing taskbar. The test checks hit targets, draft and reading position while the visible top edge moves. Dialogue tests cover a 360 × 360 viewport with two long texts. Check toolbar movement and keyboard panning on a physical Android phone and handoff to the laptop. The local Project Plan document **Bloom - Firefox and Thinking.html** contains sample screenshots.
 
 **Generation troubleshooting** · For a repeating reply, compare the provider stream with the saved answer and check how many requests and tool calls ran. A single response can contain repeating prose. Chat → Samplers → Token limits → Reply limit sets a per-request cap. Auto can leave the limit to the server. The agent history update above adds automatic interruption for exact loops. Sampling defaults stay unchanged.
 

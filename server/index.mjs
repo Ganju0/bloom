@@ -1,4 +1,5 @@
-import { wallpaperSource } from './starters.mjs';
+import { artworkPalettes } from './artwork-palettes.mjs';
+import { sakuraArtwork, wallpaperSource } from './starters.mjs';
 import { canvasIssueBridge } from './canvas-issues.mjs';
 import { viewerBridge } from './vault-chat.mjs';
 import { safeMediaHeaders, sendMedia } from './media-response.mjs';
@@ -8,6 +9,8 @@ import { planDocuments } from './plan-documents.mjs';
 import { fontLibrary } from './fonts.mjs';
 import { encodeCardPng } from './cards.mjs';
 import { lanServer } from './lan.mjs';
+import { ownerAccess } from './owner-access.mjs';
+import { nameStarterPersonas } from './personas.mjs';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir, freemem, totalmem, cpus, loadavg, uptime } from 'node:os';
 import { join, extname } from 'node:path';
@@ -53,6 +56,7 @@ export function systemInfo() {
 
 export function app({
   directory = process.env.BLOOM_B_DATA || join(homedir(), '.bloom-b'),
+  requireOwner = false,
   starters = undefined,
   fetcher = undefined,
   reports = undefined,
@@ -66,14 +70,17 @@ export function app({
   let probe;
   const systemSnapshot = () => probe ??= Promise.resolve().then(readSystem).finally(() => { probe = undefined; });
   const events = eventStream();
+  const palette = artworkPalettes();
   const bundle = publicBundles();
   const core = createCore(join(directory, 'bloom.db'), {
     starters,
     fetcher,
     changed: events.changed,
+    onArtwork: bytes => { void palette(bytes); },
     sendAppCommand: events.sendAppCommand,
     directory,
   });
+  const access = ownerAccess(join(directory, 'bloom.db'), requireOwner, Date.now, nameStarterPersonas);
   const devices = diagnostics ? deviceDiagnostics(typeof diagnostics === 'string' ? diagnostics : undefined) : null;
   const documents = planDocuments(directory, events.changed, reports);
   const fonts = fontLibrary(directory, events.changed);
@@ -93,8 +100,24 @@ export function app({
     try {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Referrer-Policy', 'no-referrer');
       const url = new URL(req.url, 'http://local');
-      const path = url.pathname;
+      const gate = access ? await access.check(req,res,url,json) : null;
+      if (access && !gate) return;
+      const path = gate?.path || url.pathname;
+      if (req.method === 'GET' || req.method === 'HEAD') {
+        const art = sakuraArtwork(path);
+        if (art) {
+          const scene = path === '/sakura.html';
+          res.writeHead(200, {
+            'Content-Type': scene ? 'text/html; charset=utf-8' : 'image/jpeg',
+            'Cache-Control': 'public, max-age=3600',
+            'Content-Security-Policy': "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
+          });
+          return res.end(req.method === 'HEAD' ? undefined : art);
+        }
+      }
+      const frameDirectory = prefix => gate?.assetPrefix?.(prefix) ?? prefix;
       const injectHead = (source, headSnippet) => {
         const html = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
         if (/<head\b[^>]*>/i.test(html)) {
@@ -166,16 +189,24 @@ else ready();
         const host = String(req.headers?.host || '');
         const validHost = /^[a-zA-Z0-9.\[\]:-]+$/.test(host);
         const scheme = req.socket?.encrypted ? 'https://' : 'http://';
-        const prefix = '/api/media/room/' + encodeURIComponent(room) + '/';
-        const html = (typeof source === 'string' ? source : Buffer.from(source).toString('utf8')).replace(/\/api\/media\?id=([a-zA-Z0-9_-]+)/g,
+        const mediaPrefix = '/api/media/room/' + encodeURIComponent(room) + '/';
+        let html = typeof source === 'string' ? source : Buffer.from(source).toString('utf8');
+        const prefix = /^[\w-]+$/.test(room) && (html.includes(mediaPrefix) || html.includes('/api/media?id='))
+          ? frameDirectory(mediaPrefix) : mediaPrefix;
+        html = html.replaceAll(mediaPrefix,prefix).replace(/\/api\/media\?id=([a-zA-Z0-9_-]+)/g,
           (_, asset) => prefix + asset);
         const origin = validHost && /^[\w-]+$/.test(room) && html.includes(prefix)
           ? scheme + host + prefix + ' ' : '';
-        const bundlePrefix = customBundlePrefix
+        let bundlePrefix = customBundlePrefix
           ? customBundlePrefix
           : vaultAppId && /^[\w-]+$/.test(vaultAppId)
             ? '/vault-app-asset/' + encodeURIComponent(vaultAppId) + '/'
             : '';
+        if (bundlePrefix && html.includes(bundlePrefix)) {
+          const scoped = frameDirectory(bundlePrefix);
+          html = html.replaceAll(bundlePrefix,scoped);
+          bundlePrefix = scoped;
+        }
         const bundleOrigin = validHost && bundlePrefix && html.includes(bundlePrefix)
           ? scheme + host + bundlePrefix : '';
         const sources = origin + (bundleOrigin ? bundleOrigin + ' ' : '') + 'data: blob:';
@@ -306,14 +337,14 @@ else ready();
           res.writeHead(200, {
             ...safeMediaHeaders(asset.mime),
             'Content-Length': String(bytes.length),
-            'Cache-Control': 'private,max-age=86400',
+            'Cache-Control': access ? 'no-store' : 'private,max-age=86400',
             'X-Bloom-Thumb': isThumb ? '1' : '0',
           });
           return req.method === 'HEAD' ? res.end() : res.end(bytes);
         }
         const media = await core.openMedia(url.searchParams.get('id'));
         if (!media) return json({ error: 'Media unavailable.' }, 404);
-        return await sendMedia(req, res, media);
+        return await sendMedia(req, res, media, {cache:!access});
       }
       if (req.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       const id = url.searchParams.get('id');
@@ -346,7 +377,7 @@ else ready();
         if (!font) return json({ error: 'Font unavailable.' }, 404);
         res.writeHead(200, {
           'Content-Type': font.mime,
-          'Cache-Control': 'private,max-age=86400',
+          'Cache-Control': access ? 'no-store' : 'private,max-age=86400',
         });
         return res.end(font.bytes);
       }
@@ -405,7 +436,9 @@ else ready();
         if (!web) return renderCanvas(app.room,app.html,sdk,app.id);
         const host = String(req.headers.host || '');
         if (!/^[a-zA-Z0-9.\[\]:-]+$/.test(host)) return json({error:'Invalid host.'},400);
-        const assets = (req.socket?.encrypted ? 'https://' : 'http://') + host + '/web-app/' + web[1] + '/' + web[2] + '/';
+        const base = '/web-app/' + web[1] + '/' + web[2] + '/';
+        const directory = frameDirectory(base);
+        const assets = (req.socket?.encrypted ? 'https://' : 'http://') + host + directory;
         let source;
         try { source = await core.builds.entry(app.build.digest); }
         catch { return json({error:'Build missing. Update from folder or restore a version.'},404); }
@@ -419,11 +452,11 @@ else ready();
             `script-src 'unsafe-inline' 'wasm-unsafe-eval' ${assets}`,
             `style-src 'unsafe-inline' ${assets}`, `connect-src ${assets} blob: data:`,
             ...['img','media','font'].map(kind=>`${kind}-src ${assets} data: blob:`),
-            "worker-src 'none'", "form-action 'none'", "base-uri 'none'", "frame-ancestors 'self'",
+            "worker-src 'none'", "form-action 'none'", access ? 'base-uri ' + assets : "base-uri 'none'", "frame-ancestors 'self'",
           ].join('; '),
         });
         // Initialize the private interaction port before any application script.
-        return res.end(sdk + source);
+        return res.end((access ? '<base href="' + directory + '">' : '') + sdk + source);
       }
       if (path === '/vault-app-asset' || path.startsWith('/vault-app-asset/')) {
         let assetAppId = id;
@@ -567,6 +600,7 @@ else ready();
             ? core.background(id, url.searchParams.get('view'), scope, chatId)
             : path === '/api/portrait' ? core.portrait(id) : core.picture(id);
         if (!image) return json({ error: 'Image unavailable.' }, 404);
+        if (path === '/api/background' && url.searchParams.get('palette') === '1') return json(await palette(image.bytes));
         res.writeHead(200, { 'Content-Type': image.mime });
         return res.end(image.bytes);
       }
@@ -576,16 +610,17 @@ else ready();
         res.writeHead(200, {
           'Content-Type': art[0] === 0xff ? 'image/jpeg' : art[0] === 0x52 ? 'image/webp' : 'image/png',
           'X-Content-Type-Options': 'nosniff',
-          'Cache-Control': 'private,max-age=86400',
+          'Cache-Control': access ? 'no-store' : 'private,max-age=86400',
         });
         return res.end(art);
       }
       if (path === '/api/art') {
         const art = core.art(id, url.searchParams.get('view'));
         if (!art) return json({ error: 'No artwork.' }, 404);
+        if (url.searchParams.get('palette') === '1') return json(await palette(art));
         res.writeHead(200, {
           'Content-Type': art[0] === 0xff ? 'image/jpeg' : art[0] === 0x52 ? 'image/webp' : 'image/png',
-          'Cache-Control': 'private,max-age=86400',
+          'Cache-Control': access ? 'no-store' : 'private,max-age=86400',
         });
         return res.end(art);
       }
@@ -598,7 +633,7 @@ else ready();
         res.writeHead(200, {
           ...safeMediaHeaders(image.mime),
           'Content-Length': String(image.bytes.length),
-          'Cache-Control': 'private,max-age=86400',
+          'Cache-Control': access ? 'no-store' : 'private,max-age=86400',
         });
         return res.end(image.bytes);
       }
@@ -629,6 +664,9 @@ else ready();
       };
       if (name === 'bloom.js' || name === 'bloom.css') return await bundle(name,req,res,headers);
       let bytes = readFileSync(new URL('../public/' + name, import.meta.url));
+      if (gate?.screen && name === 'index.html') {
+        bytes = Buffer.from(injectHead(bytes,'<meta name="bloom-access" content="'+gate.screen+'">'));
+      }
       if (ovisBridge && name === 'index.html') {
         bytes = Buffer.from(injectHead(bytes,'<meta name="bloom-legacy-ovis" content="enabled">'));
       }
@@ -647,7 +685,9 @@ else ready();
   return {
     handle,
     core,
+    access,
     close: async () => {
+      access?.close();
       agents?.close();
       llamaSwap.close();
       events.close();
@@ -658,13 +698,14 @@ else ready();
 
 export async function start({
   makeLan = lanServer,
+  requireOwner = process.env.NODE_ENV !== 'development',
   directory = process.env.BLOOM_B_DATA || join(homedir(), '.bloom-b'),
 } = {}) {
   const port = Number(process.env.PORT || 3004);
   mkdirSync(directory, { recursive: true, mode: 0o700 });
   const historyFile=new URL('../data/agent-history',import.meta.url);
   const history=process.env.BLOOM_AGENT_HISTORY??(existsSync(historyFile)?readFileSync(historyFile,'utf8').trim():'project');
-  const service = app({ directory, diagnostics: process.env.BLOOM_DIAGNOSTICS === '1',agentOptions:{history} });
+  const service = app({ directory, requireOwner, diagnostics: process.env.BLOOM_DIAGNOSTICS === '1',agentOptions:{history} });
   let server;
   let bootRefreshTimer;
   let catalogTimer;
@@ -696,7 +737,9 @@ export async function start({
     catalogTimer.unref();
     const address = server.address();
     if (!address || typeof address === 'string') throw Error('Missing LAN listener address.');
-    lan.describe(address.port);
+    lan.describe(address.port, !!service.access);
+    if (service.access && !service.access.hasOwner())
+      console.log('Set up Bloom now on a trusted network. The first person to create an account becomes the owner.');
     if (history==='all' && process.env.BLOOM_AGENTS!=='0') console.log('Agents • Saved history across folders is visible to connected devices.');
     if (process.env.BLOOM_DIAGNOSTICS === '1') console.log('Device reports enabled. Open Recents or Apps → System tools → Diagnostics.');
     for (const name of ['SIGTERM', 'SIGINT']) process.once(name, shutdown);

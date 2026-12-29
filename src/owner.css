@@ -1,0 +1,131 @@
+/* Sign-in precedes room selection. Use a self-contained palette and no private artwork. */
+.ownerScreen {
+  --accent: #ffb6d7;
+  --ink-on-accent: #320b22;
+  --muted: #e7c8da;
+  color: #fff3f9;
+  color-scheme: dark;
+  background: radial-gradient(ellipse at 72% 16%, #511333, transparent 45%), #100615;
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  height: 100dvh;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  padding: max(24px, env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));
+  font: 16px/1.45 system-ui, sans-serif;
+}
+.ownerWallpaper {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  z-index: -1;
+  opacity: .92;
+  pointer-events: none;
+}
+.ownerPanel {
+  width: min(100%, 404px);
+  padding: clamp(20px, 6vw, 32px);
+  margin: auto;
+  background:
+    radial-gradient(ellipse at 8% 0, #ff77b217, transparent 56%),
+    linear-gradient(145deg,#35142dc9,#17091de0);
+  border: 1px solid #ffbad64d;
+  border-radius: 24px;
+  box-shadow: 0 18px 70px #06020ca6, 0 0 42px #ff489814, inset 0 1px #fff1fa17;
+  backdrop-filter: blur(20px) saturate(1.2);
+}
+.ownerPanel .ownerBrand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  font-size: 24px;
+  font-weight: 540;
+  letter-spacing: -.025em;
+  text-shadow: 0 0 16px #ff97c955;
+}
+.ownerBrand img {
+  border-radius: 50%;
+  mix-blend-mode: screen;
+  mask-image: radial-gradient(circle closest-side, #000 81%, transparent);
+}
+.ownerPanel h1 {
+  margin: 24px 0 0;
+  font-size: clamp(22px, 6.4vw, 26px);
+  line-height: 1.2;
+  letter-spacing: -.03em;
+  font-weight: 600;
+}
+.ownerPanel p { color: var(--muted); margin: 8px 0 0; font-size: 15px; }
+.ownerPanel form { display: grid; gap: 16px; margin-top: 24px; }
+.ownerPanel label, .ownerPanel .ownerLabel { display: grid; gap: 8px; font-size: 14px; font-weight: 540; }
+.ownerPanel input {
+  width: 100%;
+  height: 48px;
+  border-radius: 12px;
+  background: #100617a6;
+  font-size: 16px;
+  font-weight: 400;
+  border: 1px solid #ad7997;
+  padding: 0 12px;
+  color: inherit;
+  caret-color: var(--accent);
+}
+.ownerPassword { position: relative; }
+.ownerPassword input { padding-right: 76px; }
+.ownerPanel .ownerPassword button {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 68px;
+  background: transparent;
+  color: var(--accent);
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.ownerPanel small { font-size: 14px; font-weight: 400; color: var(--muted); }
+.ownerPanel .ownerSubmit {
+  background: linear-gradient(175deg, #ffd3e7, #ffa6cf);
+  box-shadow: 0 3px 20px #ff549c2b, inset 0 1px #fff5;
+  border: 0;
+  border-radius: 12px;
+  min-height: 48px;
+  padding-inline: 16px;
+  font-size: 16px;
+  font-weight: 620;
+  color: var(--ink-on-accent);
+  width: 100%;
+  margin-top: 8px;
+  justify-content: center;
+}
+.ownerPanel button:hover { filter: brightness(1.08); }
+.ownerPanel button:disabled { cursor: progress; }
+.ownerPanel [role=alert] { color: #ffcfdf; font-size: 15px; }
+.ownerPanel input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 16px #ff79b82b; }
+
+@media (max-height: 740px) {
+  .ownerPanel { padding-block: 20px; }
+  .ownerPanel .ownerBrand img { width: 44px; height: 44px; }
+  .ownerPanel h1, .ownerPanel form { margin-top: 16px; }
+  .ownerPanel form { gap: 12px; }
+}
+
+.ownerSecurity { overflow-wrap: anywhere; }
+.ownerSecurity .securityRow { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.ownerSecurity .securityRow > div { min-width:0; }
+.ownerSecurity .securityRow button { flex-shrink:0; }
+.ownerSecurity .securityRow small, .securityRecord small { display:block; color:var(--muted); }
+.ownerSecurity .securityRecord { padding: 8px 0; border-top:1px solid var(--line); }
+main.bloomB .interior .ownerSecurity label.securityToggle { display:flex; flex-direction:row; align-items:center; min-height:44px; gap:8px; }
+main.bloomB .interior .ownerSecurity .securityToggle input { width:20px; height:20px; accent-color:var(--accent); }
+.ownerSecurity [role=alert] { color:var(--accent); }
+
+main.bloomB.phone .interior .ownerSecurity button,
+main.bloomB.phone .interior .ownerSecurity input[type=password] { min-height: 44px; }
+main.bloomB .interior .ownerSecurity small { font-size: var(--app-detail); }
+main.bloomB .interior .ownerSecurity .securityRow h3 { margin: 0; }

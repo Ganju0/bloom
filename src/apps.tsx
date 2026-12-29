@@ -6,6 +6,7 @@ import { Personas } from './personas';
 import type { Preview } from './sampler-controls';
 import { CardEditor } from './editor';
 import { builtInFonts, type CustomFont } from './fonts';
+import { textSizeMin, textSizeMax, type useChatTextSize } from './chat-theme';
 import { ScopeBar, type ScopeInfo } from './theme';
 import { ChatHistory, ModelHistory, BranchTree } from './history';
 import { ModelDetail } from './model-detail';
@@ -62,6 +63,7 @@ export function Characters({
   rooms,
   chat,
   personas,
+  basePersona,
   active,
   enter,
   act,
@@ -70,6 +72,7 @@ export function Characters({
   rooms: Room[];
   chat: Chat;
   personas: Persona[];
+  basePersona?: string;
   active: string;
   enter: (id: string) => void;
   act: Action;
@@ -313,7 +316,7 @@ export function Characters({
           ))}
         </div>
       </div>
-      <Personas items={personas} chat={chat} act={act} />
+      <Personas items={personas} chat={chat} act={act} baseName={basePersona} />
     </Pages>
   );
 }
@@ -331,6 +334,7 @@ const providerOptions = (
 
 function connectionInfo(connection: Connection) {
   const { models, router, engines, provider } = connection;
+  if (!models.length) return 'No models yet';
   const count = models.length + (models.length === 1 ? ' model' : ' models');
   if (provider !== 'auto') return count;
   if (router === 'llama-swap') {
@@ -382,6 +386,7 @@ export function Models({
   const [adding, add] = useState(!connections.length && !stats.length),
     [editing, setEditing] = useState<Connection | null>(null),
     [clearKey, setClearKey] = useState(false),
+    [notice, setNotice] = useState<{id: string; text: string} | null>(null),
     [busy, setBusy] = useState(false),
     [newProvider, setNewProvider] = useState('auto'),
     [inspecting, setInspecting] = useState('');
@@ -427,7 +432,7 @@ export function Models({
     );
   }
   if (adding || editing) {
-    const activeProvider = editing ? newProvider : newProvider;
+    const activeProvider = newProvider;
     return (
       <form
         key={editing ? 'edit-' + editing.id : 'add'}
@@ -446,7 +451,9 @@ export function Models({
               })
             : await act('connect', values);
           setBusy(false);
-          if (r) {
+          if (r?.connection) {
+            const warning = r.modelWarning || (!r.modelCount && 'No models available yet. Refresh models after startup.');
+            setNotice(warning ? { id: r.connection, text: warning } : null);
             if (!editing && !model && !connections.length && r.modelCount === 1)
               pick(r.connection + ':' + r.model);
             setNewProvider('auto');
@@ -523,14 +530,15 @@ export function Models({
         <div className="row apiFormFoot">
           <i />
           <button disabled={busy} className="primary">
-            {busy ? 'Looking for models…' : editing ? 'Save connection' : 'Connect'}
+            {busy ? 'Saving…' : 'Save connection'}
           </button>
         </div>
       </form>
     );
   }
+  const saved = notice && connections.find(c => c.id === notice.id);
   return (
-    <Pages labels={['Models', 'APIs', 'Stats']}>
+    <Pages labels={['Models', 'APIs', 'Stats']} initial={saved ? 1 : 0}>
       {connections.some((c) => c.models.length) ? (
         <div className="stack modelCatalogue">
           <ModelList
@@ -553,7 +561,7 @@ export function Models({
         </div>
       ) : connections.length ? (
         <div className="stack modelEmpty">
-          <p>No models returned by your connected APIs.</p>
+          <p>No models available yet.</p>
           <small className="modelQuiet">
             Refresh a connection on the APIs tab or add another server.
           </small>
@@ -584,6 +592,9 @@ export function Models({
         {!connections.length && (
           <p className="modelQuiet">Add an OpenAI-compatible, llama.cpp, TabbyAPI, Ollama, or OpenRouter endpoint.</p>
         )}
+        {notice && saved && (
+          <small className="connectionMeta" role="status">Saved {saved.name}. {notice.text}</small>
+        )}
         {connections.map((c) => (
           <div key={c.id} className="connection">
             <div className="row connectionHead">
@@ -605,7 +616,8 @@ export function Models({
                 disabled={busy}
                 run={async () => {
                   setBusy(true);
-                  await act('refresh', { id: c.id });
+                  const result = await act('refresh', { id: c.id });
+                  if (result && notice?.id === c.id) setNotice(null);
                   setBusy(false);
                 }}
               />
@@ -632,7 +644,9 @@ export function Models({
                 disabled={busy}
                 onChange={async (e) => {
                   setBusy(true);
-                  await act('provider', { id: c.id, provider: e.target.value });
+                  const result = await act('provider', { id: c.id, provider: e.target.value });
+                  if (result?.modelWarning) setNotice({id: c.id, text: result.modelWarning});
+                  else if (result && notice?.id === c.id) setNotice(null);
                   setBusy(false);
                 }}
               >
@@ -841,6 +855,7 @@ export function Appearance({
   glass,
   nativeChat,
   look,
+  textSize,
   accent,
   mobile,
   frameView,
@@ -855,6 +870,7 @@ export function Appearance({
   glass: boolean;
   nativeChat: boolean;
   look: Look;
+  textSize: ReturnType<typeof useChatTextSize>;
   accent: string;
   mobile: boolean;
   frameView: 'desktop' | 'mobile';
@@ -880,7 +896,6 @@ export function Appearance({
     blur: 'Background blur',
     bubble: 'Bubble opacity',
     frost: 'Bubble blur',
-    size: 'Text size',
     x: 'Wallpaper X',
     y: 'Wallpaper Y',
     zoom: 'Zoom',
@@ -900,9 +915,8 @@ export function Appearance({
     Object.entries(fields)
       .filter(([key]) => keys.includes(key))
       .map(([key, title]) => {
-        const min = key === 'size' ? 11 : key === 'zoom' ? 100 : 0;
-        const max =
-          key === 'size' ? 22 : key === 'zoom' ? 250 : ['blur', 'frost'].includes(key) ? 32 : 100;
+        const min = key === 'zoom' ? 100 : 0;
+        const max = key === 'zoom' ? 250 : ['blur', 'frost'].includes(key) ? 32 : 100;
         const isFrame = key === 'x' || key === 'y' || key === 'zoom';
         const value =
           key === 'x'
@@ -1058,7 +1072,20 @@ export function Appearance({
           </label>
         </div>
         {fontError && <small role="alert">{fontError}</small>}
-        {sliders(['size', 'x', 'y', 'zoom'])}
+        <div className="uiScaleRow">
+          <label className="range simple">
+            Text size
+            <input type="range" aria-label="Text size" aria-describedby="chat-size-scope"
+              min={textSizeMin} max={textSizeMax} value={textSize.value}
+              style={trackFill(textSize.value, textSizeMin, textSizeMax)}
+              onChange={e => textSize.set(+e.target.value)} />
+            <small>{textSize.value}</small>
+          </label>
+          <Btn label="Reset text size to theme" icon="RotateCcw" size={13}
+            disabled={!textSize.overridden} run={() => textSize.set(null)} />
+        </div>
+        <small id="chat-size-scope">Applies to all chats in this browser.</small>
+        {sliders(['x', 'y', 'zoom'])}
         <button className="quiet" onClick={() => updateFrame({ x: 50, y: 50, zoom: 100 })}>
           Center wallpaper
         </button>

@@ -42,4 +42,37 @@ export async function checkConnectionEditing(page, core, shot) {
   assert.equal(conns.length, 1);
   assert.equal(conns[0].name, 'Renamed Local');
   assert.equal(conns[0].hasKey, true);
+
+  // A second API at the same host but a stopped port can be added and edited.
+  const button = name => page.getByRole('button', { name, exact: true }).first();
+  await button('Add API').click();
+  await nameInput.fill('Stopped server');
+  await page.getByLabel('API base URL').fill('https://test.invalid:9100');
+  await button('Save connection').click();
+  const status = page.locator('.apiForm [role=status]');
+  await status.getByText(/Saved Stopped server/).waitFor();
+  const offline = core.state().connections.find(c => c.name === 'Stopped server');
+  assert.equal(offline.url, 'https://test.invalid:9100/v1');
+  assert.deepEqual(offline.models, []);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+  await shot('connection-offline-320');
+  const row = page.locator('.connection').filter({hasText: 'Renamed Local'});
+  await row.getByRole('button', {name:'Edit connection'}).click();
+  await page.getByLabel('API base URL').fill('https://test.invalid:9100/v1');
+  await button('Save connection').click();
+  await status.getByText(/Saved Renamed Local/).waitFor();
+  const updated = core.state().connections.find(c => c.id === conns[0].id);
+  assert.equal(updated.hasKey, true);
+  assert.deepEqual(updated.models, []);
+  await page.reload();
+  await page.locator('nav.mobile').waitFor();
+  await openMobileApp(page, 'System tools', 'Models');
+  await button('APIs').click();
+  await row.getByText(/9100.*No models yet/).waitFor();
+  await page.setViewportSize({width:1280,height:800});
+  await row.getByRole('button', {name:'Edit connection'}).click();
+  await page.getByLabel('API base URL').fill('https://test.invalid:9200/v1');
+  await button('Save connection').click();
+  await page.locator('.window .page[aria-label="Models"]').getByText('Qwen-27B').first().waitFor();
+  assert.deepEqual(core.state().connections.find(c=>c.id===updated.id).models, ['Qwen-27B']);
 }

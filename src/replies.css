@@ -154,12 +154,16 @@ main.bloomB .replySheet .interior > :is(.findList,.branchBrowser) {
   overflow: hidden;
 }
 .bloomB .replyHeading > :last-child { color: var(--b-muted); flex: none; font-size: var(--b-small); }
+.bloomB .replySheet {
+  --chat-font: var(--b-reading-font, Lora, Georgia, serif);
+  --chat-text-size: var(--compact-text, max(16px, var(--size)));
+}
 .bloomB .replySheet .prose {
   color: var(--b-text);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  font-family: var(--b-reading-font, Lora, Georgia, serif);
-  font-size: clamp(16px, var(--size), 42px);
+  font-family: var(--chat-font);
+  font-size: var(--chat-text-size);
   line-height: 1.5;
   max-width: 100%;
 }
@@ -365,7 +369,8 @@ main.bloomB .studioAnswer .studioTitle .studioInfo {
 }
 .bloomB .studioAnswer .prose {
   color: var(--b-text);
-  font-size: clamp(14px,var(--size),42px);
+  font-family: var(--chat-font);
+  font-size: var(--chat-text-size);
   line-height: 1.52;
   overflow-wrap: anywhere;
   white-space: pre-wrap;

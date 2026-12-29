@@ -8,4 +8,16 @@ if ! command -v node >/dev/null || ! node -e 'const [M,m]=process.versions.node.
   echo "Bloom requires Node 22.13 or newer." >&2
   exit 1
 fi
+if [[ ${1:-} == --reset-password ]]; then
+  IFS= read -rs -p 'New Bloom password (8 or more characters): ' first
+  printf '\n'
+  IFS= read -rs -p 'Confirm password: ' second
+  printf '\n'
+  if [[ "$first" != "$second" ]]; then
+    echo 'Passwords did not match.' >&2
+    exit 1
+  fi
+  printf '%s' "$first" | node server/reset-owner.mjs
+  exit
+fi
 exec node server/index.mjs "$@"

@@ -12,7 +12,7 @@ main.bloomB{
   --b-shadow:0 16px 48px color-mix(in srgb,var(--b-deep) 27%,transparent),0 2px 6px #0002,inset 0 1px 0 #ffffff0b;
   --b-radius-sm:8px;--b-radius-md:12px;--b-radius-lg:16px;
   --b-rail:16px;--taskbar-h:54px;--b-gutter:12px;--b-hit:34px;--b-small:calc(12px * var(--ui,1));
-  --b-reading:clamp(15px,calc(var(--size) * 1.17),42px);
+  --b-reading:var(--compact-text,calc(var(--size) * 1.17));
   --b-rule:1px solid var(--b-line);
   --paper:var(--b-solid);--line:var(--b-line);--muted:var(--b-muted);--soft:var(--b-wash);
   color:var(--b-text);font-size:calc(14px * var(--ui,1));letter-spacing:-.006em;
@@ -183,11 +183,14 @@ main.bloomB .chat .stream article .identity{color:var(--b-muted);min-width:34px;
 main.bloomB .chat .stream article .identity :is(img,b){width:32px;height:32px}
 main.bloomB .chat:not([data-layout=studio]) article .identity :is(small,.idMeta){display:none}
 main.bloomB .chat article .replyModel{font-size:var(--b-small);color:var(--b-muted);font-weight:500;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:54%}
-main.bloomB .chat .stream article:not(.user) .body>.prose,.bloomB .compactReplyBody{
-  font:400 var(--b-reading)/1.56 var(--b-reading-font);letter-spacing:0;text-shadow:none;color:var(--b-text);overflow-wrap:anywhere
+/* Resolve typography on the pane so a separately themed composer follows its conversation. */
+.bloomB .chat{--chat-font:var(--b-reading-font);--chat-text-size:var(--b-reading)}
+.bloomB .chat[data-layout=studio]{--chat-font:var(--interface-font);--chat-text-size:var(--size)}
+.bloomB .chat.compact{--chat-text-size:var(--compact-text,calc(var(--b-reading) * 1.09))}
+main.bloomB .chat .stream article .body>.prose,.bloomB .compactReplyBody{
+  font:400 var(--chat-text-size)/1.56 var(--chat-font);letter-spacing:0;text-shadow:none;color:var(--b-text);overflow-wrap:anywhere
 }
-main.bloomB .chat .stream article.user .body>.prose{font:inherit;font-size:clamp(14px,var(--size),42px);line-height:1.52;text-shadow:none}
-main.bloomB .chat[data-layout=studio] .stream article:not(.user) .body>.prose{font:inherit;font-size:clamp(14px,var(--size),42px);line-height:1.52}
+main.bloomB .chat[data-layout=studio] .stream article .body>.prose{line-height:1.52}
 main.bloomB .chat .stream .prose p,.bloomB .compactReplyBody p{margin:0 0 .65em}
 main.bloomB .chat .stream .prose p:last-child,.bloomB .compactReplyBody p:last-child{margin:0}
 .bloomB .chat>.bPreview{display:flex;align-items:center;justify-content:space-between;padding:4px 12px;font-size:var(--b-small);line-height:1.35;gap:8px;color:var(--b-accent);flex:none;background:var(--tint)}
@@ -205,7 +208,13 @@ main.bloomB .chat .composer button:not(.primary,.stop){background:transparent;bo
 main.bloomB .chat .composer button:hover{background:var(--b-wash)}
 main.bloomB .chat .composer button.bSend{min-width:40px;gap:6px;padding:0 10px;outline-color:var(--b-on-accent);background:var(--b-accent);color:var(--b-on-accent)}
 main.bloomB .chat .composer button.bSend:disabled{background:#ffffff1c;color:var(--b-muted);opacity:.85}
-main.bloomB .chat .composer textarea{border:0;min-height:40px;flex:1;padding:9px 6px;line-height:22px;font-size:calc(15px * var(--ui));border-radius:var(--b-radius-sm);background:transparent;color:var(--b-text);backdrop-filter:none;box-shadow:none;outline:0}
+main.bloomB .chat .composer textarea{
+  --composer-row:40px;
+  border:0;height:var(--composer-row);min-height:max(var(--composer-row),calc(1lh + 8px));flex:1;
+  padding:max(4px,calc((var(--composer-row) - 1lh)/2)) 6px;
+  font:400 var(--chat-text-size)/1.35 var(--chat-font);
+  border-radius:var(--b-radius-sm);background:transparent;color:var(--b-text);backdrop-filter:none;box-shadow:none;outline:0
+}
 main.bloomB .chat .composer textarea::placeholder{color:var(--b-muted);font-size:inherit}
 .bloomB .chat>.bInputMeta{
  display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 var(--b-rail) 4px;min-width:0;flex:none;
@@ -233,10 +242,8 @@ main.bloomB .chat.compact{
 main.bloomB .chat.compact>.compactHead{border:none;gap:6px;padding-left:16px}
 main.bloomB .chat.compact>.compactHead .bWho strong{color:var(--b-accent);font-size:calc(19px * var(--ui))}
 main.bloomB .chat .compactReply{padding:6px 20px 8px;max-height:min(27dvh,280px);border:0}
-.bloomB .chat.compact .compactReplyBody{font-size:calc(var(--b-reading) * 1.09)}
 main.bloomB.desktop .chat.compact .composer{margin:8px 16px 12px}
 main.bloomB .chat.compact .bInputMeta{display:none}
-main.bloomB .chat.compact .composer textarea{font-size:16px}
 .bloomB .chat .bStudio{display:flex;align-items:center}
 main.bloomB.phone .chat.peek:not(.moving)>:not(header){display:none!important}
 main.bloomB.phone .chat.peek:not(.moving){height:44px;border:0;border-radius:0;box-shadow:0 -1px var(--b-line)}
@@ -256,7 +263,8 @@ main.bloomB.phone .chat.half,main.bloomB.phone .chat.compact{border-bottom:0;bor
 main.bloomB.phone .chat.compact{max-height:min(100%,max(64%,300px))}
 main.bloomB.phone .chat .compactReply{padding:4px 14px;max-height:min(26dvh,215px)}
 main.bloomB.phone .chat.compact .composer{margin-bottom:10px}
-main.bloomB.phone .chat .composer textarea{font-size:max(16px,calc(15px * var(--ui)));min-height:44px;padding:11px 6px}
+main.bloomB.phone .chat .composer textarea{--composer-row:44px}
+main.bloomB.phone[data-ios-inputs=true] .chat .composer textarea{font-size:max(16px,var(--chat-text-size))}
 main.bloomB.phone .chat .composer button{min-height:44px;min-width:44px}
 main.bloomB.phone .chat .composer{margin:8px var(--b-rail) 0}
 main.bloomB.phone .chat .bInputMeta{padding:0 var(--b-rail)}

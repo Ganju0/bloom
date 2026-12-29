@@ -916,6 +916,7 @@ export type Data = {
   desktopHistoryVersion?: string;
   modelStats?: ModelStats[];
   personas?: Persona[];
+  basePersona?: string;
   comfy?: {
     url: string;
     workflows: ComfyWorkflow[];
@@ -1012,6 +1013,7 @@ export type Result = {
   connection?: string;
   model?: string;
   modelCount?: number;
+  modelWarning?: string;
   id?: string;
   memory?: MemoryProfile;
   entry?: MemoryEntry;
@@ -1056,18 +1058,20 @@ async function requestApi<T>(type: string, input?: object, signal?: AbortSignal)
         },
   );
   const data = await res.json();
+  if (!res.ok && data.ownerRequired) location.reload();
   if (!res.ok) throw Object.assign(Error(data.error), { status:res.status });
   return data;
 }
+export function readPref<T>(key: string, initial: T): T {
+  try {
+    return JSON.parse(localStorage.getItem('bloom-a.' + key) ?? 'null') ?? initial;
+  } catch {
+    return initial;
+  }
+}
 export function usePref<T>(key: string, initial: T) {
   const name = 'bloom-a.' + key;
-  const state = useState<T>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(name) ?? 'null') ?? initial;
-    } catch {
-      return initial;
-    }
-  });
+  const state = useState<T>(() => readPref(key,initial));
   useEffect(() => {
     try {
       localStorage.setItem(name, JSON.stringify(state[0]));

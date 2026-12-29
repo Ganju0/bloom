@@ -86,6 +86,14 @@ export async function checkBloomB(page, core, story, requests, shot) {
   story.write('', thought);
   const reply=pane.locator('.compactReply');
   const disclosure = pane.locator('.thinkingBlock');
+  const font = locator => locator.first().evaluate(el=>{
+    const style = getComputedStyle(el);
+    return [style.fontFamily, style.fontSize];
+  });
+  const matchReply = async (reply, ...others) => {
+    const expected = await font(reply);
+    for (const item of others) assert.deepEqual(await font(item), expected, String(item));
+  };
   await disclosure.locator('summary').waitFor();
   await shot('dialogue-thinking');
   await disclosure.locator('summary').click();
@@ -94,6 +102,7 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await reply.getByText(/lining/).waitFor();
   await disclosure.getByText(/Check the label/).waitFor();
   assert.ok(await disclosure.evaluate(el=>el.open));
+  await matchReply(reply.locator('.compactReplyBody'), input, disclosure.locator('.prose'));
   await disclosure.locator('summary').click();
   await shot('dialogue-writing');
   await mode('Chat');
@@ -113,6 +122,7 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await disclosure.locator('summary').click();
   await disclosure.getByText(/Check the label/).waitFor();
   assert.ok(await disclosure.locator('.prose').evaluate(el=>el.scrollHeight>el.clientHeight));
+  await matchReply(reply.locator('.compactReplyBody'), input, disclosure.locator('.prose'));
   await shot('phone-thought');
   await input.fill('Can we take a different way back?');
   await size(360, 360);
@@ -199,4 +209,110 @@ export async function checkBloomB(page, core, story, requests, shot) {
   assert.equal(requests.length,3);
   await mode('Chat');
   await checkWindowDrag(page,pane,mode,shot);
+
+  // Small text must change the rendered replies as well as the slider number.
+  if (await page.locator('.chat.peek').isVisible()) await click('Chat',page.locator('nav.mobile'));
+  await visible();
+  const px = locator => locator.first().evaluate(el=>getComputedStyle(el).fontSize);
+  const assistant = pane.locator('.stream article:not(.user) .body > .prose');
+  const user = pane.locator('.stream article.user .body > .prose');
+  const reasoning = pane.locator('.thinkingBlock > .prose');
+  await matchReply(assistant, user, input, reasoning);
+  const sharedLook = core.state().desktopAppearances;
+  const sharedWrites = [];
+  page.on('request', r => {
+    if (r.url().endsWith('/api/desktopAppearance')) sharedWrites.push(r.url());
+  });
+  await input.fill('Keep this draft.\nThis is line two.\nOne more line.');
+  await click('Chat menu',pane);
+  await click('Appearance');
+  await click('Framing & text');
+  const slider = page.locator('.pop').getByRole('slider', {name:/Text size/});
+  assert.equal(await slider.getAttribute('min'), '8');
+  await slider.fill('22');
+  await matchReply(assistant, user, input, reasoning);
+  const tallDraft = (await input.boundingBox()).height;
+  for (const value of ['10','9','8']) {
+    await slider.fill(value);
+    assert.equal(await px(assistant), value+'px');
+    await matchReply(assistant, user, input, reasoning);
+  }
+  assert.ok((await input.boundingBox()).height < tallDraft);
+  assert.match(await input.inputValue(), /One more line/);
+  await shot('phone-size-control');
+  await click('Dismiss');
+  await input.fill('');
+  await shot('phone-small-text');
+  await mode('Studio');
+  assert.equal(await px(pair.locator('.prose')), '8px');
+  await matchReply(pair.locator('.studioAnswer > .prose'), input, reasoning);
+  await mode('Dialogue');
+  assert.equal(await px(pane.locator('.compactReplyBody')), '8px');
+  await matchReply(pane.locator('.compactReplyBody'), input);
+  await mode('Chat');
+  await size(1280,800);
+  await page.reload();
+  await assistant.first().waitFor();
+  assert.equal(await px(assistant), '8px');
+  await matchReply(assistant, user, input, reasoning);
+  await shot('desktop-small-text');
+  assert.deepEqual(sharedWrites, []);
+  assert.deepEqual(core.state().desktopAppearances, sharedLook);
+
+  // A second browser profile shares the conversation but has its own reading
+  // size. A second tab of the original profile follows changes and resets.
+  const phone = await page.context().browser().newPage({
+    ignoreHTTPSErrors:true, hasTouch:true, viewport:{width:320,height:660},
+  });
+  const tab = await page.context().newPage();
+  const baseSize = p => p.locator('main').evaluate(el=>getComputedStyle(el).getPropertyValue('--size').trim());
+  const waitSize = (p, size) => p.waitForFunction(value=>
+    document.querySelector('main')?.style.getPropertyValue('--size') === value, size, {timeout:5000});
+  try {
+    await core.action('desktopAppearance', {scope:'room', room, look:{size:12, font:'JetBrains Mono'}});
+    const theme = core.state().desktopAppearances;
+    await phone.context().addCookies(await page.context().cookies());
+    await phone.addInitScript(({room,chat})=>{
+      localStorage.setItem('bloom-a.active',JSON.stringify({[room]:chat}));
+      localStorage.setItem('bloom-a.ui', JSON.stringify({iosInputs:true}));
+    },{room,chat});
+    phone.setDefaultTimeout(5000);
+    await Promise.all([phone.goto(page.url()),tab.goto(page.url())]);
+    await waitSize(tab,'8px');
+    await waitSize(phone,'12px');
+    await phone.locator('.stream article.user').getByText('Look for the brass key.').waitFor();
+    const phoneInput = phone.locator('.composer textarea');
+    const phoneReply = phone.locator('.stream article:not(.user) .body > .prose');
+    assert.equal(await px(phoneInput),'16px');
+    assert.equal(await px(phoneReply),'12px');
+    assert.match((await font(phoneInput))[0], /JetBrains Mono/);
+    for (const name of ['Chat menu','Appearance','Framing & text']) {
+      await phone.getByRole('button',{name,exact:true}).first().tap();
+    }
+    const phoneSlider = phone.getByRole('slider', {name:'Text size'});
+    await phoneSlider.fill('17');
+    await matchReply(phoneReply,phoneInput,phone.locator('.thinkingBlock > .prose'));
+    assert.equal(await baseSize(phone),'17px');
+    assert.equal(await baseSize(page),'8px');
+    assert.ok(await phone.locator('.pop .page[aria-label="Framing & text"]').evaluate(el=>el.scrollWidth <= el.clientWidth+1));
+    if (process.env.SHOTS) await phone.screenshot({path:process.env.SHOTS+'/phone-size-320.png'});
+    await phone.reload();
+    await waitSize(phone,'17px');
+    await click('Chat menu',pane);
+    await click('Appearance');
+    await click('Framing & text');
+    await slider.fill('10');
+    await waitSize(tab,'10px');
+    await click('Reset text size to theme');
+    await waitSize(tab,'12px');
+    assert.equal(await px(assistant),'12px');
+    await matchReply(assistant, user, input, reasoning);
+    assert.match((await font(input))[0], /JetBrains Mono/);
+    assert.equal(await baseSize(phone),'17px');
+    assert.deepEqual(core.state().desktopAppearances,theme);
+    assert.deepEqual(sharedWrites, []);
+  } finally {
+    await phone.close();
+    await tab.close();
+  }
 }

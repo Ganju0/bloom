@@ -156,6 +156,23 @@ export function replaceCanvasHtml(content, replacement = '[Interactive HTML canv
   return result + content.slice(offset);
 }
 
+// Chat hides the first Canvas. Keep one paragraph break at that seam only.
+// Leave indented text after the final newline intact, including Markdown lists.
+export function canvasProse(content) {
+  for (const { start, end } of blocks(content)) {
+    const before = content.slice(0, start);
+    const after = content.slice(end);
+    const lines = after.match(/^(?:[ \t]*\r?\n)+/);
+    const left = before.trimEnd();
+    if (lines && before.slice(left.length).includes('\n')) {
+      const newline = lines[0].endsWith('\r\n') ? '\r\n' : '\n';
+      return left + newline + newline + after.slice(lines[0].length);
+    }
+    return before + after;
+  }
+  return content;
+}
+
 // Only a leading instruction is actionable. Never scan script, example or
 // body text for a command to publish the containing document.
 export function canvasIntent(html) {

@@ -4,7 +4,7 @@ import { build } from 'esbuild';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
-test('Palette sampling is repeatable across 120 synthetic color gradients and neutral art', async () => {
+async function loadGlass() {
   const { outputFiles } = await build({
     entryPoints: ['src/glass.ts'],
     bundle: true,
@@ -15,7 +15,27 @@ test('Palette sampling is repeatable across 120 synthetic color gradients and ne
   });
   const mod = { exports: {} };
   new Function('module', 'require', outputFiles[0].text)(mod, createRequire(import.meta.url));
-  const { analyze } = mod.exports;
+  return mod.exports;
+}
+
+test('Automatic glass ignores masked canvas pixels and keeps real artwork', async () => {
+  const { analyze, glassTone } = await loadGlass();
+  const pixels = new Uint8ClampedArray(32 * 32 * 4);
+  for (let i = 0; i < pixels.length; i += 4) {
+    pixels.set([150, 60, 200, 120 + (i % 32)], i);
+  }
+  // An empty sample URL tells useGlass to keep the room's own fallback.
+  assert.equal(analyze(pixels, 'cafe').url, '');
+  pixels[1000]++;
+  assert.equal(analyze(pixels, 'real').url, 'real');
+  for (let i = 0; i < pixels.length; i += 4) pixels.set([180 + (i % 32), 70, 30, 255], i);
+  assert.equal(analyze(pixels, 'stripes').url, 'stripes');
+  assert.equal(glassTone('#f6f7f4'), glassTone('#ffffff'));
+  assert.notEqual(glassTone('#79ff9d'), glassTone('#ffffff'));
+});
+
+test('Palette sampling is repeatable across 120 synthetic color gradients and neutral art', async () => {
+  const { analyze } = await loadGlass();
   const colors = new Set();
   for (let i = 0; i < 120; i++) {
     const pixels = new Uint8ClampedArray(32 * 32 * 4);

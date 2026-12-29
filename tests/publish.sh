@@ -8,6 +8,10 @@ list=$(./publish-github.sh --list)
 grep -Fxq 'server/starters.json' <<<"$list"
 grep -Fxq 'server/sakura.html' <<<"$list"
 grep -Fxq 'public/bloom-study.html' <<<"$list"
+grep -Fxq 'docs/design/owner-access.html' <<<"$list"
+while read -r image; do
+  grep -Fxq "docs/design/$image" <<<"$list"
+done < <(grep -oE 'screens/owner/[a-z0-9-]+\.png' docs/design/owner-access.html)
 for asset in public/long-replies.{js,html,css} public/reading-{phone,wide,sakura}.jpg; do
   grep -Fxq "$asset" <<<"$list"
 done

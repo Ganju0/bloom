@@ -8,57 +8,86 @@ export function connectionsCommands({
   fetcher, transaction, run, saveCatalog, one, connections, probes, bumpThinkingEpoch, refreshes,
   mergeThinking, liveThinkingJson, thinkingEpochs, saveThinking, all, publish,
 }) {
-  async function refreshCatalog(p, type) {
-    let result = {};
-    if (type === 'provider' && p.provider !== 'auto') {
-      provider(p.provider);
-      ensure(one('SELECT id FROM connections WHERE id=?', p.id), 'Connection missing.');
-      const before =
-        one('SELECT provider FROM connection_providers WHERE id=?', p.id)?.provider ?? 'custom';
-      refreshes.delete(p.id);
-      if (before !== p.provider) {
-        probes.delete(p.id);
-        bumpThinkingEpoch(p.id);
-        transaction(() => {
-          run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', p.id, p.provider);
-          saveCatalog(p.id, {}, {}, undefined, {}, {});
-        });
+  // Store the settings before contacting the API. A different address or key
+  // may expose a completely different set of models under the same connection ID.
+  function saveConnection(p, type) {
+    const previous = type === 'editConnection'
+      ? ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.')
+      : null;
+    const id = previous?.id ?? uid();
+    const engine = p.provider ?? previous?.provider ?? 'compatible';
+    if (engine !== 'auto') provider(engine);
+    const name = clean(p.name, 100);
+    const url = endpoint(p.url);
+    const key = p.clearKey ? '' : (typeof p.key === 'string' && p.key) || previous?.key || '';
+    const sameSource = previous && previous.url === url && previous.key === key;
+    transaction(() => {
+      if (previous) {
+        run('UPDATE connections SET name=?, url=?, key=?, models=? WHERE id=?',
+          name, url, key, sameSource ? previous.models : '[]', id);
+        if (!sameSource || previous.provider !== engine)
+          saveCatalog(id, {}, {}, sameSource ? undefined : null, {}, {});
+      } else {
+        run('INSERT INTO connections VALUES(?,?,?,?,?)', id, name, url, key, '[]');
       }
-    } else {
-      const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
-      // Only the newest discovery for this connection can replace its catalog.
-      const engine = type === 'provider' ? 'auto' : c.provider;
+      run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', id, engine);
+    });
+    if (previous) bumpThinkingEpoch(id);
+    return refreshCatalog({ id, chat: p.chat }, 'save');
+  }
+
+  function setProvider(p) {
+    if (p.provider !== 'auto') provider(p.provider);
+    const c = ensure(one('SELECT id,provider ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
+    refreshes.delete(c.id);
+    if ((c.provider ?? 'custom') !== p.provider) {
       probes.delete(c.id);
-      if (type === 'provider') bumpThinkingEpoch(c.id);
-      const request = discover(fetcher, { ...c, provider: engine }, true);
-      refreshes.set(c.id, request);
-      try {
-        const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
-        if (refreshes.get(c.id) !== request) return {};
-        transaction(() => {
-          if (type === 'provider')
-            run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', c.id, engine);
-          const available = new Set(models);
-          const retain = (raw) => router === 'llama-swap' && raw
-            ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
-            : {};
-          const retained = engine === 'auto' ? retain(c.runtime) : {};
-          const nextThinking = mergeThinking(liveThinkingJson(c.id), thinkingLevels, available, type !== 'provider');
-          run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
-          saveCatalog(c.id, { ...retain(c.limits), ...limits }, capabilities, router,
-            { ...retained, ...runtime }, nextThinking);
-        });
-        result = {
-          connection: c.id,
-          model: models[0],
-          provider: engine ?? 'custom',
-          modelCount: models.length,
-        };
-      } finally {
-        if (refreshes.get(c.id) === request) refreshes.delete(c.id);
-      }
+      bumpThinkingEpoch(c.id);
+      transaction(() => {
+        run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', c.id, p.provider);
+        saveCatalog(c.id, {}, {}, undefined, {}, {});
+      });
     }
-    return publish(p, result);
+    return p.provider === 'auto' ? refreshCatalog(p, 'save') : publish(p);
+  }
+
+  async function refreshCatalog(p, type) {
+    const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
+    // Only the newest discovery for this connection can replace its catalog.
+    probes.delete(c.id);
+    const request = discover(fetcher, c, true, type === 'save' ? 2500 : undefined);
+    refreshes.set(c.id, request);
+    try {
+      let catalog;
+      try {
+        catalog = await request;
+      } catch (error) {
+        if (refreshes.get(c.id) !== request) return {};
+        if (type !== 'save') throw error;
+        const modelWarning = error?.status === 401 || error?.status === 403
+          ? 'API access denied. Check the API key.'
+          : 'Couldn’t load models. Check the address or refresh models when the server is ready.';
+        return publish(p, { connection: c.id, provider: c.provider, modelCount: JSON.parse(c.models).length, modelWarning });
+      }
+      if (refreshes.get(c.id) !== request) return {};
+      const { models, limits, capabilities, thinkingLevels, router, runtime } = catalog;
+      transaction(() => {
+        const available = new Set(models);
+        const retain = (raw) => router === 'llama-swap' && raw
+          ? Object.fromEntries(Object.entries(JSON.parse(raw)).filter(([id]) => available.has(id)))
+          : {};
+        const retained = c.provider === 'auto' ? retain(c.runtime) : {};
+        const nextThinking = mergeThinking(liveThinkingJson(c.id), thinkingLevels, available, true);
+        run('UPDATE connections SET models=? WHERE id=?', JSON.stringify(models), c.id);
+        saveCatalog(c.id, { ...retain(c.limits), ...limits }, capabilities, router,
+          { ...retained, ...runtime }, nextThinking);
+      });
+      return publish(p, {
+        connection: c.id, model: models[0], provider: c.provider ?? 'custom', modelCount: models.length,
+      });
+    } finally {
+      if (refreshes.get(c.id) === request) refreshes.delete(c.id);
+    }
   }
 
   function updateFavorites(p, type) {
@@ -81,65 +110,10 @@ export function connectionsCommands({
     return publish(p);
   }
   return {
-    async connect(p) {
-      let result = {};
-      const engine = p.provider ?? 'compatible';
-      if (engine !== 'auto') provider(engine);
-      const c = { id: uid(), name: clean(p.name, 100), url: endpoint(p.url), key: p.key || '' };
-      const { models, limits, capabilities, thinkingLevels, router, runtime } = await discover(fetcher, { ...c, provider: engine });
-      transaction(() => {
-        run(
-          'INSERT INTO connections VALUES(?,?,?,?,?)',
-          c.id,
-          c.name,
-          c.url,
-          c.key,
-          JSON.stringify(models),
-        );
-        run('INSERT INTO connection_providers VALUES(?,?)', c.id, engine);
-        saveCatalog(c.id, limits, capabilities, router, runtime, thinkingLevels);
-      });
-      result = { connection: c.id, model: models[0], provider: engine, modelCount: models.length };
-      return publish(p, result);
-    },
-    async editConnection(p) {
-      let result = {};
-      const existing = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.id), 'Connection missing.');
-      const engine = p.provider ?? existing.provider ?? 'compatible';
-      if (engine !== 'auto') provider(engine);
-      const nextName = clean(p.name, 100);
-      const nextUrl = endpoint(p.url);
-      const nextKey = p.clearKey ? '' : (typeof p.key === 'string' && p.key !== '' ? p.key : existing.key || '');
-      const updated = { id: existing.id, name: nextName, url: nextUrl, key: nextKey, provider: engine };
-      probes.delete(existing.id);
-      bumpThinkingEpoch(existing.id);
-      const request = discover(fetcher, updated, true);
-      refreshes.set(existing.id, request);
-      try {
-        const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;
-        if (refreshes.get(existing.id) !== request) return {};
-        const keepProbed = existing.url === updated.url && (existing.provider ?? 'compatible') === engine;
-        const nextThinking = mergeThinking(liveThinkingJson(existing.id), thinkingLevels, new Set(models), keepProbed);
-        transaction(() => {
-          run(
-            'UPDATE connections SET name=?, url=?, key=?, models=? WHERE id=?',
-            updated.name,
-            updated.url,
-            updated.key,
-            JSON.stringify(models),
-            existing.id,
-          );
-          run('INSERT OR REPLACE INTO connection_providers VALUES(?,?)', existing.id, engine);
-          saveCatalog(existing.id, limits, capabilities, router, runtime, nextThinking);
-        });
-        result = { connection: existing.id, model: models[0], provider: engine, modelCount: models.length };
-      } finally {
-        if (refreshes.get(existing.id) === request) refreshes.delete(existing.id);
-      }
-      return publish(p, result);
-    },
+    connect: saveConnection,
+    editConnection: saveConnection,
     refresh: refreshCatalog,
-    provider: refreshCatalog,
+    provider: setProvider,
     async probeThinkingLevels(p) {
       let result = {};
       const c = ensure(one('SELECT * ' + connections + ' WHERE id=?', p.connection), 'Connection missing.');

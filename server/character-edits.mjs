@@ -54,7 +54,7 @@ const format = card=>card.spec==='chara_card_v2'?2:3;
 const changed = 'Character or artwork changed. Reopen the editor or request a fresh proposal.';
 export const proposalLifetime = 24*60*60*1000;
 
-export function characterEdits({one,all,run,media,parseImage,validateImage,onPath,isPaused=()=>false}) {
+export function characterEdits({one,all,run,media,parseImage,validateImage,onArtwork,onPath,isPaused=()=>false}) {
   function revision(room) {
     return one('SELECT revision FROM room_edits WHERE room=?',room)?.revision || 'initial';
   }
@@ -118,6 +118,7 @@ export function characterEdits({one,all,run,media,parseImage,validateImage,onPat
     const version=initial?null:snapshot(room,Object.keys(images),source,now);
     if(card) run('UPDATE rooms SET card=? WHERE id=?',JSON.stringify(card),room);
     for(const [slot,file] of Object.entries(images)) {
+      if(file?.bytes) onArtwork?.(file.bytes);
       if(slot==='portrait') run('UPDATE rooms SET image=? WHERE id=?',file?.bytes ?? null,room);
       else if(file?.bytes) run('INSERT OR REPLACE INTO wallpapers VALUES(?,?,?,?,?)',room,slot,uid(),file.mime,file.bytes);
       else run('DELETE FROM wallpapers WHERE room=? AND view=?',room,slot);

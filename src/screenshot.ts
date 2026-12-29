@@ -1,3 +1,5 @@
+import { maskedPixels } from './canvas-pixels';
+
 export type UploadedScreenshot = {
   name: string;
   bytes: number;
@@ -92,6 +94,9 @@ export async function captureScreenToFiles(): Promise<UploadedScreenshot | null>
     const ctx = canvas.getContext('2d');
     if (!ctx) throw Error('Canvas 2D unavailable.');
     ctx.drawImage(video, 0, 0, width, height);
+    if (width >= 32 && maskedPixels(ctx.getImageData(0, 0, 32, 1).data)) {
+      throw Error('Browser blocked the screenshot. Use your device’s screenshot shortcut, then Files → Upload.');
+    }
     const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
     if (!blob) throw Error('Could not encode screenshot PNG.');
     return await uploadScreenshotBlob(blob, screenshotFilename('png'));

@@ -34,6 +34,41 @@ export async function openThemes(page, tab) {
   return themes;
 }
 
+async function checkUIScale(page, settings, shot) {
+  const slider = settings.getByLabel('UI scale', {exact:true});
+  const reset = settings.getByRole('button', {name:'Reset UI scale'});
+  const scale = p => p.locator('main').evaluate(el => el.style.getPropertyValue('--ui'));
+  const draftSize = p => p.locator('.composer textarea').first().evaluate(el => getComputedStyle(el).fontSize);
+  const originalSize = await draftSize(page);
+  assert.equal(await slider.inputValue(), '100');
+  assert.equal(await slider.getAttribute('step'), '5');
+  const desktop = await page.context().newPage();
+  try {
+    for (const value of [60, 150]) {
+      await slider.press(value === 60 ? 'Home' : 'End');
+      await shot('scale-' + value + '-320');
+      assert.equal(await slider.inputValue(), String(value));
+      assert.equal(await scale(page), String(value / 100));
+      assert.equal(await draftSize(page), originalSize);
+      assert.ok(await settings.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      assert.ok(await reset.evaluate(el => {
+        const r = el.getBoundingClientRect();
+        return el.contains(document.elementFromPoint(r.x+r.width/2, r.y+r.height/2));
+      }));
+      // A fresh desktop page reads the saved value through the startup bounds.
+      await desktop.goto('/');
+      await desktop.locator('main.desktop').waitFor();
+      assert.equal(await scale(desktop), String(value / 100));
+      assert.equal(await draftSize(desktop), originalSize);
+    }
+  } finally {
+    await desktop.close();
+  }
+  await reset.click();
+  assert.equal(await scale(page), '1');
+  assert.equal(await slider.inputValue(), '100');
+}
+
 export async function checkThemeWallpaper(page, core, shot) {
   const room = core.state().rooms[0];
   core.uploadMedia(room.id, 'stage.png', PNG_1X1, 'image/png');
@@ -48,6 +83,7 @@ export async function checkThemeWallpaper(page, core, shot) {
   await page.getByRole('button', { name: 'Theme', exact: true }).click();
   const settings = page.locator('.window[data-surface=settings] .page[aria-label=Theme]:not([inert])');
   await settings.getByLabel('UI scale', { exact: true }).waitFor();
+  await checkUIScale(page, settings, shot);
   assert.equal(await settings.locator('.materialPicker,.themePresets,.surfaceControls,.scopeBar,.savedDesktops').count(), 0);
   await settings.getByRole('button', { name: 'Wallpaper', exact: true }).click();
   await page.locator('.pop').getByRole('button', { name: 'From Gallery', exact: true }).waitFor();

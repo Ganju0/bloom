@@ -1,6 +1,7 @@
 import { useState, useRef, useLayoutEffect, useImperativeHandle, type ReactNode } from 'react';
 import { AppPermissions, JobDiagnosticsInline, type AccessProps } from './notes-access';
 import { InstalledAppsManager } from './apps-manager';
+import { hasOwner, Security } from './owner';
 import type { ActiveJob, EventRule, EventRuleRun, InstalledApp } from './api';
 import { Btn, Icon } from './ui';
 import { api, appList, ids, type AppId, type AppVisibility, type Chat, type Action } from './api';
@@ -472,6 +473,8 @@ export const isIOS = () =>
   (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
     (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
 
+export const uiScaleRange = { min: 60, max: 150, step: 5 };
+
 export const uiDefaults = {
   font: 'system-ui',
   instructions: '',
@@ -558,6 +561,7 @@ export function Settings({
   open: (id: string) => void;
 }) {
   const [saved, setSaved] = useState(false);
+  const [security, showSecurity] = useState(false);
   const fonts = {
     'system-ui': 'System default',
     'sans-serif': 'Sans serif',
@@ -569,7 +573,8 @@ export function Settings({
     access.character.diagnosticDisclosures ??
     (access.diagnostics?.disclosures || []).filter((d) => d.room === access.character.id);
   return (
-    <Pages searchSettings labels={['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults']}>
+    <Pages searchSettings labels={['AI Access', 'Apps & Jobs', 'Theme', 'Chat defaults', ...(hasOwner ? ['Security'] : [])]}
+      onPage={name => showSecurity(name === 'Security')}>
       <AppPermissions key={access.chat.id} access={access} />
       <div className="stack">
         <InstalledAppsManager
@@ -631,11 +636,9 @@ export function Settings({
             <input
               aria-label="UI scale"
               type="range"
-              min={80}
-              max={125}
-              step={5}
+              {...uiScaleRange}
               value={prefs.uiScale}
-              style={trackFill(prefs.uiScale, 80, 125)}
+              style={trackFill(prefs.uiScale, uiScaleRange.min, uiScaleRange.max)}
               onChange={(e) => save({ ...prefs, uiScale: +e.target.value })}
             />
             <small>{prefs.uiScale}%</small>
@@ -644,8 +647,8 @@ export function Settings({
             label="Reset UI scale"
             icon="RotateCcw"
             size={13}
-            disabled={prefs.uiScale === 100}
-            run={() => save({ ...prefs, uiScale: 100 })}
+            disabled={prefs.uiScale === uiDefaults.uiScale}
+            run={() => save({ ...prefs, uiScale: uiDefaults.uiScale })}
           />
         </div>
         <div className="group">
@@ -713,6 +716,7 @@ export function Settings({
           <button className="primary">{saved ? 'Saved' : 'Save instructions'}</button>
         </form>
       </div>
+      {hasOwner ? <Security visible={security}/> : undefined}
     </Pages>
   );
 }

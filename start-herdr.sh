@@ -18,7 +18,7 @@ if read -r rows cols < <(stty size 2>/dev/null) && (( cols >= 120 && cols >= 2 *
   direction=right
 fi
 options=(--current --direction "$direction" --cwd "$PWD" --no-focus)
-for key in PORT BLOOM_LAN_IP BLOOM_B_DATA BLOOM_DIAGNOSTICS BLOOM_AGENT_ROOT BLOOM_AGENT_HISTORY; do
+for key in PORT NODE_ENV BLOOM_LAN_IP BLOOM_B_DATA BLOOM_DIAGNOSTICS BLOOM_AGENT_ROOT BLOOM_AGENT_HISTORY; do
   if [[ -n ${!key:-} ]]; then options+=(--env "$key=${!key}"); fi
 done
 created=$(herdr pane split "${options[@]}")

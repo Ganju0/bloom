@@ -8,18 +8,20 @@ export function createCatalogRefresh({
   return async function refreshCatalog(p) {
     const minAgeMs = Number.isFinite(Number(p.minAgeMs)) ? Math.max(0, Number(p.minAgeMs)) : 8000;
     const targetId = typeof p.id === 'string' && p.id ? p.id : '';
-    const rows = targetId
-      ? all('SELECT * ' + connections + ' WHERE id=?', targetId)
-      : all('SELECT * ' + connections);
+    const targets = targetId ? [{ id: targetId }] : all('SELECT id FROM connections ORDER BY rowid');
     let refreshed = 0;
     let anyChanged = false;
-    for (const c of rows) {
-      if (refreshes.has(c.id)) continue;
+    for (const { id } of targets) {
+      if (refreshes.has(id)) continue;
       const now = Date.now();
-      if (minAgeMs > 0 && now - (lastAutoRefresh.get(c.id) || 0) < minAgeMs) continue;
-      lastAutoRefresh.set(c.id, now);
+      if (minAgeMs > 0 && now - (lastAutoRefresh.get(id) || 0) < minAgeMs) continue;
+      // An earlier server may have taken seconds to respond. Use the address
+      // and key saved now, even if the owner edited a queued API in that time.
+      const [c] = all('SELECT * ' + connections + ' WHERE id=?', id);
+      if (!c) continue;
+      lastAutoRefresh.set(id, now);
       const engine = c.provider;
-      const request = discover(fetcher, { ...c, provider: engine }, true);
+      const request = discover(fetcher, c, true);
       refreshes.set(c.id, request);
       try {
         const { models, limits, capabilities, thinkingLevels, router, runtime } = await request;

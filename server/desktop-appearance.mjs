@@ -149,7 +149,7 @@ function sanitizeLook(raw, base = {}) {
     blur: [0, 42],
     bubble: [0, 100],
     frost: [0, 42],
-    size: [11, 24],
+    size: [8, 24],
     x: [0, 100],
     y: [0, 100],
     zoom: [100, 250],
