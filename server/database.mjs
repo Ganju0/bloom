@@ -348,7 +348,21 @@ function webAppBuilds({ db }) {
     );
   `);
 }
-const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections, characterPiAccess, webAppBuilds];
+// These are private model inputs, separate from readable messages, activity
+// summaries, exports and prompt previews. Deleting the owner removes its inputs.
+function toolHistory({ db }) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS turn_replay (
+      turn TEXT PRIMARY KEY REFERENCES turns(id) ON DELETE CASCADE,
+      destination TEXT NOT NULL, fingerprint TEXT NOT NULL, data TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS pi_replay (
+      message TEXT PRIMARY KEY REFERENCES pi_messages(id) ON DELETE CASCADE,
+      destination TEXT NOT NULL, data TEXT NOT NULL
+    );
+  `);
+}
+const upgrades = [adoptLegacy, libraryIndexes, canvasBranches, vaultSelections, characterPiAccess, webAppBuilds, toolHistory];
 export const schemaVersion = upgrades.length;
 
 function version(db) {

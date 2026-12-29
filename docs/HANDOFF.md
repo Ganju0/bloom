@@ -1,5 +1,39 @@
 # Continuing Bloom
 
+## 29 December · Pi and Qwen release checks
+
+**Isolated build** · The release includes tool history, the per-reply Thinking and Activity display, repetition detection and reasoning support. The build, client and server type checks and 655 tests passed. Chromium, Firefox and WebKit passed Activity and Prompt. Chromium also passed Pi, Branches, Compare, Recovery, Regeneration, Stream performance, Bloom B and Project Plan. Phone and laptop layouts were checked in browsers. Physical devices remain unverified.
+
+## 28 December · Character thinking and tool history
+
+**Owner request · Implemented** · Open Thinking or Activity on a new multi-step reply to see each model pass with its reasoning and tool outcomes. Long sections open separately. Message details distinguishes zero recorded calls from missing statistics and shows the provider’s reasoning token count when available.
+
+**What goes back to the model** · This supersedes the Pi-only rule for solo character replies. Bloom can include completed Pi calls alongside memory saves and other eligible actions, including pairs returned before Stop. Unconfirmed actions have no invented result. Check current state before repeating them. The selected path, matching reply, destination and current permissions still govern reuse. One-use access and transient Canvas selections stay out. Older results shorten first as space runs out. Sending history never runs an old action. Old replies retain whatever was originally saved. Standalone Pi keeps its separate Run log.
+
+**Verified in the full development workspace** · Build, type checks and 668 tests passed. In disposable chats with scripted Pi reads and memory saves, local Qwen 4 recalled the exact random value after reopening each database, once after completion and once after Stop. Chromium, Firefox and WebKit passed Activity and Prompt. Chromium also passed Recovery, Compare, Stream performance, Bloom B and Project Plan. The production LAN server on port 3004 serves the tested JavaScript and CSS and requires sign-in. Physical phone and laptop checks remain open.
+
+## 28 December · Pi history and automatic loop stops
+
+**Owner request · Implemented** · A solo character such as Sakura uses the selected chat model. With Pi Agent & shell enabled, she can use host tools directly or call `pi_task` with a goal. The worker starts fresh on that same model, using its own token budget and task settings. It returns up to 4,000 characters of summary, a session ID and tool names. The Coding model choice applies to delegated HTML app builds. The standalone Pi app retains its separate session and model picker. Routing is unchanged.
+
+**Database version 7** · `turn_replay` and `pi_replay` hold new eligible tool exchanges locally. Back up the SQLite file before upgrading. The database and any complete backups can contain commands, output, source code and reasoning. Previously discarded details cannot be reconstructed. A normal transcript or tree export omits the private records. Removing access prevents sending the details while access is off. Deleting the owning message deletes the record. Branches and Pi session forks retain their own scope.
+
+**Context** · Read `server/tool-history.mjs`, `generation-start.mjs`, `generation.mjs` and `pi-adapter.mjs`. Only the matching destination and still-available tools can receive a complete exchange. Eligible direct solo turns can include Pi alongside memory saves. Exclude edited or filtered text, one-use access, transient app selections and calls without results. Standalone Pi accepts ordinary host, Files and Notes exchanges. Scope by active room, working directory and save mode. Exclude focused apps and one-shot results. The sent Prompt inspector includes a count and estimated cost, with private results hidden. The pre-send estimate covers visible dialogue and tool definitions. Counts are estimates. The local model can tokenize code and non-English text differently. Respect explicit limits and the reported model window. Preserve current work and shrink older output only in the outgoing request.
+
+**Loops** · `server/loop-guard.mjs` checks the answer and reasoning independently every 128 characters. A matching suffix must cover at least 2,048 characters and six identical cycles, with a maximum period of 2,048 characters. A single repeated character needs 8,192 characters. A tool cycle of up to four actions must recur three times with identical results, with a minimum of ten actions for successful runs. The next matching action is blocked before execution. These heuristics can interrupt deliberately repeated material and miss changing patterns. No automatic retry. Check completed effects before retrying. Character chat preserves the partial reply or returns to the user message. Standalone Pi reports an error in the run log.
+
+**Checks** · In a disposable 40,960-token chat on local Qwen 4 through llama-swap, one permitted file read returned a random code. The visible reply omitted it. After reopening the database, the model recovered the code without a second read with both thinking off and Extra high. The harness buffered the local response to validate allowed calls. Streaming and cancellation were tested separately. An offline replay caught the reported output at 13,184 of 101,730 characters. The build, type checks, Node suite and Chromium, Firefox and WebKit checks for RECOVERY, REGEN, PROMPT, PLAN, PI, BRANCHES, COMPARE and STREAM_PERF passed. Check Stop, a locked phone, toolbar movement, keyboard and handoff to a physical laptop with the owner.
+
+**Generation troubleshooting** · For a repeating reply, compare the provider stream with the saved answer and check how many requests and tool calls ran. A single response can contain repeating prose. Chat → Samplers → Token limits → Reply limit sets a per-request cap. Auto can leave the limit to the server. The agent history update above adds automatic interruption for exact loops. Sampling defaults stay unchanged.
+
+## 28 December · Qwen 4 thinking through llama-swap
+
+**Owner report · Implemented** · In Chat → Samplers → Reasoning tokens, use Detect levels or Redetect for an older catalog. Then choose **Extra high** in Chat → Thinking. The tested vLLM template uses adaptive High for both Auto and On. An immediate answer with zero reasoning tokens is valid. Extra high requests `xhigh` and still allows a direct answer. Explicit Max remains `max`. Existing branch choices and model defaults stay as saved.
+
+**Diagnosis** · Check Message details for the provider’s token count on a single completed generation. A continuation can replace the saved usage, so Bloom hides the count when several runs share the turn. The two affected replies reported zero. Separately, if a provider sends both reasoning fields and one is empty, Bloom now displays the populated field once.
+
+**Verification** · Build, client and server type checks, 632 Node tests, the mock vLLM diagnostic and the live Extra high reply diagnostic passed. Chromium, Firefox and WebKit passed PROMPT, SAMPLERS, PROVIDERS and PLAN. A disposable Chromium chat reached the loaded Qwen 4 through llama-swap. Auto, On and Extra high showed thinking, Off reported zero, and reloading at laptop size retained three thinking sections and the branch choice. Physical phone and laptop checks are still due.
+
 ## 28 December · Native Chat, glass and the Chats tree
 
 **Owner decision · Implemented** · Open Chats in Bloom B. Choose a conversation to inspect its messages without switching. Follow a chevron or a regen count. Jump opens the exact turn, leaving subsequent messages available. Names, stars and desktop split are under the message options. In Chat the branch button lists recent endings by last message time. See [Chat presentation](CHAT-PRESENTATION.md).

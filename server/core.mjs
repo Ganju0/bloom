@@ -553,6 +553,7 @@ export function createCore(file, { starters, fetcher = fetch, changed = () => {}
     canvas.copyBranchSavesForTurn(turn.id, chat.id, id);
     canvas.copySelections(turn.id, id, turn.role === 'assistant' && !!extractCanvasHtml(tree.resolve(chat,turn).content));
     run('INSERT INTO lore_events SELECT ?,data FROM lore_events WHERE turn=?', id, turn.id);
+    run('INSERT INTO turn_replay SELECT ?,destination,fingerprint,data FROM turn_replay WHERE turn=?', id, turn.id);
     return id;
   }
   const picture = (id) => one('SELECT p.mime,p.bytes FROM pictures p JOIN turns t ON t.id=p.turn WHERE p.turn=? AND t.chat NOT IN (SELECT chat FROM chat_trash)', id);

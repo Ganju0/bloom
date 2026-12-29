@@ -3,6 +3,7 @@ import { webAppGuide } from './app-authoring.mjs';
 import vm from 'node:vm';
 import * as esbuild from 'esbuild';
 import { complete } from './inference.mjs';
+import { THINKING_LEVELS } from './providers.mjs';
 import { awaitBase } from './swap-queue.mjs';
 import { changedBundleFiles, extractCanvasHtml, extractCanvasTitle } from './canvas.mjs';
 
@@ -242,7 +243,7 @@ function samplerValues(tuning) {
   }
   if (['on', 'off'].includes(tuning?.thinking))
     values.chat_template_kwargs = { enable_thinking: tuning.thinking === 'on' };
-  if (['low', 'medium', 'high'].includes(tuning?.reasoning_effort))
+  if (THINKING_LEVELS.includes(tuning?.reasoning_effort))
     values.reasoning_effort = tuning.reasoning_effort;
   return values;
 }

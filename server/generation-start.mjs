@@ -13,6 +13,7 @@ import {
 import { dialogue, summarySource } from './context.mjs';
 import { randomUUID as uid } from 'node:crypto';
 import { saveMetrics } from './metrics.mjs';
+import { characterHistory } from './tool-history.mjs';
 
 // Authorize the turn and assemble the exact prompt before inference.
 // Insert the reply, claim one-use grants and record the job in one transaction.
@@ -331,6 +332,11 @@ export function createGenerationStart({
         const liveTools=workspaceTools(workspace);
         if (liveTools.length) activeTools=[...(activeTools||[]),...liveTools];
       }
+      const replay = direct && piForPrompt && !piForPrompt.toolsUnsupported &&
+        notePermission?.scope !== 'once' && filePermission?.scope !== 'once'
+        ? characterHistory(one, chat.id, conn, profile, activeTools, {
+          notes: notePermission?.revision, files: filePermission?.revision, character: permission?.revision,
+        }) : null;
       const report = assemble(
         card,
         withBooks(scope),
@@ -350,6 +356,7 @@ export function createGenerationStart({
         valuesForPrompt,
         piForPrompt,
         { ...canvasForPrompt, workspace, present: appTools && !installedApps.isPaused(BUILTIN_APP_IDS.canvas) },
+        replay?.allowance,
       );
       ensure(
         report.reserve ? report.input + report.reserve <= report.context : report.input < report.context,
@@ -375,6 +382,7 @@ export function createGenerationStart({
         answer,
         messages,
         report,
+        replay,
         fork: !!fork,
         id,
         prior: continuing ? path.at(-1).content : '',

@@ -1472,7 +1472,9 @@ test('General-purpose Pi host harness (bash, read, write, edit, background jobs,
       }
 
       if (phase === 'stop_bash') {
-        if (toolMsgs.length === 0) {
+        // Previous host results now accompany the next user request.
+        if (body.messages.at(-1).role === 'user') {
+          assert.ok(toolMsgs.length, 'the previous host exchange is still in context');
           return Response.json({
             choices: [{
               message: {

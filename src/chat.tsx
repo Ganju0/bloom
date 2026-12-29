@@ -9,7 +9,7 @@ import { CompactLiveView, LiveView, ViewSettings, useViewLayout } from './live-v
 import { CharacterReview } from './character-edit';
 import { comparisonEntry, laneKey, modelRef, type CompareDraftEntry } from './compare';
 import { indexReplies, type ReplyIndex } from './reply-paths';
-import { ReplyBody, ReplyPager, ReplySheet, StudioRound, StudioStats, openings, type ReplyPanel } from './replies';
+import { ReplyBody, ReplyPager, ReplySheet, StudioRound, StudioStats, Thinking, dialogueEdges, reasoningText, openings, type ReplyPanel } from './replies';
 import { summarySource } from '../server/context.mjs';
 import { Summary } from './summary';
 import { notesGrant, fileGrant, pausedBuiltins } from '../server/app-tools.mjs';
@@ -389,6 +389,24 @@ function PiWebAppReview({
   );
 }
 
+function RunCounts({ stats }: { stats: string }) {
+  let data;
+  try {
+    data = JSON.parse(stats);
+  } catch {
+    return null;
+  }
+  const usage = data?.usage;
+  const calls = data?.timings?.calls;
+  const count = usage?.completion_tokens_details?.reasoning_tokens ?? usage?.output_tokens_details?.reasoning_tokens;
+  return <>
+    {Number.isSafeInteger(count) && count >= 0 &&
+      <small>Provider reported {count.toLocaleString()} reasoning {count === 1 ? 'token' : 'tokens'}.</small>}
+    {Number.isSafeInteger(calls) && calls >= 0 &&
+      <small>Bloom recorded {calls.toLocaleString()} tool {calls === 1 ? 'call' : 'calls'}.</small>}
+  </>;
+}
+
 function Message({
   turn,
   index,
@@ -447,6 +465,7 @@ function Message({
   const html = useMemo(() => !user && !pending ? htmlProposal(turn.content) : undefined,
     [user, pending, turn.content]);
   const recovery = turn.id === chat.leaf && job && thread.recovery === job.id ? job : undefined;
+  const loopNotice = recovery?.status === 'stopped' && recovery.error;
   const edit = chat.edits?.[turn.id];
   const annotation = [
     turn.revision && 'Edited',
@@ -459,7 +478,7 @@ function Message({
     .filter(Boolean)
     .join(' · ');
   const counts = totals(runs);
-  const thought = turn.thought || turn.content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1];
+  const thought = user ? '' : reasoningText(turn);
   // Streaming updates replace the thread. Reuse unchanged prose while keeping message actions current.
   const body = useMemo(() => {
     if(activity) return <div className="prose">{turn.content.replace(/^\[(?:Desktop · )?|\]$/g,'')}</div>;
@@ -614,12 +633,7 @@ function Message({
           {!pending && !actions && moreButton}
         </div>}
         {annotation && <small className="messageChange">{annotation}</small>}
-        {thought && (
-          <details className="thinkingBlock">
-            <summary>Thinking · ~{Math.ceil(thought.length / 3)} tokens</summary>
-            <div className="prose">{thought}</div>
-          </details>
-        )}
+        {!user && <Thinking turn={turn} text={thought} />}
         {!!turn.picture && (
           <a href={'/api/picture?id=' + turn.id} target="_blank" rel="noreferrer">
             <img
@@ -751,11 +765,11 @@ function Message({
         {recovery && (
           <div className="row recovery">
             <small role="status">
-              {recovery.status === 'stopped' ? 'Reply stopped' : 'Reply interrupted'}
+              {loopNotice || (recovery.status === 'stopped' ? 'Reply stopped' : 'Reply interrupted')}
             </small>
-            <button onClick={() => send(user ? 'retry' : 'continue', turn.id)}>
+            {(user || !loopNotice) && <button onClick={() => send(user ? 'retry' : 'continue', turn.id)}>
               {user ? 'Retry' : 'Continue'}
-            </button>
+            </button>}
           </div>
         )}
         {!studioAnswer && (!pending || showChoices) && actions}
@@ -773,6 +787,10 @@ function Message({
             <Guide send={send} turn={turn} close={() => show('')} />
           ) : (
             <>
+              {/* A continuation replaces turn stats, so never attach them to an earlier run. */}
+              {turn.stats && runs.length === 1 && runs[0].status === 'done' && (
+                <RunCounts stats={turn.stats} />
+              )}
               {runs.length ? (
                 <GenerationDetails chat={chat} runs={runs} />
               ) : (
@@ -961,9 +979,10 @@ export function ChatPane(props: ChatProps) {
       if (turn.role !== 'assistant') continue;
       const writing = job?.status==='running' && job.target===turn.id;
       const text = visibleReply(turn.content);
-      if (text || writing) return { text, turn };
+      const thought = reasoningText(turn);
+      if (text || writing) return { text, turn, thought };
       const canvas = htmlProposal(turn.content);
-      if (canvas) return { text:canvas.title || 'Canvas', turn };
+      if (canvas || thought) return { text:canvas ? canvas.title || 'Canvas' : '', turn, thought };
     }
   }, [compact, path, job?.target, job?.status]);
   const speaker = room.group?.members.find(m => m.id === dialogue?.turn.speakerId);
@@ -1647,9 +1666,10 @@ export function ChatPane(props: ChatProps) {
       )}
       {compact ? (
         <>
-          {(compactReplyText || running) && (
-            <div ref={compactReplyRef} className="compactReply" aria-label="Latest reply">
-              <div className="compactReplyBody">
+          {dialogue && <Thinking key={dialogue.turn.id} turn={dialogue.turn} text={dialogue.thought} />}
+          {(compactReplyText || (running && !dialogue?.thought)) && (
+            <div ref={compactReplyRef} className="compactReply" aria-label="Latest reply" tabIndex={0}>
+              <div className="compactReplyBody" ref={dialogueEdges}>
                 {compactReplyText ? prose(compactReplyText) : <p className="muted">Waiting for the model…</p>}
               </div>
             </div>
@@ -1808,14 +1828,15 @@ export function ChatPane(props: ChatProps) {
         </div>
       ) : (
         job?.mode !== 'compare' && job?.error &&
+        !(job.status === 'stopped' && !compact && thread.recovery === job.id) &&
         !(summaryOpen && job.mode === 'summary') &&
         !(
           job.status === 'interrupted' &&
           (job.target || job.mode === 'send' || job.mode === 'retry')
         ) && (
           <div className="status error swapStrip">
-            <span className="swapStripText">{job.error}</span>
-            {p.swapStrip && (
+            <span className={job.status === 'stopped' ? '' : 'swapStripText'}>{job.error}</span>
+            {p.swapStrip && job.status !== 'stopped' && (
               <button type="button" onClick={p.swapStrip.onLogs}>
                 Logs
               </button>

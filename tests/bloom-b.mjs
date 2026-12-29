@@ -82,14 +82,27 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await input.fill('Look for the brass key.');
   await click('Send',pane);
   await pane.getByRole('button',{name:'Stop reply',exact:true}).waitFor();
-  story.write('I found it in the lining of your coat.');
+  const thought = 'Check the coat pocket. ';
+  story.write('', thought);
   const reply=pane.locator('.compactReply');
+  const disclosure = pane.locator('.thinkingBlock');
+  await disclosure.locator('summary').waitFor();
+  await shot('dialogue-thinking');
+  await disclosure.locator('summary').click();
+  assert.equal(await disclosure.locator('.prose').textContent(), thought);
+  story.write('I found it in the lining of your coat.', 'Check the label.');
   await reply.getByText(/lining/).waitFor();
+  await disclosure.getByText(/Check the label/).waitFor();
+  assert.ok(await disclosure.evaluate(el=>el.open));
+  await disclosure.locator('summary').click();
   await shot('dialogue-writing');
   await mode('Chat');
   await pane.locator('.stream').getByText(/lining/).waitFor();
+  assert.equal(await disclosure.count(),1);
   await mode('Dialogue');
-  story.write(' The tag says “engine room”.');
+  // Exercise scrolling without triggering the repeated-output guard.
+  story.write(' The tag says “engine room”.' + ' We should check the ship’s log.'.repeat(20),
+    Array.from({length:60}, (_, i) => ' Check room ' + (i + 1) + ' against the map.').join(''));
   await reply.getByText(/tag says/).waitFor();
   story.end();
   await pane.getByRole('button',{name:'Send',exact:true}).waitFor();
@@ -97,6 +110,33 @@ export async function checkBloomB(page, core, story, requests, shot) {
   await shot('dialogue');
   await size(390,844);
   await visible();
+  await disclosure.locator('summary').click();
+  await disclosure.getByText(/Check the label/).waitFor();
+  assert.ok(await disclosure.locator('.prose').evaluate(el=>el.scrollHeight>el.clientHeight));
+  await shot('phone-thought');
+  await input.fill('Can we take a different way back?');
+  await size(360, 360);
+  await visible();
+  assert.ok(await disclosure.evaluate(el=>el.scrollHeight <= el.clientHeight+1),
+    'Thinking must never need a second scroll to expose the text pane');
+  for (const region of [disclosure.locator('.prose'),reply]) {
+    assert.ok(await region.evaluate(el=>el.clientHeight >= 40 && el.scrollHeight>el.clientHeight));
+    await region.evaluate(el=>{el.scrollTop=0});
+    await page.waitForFunction(el=>el.hasAttribute('data-more-below') && !el.hasAttribute('data-more-above'),
+      await region.elementHandle(), {timeout:2000});
+    await region.evaluate(el=>{el.scrollTop=el.scrollHeight});
+    await page.waitForFunction(el=>el.hasAttribute('data-more-above') && !el.hasAttribute('data-more-below'),
+      await region.elementHandle(), {timeout:2000});
+  }
+  await shot('phone-thought-keyboard');
+  assert.ok(await disclosure.locator('summary').evaluate(el=>{
+    const box=el.getBoundingClientRect();
+    return el.contains(document.elementFromPoint(box.x+12, box.y+box.height/2));
+  }));
+  await disclosure.locator('summary').click();
+  assert.equal(await input.inputValue(),'Can we take a different way back?');
+  await input.fill('');
+  await size(390,844);
   await shot('phone-dialogue');
   await click('Full chat',pane);
   await shot('phone-chat');

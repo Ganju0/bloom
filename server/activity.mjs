@@ -45,6 +45,8 @@ const actions = {
   files_read: 'Read file',
   files_write: 'Write file',
   files_edit: 'Edit file',
+  notes_list: 'List room notes',
+  notes_read: 'Read room note',
   notes_write: 'Write room note',
   desktop_read: 'Read desktop settings',
   desktop_update: 'Style desktop',
@@ -59,6 +61,42 @@ const actions = {
   pi_edit_webapp: 'Edit room HTML app',
   pi_build_webapp: 'Build HTML app via Pi',
 };
+
+export function actionLabel(tool) {
+  return Object.hasOwn(actions, tool) ? actions[tool] : 'Unknown action';
+}
+
+// Only fixed labels or counts go in public turn metadata. Shell exit codes
+// describe a process, not proof that it made the requested change.
+export function actionOutcome(tool, result, log) {
+  if (log?.status === 'blocked') return 'Blocked';
+  if (result?.error) return tool === 'app_action' && log?.dispatchedAction ? 'Unconfirmed' : 'Failed';
+  if (result?.staged) return 'Staged';
+  if (log?.status === 'proposed' || result?.status === 'proposed') return 'Proposed';
+  if (tool === 'pi_bash') {
+    if (log?.background) return 'Started';
+    if (Number.isInteger(result?.exit_code)) return 'Exit ' + result.exit_code;
+  }
+  if (tool === 'pi_read') {
+    if (result?.kind === 'binary') return 'Binary file';
+    if (result?.kind === 'directory') return result.entries.length + ' listed';
+    if (result?.kind === 'file') {
+      const lines = result.end_line - result.start_line + 1;
+      return lines === 1 ? '1 line' : lines + ' lines';
+    }
+  }
+  if (tool === 'pi_edit' && Number.isInteger(result?.edits_applied))
+    return result.edits_applied === 1 ? '1 edit saved' : result.edits_applied + ' edits saved';
+  if (tool === 'view_read' && !result?.block)
+    return result?.scene ? result.scene.blocks.length + ' blocks' : 'No live view';
+  if (tool === 'character_read' && (result?.text === 'null' || result?.text === '""')) return 'Empty field';
+  if (tool === 'memory_search' && Number.isInteger(result?.count)) return result.count + ' found';
+  if (tool === 'notes_list' && Array.isArray(result?.notes)) return result.notes.length + ' found';
+  if (tool === 'memory_save' && result?.duplicate) return 'Already saved';
+  if (log?.status === 'saved' || result?.saved === true || result?.status === 'created' || result?.status === 'updated' ||
+      (log?.status === 'ok' && (tool === 'pi_write' || tool === 'pi_edit'))) return 'Saved';
+  return 'Completed';
+}
 
 const valueReasons = {
   invalid_values: 'invalid values',
@@ -77,7 +115,7 @@ export function appHistory({all,run}) {
   // Only Notes receipts contain reconstructable source references.
   function record(chat,job,turn,tool,status,detail={}) {
     const known=Object.hasOwn(actions,tool);
-    let summary=known ? actions[tool] : 'Unknown action';
+    let summary=actionLabel(tool);
     // Only a declared action that reached dispatch has a name here. A lost
     // acknowledgement can mean the app already applied it.
     if (tool==='app_action' && validAppActionName(detail.dispatchedAction)) {

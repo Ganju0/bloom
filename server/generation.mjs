@@ -10,7 +10,10 @@ import { ensure, clean } from './validation.mjs';
 import { summaryPrompt, providerMessages, promptTools, suggestedTitle } from './prompt.mjs';
 import { complete, StreamInterrupted } from './inference.mjs';
 import { BUILTIN_APP_IDS, piToolGrant } from './app-tools.mjs';
+import { actionLabel, actionOutcome } from './activity.mjs';
 import { extractCanvasHtml } from './canvas.mjs';
+import { guardOutput, RepetitionError, toolGuard } from './loop-guard.mjs';
+import { contextLimit, fingerprint, fitHistory, replayReasoning, stoppedExchange } from './tool-history.mjs';
 
 // Keep each tool call paired with its result. Once a patch is saved, the
 // previous source pages are stale and can crowd the receipt out of context.
@@ -90,6 +93,9 @@ export function createGenerator({
         status = 'done',
         error = null;
       const thoughtStart = thought.length;
+      // The client already has the reasoning text. Store offsets and safe
+      // activity labels only. Arguments and results belong in private history.
+      const steps = [];
       let firstMs = null,
         reported = null;
       function record() {
@@ -115,6 +121,7 @@ export function createGenerator({
           usage,
           ms: last - started,
           params: profile.params,
+          ...(steps.length && { steps }),
           ...(modelRounds ? { timings: { providerMs, toolMs, rounds: modelRounds, calls: totalCalls } } : {}),
         });
         if (info.revised) {
@@ -147,7 +154,7 @@ export function createGenerator({
       }
       // A burst can stop between rate-limited writes. Flush the trailing
       // checkpoint even if the model pauses without sending another token.
-      let timer;
+      let timer, activityTimer;
       function flush() {
         clearTimeout(timer);
         timer = undefined;
@@ -158,6 +165,20 @@ export function createGenerator({
       let probed = false;
 
       const conversation = [...messages];
+      const guard = toolGuard();
+      // Only direct, solo requests can carry Pi history. Treat the branch's
+      // assembled prompt as authoritative, including edits and exclusions.
+      const historyKey = info.replay?.key;
+      const baseInput = info.report.input;
+      const dialogue = info.report.dialogueBudget == null ? Infinity : info.report.dialogueBudget - info.report.dialogueTokens;
+      const reasoning = replayReasoning(conn, profile, engine);
+      let limit = historyKey ? contextLimit(conn, profile) : profile.context;
+      let finalMessage;
+      const lookup = (index, item) => {
+        const source = info.report.messages[index];
+        if (!source?.turn || source.changed || typeof item.content !== 'string') return;
+        return info.replay.lookup(source.turn, item.content);
+      };
       const apps = access.session(chat,job,answer,info.report.notesEnabled ? notePermission : null,controller.signal);
       const fileSession = fileToolsAccess.session(chat,job,answer,info.report.filesEnabled ? filePermission : null,controller.signal);
       const recordCall=entry=>{
@@ -232,7 +253,7 @@ export function createGenerator({
             run("UPDATE generation_settings SET data=json_set(data,'$.params',json(?)) WHERE job=?",
               JSON.stringify(profile.params),job);
           }
-          const limit = JSON.parse(current.limits || '{}')[profile.model];
+          limit = contextLimit(current, profile);
           ensure((engine === 'compatible' || engine === now) &&
             !Object.keys(profile.params).some((key) => !fields.has(key)) &&
             (!limit || info.report.input + Math.max(1, profile.reserve) <= limit),
@@ -363,14 +384,22 @@ export function createGenerator({
                 !/^(comfy|horde)_/.test(name) || allowed?.some(t=>t.function.name===name));
               if (!roundTools?.length) roundTools=null;
             }
-            if (conversation.length > messages.length) {
-              const extra = conversation.slice(messages.length).reduce(
-                (cost, item) => cost + 6 + Math.ceil(JSON.stringify(item).length / 3), 0);
-              const input = info.report.input + extra - (roundTools ? 0 : info.report.toolTokens || 0);
-              ensure(input + Math.max(1, profile.reserve) <= profile.context,
-                'Tool results exceed the context window. Increase context or request fewer results.');
+            const fitted = fitHistory({
+              messages: conversation, start: messages.length, lookup: historyKey && lookup,
+              tools: roundTools, baseTokens: baseInput - (roundTools ? 0 : info.report.toolTokens || 0),
+              limit, reserve: profile.reserve, reasoning,
+              dialogue,
+            });
+            ensure(!fitted.overflow, 'Tool results exceed the context window. Increase context or request fewer results.');
+            if (!modelRounds && (fitted.calls || fitted.reduced)) {
+              info.report.input = baseInput + fitted.extra;
+              info.report.historyCalls = fitted.calls;
+              info.report.historyTokens = fitted.extra;
+              if (info.report.dialogueTokens != null) info.report.dialogueTokens += fitted.extra;
+              if (fitted.reduced) info.report.omissions.push('Earlier Pi details shortened or omitted for this request.');
+              prompts.remember(job, answer, info.report);
             }
-            let roundText = '';
+            let roundText = '', roundReasoning = '';
             let roundUsage;
             let needBreak = text.length > 0 && !text.endsWith('\n');
             if (vaultRequest) {
@@ -382,7 +411,7 @@ export function createGenerator({
               fetcher,
               conn,
               profile,
-              conversation,
+              fitted.messages,
               continuing,
               controller.signal,
               (fragment, thinking, tokens, model) => {
@@ -404,6 +433,7 @@ export function createGenerator({
                   text += fragment;
                 }
                 thought += thinking;
+                if (reasoning) roundReasoning += thinking;
                 if (tokens) {
                   roundUsage = { ...roundUsage, ...tokens };
                   usage = sumUsage(committedUsage, roundUsage);
@@ -419,7 +449,7 @@ export function createGenerator({
                     }
                   }, remaining);
               },
-              { tools: roundTools },
+              { tools: roundTools, fallbackMessages: fitted.fallbackMessages, guardOutput: !auxiliary && guardOutput },
             );
             providerMs += Date.now() - providerStart;
             modelRounds++;
@@ -445,6 +475,7 @@ export function createGenerator({
               ensure(text.trim(), 'No visible answer returned. The provider reached its output limit. Allow more output tokens or reduce reasoning.');
             }
             if (!calls.length) {
+              finalMessage = { role: 'assistant', content: roundText, ...(roundReasoning && { reasoning: roundReasoning }) };
               if (!text.trim() && outcome?.finishReason === 'tool_calls') {
                 throw Error('No visible answer returned. The provider reported a tool request without a usable call. Check tool support for this model.');
               }
@@ -471,15 +502,30 @@ export function createGenerator({
             conversation.push({
               role: 'assistant',
               content: roundText || null,
+              ...(roundReasoning && { reasoning: roundReasoning }),
               tool_calls: calls,
             });
+            const actions = calls.map(call => ({ label: actionLabel(call.function.name), state: 'Waiting' }));
+            steps.push({ end: thought.length, actions });
             const notices = [];
             let stateChanged = false;
             const toolsStart = Date.now();
-            for (const call of calls) {
+            // Publish slow actions while they run, without another thread
+            // refresh for every fast read in a batch.
+            activityTimer = setTimeout(() => {
+              if (controller.signal.aborted) return;
+              try {
+                transaction(checkpoint);
+                changed(chat.id);
+              } catch (e) { controller.abort(e); }
+            }, 450);
+            for (const [index, call] of calls.entries()) {
               controller.signal.throwIfAborted();
               const fn = call.function?.name || '';
               const { args, parseError } = decodeArguments(call.function?.arguments);
+              if (guard.blocked(fn, args)) throw new RepetitionError('tools');
+              const action = actions[index];
+              action.state = 'Running';
               const isComfyTool = fn.startsWith('comfy_') || fn.startsWith('horde_');
               const isNotesTool = fn.startsWith('notes_');
               if (unlimited && !toolOptions(chat.room)?.unlimited) unlimited=false;
@@ -592,12 +638,9 @@ export function createGenerator({
               // A submitted Studio job already has a receipt linked to its own lifecycle.
               if (entryLog && !((fn==='comfy_generate' || fn==='horde_generate') && payload.jobId))
                 history.record(chat.id,job,answer,fn,entryLog.status,entryLog);
-              if (resumeChat) {
-                await prepareChat(true);
-                resumeChat = false;
-              }
               if (isComfyTool) comfyCalls.push(entryLog);
               else if (!isNotesTool && !isCharacterTool && !isViewTool && !isDesktopTool && !isValuesTool && !isPiTool && !isCanvasTool && !isAppTool) memoryCalls.push(entryLog);
+              guard.record(fn, args, payload, !!payload?.error || (fn === 'pi_bash' && !!payload?.exit_code));
               if ((isViewTool || isDesktopTool || isValuesTool) && payload && typeof payload === 'object' && !Array.isArray(payload)) {
                 payload = { ...payload, budget };
               }
@@ -622,7 +665,14 @@ export function createGenerator({
                 name: fn,
                 content: JSON.stringify(payload),
               });
+              action.state = actionOutcome(fn, payload, entryLog);
+              if (resumeChat) {
+                await prepareChat(true);
+                resumeChat = false;
+              }
             }
+            clearTimeout(activityTimer);
+            transaction(checkpoint);
             toolMs += Date.now() - toolsStart;
             if (nextPassFinal) {
               const parts = ['Tool budget reached for this reply; no further tool calls will run.'];
@@ -656,14 +706,31 @@ export function createGenerator({
         if (naming) suggestion = suggestedTitle(text);
       } catch (e) {
         const reason = controller.signal.reason;
-        if (reason?.name === 'AbortError') status = 'stopped';
+        if (reason?.name === 'AbortError' || e instanceof RepetitionError) status = 'stopped';
         else if (reason === shutdown || (e instanceof StreamInterrupted && firstMs !== null))
           status = 'interrupted';
         else status = 'failed';
-        if (status !== 'stopped') error = e.message;
+        if (status !== 'stopped' || e instanceof RepetitionError) error = e.message;
       } finally {
         clearTimeout(timer);
+        clearTimeout(activityTimer);
         transaction(() => {
+          const stopped = status === 'stopped' || status === 'interrupted';
+          if (historyKey && !truncated && !canvasDraft.html && rounds && (status === 'done' || stopped)) {
+            const work = conversation.slice(messages.length).filter(m => m.role !== 'system');
+            const exchange = stopped ? stoppedExchange(work) : finalMessage && [...work, finalMessage];
+            const saved = exchange && info.replay.encode(exchange, name => task.piAccess[piToolGrant(name)] === true);
+            if (saved) {
+              // Keep an anchor for returned actions when Stop came before
+              // any narration. Empty, action-free attempts still roll back.
+              if (stopped && !text.trim()) text = 'Reply stopped after tool use. Check activity before resuming.';
+              run('INSERT INTO turn_replay VALUES(?,?,?,?)', answer, historyKey, fingerprint(text), saved);
+            }
+          }
+          for (const action of steps.at(-1)?.actions || []) {
+            if (action.state === 'Running') action.state = 'Unconfirmed';
+            if (action.state === 'Waiting') action.state = 'Not run';
+          }
           if (text.trim()) checkpoint();
           else record();
           if (summarizing && status === 'done')

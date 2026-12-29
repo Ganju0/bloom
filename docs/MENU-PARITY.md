@@ -1,5 +1,7 @@
 # Menu parity with OpenBloom
 
+**28 December · Thinking and activity** · Expand a reply’s Thinking or Activity line for the order of reasoning and tools in a multi-step reply. Message details shows recorded tool and reasoning counts, including zero, when one completed generation owns those figures.
+
 **28 December · Wallpaper** · With CRT Blossom showing, Wallpaper offers a device choice of High, Medium or Low. Low is still. Reduce motion takes priority. Keep the choice out of the character permissions and shared desktop settings.
 
 **27 December · Workspace review** · In Pi, open the session title to switch or search. The save mode opens Session options for Context & skills, Run log and Direct save. In Agents, refresh history and usage next to search. In Characters, Favorite and Edit sit beneath portraits. In Models choose Use or open a name for settings. Pick the provider in Media Studio → Create. Canvas can open installed Room apps or Pi. System uses the same GB reading as the taskbar.
@@ -26,7 +28,7 @@
 
 **27 December · Bloom B** · Chat → Window enables eight resize handles. Docked Chat keeps its divider. Installed HTML → App menu → Use as desktop leaves native Dialogue available. Choose To window on desktop or Window on phone to return. In a chat Canvas, expand the selection line to inspect or clear it. Project Plan → Document → Try Bloom B has examples.
 
-**Bloom B · 27 December** · Use the presentation button in the chat header to change between Chat, Studio and Dialogue. Keep the model picker beside the draft, make comparison and sampling directly accessible from Studio, and keep advanced message controls behind the message menu. Keep the full history available from Chats.
+**Bloom B · 27 December** · Use the presentation button in the chat header to change between Chat, Studio and Dialogue. Keep the model picker beside the draft, make comparison and sampling directly accessible from Studio, and keep advanced message controls behind the message menu. Keep the full history available from Chats. The Thinking disclosure belongs to the individual reply in each presentation, including alternate replies.
 
 **Canvas** · On desktop open the Canvas menu in the title bar and choose Fullscreen HTML. On a phone choose Open in Canvas app, then Fullscreen HTML. Expand canvas still enlarges the inline phone document. Installed apps use App menu → Full screen. The speech bubble opens Dialogue in each full-screen view. Close Dialogue to return to the same running document.
 
@@ -46,7 +48,7 @@ Use the design audit (local `../../OPENBLOOM-DESIGN-AUDIT.md`) and reference cap
 | Settings → Apps & Jobs → Visible apps | This chat starts with the Room default list. Change a switch or Use room default. | Launcher visibility leaves grants intact. |
 | Notes → Trash | Restore saved text to this room with a fresh note identity. | No automatic expiry. Old individual grants stay revoked. |
 | Media Studio → Gallery → Reactions | Choose or import video. Select a cue. Draft or copy a loop prompt. Save to stage, hide it or restore a prior version. | Use in Create requires a mapped prompt. Reduced motion leaves manual preview only. |
-| Chat → Thinking or Samplers → Reasoning tokens | A branch override follows the exact model or preset. Reset to inherit the shared Models value. | Verify live wire settings in Inspect. |
+| Chat → Thinking or Samplers → Reasoning tokens | A branch override follows the exact model or preset. Reset to inherit the shared Models value. Detect levels keeps Extra high (`xhigh`) separate from Max (`max`). | Compare the request in Inspect with the provider count in Message details. |
 | Pi Agent → Sessions and Canvas | Search, fork, add guidance, manage a recap and text skills, steer or queue, review runs and send selected Canvas results. | The transcript and settings are copied on fork. Jobs, canvases, proposals and drafts stay behind. |
 | Chat presentation · compact desktop chat (`Compact chat` / `Full chat` / `Hide chat`, Scene mode stays retired) | The Scene selector and local speaker field were removed after playtesting. | Float the native composer on the desktop and keep the full transcript one tap away. |
 | Automated rules · owner extension | Settings → Apps & Jobs → Automated rules → Add rule. Use sent phrases or timers to append room notes or record notices. Inspect recent runs, pause, resume or delete a rule. | App-defined events and permission to start model turns |

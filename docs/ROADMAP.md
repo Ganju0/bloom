@@ -1,5 +1,9 @@
 # Bloom B development sequence
 
+**28 December · Character tool history · Owner request** · Exercise memory and Pi in one reply. Stop during a later action, reopen the same branch and ask what completed. Verify permission changes, short contexts, and the expanded activity on phone and desktop.
+
+**28 December · Agent history and loop detection** · Keep Pi routing unchanged. Preserve prior calls on the selected path, reduce old output under pressure, and interrupt runaway repetitions. Check recovery and history across phone and laptop.
+
 **28 December · [Interface study](../public/bloom-study.html) · Proposed** · Compare the Chat, Dialogue and Pi Agent examples before changing the live phone controls. Verify a draft can survive switching devices and conflicts before adding any saved status to Notes.
 
 **28 December · Sakura art** · Keep the default live scene legible behind Chat on both devices. Check starter upgrades, custom art, phone battery use and saved copies. The original wallpaper app remains editable.
@@ -153,7 +157,7 @@ Integrated safeguards · Keep the existing four rounds and eight calls unless th
 | --- | --- | --- |
 | #11, #12, #15, #25, #27 | Context edits and conditions, split branch cursors, macros, paged history and on-demand settings | Check Inspect against Send on divergent long branches. Full message-body paging remains open. |
 | #13, #17, #19 | Theme presets, per-display wallpaper crop, atmosphere and four-window layout | Verify glare, scrolling, rotation, focus and attached menus on actual devices. |
-| #14, #16, #34 | Connection editing, detection, sampler constraints and favorite ordering | Check overlapping refreshes, provider wire names and unsupported explicit fields on real engines. Dynamic per-model thinking levels (passive `/models` discovery, on-demand probing, SQLite persistence, and `Auto | On | Off` fallback) are implemented; verify on live engines. |
+| #14, #16, #34 | Connection editing, detection, sampler constraints and favorite ordering | Check overlapping refreshes, provider wire names and unsupported explicit fields on real engines. Dynamic per-model thinking levels support catalog discovery, on-demand probing and persistence. Verified Low, High and Extra high on local Qwen 4 through llama-swap and vLLM. Check other engines and physical devices. |
 | #18, #23, #24, #26, #30 | Card versioning, field and artwork impact previews, CHARX, Trash and asset fields | Test recovery and conflicts. Visual before-and-after artwork comparison added in History → Compare. |
 | #20, #22, #37 | Thumbnails, video ranges and retained partial outputs | Interrupt a batch, restart, seek a large video and check saved outputs are neither lost nor repeated. |
 | #31, #32, #33, #35, #36 | Import preview, memory conflict guards, backup preview, selected-path export and tab-local Notes drafts | Test stale edits on two devices, draft isolation, import cancellation and branch-only export. |

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { BUILTIN_APP_IDS } from '../server/app-tools.mjs';
 import { decorationBindings } from '../server/values.mjs';
 import { extractCanvasHtml } from '../server/canvas-html.mjs';
+import { THINKING_LEVELS } from '../server/providers.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const engines = ['firefox', 'chromium', 'webkit'];
@@ -105,7 +106,7 @@ export function parseArgs(args) {
       case '--tasks': options.tasks = choose([...tasks, 'compare', 'desktop']); break;
       case '--repeat': options.repeat = Number(next()); break;
       case '--timeout': options.timeout = Number(next()); break;
-      case '--effort': options.effort = choose(['minimal', 'low', 'medium', 'high', 'max']).join(','); break;
+      case '--effort': options.effort = choose(THINKING_LEVELS).join(','); break;
       case '--comfy': options.comfy = localEndpoint(next(), false); break;
       default: throw new Problem('Unknown option. Use ./test-bloom.sh --help.');
     }

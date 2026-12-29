@@ -3,7 +3,7 @@ import type { Candidate, Comparison, Room, Run, Turn } from './api';
 import type { ChatProps } from './chat';
 import { ComparisonReplies, comparisonEntry, modelRef } from './compare';
 import { useDraftSnippet } from './drafts';
-import { alternative, BranchTree, totals, visibleReply } from './history';
+import { alternative, BranchTree, visibleReply, totals } from './history';
 import { FindList, usePage } from './menus';
 import { prose } from './prose';
 import { continuations, type Ending, type ReplyIndex } from './reply-paths';
@@ -55,6 +55,75 @@ function BranchRow({ p, end, choose }: { p: ChatProps; end: Ending; choose: () =
   );
 }
 
+// Keep the provider's separate reasoning field and legacy inline tags
+// consistent across presentations. Only the native UI reads this text.
+export function reasoningText({ thought, content }: Pick<Turn, 'thought' | 'content'>) {
+  return thought?.trim() ? thought : content.match(/<think>([\s\S]*?)(?:<\/think>|$)/i)?.[1]?.trim() || '';
+}
+
+// Both the available space and the streamed text can change while reading.
+export function dialogueEdges(body: HTMLElement | null) {
+  const pane = body?.parentElement;
+  if (!body || !pane || !pane.closest('.chat.compact')) return;
+  const sync = () => {
+    pane.toggleAttribute('data-more-above', pane.scrollTop > 1);
+    pane.toggleAttribute('data-more-below', pane.scrollHeight - pane.scrollTop > pane.clientHeight + 1);
+  };
+  const observer = new ResizeObserver(sync);
+  observer.observe(body);
+  observer.observe(pane);
+  pane.addEventListener('scroll', sync);
+  return () => {
+    observer.disconnect();
+    pane.removeEventListener('scroll', sync);
+  };
+}
+
+type ToolStep = { end: number; actions: { label: string; state: string }[] };
+
+function readSteps(stats?: string | null): ToolStep[] {
+  if (!stats?.includes('"steps"')) return [];
+  try {
+    const {steps} = JSON.parse(stats);
+    if (Array.isArray(steps) && steps.every((step, i) =>
+      Number.isSafeInteger(step.end) && step.end >= (steps[i-1]?.end ?? 0) &&
+      Array.isArray(step.actions) && step.actions.length &&
+      step.actions.every((a: ToolStep['actions'][number]) => typeof a.label === 'string' && typeof a.state === 'string')
+    )) return steps;
+  } catch { /* Older or imported messages may have no usable activity data. */ }
+  return [];
+}
+
+function StepThought({ title, text }: { title: string; text: string }) {
+  if (text.length > 320) return <details className="stepThought">
+    <summary>{title} · ~{Math.ceil(text.length / 3)} tokens</summary>
+    {text}
+  </details>;
+  return <><strong>{title}</strong>{text}</>;
+}
+
+export function Thinking({ text, turn }: { text: string; turn: Turn }) {
+  const steps = useMemo(() => readSteps(turn.revision || turn.bodyDeferred ? null : turn.stats),
+    [turn.stats, turn.revision, turn.bodyDeferred]);
+  const actions = steps.reduce((count,s) => count + s.actions.length, 0);
+  if (!text && !actions) return null;
+  const tail = text.slice(steps.at(-1)?.end ?? 0).trim();
+  return <details className="thinkingBlock">
+    <summary>{text ? 'Thinking' : 'Activity'} · {actions
+      ? actions + (actions === 1 ? ' action' : ' actions')
+      : '~' + Math.ceil(text.length / 3) + ' tokens'}</summary>
+    <div className="prose" tabIndex={0}><div ref={dialogueEdges}>
+      {steps.map(({end,actions}, i) => <div className="replyStep" key={i}>
+        <StepThought title={'Step ' + (i+1)} text={text.slice(steps[i-1]?.end ?? 0, end).trim()}/>
+        {actions.map((action,j) => <div className="stepAction" key={j}>
+          <span>{action.label}</span><span>{action.state}</span>
+        </div>)}
+      </div>)}
+      {actions ? tail && <div className="replyStep"><StepThought title="Reply" text={tail}/></div> : text}
+    </div></div>
+  </details>;
+}
+
 // A regenerated sample may be streaming outside the active path. Subscribe
 // only while the reply is visible, and update just this reply on each patch.
 export function ReplyBody({ p, turn, run }: { p: ChatProps; turn: Turn; run?: Run }) {
@@ -66,12 +135,19 @@ export function ReplyBody({ p, turn, run }: { p: ChatProps; turn: Turn; run?: Ru
     return run?.status === 'running' && latest?.id === turn.id && latest.job === run.id ? latest : undefined;
   });
   const content = patch && patch.content.length >= turn.content.length ? patch.content : turn.content;
+  const thought = reasoningText({
+    content, thought: patch && patch.thought.length >= turn.thought.length ? patch.thought : turn.thought,
+  });
   const text = turn.bodyDeferred && !patch ? turn.preview : visibleReply(content)
     .replace(/{{char}}/gi, () => turn.speakerName || p.room.card.name)
     .replace(/{{user}}/gi, () => chat.persona);
   const body = useMemo(() => text && prose(text), [text]);
-  return <div className="prose" data-sample-stream={run?.status === 'running' || undefined}>{body || (run?.status === 'running'
-    ? (patch?.thought || turn.thought ? 'Thinking…' : 'Writing…') : excerpt(turn))}</div>;
+  return <>
+    <Thinking key={turn.id} turn={turn} text={thought} />
+    <div className="prose" data-sample-stream={run?.status === 'running' || undefined}>
+      {body || (!thought && (run?.status === 'running' ? 'Writing…' : excerpt(turn)))}
+    </div>
+  </>;
 }
 
 export function ReplyPager({ p, turn, index, browse }: {
@@ -245,7 +321,10 @@ function ReplyRow({ p, turn, number, runs, candidate, selected, endings, choose,
       </div>
       {label && <small>{label.starred && '★ '}{label.name}</small>}
       {long && run?.status !== 'running' ? <>
-        {expanded ? <ReplyBody p={p} turn={turn} run={run}/> : <div className="sampleSnippet">{sample.slice(0, 300)}</div>}
+        {expanded ? <ReplyBody p={p} turn={turn} run={run}/> : <>
+          <Thinking key={turn.id} turn={turn} text={reasoningText(turn)} />
+          <div className="sampleSnippet">{sample.slice(0, 300)}</div>
+        </>}
         <button className="readSample" aria-expanded={expanded} onClick={() => expand(!expanded)}>
           {expanded ? 'Show less' : 'Read full reply'} <Icon name={expanded ? 'ChevronUp' : 'ChevronDown'} size={14}/>
         </button>

@@ -82,26 +82,34 @@ export function createPiWorkspace({ one, all, run, changed, transaction, activeR
       run(`INSERT INTO pi_context SELECT ?,1,instructions,skills,summary,covered
            FROM pi_context WHERE session_id=?`, id, source.id);
       for (const message of all('SELECT * FROM pi_messages WHERE session_id=? ORDER BY created_at,rowid', source.id)) {
-        run('INSERT INTO pi_messages VALUES(?,?,?,?,?,?)', randomUUID(), id, message.role,
+        const copy = randomUUID();
+        run('INSERT INTO pi_messages VALUES(?,?,?,?,?,?)', copy, id, message.role,
           message.content, message.tool_events, message.created_at);
+        run('INSERT INTO pi_replay SELECT ?,destination,data FROM pi_replay WHERE message=?', copy, message.id);
       }
     });
     changed();
     return { id };
   }
 
-  function prompt(sessionId, base) {
+  function prompt(sessionId, base, destination) {
     const { instructions, skills, summary, covered } = context(sessionId);
     const systemPrompt = [
       base, instructions && 'Project instructions:\n' + instructions,
       ...skills.filter(s => s.enabled).map(s => 'Skill — ' + s.name + '\n' + s.text),
     ].filter(Boolean).join('\n\n');
     const history = all(
-      'SELECT role,content,created_at AS createdAt FROM pi_messages WHERE session_id=? ORDER BY created_at,rowid LIMIT -1 OFFSET ?',
+      'SELECT id,role,content,created_at AS createdAt FROM pi_messages WHERE session_id=? ORDER BY created_at,rowid LIMIT -1 OFFSET ?',
       sessionId, covered,
     );
     if (summary) history.unshift({ role: 'user', content: 'Earlier conversation recap:\n' + summary });
-    return { systemPrompt, history };
+    function lookup(index) {
+      const id = history[index]?.id;
+      if (!id || !destination) return;
+      const row = one('SELECT data FROM pi_replay WHERE message=? AND destination=?', id, destination);
+      return row && JSON.parse(row.data);
+    }
+    return { systemPrompt, history, lookup };
   }
 
   function log(jobId, { tool, status, summary = '', at = Date.now() }) {
@@ -122,11 +130,18 @@ export function createPiWorkspace({ one, all, run, changed, transaction, activeR
     return { id };
   }
 
-  function delivered(sessionId, message, previousAnswer) {
+  function assistant(sessionId, text, now, destination, replay, events = null) {
+    const id = randomUUID();
+    run('INSERT INTO pi_messages VALUES(?,?,?,?,?,?)', id, sessionId, 'assistant', text,
+      events?.length ? JSON.stringify(events) : null, now);
+    if (destination && replay)
+      run('INSERT INTO pi_replay VALUES(?,?,?)', id, destination, JSON.stringify(replay));
+  }
+
+  function delivered(sessionId, message, previousAnswer, destination, replay) {
     const now = Date.now();
     transaction(() => {
-      if (previousAnswer) run('INSERT INTO pi_messages VALUES(?,?,?,?,NULL,?)', randomUUID(), sessionId,
-        'assistant', previousAnswer, now);
+      if (previousAnswer) assistant(sessionId, previousAnswer, now, destination, replay);
       run('INSERT INTO pi_messages VALUES(?,?,?,?,NULL,?)', message.queueId, sessionId, 'user', message.content, now);
       run("UPDATE pi_run_events SET status='delivered' WHERE id=?", message.queueId);
       run('UPDATE pi_sessions SET updated_at=? WHERE id=?', now, sessionId);
@@ -141,5 +156,5 @@ export function createPiWorkspace({ one, all, run, changed, transaction, activeR
     return { ...job, events, canSteer: Boolean(current?.enqueue), liveText: current?.liveText || '' };
   }
 
-  return { context, configure, fork, prompt, log, steer, delivered, progress };
+  return { context, configure, fork, prompt, log, steer, assistant, delivered, progress };
 }

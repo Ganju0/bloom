@@ -435,6 +435,7 @@ export function assemble(
   /** @type {any} */ values = null,
   /** @type {any} */ pi = null,
   /** @type {any} */ canvas = null,
+  historyAllowance = undefined,
 ) {
   const { context, model } = profile || {};
   const reserve = profile?.reserve ?? 0;
@@ -795,9 +796,10 @@ export function assemble(
   let kept = 0,
     trimmed = 0;
   if (!hasPinned) {
+    let hold = 0;
     for (let i = entries.length - 1; i >= 0; i--) {
       const { turn, source, item, changed } = entries[i];
-      const overContext = reserve ? input + item.tokens + reserve > context : input + item.tokens >= context;
+      const overContext = input + item.tokens + hold + Math.max(1, reserve) > context;
       const isDialogue = !turn.position;
       const overDialogue = isDialogue && dialogueBudget !== null && dialogueTokens + item.tokens > dialogueBudget;
       if ((overContext || overDialogue || i < minimumTrim) && kept >= required) {
@@ -815,6 +817,8 @@ export function assemble(
         dialogueTokens += item.tokens;
         kept++;
       }
+      if (historyAllowance && !hold && !changed && !turn.summary && item.role === 'assistant')
+        hold = historyAllowance(turn.id, content(item.parts));
       history.push({
         ...item,
         changed: changed || undefined,

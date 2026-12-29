@@ -26,7 +26,7 @@ test('Inspect matches resolved effort and keeps earlier runs independent of late
   const f = await fixture(t);
   const earlier = await verify(f, f.profile, undefined);
   const first = await verify(f, { ...f.profile, params: { reasoning_effort: 'high' } }, 'high');
-  await verify(f, { ...f.profile, model: 'two', params: { reasoning_effort: 'xhigh' } }, 'max');
+  await verify(f, { ...f.profile, model: 'two', params: { reasoning_effort: 'xhigh' } }, 'xhigh');
   assert.equal((await inspectRun(f, first.job)).reasoningEffort, 'high');
   assert.ok(!('reasoningEffort' in await inspectRun(f, earlier.job)));
   const missing = await f.act('inspect', {

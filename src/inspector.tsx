@@ -45,6 +45,8 @@ export type Prompt = {
   reserve: number;
   input: number;
   toolTokens?: number;
+  historyCalls?: number;
+  historyTokens?: number;
   omissions: string[];
   speaker?: { id: string; name: string };
   speakerModelFallback?: boolean;
@@ -323,6 +325,10 @@ function PromptView({
           </span>
         </div>
         <small>Estimates include 6 tokens per message for formatting.{result.toolTokens ? ' Tool definitions add ~' + result.toolTokens.toLocaleString() + ' tokens.' : ''}</small>
+        {!!result.historyCalls && <small>
+          {result.historyCalls} earlier tool {result.historyCalls === 1 ? 'call and result' : 'calls and results'} ·
+          {' ~' + result.historyTokens?.toLocaleString()} tokens included. Tool output stays hidden here.
+        </small>}
       </div>
       {edit && (
         <div className="row editContext">

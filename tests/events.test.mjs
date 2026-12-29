@@ -112,7 +112,9 @@ test('the initial sync allows replay and expired or foreign cursors request fres
 });
 
 test('an oversized checkpoint goes live but forces a snapshot across the gap', async (t) => {
-  const answer = '雪'.repeat(700000);
+  // Preserve the 700,000-character, three-byte payload without simulating
+  // a runaway stream of identical tokens.
+  const answer = Array.from({length:7000}, (_, i) => '雪'.repeat(99) + String.fromCharCode(0x4e00 + i)).join('');
   const service = installation(t, {
     fetcher: async (url) =>
       Response.json(

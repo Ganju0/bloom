@@ -265,7 +265,7 @@ function parseLevelsFromError(text) {
   const cueMatch = listCue.exec(lower);
   const scanTarget = cueMatch ? lower.slice(cueMatch.index) : lower;
   const rawFound = [];
-  for (const token of [...THINKING_LEVELS, 'xhigh']) {
+  for (const token of THINKING_LEVELS) {
     if (new RegExp(`['"\\s,\\[(]${token}['"\\s,\\]).:;]`).test(' ' + scanTarget + ' ')) {
       rawFound.push(token);
     }
@@ -334,7 +334,8 @@ export async function probeThinkingLevels(fetcher, connection, model) {
       if (fromErr.length) return { levels: fromErr, source: 'probed', checkedAt };
       if (isParamRejected(mid.text)) return { levels: [], source: 'fallback', checkedAt };
     }
-    for (const candidate of ['low', 'high', 'minimal', 'max']) {
+    for (const candidate of THINKING_LEVELS) {
+      if (candidate === 'medium' || accepted.has(candidate)) continue;
       try {
         const res = await probeOne(candidate);
         if (res.ok) accepted.add(candidate);
@@ -483,9 +484,15 @@ async function receive(
       response = await request();
       continue;
     }
+    if (/reasoning/i.test(bodyText) && params.messages?.some(m => m.reasoning)) {
+      params.messages = params.messages.map(({ reasoning: _reasoning, ...message }) => message);
+      response = await request();
+      continue;
+    }
     if (params.tools && !options.requireTools && /tool|function/i.test(bodyText)) {
       delete params.tools;
       delete params.tool_choice;
+      if (options.fallbackMessages) params.messages = options.fallbackMessages;
       toolsRejected = true;
       response = await request();
       continue;
@@ -521,15 +528,20 @@ async function receive(
       calls.set(idx, entry);
     }
   }
+  const emit = options.guardOutput ? options.guardOutput(onChunk) : onChunk;
   function consume(data) {
     signal.throwIfAborted();
     if (data.error) throw Error(sanitizeErrorText(data.error.message, 260) || 'Generation failed');
     const choice = data.choices?.[0],
       delta = choice?.delta || choice?.message;
     collectCalls(delta?.tool_calls);
-    onChunk(
+    // Some servers send an empty alias alongside the actual reasoning text.
+    const reasoning = [delta?.reasoning_content, delta?.reasoning].find(
+      (value) => typeof value === 'string' && value.length,
+    );
+    emit(
       delta?.content ?? choice?.text ?? '',
-      delta?.reasoning_content ?? delta?.reasoning ?? '',
+      reasoning ?? '',
       data.usage,
       data.model,
     );

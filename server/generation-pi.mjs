@@ -1,5 +1,6 @@
 // @ts-check
 import { BUILTIN_APP_IDS, piGrants, piToolGrant } from './app-tools.mjs';
+import { RepetitionError } from './loop-guard.mjs';
 import { execHostBash, defaultHostCwd, readHostFile, writeHostFile, editHostFile } from './pi-host-tools.mjs';
 
 export function createPiTool({ toolOptions, installedApps, getRoom, all, recordCanvasRun, piAgent }) {
@@ -181,6 +182,7 @@ export function createPiTool({ toolOptions, installedApps, getRoom, all, recordC
         controller.signal.throwIfAborted();
       } catch (toolError) {
         if (controller.signal.aborted) controller.signal.throwIfAborted();
+        if (toolError instanceof RepetitionError) throw toolError;
         const msg = toolError instanceof Error ? toolError.message : String(toolError);
         payload = { error: msg };
         entryLog = { tool: fn, status: 'error', error: msg, at: Date.now() };

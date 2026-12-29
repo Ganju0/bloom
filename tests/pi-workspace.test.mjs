@@ -27,6 +27,37 @@ async function workspace(t) {
 const snapshot = s => ({ sessionId: s.id, revision: s.context.revision, lastMessageId: s.messages.at(-1)?.id || '' });
 const html = label => `<!doctype html><html><body><button>${label}</button></body></html>`;
 
+test('standalone Pi recalls tool results after restart and fork, respecting recap, model and tool boundaries', async t => {
+  const { core, send, done, act, script, restart, requests } = await workspace(t);
+  core().uploadFile('ticket.txt', Buffer.from('ticket-4188'));
+  script(b => b.messages.at(-1).role === 'user'
+    ? tools(call('files_read', { name:'ticket.txt' }, 'ticket')) : reply);
+  await send('Check my ticket');
+  const source = await done();
+  assert.equal(source.latestJob.status, 'done');
+  assert.match(requests.at(-1).messages.at(-1).content, /ticket-4188/);
+  const { id } = await act('piFork', snapshot(source));
+  await restart();
+  script(() => reply);
+  const hasTicket = async extra => {
+    await send('What was it?', { sessionId:id, ...extra });
+    const session = await done(id);
+    assert.equal(session.latestJob.status, 'done');
+    return requests.at(-1).messages.some(m => m.role === 'tool' && m.content.includes('ticket-4188'));
+  };
+  assert.equal(await hasTicket({}), true);
+  assert.equal(await hasTicket({model:'two'}), false);
+  assert.equal(await hasTicket({toolsMode:'none'}), false);
+  await act('appPause', { id: BUILTIN_APP_IDS.files, paused: true });
+  assert.equal(await hasTicket({}), false);
+  await act('appPause', { id: BUILTIN_APP_IDS.files, paused: false });
+  assert.equal(await hasTicket({}), true);
+  await act('piConfigure', {...snapshot(await done(id)), title:'Ticket', instructions:'', skills:[],
+    compact:true, summary:'Journey complete'});
+  assert.equal(await hasTicket({}), false);
+  assert.match(JSON.stringify(requests.at(-1).messages), /Journey complete/);
+});
+
 test('standalone Pi pages Bloom text documents independently of other uploads and identifies the source', async t => {
   const { core, script, send, done, requests } = await workspace(t);
   for (let i = 0; i < 41; i++) core().uploadFile('note-' + i + '.txt', Buffer.from('text ' + i));
@@ -223,4 +254,27 @@ test('Pi steers the precise SDK job, delivers a queued follow-up after its answe
   assert.equal(after.runLog[1].id, jobId);
   assert.deepEqual(after.runLog[1].events, finished.latestJob.events);
   assert.ok(!after.messages.some(m => m.content === 'Never delivered'));
+});
+
+test('Pi keeps results with the finished answer before a queued follow-up across restart', async t => {
+  const { core, sessionId, act, send, done, script, requests, restart } = await workspace(t);
+  core().uploadFile('tag.txt', Buffer.from('tag-170'));
+  const gate = Promise.withResolvers();
+  script(b => {
+    if (b.messages.at(-1).content === 'Check tag') return gate.promise;
+    return { content:b.messages.at(-1).role === 'tool' ? 'Checked.' : 'Finished.' };
+  });
+  const { jobId } = await send('Check tag');
+  for (let i=0; i<200 && !requests.length; i++) await sleep(5);
+  await act('piSteer',{sessionId,jobId,mode:'followUp',text:'Next task'});
+  gate.resolve(tools(call('files_read',{name:'tag.txt'},'tag')));
+  assert.equal((await done()).latestJob.status,'done');
+  await restart();
+  await send('What did you find?');
+  assert.equal((await done()).latestJob.status,'done');
+  const messages = requests.at(-1).messages;
+  assert.deepEqual(messages.slice(-5).map(m => m.role),['tool','assistant','user','assistant','user']);
+  assert.match(messages.at(-5).content,/tag-170/);
+  assert.equal(messages.at(-4).content,'Checked.');
+  assert.equal(messages.filter(m => m.role === 'tool').length,1);
 });

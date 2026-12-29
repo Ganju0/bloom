@@ -1,5 +1,7 @@
 # Pi Agent · one app on every desktop
 
+**28 December · Character chat** · Expand Thinking or Activity on a multi-step reply to check the order of model passes and actions. A tool request without a returned result is unconfirmed. After a stop, check the current state before repeating an action. The standalone Pi app keeps its own Run log.
+
 ## 27 December · Starting and returning to work
 
 Tap the session title to search or switch. Plus starts another session. Pick a starter to prepare a draft, then check the model and target beside the message field before sending. Standalone Pi can act on the computer running Bloom. Picking an app focuses the task and leaves those host abilities intact.

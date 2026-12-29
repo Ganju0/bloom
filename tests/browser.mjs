@@ -453,7 +453,7 @@ const service = app({
         data: [{ id: 'Qwen-27B', supported_parameters: tuningCatalog.supported, reasoning_efforts: tuningCatalog.efforts }],
       });
     if (process.env.CHECK_PROMPT && url.endsWith('/models'))
-      return Response.json({ data: [{ id: 'Qwen-27B', reasoning_efforts: ['low', 'high'] }] });
+      return Response.json({ data: [{ id: 'Qwen-27B', reasoning_efforts: ['low', 'high', 'xhigh'] }] });
     if (process.env.CHECK_SUMMARY && url.endsWith('/models'))
       return Response.json({ data: [{ id: 'Qwen-27B', context_length: 8192 }] });
     if (process.env.CHECK_LIMITS && url.endsWith('/models'))
@@ -637,10 +637,14 @@ const service = app({
       if ([1,7].includes(requests.length)) return story.response(options.signal);
       if (requests.length > 2) return Response.json({choices:[{message:{content:'Attempt ' + requests.length}}]});
       await new Promise((resolve) => setTimeout(resolve, 400));
-      return Response.json({choices:[{message:{content:'The river had swallowed a whole street, lamps and all.'}}],
+      return Response.json({choices:[{message:{reasoning:'Check the river level.',content:'The river had swallowed a whole street, lamps and all.'}}],
         usage:{prompt_tokens:305,completion_tokens:15,cost:0.0002}});
     }
     if (process.env.CHECK_RECOVERY) {
+      if (body.messages?.at(-1).content === 'Check the repeated reply')
+        return Response.json({ choices: [{ message: {content: 'The same lantern passed the window again. '.repeat(1000)} }] });
+      if (body.messages?.at(-1).content === 'Check repeated thinking')
+        return Response.json({ choices: [{ message: {reasoning: 'Check the previous calculation. '.repeat(1000)} }] });
       if (requests.length <= 2) return story.response(options.signal);
       if (requests.length === 3) return Response.json({ choices: [{ text: ' above the lake.' }] });
       return new Response('data: {"choices":[{"delta":{"content":"The owl turned"}}]}\n\n');
@@ -692,7 +696,8 @@ const service = app({
     return new Response(
       'data: ' +
         JSON.stringify({
-          choices: [{ delta: { reasoning_content: 'Consider the scene.', content: answer } }],
+          choices: [{ delta: process.env.CHECK_PROMPT ? { content: answer } : { reasoning_content: 'Consider the scene.', content: answer } }],
+          ...(process.env.CHECK_PROMPT && { usage: { completion_tokens_details: { reasoning_tokens: 0 } } }),
         }) +
         '\n\ndata: [DONE]\n\n',
     );
@@ -1451,16 +1456,16 @@ async function checkPrompt() {
   await hamburger.tap();
   const chooseEffort=dialog.getByLabel('Thinking level', { exact: true });
   const saved=p.waitForResponse(r=>r.url().endsWith('/api/branchThinking'));
-  await chooseEffort.selectOption('level:high');
+  await chooseEffort.selectOption('level:xhigh');
   assert.equal((await saved).ok(),true);
   await shot('effort-branch');
   const active=core.state().chats[0].id;
-  assert.equal(Object.values(core.thread(active).thinking)[0].value.reasoning_effort,'high');
-  assert.doesNotMatch(await p.evaluate(()=>localStorage.getItem('bloom-a.tuning')||''),/"reasoning_effort":"high"/);
+  assert.equal(Object.values(core.thread(active).thinking)[0].value.reasoning_effort,'xhigh');
+  assert.doesNotMatch(await p.evaluate(()=>localStorage.getItem('bloom-a.tuning')||''),/"reasoning_effort":"xhigh"/);
   await inspect.tap();
   await dialog.getByText('Draft preview').waitFor();
   await dialog.getByText('Qwen-27B').waitFor();
-  const effort = dialog.getByText('Reasoning effort · High', { exact: true });
+  const effort = dialog.getByText('Reasoning effort · Extra high', { exact: true });
   await effort.waitFor();
   await dialog.locator('summary').last().tap();
   await dialog.getByText(draft, { exact: true }).waitFor();
@@ -1490,7 +1495,7 @@ async function checkPrompt() {
   await click('Send');
   await p.getByText('Sakura waves.', { exact: true }).waitFor();
   assert.deepEqual(preview, requests[0].messages);
-  assert.equal(requests[0].reasoning_effort, 'high');
+  assert.equal(requests[0].reasoning_effort, 'xhigh');
   await updateNote('');
   await p.getByRole('button', { name: 'Message details #3' }).tap();
   await dialog.getByText('Sent prompt').waitFor();
@@ -1498,6 +1503,8 @@ async function checkPrompt() {
   await dialog.locator('.promptMessage summary').last().tap();
   await dialog.getByText(draft, { exact: true }).waitFor();
   await dialog.getByText(note, { exact: true }).waitFor({ state: 'attached' });
+  await dialog.getByText('Provider reported 0 reasoning tokens.').waitFor();
+  await dialog.getByText('Bloom recorded 0 tool calls.').waitFor();
   await shot('sent');
   await click('Dismiss');
   await p.locator('.stream').getByRole('button', {name:'Message actions'}).last().tap();
@@ -1506,6 +1513,7 @@ async function checkPrompt() {
   await p.getByRole('button', { name: 'Message details #3' }).tap();
   await dialog.getByText(/Text continuation/).waitFor();
   assert.equal(requests[1].reasoning_effort, undefined);
+  assert.equal(await dialog.getByText(/Provider reported/).count(), 0);
   assert.equal(await effort.count(), 0);
   assert.equal(await dialog.locator('.promptMessage').count(), 4);
   await dialog.getByLabel('Generation').selectOption({ index: 1 });

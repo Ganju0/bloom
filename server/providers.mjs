@@ -2,14 +2,14 @@
 // These profiles cover the OpenAI-compatible endpoints, not native provider APIs.
 export const maxSeed = 2147483647;
 const fields = (...names) => Object.fromEntries(names.map((name) => [name, name]));
-export const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'max'];
+// These are wire values. Some templates (including Qwen 4) reject max but accept xhigh.
+export const THINKING_LEVELS = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
 export function normalizeThinkingLevels(list) {
   if (!Array.isArray(list)) return [];
   const seen = new Set(
     list
       .filter((v) => typeof v === 'string')
       .map((v) => v.trim().toLowerCase())
-      .map((v) => (v === 'xhigh' ? 'max' : v))
       .filter((v) => THINKING_LEVELS.includes(v)),
   );
   return THINKING_LEVELS.filter((level) => seen.has(level));
@@ -311,7 +311,7 @@ export function templateValues(values) {
 export function parameters(id, values, continuing = false, supported = undefined) {
   const allowed = availableFields(id, supported);
   const rawEffort = typeof values.reasoning_effort === 'string'
-    ? (values.reasoning_effort.trim().toLowerCase() === 'xhigh' ? 'max' : values.reasoning_effort.trim().toLowerCase())
+    ? values.reasoning_effort.trim().toLowerCase()
     : '';
   const effort = THINKING_LEVELS.includes(rawEffort) ? rawEffort : undefined;
   const maxBudget = maximum('reasoning_budget');
@@ -357,6 +357,9 @@ export function parameters(id, values, continuing = false, supported = undefined
         if (Object.keys(kwargs).length) result[field] = kwargs;
       }
     } else if (key === 'reasoning_effort') {
+      // A stale preset can pair Off with a named effort. Native templates
+      // reject that combination. Effort-only APIs still use the named value.
+      if (thinking === false && provider(id).fields.chat_template_kwargs === 'chat_template_kwargs') continue;
       if (!continuing && effort && !hasBudget && id !== 'ollama') result[field] = effort;
     } else if (key === 'chat_template' || key === 'grammar') {
       if (

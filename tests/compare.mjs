@@ -41,7 +41,7 @@ export async function checkCompare(p, core, story, requests, shot) {
   await shot('compose');
   await tap('Send');
   await p.getByRole('button', {name:'Stop reply', exact:true}).first().waitFor();
-  story.write('A tiny lantern still burning beneath the water.');
+  story.write('A tiny lantern still burning beneath the water.', 'Look below the pier.');
   await p.getByText(/tiny lantern/).waitFor();
   await shot('stream');
   story.end();
@@ -85,6 +85,15 @@ export async function checkCompare(p, core, story, requests, shot) {
   assert.equal(requests[1].temperature, 0.9);
   assert.equal(await pair.locator('[data-reply]').count(), 2);
   assert.equal(original(), firstReply);
+  await shot('paired-thinking');
+  const thoughts = pair.locator('.thinkingBlock');
+  assert.equal(await thoughts.count(),2);
+  await thoughts.last().locator('summary').tap();
+  const reasoning = thoughts.last().locator('.prose');
+  await reasoning.waitFor({state:'visible'});
+  assert.equal(await reasoning.textContent(),'Check the river level.');
+  assert.equal(await thoughts.first().evaluate(el=>el.open),false);
+  await thoughts.last().locator('summary').tap();
 
   for (const width of [320, 360, 768, 1280, 1920, 390]) {
     await p.setViewportSize({ width, height: width === 320 ? 568 : 844 });
@@ -345,11 +354,17 @@ export async function checkRegens(p, core, requests, shot, story) {
   await compose.fill('Unsent while stopped');
   await tap('Regenerate');
   await p.waitForFunction(()=>document.querySelector('.runningBar')?.textContent.includes('2/3'));
-  story.write('Partial regeneration');
+  story.write('', 'Compare the routes.');
+  const sampleThinking = p.locator('.stream .thinkingBlock').last();
+  await sampleThinking.locator('summary').tap();
+  await sampleThinking.getByText('Compare the routes.').waitFor();
+  story.write('Partial regeneration', ' Check the map.');
   await p.locator('.stream').getByText('Partial regeneration').waitFor();
+  await sampleThinking.getByText(/Check the map/).waitFor();
+  await sampleThinking.locator('summary').tap();
   assert.equal(await replies.count(),0);
   const stream = p.locator('.stream').first();
-  story.write('\n\n' + 'The river widened beneath the moon. '.repeat(140));
+  story.write('\n\n' + Array.from({length:140}, (_,i) => 'At mile '+i+' the river widened beneath the moon. ').join(''));
   await p.waitForFunction(()=>{
     const el=document.querySelector('.stream');
     return el && el.scrollHeight > 1200 && el.scrollHeight-el.clientHeight-el.scrollTop <= 2;

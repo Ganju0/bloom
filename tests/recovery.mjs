@@ -68,4 +68,24 @@ export async function checkRecovery(p, core, story, requests, shot) {
   await p.locator('[data-pane=second] .composer textarea:enabled').waitFor();
   await shot('recovery-desktop');
   assert.equal(await p.locator('.recovery').count(), 1);
+  await p.setViewportSize({ width:390, height:844 });
+  await p.reload();
+  await input.first().fill('Check the repeated reply');
+  await button('Send').tap();
+  await p.getByText(/Stopped a repeating reply loop/).first().waitFor();
+  await latest.getByText(/Stopped a repeating reply loop/).waitFor();
+  assert.equal(await latest.getByRole('button', {name:'Continue', exact:true}).count(),0);
+  await latest.getByRole('button', {name:'Regenerate', exact:true}).waitFor();
+  assert.ok(thread().turns.at(-1).content.length < 3000);
+  const count = requests.length;
+  await shot('loop-recovery');
+  await p.reload();
+  await p.getByText(/Stopped a repeating reply loop/).first().waitFor();
+  assert.equal(requests.length, count);
+  await input.first().fill('Check repeated thinking');
+  await button('Send').tap();
+  await p.getByText(/Stopped a repeating thinking loop/).first().waitFor();
+  await button('Retry').waitFor();
+  assert.equal(thread().turns.at(-1).role,'user');
+  assert.equal(requests.length, count + 1);
 }

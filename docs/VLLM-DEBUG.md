@@ -48,7 +48,7 @@ Expected baseline at Bloom `9f16ce5`:
 [bloom:no-finish-close] rejected name=Error message="The model disconnected before finishing." text="Hello"
 ```
 
-Record any difference.
+The older baseline above documents a lost field. Current Bloom should preserve the populated reasoning in `both-fields`. Record any other difference.
 
 ### 2. Real vLLM endpoint comparison
 
@@ -82,7 +82,7 @@ Interpretation:
 | `bloom-default` stalls, `no-stream-options` works | `stream_options` handling in endpoint/Bloom |
 | `bloom-default` stalls, `thinking-off` works | DeepSeek default thinking / request control |
 | Only `r=` or `rc=` grows, `contentLen=0` | Answer is in reasoning; Bloom may show Thinking or reject empty content |
-| `rc=0` and `r>0` on the same chunk | Bloom's `reasoning_content ?? reasoning` drops the populated `reasoning` field |
+| `rc=0` and `r>0` on the same chunk | Bloom should keep the populated `reasoning` field exactly once |
 | No `finish` and no `[DONE]`, timeout | Stream stalls; Bloom waits indefinitely until Stop |
 | HTTP 400/422 | Parameter rejection; inspect the error body (for example unsupported `reasoning_effort`) |
 
@@ -135,7 +135,7 @@ In the browser:
 - Thinking control: `src/api.ts:780-793` (`Auto` sends no `chat_template_kwargs`).
 - Auto reply limit: `server/core.mjs:766-773` (no `max_tokens` when automatic).
 - vLLM provider fields: `server/providers.mjs:73-82` (has `chat_template_kwargs` and `thinking_token_budget`; no `reasoning_effort`).
-- Stream parsing: `server/inference.mjs:386-445` (`reasoning_content ?? reasoning`, `finish_reason` required, no idle timeout).
+- Stream parsing in `server/inference.mjs` uses the first nonempty text field from `reasoning_content` and `reasoning`. A stream must end with a finish reason or `[DONE]`.
 - Delta checkpoints: `server/core.mjs:1273-1278`; final status: `server/core.mjs:1877`.
 - SSE server: `server/events.mjs:28-38`; client: `src/events.ts:76-110`.
 - Stop refresh: `src/main.tsx:397-406`.

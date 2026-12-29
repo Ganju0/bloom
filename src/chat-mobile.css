@@ -48,44 +48,97 @@ main:not([data-glass='openbloom']) .chat .prose .dialogue {
   color: #ffffff;
 }
 
-/* Inline Thinking disclosure capped to a compact scrollable pane */
-.chat .body details.thinkingBlock {
-  margin: 0 0 4px;
-  font-size: calc(11.5px * var(--ui, 1));
-  color: var(--muted);
+/* Every native reply can use this disclosure, including read-only samples. */
+main.bloomB details.thinkingBlock {
+  margin: 0;
+  min-width: 0;
+  color: var(--b-muted);
 }
-.chat .body details.thinkingBlock > summary {
-  background: transparent;
+main.bloomB details.thinkingBlock > summary {
+  min-height: var(--b-hit);
+  line-height: var(--b-hit);
+  padding: 0 8px 0 0;
+  margin: 0;
   border: 0;
-  border-radius: 6px;
-  padding: 2px 4px 2px 0;
-  margin-bottom: 0;
-  font-size: calc(11.5px * var(--ui, 1));
-  color: var(--muted);
-  opacity: 0.9;
-  cursor: pointer;
+  background: transparent;
+  font-size: var(--b-small);
+  color: inherit;
 }
-.chat .body details.thinkingBlock > summary:hover {
-  opacity: 1;
+main.bloomB details.thinkingBlock > summary:hover {
+  color: var(--b-text);
 }
-.chat .body details.thinkingBlock[open] > summary {
-  margin-bottom: 4px;
-}
-.chat .body details.thinkingBlock > .prose {
+main.bloomB details.thinkingBlock > .prose {
   max-height: min(28dvh, 210px);
   overflow-y: auto;
-  overscroll-behavior: auto;
+  overscroll-behavior: contain;
   touch-action: pan-x pan-y;
-  -webkit-overflow-scrolling: touch;
-  padding: 6px 9px;
-  margin: 2px 0 6px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  border-left: 2px solid var(--edge);
-  background: color-mix(in srgb, #090b12 42%, transparent);
-  font-size: 0.92em;
-  line-height: 1.45;
-  color: var(--muted);
+  padding: 4px 12px;
+  margin-bottom: 6px;
+  border-left: 2px solid var(--b-accent);
+  font: 400 var(--chat-text-size, var(--size))/1.5 var(--chat-font, var(--b-reading-font));
+  color: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+/* A step list can follow the chat scroll. Long thoughts fold individually.
+   Dialogue retains its own height limit to keep the reply in reach. */
+main.bloomB .chat:not(.compact) .thinkingBlock > .prose:has(.replyStep) {
+  max-height: none;
+  overflow: visible;
+}
+main.bloomB .thinkingBlock .replyStep + .replyStep {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: var(--b-rule);
+}
+main.bloomB .thinkingBlock .replyStep > strong,
+main.bloomB .thinkingBlock .stepThought > summary {
+  display: block;
+  color: var(--b-text);
+  font: 600 var(--b-small)/1.5 var(--interface-font);
+}
+main.bloomB .thinkingBlock .stepThought > summary {
+  display: list-item;
+  line-height: var(--b-hit);
+  cursor: pointer;
+}
+main.bloomB .thinkingBlock .stepAction {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 4px;
+  color: var(--b-text);
+  font: 500 var(--b-small)/1.5 var(--interface-font);
+}
+main.bloomB .thinkingBlock .stepAction span:last-child {
+  color: var(--b-muted);
+  text-align: right;
+}
+/* Keep the toggle reachable when Dialogue follows the end of a long answer. */
+main.bloomB .chat.compact > .thinkingBlock {
+  margin-inline: var(--b-rail);
+  min-height: var(--b-hit);
+  overflow-y: auto;
+  flex-shrink: .2;
+  display: flex;
+  flex-direction: column;
+}
+main.bloomB .chat.compact > .thinkingBlock::details-content {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+main.bloomB .chat.compact > .thinkingBlock > .prose {
+  margin-bottom: 0;
+  max-height: min(150px, calc(var(--phone-height, 100dvh) * .18));
+}
+/* On phones the scrollbar disappears between gestures. Fade only the
+   edge that has more to read, leaving short replies and the last line sharp. */
+.chat.compact [data-more-above] { --fade-top: 16px }
+.chat.compact [data-more-below] { --fade-bottom: 16px }
+.chat.compact :is([data-more-above], [data-more-below]) {
+  mask-image: linear-gradient(transparent, black var(--fade-top, 0px),
+    black calc(100% - var(--fade-bottom, 0px)), transparent);
 }
 
 /* Stream wrapper + floating jump-to-bottom pill */

@@ -7,6 +7,7 @@ import { fallbackContext } from './prompt.mjs';
 import { THINKING_LEVELS } from './providers.mjs';
 import { bundleUrls, changedBundleFiles, extractCanvasHtml, extractCanvasTitle, normalizeBundlePath, resolveBundleMime } from './canvas.mjs';
 import { PI_SDK_VERSION, isPiSdkAvailable, runPiAgentTurn } from './pi-adapter.mjs';
+import { contextLimit, destination, replayReasoning } from './tool-history.mjs';
 import {
   applyTextPatch,
   defaultHostCwd,
@@ -1780,13 +1781,16 @@ export function createPiAgent({
     }
 
     const limit = Number.isInteger(p.limit) && p.limit >= 256 ? Math.min(32768, p.limit) : 8192;
+    const tuning = preset ? JSON.parse(preset.tuning) : (p.tuning && typeof p.tuning === 'object' ? p.tuning : {});
+    const manual = tuning.autoContext === false && Number.isSafeInteger(tuning.context) && tuning.context > 0;
     const resolved = resolveModel(
       {
         connection: p.connection,
         model: p.model,
         provider: p.provider,
         preset: p.preset,
-        params: preset ? samplerValues(JSON.parse(preset.tuning)) : (p.tuning && typeof p.tuning === 'object' ? samplerValues(p.tuning) : {}),
+        params: samplerValues(tuning),
+        ...(manual && { context:tuning.context }),
         reserve: limit,
       },
       'task',
@@ -1800,7 +1804,9 @@ export function createPiAgent({
     const jobId = randomUUID();
 
     // Load prior messages in this Pi session ONLY (never room chat, card instructions, or memories)
-    const { history, systemPrompt } = workspace.prompt(session.id, PI_SYSTEM_PROMPT);
+    const historyKey = !p.resultId && !target && p.toolsMode !== 'none'
+      ? destination(conn, profile, [preferredRoom, p.cwd || defaultCwd, directSave]) : null;
+    const { history, systemPrompt, lookup } = workspace.prompt(session.id, PI_SYSTEM_PROMPT, historyKey);
 
     transaction(() => {
       if (p.resultId) canvases.claim(p.resultId);
@@ -1888,14 +1894,17 @@ export function createPiAgent({
         if (slot.ready) await slot.ready;
         signal.throwIfAborted();
         if (targetSpec) validateTarget(targetSpec);
-        checkConnection(conn, p.model);
+        let current = checkConnection(conn, p.model);
         if (conn.router === 'llama-swap') {
           await awaitBase(fetcher, conn, p.model, signal);
           signal.throwIfAborted();
           if (targetSpec) validateTarget(targetSpec);
           await probe(conn.id, p.model);
           signal.throwIfAborted();
+          current = checkConnection(conn, p.model);
         }
+        const window = contextLimit(current, profile);
+        profile.context = Number.isFinite(window) ? window : fallbackContext;
         run("UPDATE pi_jobs SET status='running' WHERE id=?", jobId);
         changed();
 
@@ -1907,6 +1916,8 @@ export function createPiAgent({
             'For a selection, update only its originating Canvas if appropriate for the user’s task.',
           ].join(' ') : systemPrompt,
           history,
+          lookup,
+          reasoning: replayReasoning(conn, profile, resolved.engine),
           prompt: userPromptForAgent,
           tools,
           fetcher,
@@ -1915,10 +1926,10 @@ export function createPiAgent({
           signal,
           maxToolRounds: 8,
           onReady: (enqueue) => { entry.enqueue = enqueue; },
-          onDelivered: (message, previousAnswer) => {
+          onDelivered: (message, previousAnswer, replay) => {
             signal.throwIfAborted();
             entry.liveText = '';
-            workspace.delivered(session.id, message, previousAnswer);
+            workspace.delivered(session.id, message, previousAnswer, historyKey, replay);
           },
           onToolEvent: (event) => {
             if (!signal.aborted) workspace.log(jobId, event);
@@ -1938,15 +1949,7 @@ export function createPiAgent({
 
         const doneAt = Date.now();
         transaction(() => {
-          run(
-            'INSERT INTO pi_messages(id,session_id,role,content,tool_events,created_at) VALUES(?,?,?,?,?,?)',
-            randomUUID(),
-            session.id,
-            'assistant',
-            result.text || 'Done.',
-            result.toolLog.length ? JSON.stringify(result.toolLog) : null,
-            doneAt,
-          );
+          workspace.assistant(session.id, result.text || 'Done.', doneAt, historyKey, result.replay, result.toolLog);
           run(
             `UPDATE pi_jobs SET status='done', chars=?, input_tokens=?, output_tokens=?, finished_at=? WHERE id=?`,
             (result.text || '').length,
@@ -2304,6 +2307,7 @@ export function createPiAgent({
     activeRuns.set(session.id, runEntry);
 
     try {
+      codingProfile.context = contextLimit(checkConnection(conn, baseProfile.model), baseProfile);
       const result = await runPiAgentTurn({
         systemPrompt: PI_SYSTEM_PROMPT,
         history: [],

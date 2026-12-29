@@ -95,8 +95,13 @@ export async function checkBranches(p, core, shot, waitForPage) {
   await visibleChoice(results);
   const saved = results.locator('.replyChoice[data-current]');
   assert.match(await saved.innerText(), /Studio\/Cedar-v2/);
-  assert.match(await saved.innerText(), /\d+\.\d tok\/s/);
-  assert.doesNotMatch(await saved.innerText(), /draft reasoning|~/);
+  assert.match(await saved.locator('.replyRate').innerText(), /^\d+\.\d tok\/s$/);
+  const thinking = saved.locator('.thinkingBlock');
+  assert.equal(await thinking.evaluate(el => el.open), false);
+  assert.doesNotMatch(await saved.innerText(), /draft reasoning/);
+  await thinking.locator('summary').tap();
+  await thinking.getByText('draft reasoning', { exact: true }).waitFor();
+  await thinking.locator('summary').tap();
   const continued = results.locator('.replyChoice', { hasText: /At sunrise/ });
   assert.match(await continued.innerText(), /Qwen-27B/);
   assert.match(await continued.innerText(), /~\d+\.\d tok\/s/);

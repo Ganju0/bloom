@@ -1,5 +1,6 @@
 import { openMobileApp } from './mobile-launcher.mjs';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 
 export function activityReply(body, requests, signal) {
   requests.push(body);
@@ -9,8 +10,9 @@ export function activityReply(body, requests, signal) {
     });
   const message =
     body.messages.at(-1).role === 'tool'
-      ? { content: 'Trip planned.' }
+      ? { content: 'Trip planned.', reasoning: 'The route is ready.' }
       : {
+          reasoning: 'Check the route and the saved preferences.',
           tool_calls: [
             ['notes_list', { query: 'private query' }],
             ['memory_search', { query: 'private query' }],
@@ -110,6 +112,25 @@ export async function checkActivity(p, core, shot, requests) {
   await draft.fill('Plan a trip');
   await tap('Send');
   await p.getByText('Trip planned.', { exact: true }).waitFor();
+  const thinking = p.locator('.chat .thinkingBlock').last();
+  await thinking.locator('summary').tap();
+  assert.match(await thinking.innerText(), /Check the route[\s\S]*List room notes[\s\S]*Search memories[\s\S]*The route is ready/);
+  assert.doesNotMatch(await thinking.innerText(), /Unknown action|Private note|private query|creator_notes/);
+  for (const width of [320,360,390,768,1280,1920]) {
+    await p.setViewportSize({width,height:844});
+    await thinking.scrollIntoViewIfNeeded();
+    await shot('reply-steps-'+width);
+    if (process.env.SHOTS) writeFileSync(process.env.SHOTS+'/reply-steps-'+width+'.json',
+      JSON.stringify(await thinking.locator('summary, .replyStep, .stepAction').evaluateAll(nodes =>
+        nodes.map(el => {
+          const {x,y,width,height} = el.getBoundingClientRect();
+          return [el.innerText, x,y,width,height];
+        }))));
+    assert.ok(await thinking.evaluate(el=>el.scrollWidth<=el.clientWidth+1 &&
+      Array.from(el.querySelectorAll('.stepAction')).every(row=>row.scrollWidth<=row.clientWidth+1)));
+  }
+  await p.setViewportSize({width:320,height:568});
+  await thinking.locator('summary').tap();
   await draft.fill('Unsent draft');
   await tap('Chat menu');
   await tap('Activity');

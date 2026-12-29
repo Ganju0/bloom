@@ -1,6 +1,8 @@
 import { Agent } from '@mariozechner/pi-agent-core';
 import { createAssistantMessageEventStream } from '@mariozechner/pi-ai';
 import { complete } from './inference.mjs';
+import { fitPiHistory, toolExchange } from './tool-history.mjs';
+import { guardOutput, RepetitionError, toolGuard } from './loop-guard.mjs';
 
 export const PI_SDK_VERSION = '0.73.1';
 
@@ -32,6 +34,7 @@ function toOpenAiMessages(systemPrompt, piMessages = []) {
     } else if (m.role === 'assistant') {
       const parts = Array.isArray(m.content) ? m.content : [];
       const text = parts.filter((c) => c.type === 'text').map((c) => c.text).join('');
+      const reasoning = parts.filter(c => c.type === 'thinking').map(c => c.thinking).join('');
       const calls = parts
         .filter((c) => c.type === 'toolCall')
         .map((c) => ({
@@ -42,6 +45,7 @@ function toOpenAiMessages(systemPrompt, piMessages = []) {
       out.push({
         role: 'assistant',
         content: text || (calls.length ? null : ''),
+        ...(reasoning && { reasoning }),
         ...(calls.length ? { tool_calls: calls } : {}),
       });
     } else if (m.role === 'toolResult') {
@@ -66,6 +70,8 @@ function toOpenAiMessages(systemPrompt, piMessages = []) {
 export async function runPiAgentTurn({
   systemPrompt,
   history = [],
+  lookup = undefined,
+  reasoning = false,
   prompt,
   tools = [],
   fetcher,
@@ -82,6 +88,9 @@ export async function runPiAgentTurn({
 }) {
   let toolRounds = 0;
   let toolLimitReached = false;
+  let truncated = false;
+  let guard = toolGuard();
+  let loopFailure;
   let totalInputTokens = 0;
   let totalOutputTokens = 0;
   const toolLog = [];
@@ -107,7 +116,8 @@ export async function runPiAgentTurn({
     (async () => {
       try {
         runSignal?.throwIfAborted();
-        const messages = toOpenAiMessages(context.systemPrompt || systemPrompt, context.messages);
+        let messages = toOpenAiMessages(context.systemPrompt || systemPrompt, context.messages);
+        let fallbackMessages;
         const oaTools = openAiToolsOf(context.tools || []);
         // A read or patch can exceed the coding model's window on a later step.
         const current = checkCodingModel?.() ?? profile;
@@ -116,8 +126,13 @@ export async function runPiAgentTurn({
           if (input + Math.max(1, current.reserve) > current.context) {
             throw Error('This build exceeds the coding model context. Choose a larger context or request a smaller change.');
           }
+        } else if (lookup || Number.isFinite(current.context)) {
+          const fitted = fitPiHistory(messages, oaTools, history.length, lookup, current, reasoning);
+          if (fitted.overflow) throw Error('This Pi request exceeds the model context. Reduce the reply limit or request smaller results.');
+          fallbackMessages = fitted.fallbackMessages;
+          messages = fitted.messages;
         }
-        let text = '';
+        let text = '', thought = '';
         let stepIn = 0;
         let stepOut = 0;
 
@@ -148,7 +163,8 @@ export async function runPiAgentTurn({
           messages,
           false,
           runSignal,
-          (chunk, _thought, usage) => {
+          (chunk, thinking, usage) => {
+            if (reasoning) thought += thinking;
             if (typeof chunk === 'string' && chunk) {
               text += chunk;
               onText?.(chunk, text);
@@ -156,9 +172,13 @@ export async function runPiAgentTurn({
             if (Number.isSafeInteger(usage?.prompt_tokens)) stepIn = usage.prompt_tokens;
             if (Number.isSafeInteger(usage?.completion_tokens)) stepOut = usage.completion_tokens;
           },
-          { tools: oaTools.length ? oaTools : null, requireTools: !!checkCodingModel },
+          { tools: oaTools.length ? oaTools : null, requireTools: !!checkCodingModel, fallbackMessages, guardOutput },
         ).catch(error => {
           runSignal?.throwIfAborted();
+          if (error instanceof RepetitionError) {
+            loopFailure = error;
+            throw error;
+          }
           // A second provider can echo credentials or source in errors. Keep it
           // out of both the Pi run log and the character's tool receipt.
           if (checkCodingModel) throw Error('Coding model request failed. Check the connection and tool support in Models.');
@@ -166,6 +186,7 @@ export async function runPiAgentTurn({
         });
 
         runSignal?.throwIfAborted();
+        if (res.finishReason === 'length') truncated = true;
         if (checkCodingModel && res.finishReason === 'length') {
           throw Error('The coding model reached its output limit before finishing. Try a smaller change.');
         }
@@ -175,6 +196,7 @@ export async function runPiAgentTurn({
 
         /** @type {import('@mariozechner/pi-ai').AssistantMessage['content']} */
         const content = [];
+        if (thought) content.push({ type: 'thinking', thinking: thought });
         if (text) {
           content.push({ type: 'text', text });
         }
@@ -279,6 +301,20 @@ export async function runPiAgentTurn({
       messages: initialMessages,
     },
     streamFn,
+    async beforeToolCall({ toolCall, args }) {
+      if (!loopFailure && !guard.blocked(toolCall.name, args)) return;
+      loopFailure ??= new RepetitionError('tools');
+      agent.abort();
+      return { block:true, reason:loopFailure.message };
+    },
+    async afterToolCall({ toolCall, args, result, isError }) {
+      const text = result.content[0];
+      /** @type {any} */
+      let output = text?.type === 'text' ? text.text : '';
+      try { output = JSON.parse(output); } catch { /* Plain text receipt. */ }
+      guard.record(toolCall.name, args, output, isError || !!output?.exit_code);
+      return undefined;
+    },
     getApiKey: () => undefined,
     toolExecution: 'sequential',
   });
@@ -289,13 +325,22 @@ export async function runPiAgentTurn({
   // Core drains steering at the next model boundary and follow-ups only
   // after a finished answer. Keep undelivered input out of prompt history.
   let previousAnswer = '';
+  let replay;
   const unsubscribe = agent.subscribe((ev) => {
     if (ev.type === 'message_end' && ev.message.role === 'assistant' && ev.message.stopReason === 'stop') {
       previousAnswer = ev.message.content.filter(c => c.type === 'text').map(c => c.text).join('').trim();
+      // The SDK appends the finished answer before notifying subscribers.
+      // Attach only its own calls, even if a queued follow-up starts next.
+      const msgs = agent.state.messages;
+      if (lookup && !truncated && !toolLimitReached && previousAnswer)
+        replay = toolExchange(toOpenAiMessages('', msgs.slice(msgs.findLastIndex(m => m.role === 'user') + 1)),
+          name => ['bash', 'read', 'write', 'edit'].includes(name) || /^(files|notes)_/.test(name));
     }
     if (ev.type === 'message_end' && ev.message.role === 'user' && 'queueId' in ev.message && ev.message.queueId) {
-      onDelivered?.(ev.message, previousAnswer);
+      guard = toolGuard();
+      onDelivered?.(ev.message, previousAnswer, replay);
       previousAnswer = '';
+      replay = undefined;
     }
     if (ev.type === 'tool_execution_start') {
       const entry = { tool: ev.toolName, status: 'running', at: Date.now() };
@@ -320,6 +365,7 @@ export async function runPiAgentTurn({
     onReady?.((mode, message) => mode === 'steer' ? agent.steer(message) : agent.followUp(message));
     await agent.prompt(prompt);
     signal?.throwIfAborted();
+    if (loopFailure) throw loopFailure;
     if (agent.state.errorMessage) {
       throw Error(agent.state.errorMessage);
     }
@@ -330,6 +376,7 @@ export async function runPiAgentTurn({
       : '';
     return {
       text: finalText,
+      replay,
       toolLog,
       toolLimitReached,
       inputTokens: totalInputTokens || null,

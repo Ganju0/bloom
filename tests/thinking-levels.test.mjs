@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createCore } from '../server/core.mjs';
 import { normalizeThinkingLevels, parameters, THINKING_LEVELS } from '../server/providers.mjs';
-import { discover, probeThinkingLevels } from '../server/inference.mjs';
+import { complete, discover, probeThinkingLevels } from '../server/inference.mjs';
 
 function makeDir(t) {
   const dir = mkdtempSync(join(tmpdir(), 'bloom-thinking-'));
@@ -13,16 +13,34 @@ function makeDir(t) {
   return dir;
 }
 
-test('normalizeThinkingLevels orders canonical levels and maps xhigh to max', () => {
-  assert.deepEqual(THINKING_LEVELS, ['minimal', 'low', 'medium', 'high', 'max']);
+test('a vLLM stream preserves reasoning once even with an empty or duplicate alias', async () => {
+  const chunks = [
+    { reasoning_content: '', reasoning: 'First' },
+    { reasoning_content: ' ', reasoning: '' },
+    { reasoning_content: 'second', reasoning: 'second' },
+    { content: 'Reply' },
+  ];
+  const stream = chunks.map(delta => 'data: ' + JSON.stringify({ choices: [{ delta }] }) + '\n\n').join('');
+  let thought = '', body = '';
+  await complete(
+    async () => new Response(stream + 'data: [DONE]\n\n', { headers: { 'content-type': 'text/event-stream' } }),
+    { url: 'http://example.invalid/v1' }, { model: 'qwen4', params: {} }, [], false, new AbortController().signal,
+    (answer, reasoning) => { body += answer; thought += reasoning; },
+  );
+  assert.equal(thought, 'First second');
+  assert.equal(body, 'Reply');
+});
+
+test('normalizeThinkingLevels keeps the endpoint’s distinct xhigh and max levels', () => {
+  assert.deepEqual(THINKING_LEVELS, ['minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
   assert.deepEqual(
     normalizeThinkingLevels(['HIGH', 'xhigh', 'low', 'unknown', 'Minimal', 'low']),
-    ['minimal', 'low', 'high', 'max'],
+    ['minimal', 'low', 'high', 'xhigh'],
   );
   assert.deepEqual(normalizeThinkingLevels(null), []);
 });
 
-test('parameters translates all five named thinking levels and enforces budget mutual exclusivity', () => {
+test('parameters translates all named thinking levels and enforces budget mutual exclusivity', () => {
   for (const level of THINKING_LEVELS) {
     assert.deepEqual(parameters('openrouter', { reasoning_effort: level }), {
       reasoning: { effort: level },
@@ -76,7 +94,7 @@ test('passive /models discovery captures explicit levels and supported_parameter
   const state = core.state().connections.find((c) => c.id === conn.connection);
   assert.deepEqual(state.thinkingLevels['gemini-pro'].levels, ['minimal', 'low', 'medium', 'high', 'max']);
   assert.equal(state.thinkingLevels['gemini-pro'].source, 'discovered');
-  assert.deepEqual(state.thinkingLevels['claude-sonnet'].levels, ['low', 'medium', 'high', 'max']);
+  assert.deepEqual(state.thinkingLevels['claude-sonnet'].levels, ['low', 'medium', 'high', 'xhigh']);
   assert.equal(state.thinkingLevels['router-model'], undefined, 'parameter names do not establish valid values');
   assert.equal(state.thinkingLevels['plain-model'], undefined);
   assert.equal(calls.filter((u) => u.includes('/chat/completions')).length, 0);
@@ -132,6 +150,26 @@ test('probeThinkingLevels parses enum errors, probes accepted levels, and falls 
   );
   assert.equal(failRes.source, 'fallback');
   assert.deepEqual(failRes.levels, []);
+});
+
+test('Qwen 4 behind llama-swap advertises xhigh via the vLLM error and can still turn thinking off', async () => {
+  const fetcher = async (url, options) => {
+    if (url.endsWith('/models')) return Response.json({ data: [{ id: 'qwen4' }] });
+    assert.equal(JSON.parse(options.body).reasoning_effort, 'medium');
+    return Response.json({ error: {
+      message: "unsupported reasoning_effort value: 'medium', expected one of ('xhigh', 'high', 'low', 'off')",
+    } }, { status: 400 });
+  };
+  const connection = { url: 'http://example.invalid/v1', router: 'llama-swap', provider: 'custom' };
+  const { levels } = await probeThinkingLevels(fetcher, connection, 'qwen4');
+  assert.deepEqual(levels, ['low', 'high', 'xhigh']);
+  for (const provider of ['custom', 'vllm']) {
+    const params = { reasoning_effort: levels.at(-1) };
+    assert.deepEqual(parameters(provider, params), { reasoning_effort: 'xhigh' });
+    const off = { chat_template_kwargs: { enable_thinking: false } };
+    assert.deepEqual(parameters(provider, { ...params, ...off }), off);
+    assert.deepEqual(parameters(provider, params, true), {});
+  }
 });
 
 test('probed and fallback thinking levels persist across restart and refresh, and reset on URL/provider change', async (t) => {
@@ -191,17 +229,17 @@ test('probed and fallback thinking levels persist across restart and refresh, an
   assert.equal(cState.thinkingLevels?.['model-b'], undefined);
 });
 
-test('Ollama budget precedence, xhigh wire alias, JSON-escaped/rejected enum parsing, and concurrent probe race', async () => {
+test('Ollama budget precedence, native xhigh and JSON-escaped/rejected enum parsing', async () => {
   // Blocker 2: Ollama must not emit reasoning_effort when reasoning_budget > 0
   const ollamaBudget = parameters('ollama', { reasoning_effort: 'high', reasoning_budget: 256 });
   assert.equal(ollamaBudget.reasoning_effort, undefined);
   assert.equal(ollamaBudget.reasoning_budget, 256);
 
-  // Blocker 4: xhigh -> max wire alias across all providers
+  // An explicitly requested native effort must survive the provider mapping.
   for (const prov of ['openrouter', 'openai', 'ollama', 'vllm', 'compatible']) {
     const out = parameters(prov, { reasoning_effort: 'xhigh' });
     const val = prov === 'openrouter' ? out.reasoning?.effort : out.reasoning_effort;
-    assert.equal(val, 'max', `xhigh should map to max on ${prov}`);
+    assert.equal(val, 'xhigh', `xhigh should be preserved on ${prov}`);
   }
 
   // Secondary 1 & 2 & 4: JSON-escaped enum, rejected value exclusion, xhigh in enum
@@ -215,7 +253,7 @@ test('Ollama budget precedence, xhigh wire alias, JSON-escaped/rejected enum par
     );
   };
   const parsed = await probeThinkingLevels(escapedFetcher, { url: 'http://example.invalid/v1', provider: 'openai', key: '' }, 'm1');
-  assert.deepEqual(parsed.levels, ['low', 'high', 'max']);
+  assert.deepEqual(parsed.levels, ['low', 'high', 'xhigh']);
   assert.equal(parsed.source, 'probed');
 
   // Contradictory "reasoning_effort is not supported" falls back cleanly
