@@ -219,11 +219,11 @@ main.bloomB .chat :is(.composer,.draftEditor) button.bSend:disabled{background-c
 main.bloomB .chat .composer textarea{
   flex:1;min-width:0;border:0;padding:5px 3px;resize:none;overflow-y:auto;
   height:calc(var(--draft-height,1lh) + 10px);min-height:var(--composer-row);
-  max-height:max(var(--composer-row),var(--draft-limit));text-align:right;
+  max-height:max(var(--composer-row),var(--draft-limit));text-align:left;
   font:400 var(--chat-text-size)/1.35 var(--chat-font);
   border-radius:0;background:transparent;color:var(--b-text);backdrop-filter:none;box-shadow:none;outline:0
 }
-main.bloomB .chat .composer textarea:placeholder-shown{padding-block:max(5px,calc((var(--composer-row) - 1lh)/2));text-align:left}
+main.bloomB .chat .composer textarea:placeholder-shown{padding-block:max(5px,calc((var(--composer-row) - 1lh)/2))}
 main.bloomB .chat .composer textarea::placeholder{color:var(--b-muted);font-size:inherit}
 main.bloomB .chat[data-layout=chat]:not(.compact){container-type:size}
 main.bloomB .chat[data-layout=chat]:not(.compact) .composer{--draft-limit:min(30cqh,calc(6lh + 10px))}
@@ -258,7 +258,7 @@ main.bloomB .chat .draftEditor header strong{flex:1;overflow:hidden;text-overflo
 main.bloomB .chat .draftEditor button{flex:none;min-height:44px;min-width:44px;padding:0 10px;gap:4px}
 main.bloomB .chat .draftEditor textarea{
   flex:1;width:100%;min-height:0;max-height:none;border:none;border-radius:0;background:transparent;
-  resize:none;padding:14px 16px;outline:0;box-shadow:none;font:400 var(--chat-text-size)/1.5 var(--chat-font);text-align:right;color:inherit
+  resize:none;padding:14px 16px;outline:0;box-shadow:none;font:400 var(--chat-text-size)/1.5 var(--chat-font);text-align:left;color:inherit
 }
 main.bloomB .chat .draftEditor small{padding:4px 12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 main.bloomB.phone .chat .draftEditor{

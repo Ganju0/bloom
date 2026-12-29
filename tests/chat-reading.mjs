@@ -147,7 +147,7 @@ export async function checkChatReading(p, core, story, shot, requests) {
   assert.equal(await pane.locator('.composer .chatMenuButton').count(),0);
   assert.equal(await pane.locator('.composer button[aria-label="Attach file"] use').getAttribute('href'),'/icons.svg#Plus');
   assert.equal(await pane.locator('.composer .bSend use').getAttribute('href'),'/icons.svg#ArrowUp');
-  assert.equal(await input.evaluate(el=>getComputedStyle(el).textAlign),'right');
+  assert.equal(await input.evaluate(el=>getComputedStyle(el).textAlign),'left');
   const longDraft = 'I found the chart under a stack of shipping records.\n\n'
     + 'Can you compare the red line on the chart with the road we took to the lighthouse? '
     + 'Some of the houses seem to be on the wrong side of the river.\n'
@@ -161,6 +161,7 @@ export async function checkChatReading(p, core, story, shot, requests) {
   const editor = pane.getByRole('dialog',{name:'Expanded message'});
   const large = editor.getByRole('textbox');
   assert.equal(await large.inputValue(),longDraft);
+  assert.equal(await large.evaluate(el=>getComputedStyle(el).textAlign),'left');
   const selection = el => [el.selectionStart,el.selectionEnd];
   assert.deepEqual(await large.evaluate(selection),[12,17]);
   await large.press('End');
